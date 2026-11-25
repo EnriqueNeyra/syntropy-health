@@ -279,135 +279,43 @@ def test_a_server_that_wont_finish_isnt_started_beside(monkeypatch):
 
 
 @pytest.fixture
-def stops_quickly(monkeypatch):
-    monkeypatch.setattr(syntropy_desktop, "STOP_WAIT", 0.05)
+def door_calls(monkeypatch):
+    """The network door, as the desktop app reaches it: what it was asked, and whether opening fails."""
+    from app.services.door import door
+    calls, fails = [], []
+
+    def set_open(want, host="0.0.0.0", timeout=30):
+        calls.append((want, host))
+        if want and fails:
+            raise fails[0]
+
+    monkeypatch.setattr(door, "set_open", set_open)
     monkeypatch.setattr(syntropy_desktop.threading, "Timer", lambda *_: threading.Thread())     # the menu's later refresh
+    return calls, fails
 
 
-def _until(condition, seconds: float = 10) -> None:
-    deadline = time.monotonic() + seconds
-    while not condition() and time.monotonic() < deadline:
-        time.sleep(0.02)
-    assert condition()
-
-
-def _in_the_background(fn, *args) -> threading.Thread:
-    thread = threading.Thread(target=fn, args=args, daemon=True)
-    thread.start()
-    return thread
-
-
-def _old_server_still_finishing(monkeypatch, app) -> tuple[threading.Event, list]:
-    """A server whose thread won't end until the Event is set; what's started after it is written down, not run."""
-    finish, started = threading.Event(), []
-    app.server.thread = threading.Thread(target=finish.wait, daemon=True)
-    app.server.thread.start()
-    monkeypatch.setattr(app.server, "start", lambda host, port: started.append(host) or setattr(app.server, "host", host))
-    return finish, started
-
-
-def test_switching_network_access_during_a_long_job_ends_with_a_server(real_server, desktop, stops_quickly):
-    # The old server's work outlasted the wait, and by then its sockets were closed: nothing started another, and the
-    # window, the phone and scheduled pulls stayed cut off until someone quit and reopened the app.
-    import asyncio
-
-    import app.main as server_main
-    from starlette.responses import PlainTextResponse
-
-    begun, job = threading.Event(), threading.Event()
-
-    async def long_job(_request):
-        begun.set()
-        await asyncio.to_thread(job.wait)      # like sync.py's to_thread(store): the server can't end until it has
-        return PlainTextResponse("done")
-
-    server_main.app.add_route("/job", long_job)
-    desktop.server.start("127.0.0.1", _free_port())
-    port = desktop.server.port
-    held = socket.create_connection(("127.0.0.1", port), timeout=3)
-    held.sendall(b"GET /job HTTP/1.0\r\nHost: localhost\r\n\r\n")
-    assert begun.wait(5)
-
-    try:
-        switching = _in_the_background(desktop.set_lan, True)
-        _until(lambda: desktop.window.pages)
-        assert "Still finishing" in desktop.window.pages[-1]
-        assert desktop.starting and desktop.server.running and "finishing" in desktop.menu_state()["port_note"]
-        assert desktop.prefs.get("lan") is None
-    finally:
-        job.set()
-    switching.join(20)
-    held.close()
-
-    assert not switching.is_alive()
-    assert desktop.lan and desktop.prefs.get("lan") is True and not desktop.starting
-    assert desktop.port_note() is None
-    assert b"hello" in _get("127.0.0.1", port)
-    assert desktop.window.loaded == [desktop.server.url]
-    desktop.server.stop()
-
-
-def test_a_switch_waiting_for_the_old_server_can_be_quit(monkeypatch, desktop, stops_quickly):
-    finish, started = _old_server_still_finishing(monkeypatch, desktop)
-    switching = _in_the_background(desktop.set_lan, True)
-    _until(lambda: desktop.window.pages)
-    desktop.quitting = True
-    switching.join(5)
-    finish.set()
-    assert not switching.is_alive() and not started and not desktop.window.loaded
-
-
-def test_a_switch_waiting_for_the_old_server_leaves_another_site_on_screen(monkeypatch, desktop, stops_quickly):
-    finish, started = _old_server_still_finishing(monkeypatch, desktop)
-    desktop.win = type("Away", (), {"away": True})()
-    switching = _in_the_background(desktop.set_lan, True)
-    _until(lambda: desktop.starting)
-    assert desktop.window.pages == []
-    finish.set()
-    switching.join(5)
-    assert started == ["0.0.0.0"] and desktop.window.loaded == []     # a portal's sign-in page stays as it was
-
-
-def test_waiting_for_the_old_server_in_the_browser_keeps_links_working(monkeypatch, desktop, stops_quickly):
-    # While starting, show() and open_browser() hand over to each other: with no window that wouldn't end.
-    opened = []
-    monkeypatch.setattr(syntropy_desktop.webbrowser, "open", opened.append)
-    desktop.window, desktop.browser_mode = None, True
-    finish, started = _old_server_still_finishing(monkeypatch, desktop)
-    switching = _in_the_background(desktop.set_lan, True)
-    _until(lambda: "finishing" in (desktop.port_note() or ""))
-    desktop.show()
-    assert opened == [desktop.server.url]
-    finish.set()
-    switching.join(5)
-    assert started == ["0.0.0.0"]
-
-
-def test_a_port_lost_during_the_switch_goes_back_as_it_was(monkeypatch, desktop, stops_quickly):
-    tried = []
-
-    def start(host, port):
-        tried.append(host)
-        desktop.server.host = host
-        if host == "0.0.0.0":
-            raise OSError(errno.EADDRINUSE, "taken")
-
-    monkeypatch.setattr(desktop.server, "start", start)
+def test_turning_network_access_on_opens_the_door_and_restarts_nothing(monkeypatch, desktop, door_calls):
+    calls, _ = door_calls
+    monkeypatch.setattr(desktop.server, "start", lambda *a: pytest.fail("this computer's server was started again"))
+    monkeypatch.setattr(desktop.server, "stop", lambda *a: pytest.fail("this computer's server was stopped"))
     desktop.set_lan(True)
-    assert tried == ["0.0.0.0", "127.0.0.1"] and not desktop.lan and desktop.prefs.get("lan") is None
-    assert not desktop.window.pages
+    assert calls == [(True, "0.0.0.0")] and desktop.lan and desktop.prefs.get("lan") is True
+    assert os.environ["SYNTROPY_LISTEN_HOST"] == "0.0.0.0"
+    desktop.set_lan(True)           # already on: nothing to do
+    desktop.set_lan(False)
+    assert calls == [(True, "0.0.0.0"), (False, "127.0.0.1")] and not desktop.lan and desktop.prefs.get("lan") is False
+    assert not desktop.window.loaded and not desktop.window.pages      # the window carries on where it was
 
 
-def test_no_server_after_the_switch_is_said_in_the_window(monkeypatch, desktop, stops_quickly):
-    # Going back could fail too (another program took the port), which ended the thread with nothing said.
-    def start(host, port):
-        desktop.server.host = host
-        raise OSError(errno.EADDRINUSE, "taken")
-
-    monkeypatch.setattr(desktop.server, "start", start)
-    desktop.hidden = True
-    desktop.set_lan(True)
-    assert "taken by other programs" in desktop.window.pages[-1] and desktop.hidden is False
+def test_a_door_that_cant_open_leaves_everything_as_it_was(monkeypatch, desktop, door_calls):
+    _, fails = door_calls
+    fails.append(OSError("ports 8443 to 8499 are taken by other programs"))
+    with pytest.raises(OSError):
+        desktop.set_lan(True)
+    assert not desktop.lan and desktop.prefs.get("lan") is None
+    monkeypatch.setattr(desktop.server, "status", lambda: {"auth_required": True})
+    desktop.toggle_lan()            # from the menu: said among the server's problems, not by an error here
+    assert not desktop.lan
 
 
 def test_problem_reports_what_startup_found(monkeypatch):

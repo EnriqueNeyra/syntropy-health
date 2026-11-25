@@ -59,11 +59,12 @@ WEARABLES: dict[str, dict[str, str]] = {
                "default_client_id": ""},
 }
 
-SECRET_KEYS = {"auth.password_hash"}
+SECRET_KEYS = {"auth.password_hash", "tls.key"}
 
 
 def _is_secret(key: str) -> bool:
-    """Encrypted at rest: the password hash, OAuth client secrets and AI provider API keys."""
+    """Encrypted at rest: the password hash, the network door's private key (app.core.tls), OAuth client secrets and AI
+    provider API keys."""
     return key in SECRET_KEYS or key.endswith(".client_secret") or key.startswith("ai.key.")
 
 DEFAULTS: dict[str, Any] = {

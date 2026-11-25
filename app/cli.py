@@ -112,15 +112,15 @@ def serve(host: str = "0.0.0.0", port: int = DEFAULT_PORT, reload: bool = False)
         note_serving(port)
     except OSError as exc:      # a full disk, perhaps: the records can still be read, and that's when they may be needed
         print(f"Couldn't write {_pid_file().name}, but starting anyway: {exc}")
-    # So pairing can give the iPhone a reachable address, and syntropyhealth.local is announced on the network.
+    # This computer uses plain HTTP on 127.0.0.1. Other devices, if --host lets them, come in through the network door
+    # (app.services.door): HTTPS on a port of its own, for paired devices only. The app opens it once it has started.
     os.environ["SYNTROPY_LISTEN_HOST"], os.environ["SYNTROPY_LISTEN_PORT"] = host, str(port)
     print(f"Syntropy Health {config.APP_VERSION}: data in {config.data_dir()}")
     print(f"Open http://localhost:{port}")
-    if host in ("0.0.0.0", "::"):
-        for addr in network.home_addresses() + network.tailscale_addresses():
-            print(f"  or http://{addr}:{port} from your other devices")
+    if network.door_host():
+        print("  Phones and other computers pair with it from Sources → Phones & watches (HTTPS, port 8443 unless taken)")
     try:
-        uvicorn.run("app.main:app", host=host, port=port, reload=reload, proxy_headers=True,
+        uvicorn.run("app.main:app", host="127.0.0.1", port=port, reload=reload, proxy_headers=True,
                     forwarded_allow_ips=config.env("FORWARDED_ALLOW_IPS") or "127.0.0.1", log_level="info",
                     timeout_graceful_shutdown=10)      # a local AI answer or a long download doesn't hold up stopping
     finally:
@@ -136,15 +136,17 @@ def info(port: Optional[int]) -> None:
     print(f"Program:  {sys.executable}")
     print(f"Open:     http://localhost:{port}")
     home, tailscale = network.home_addresses(), network.tailscale_addresses()
-    if (home or tailscale) and not _answers((home + tailscale)[0], port):
+    door = _door_port(port)
+    if not door or not (home or tailscale) or not _answers((home + tailscale)[0], door):
         how = ("In the app, turn on Let Your iPhone and Other Devices Connect" if getattr(sys, "frozen", False)
                else "Start it with --host 0.0.0.0 to change that")
         print(f"          (only from this computer: other devices can't connect. {how})")
     else:
+        print("Pair:     phones and other computers pair from Sources → Phones & watches, then connect over HTTPS at")
         for addr in home:
-            print(f"          http://{addr}:{port}  (other devices on your home network)")
+            print(f"          https://{addr}:{door}  (your home network)")
         for addr in tailscale:
-            print(f"          http://{addr}:{port}  (your devices on Tailscale)")
+            print(f"          https://{addr}:{door}  (Tailscale)")
     if getattr(sys, "frozen", False):
         print("Runs in:  the Syntropy Health app (its menu bar or tray icon has Open at Login)")
     elif config.env("SYNTROPY_INSTALL") == "docker":
@@ -156,6 +158,19 @@ def info(port: Optional[int]) -> None:
 # ---------------------------------------------------------------------------
 # backup
 # ---------------------------------------------------------------------------
+
+def _door_port(port: int) -> Optional[int]:
+    """Where paired devices connect (app.services.door), as the server running on ``port`` says: None if it isn't
+    running, or its door is shut. Asked rather than read from the database, which this mustn't open under a server (or
+    make, where there's none yet)."""
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{port}/health", timeout=3) as r:
+            found = json.loads(r.read()).get("network_port")
+    except (OSError, ValueError):
+        return None
+    return found if isinstance(found, int) else None
+
 
 def _answers(host: str, port: int) -> bool:
     import socket
@@ -1211,13 +1226,15 @@ def _command(argv: Optional[list[str]] = None) -> None:
     parser.add_argument("--service-account", help=argparse.SUPPRESS, default=None)     # the Linux installer's command, as root
     sub = parser.add_subparsers(dest="command")
     p = sub.add_parser("serve", help="run the server in the foreground")
-    p.add_argument("--host", default="0.0.0.0", help="0.0.0.0 lets other devices connect; 127.0.0.1 keeps it to this computer")
+    p.add_argument("--host", default="0.0.0.0", help="where paired phones and computers connect (HTTPS, port 8443 unless taken): "
+                                                      "0.0.0.0 for every network; 127.0.0.1 keeps it to this computer. "
+                                                      "This computer itself always uses http://localhost:PORT")
     p.add_argument("--port", type=int, default=int(config.env("PORT") or DEFAULT_PORT))
     p.add_argument("--reload", action="store_true", help=argparse.SUPPRESS)
     s = sub.add_parser("service", help="start with the computer (systemd, launchd or a Windows sign-in task)")
     s.add_argument("action", choices=["install", "uninstall", "status", "start", "stop", "restart"])
-    s.add_argument("--host", help="install: 0.0.0.0 lets other devices connect, 127.0.0.1 keeps it to this computer "
-                                  "(default: what's already set, or 0.0.0.0)")
+    s.add_argument("--host", help="install: 0.0.0.0 lets paired devices connect over HTTPS, 127.0.0.1 keeps it to this "
+                                  "computer (default: what's already set, or 0.0.0.0)")
     s.add_argument("--port", type=int, help=f"install: default: what's already set, or {DEFAULT_PORT}")
     s.add_argument("--user", help="Linux, as root: the account that runs the server")
     b = sub.add_parser("backup", help="everything in one encrypted file: the database, encryption key and uploads")

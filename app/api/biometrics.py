@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 from typing import Annotated, Any, Iterable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -11,9 +12,10 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, field_validator
 
 from app.api.deps import check_access, phone_origin, request_origin, resolve_profile, visible_profile_ids
-from app.core import auth, config, context, settings
+from app.core import auth, config, context, security, settings, tls
 from app.core.uploads import UPLOAD_ENCODINGS
 from app.services import healthkit_import, network
+from app.services.qr import pairing_qr
 from app.store import accounts, activity, biometrics, connections, devices, sleep, training
 
 router = APIRouter(tags=["biometrics"])
@@ -488,7 +490,10 @@ def pairing_info(request: Request) -> dict:
             "app_shell": 1,
             # Which server this is, and that a paired phone can ask it to prove it (POST /api/devices/prove) before
             # sending its token: another server at the same address can't.
-            "server_id": settings.server_id(), "device_proof": 1}
+            "server_id": settings.server_id(), "device_proof": 1,
+            # A device that typed its code (rather than scanning one that carries this server's key) can have the server
+            # prove its key with the code: POST /api/devices/pair/hello.
+            "pair_hello": 1}
 
 
 class PairingCodeRequest(BaseModel):
@@ -501,11 +506,14 @@ def pairing_code(req: PairingCodeRequest, request: Request) -> dict:
     prof = resolve_profile(req.profile_id, "manage")
     principal = context.principal()
     code = devices.create_pairing_code(prof["id"], principal.account_id if principal else None)
-    return {**code, "server_url": phone_origin(request), "profile": prof}
+    server_url, key = phone_origin(request), tls.pin()
+    # Scanned (or opened on the phone), the link carries the server's key, so the phone knows the server from the start.
+    link = "syntropyhealth://pair?" + urlencode({"server": server_url, "code": code["code"], "key": key})
+    return {**code, "server_url": server_url, "key": key, "link": link, "qr": pairing_qr(link), "profile": prof}
 
 
 class PairRequest(BaseModel):
-    code: str = Field(..., max_length=20)
+    code: str = Field(..., max_length=24)
     device_name: str = Field("iPhone", max_length=80)
     platform: Optional[str] = Field("ios", max_length=20)
 
@@ -532,7 +540,44 @@ def pair(req: PairRequest, request: Request) -> dict:
         _all_pair_failures.append(now)
         raise HTTPException(400, "That pairing code is invalid or has expired.")
     _pair_failures.pop(ip, None)
-    return {**result, "server_url": request_origin(request), "server_id": settings.server_id()}
+    return {**result, "server_url": request_origin(request), "server_id": settings.server_id(), "key": tls.pin()}
+
+
+class HelloRequest(BaseModel):
+    code_id: str = Field(..., min_length=32, max_length=32, pattern=r"^[0-9a-f]+$")
+    nonce: str = Field(..., min_length=16, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+_hello_failures: dict[str, list[float]] = {}
+_all_hello_failures: list[float] = []
+
+
+@router.post("/api/devices/pair/hello")
+def pair_hello(req: HelloRequest, request: Request) -> dict:
+    """Before a device sends a code it typed, the server proves it's the one that made the code: over the connection the
+    device has just made, whose key the device has seen but can't yet trust.
+
+    The device names its code by ``code_id`` (security.code_id of hash_token(code), the code as normalize_pairing_code
+    leaves it) and sends a fresh nonce. The answer is security.pairing_proof(that hash, nonce, this server's key pin).
+    The device makes the same with the key it saw: equal means this server made the code and holds that key; a server in
+    between has another key, and without the code can't make the answer for it. Only then does the device send the code
+    (POST /api/devices/pair, or an invitation's) and pin the key. Asks for nothing secret, and an address asking about
+    codes that don't exist is made to wait, as for pairing itself."""
+    ip = network.client_address(request) or "forwarded"
+    now = time.time()
+    recent = [t for t in _hello_failures.get(ip, []) if now - t < PAIR_WINDOW]
+    _all_hello_failures[:] = [t for t in _all_hello_failures if now - t < PAIR_WINDOW]
+    if len(recent) >= PAIR_MAX_FAILURES or len(_all_hello_failures) >= PAIR_MAX_FAILURES_ALL:
+        raise HTTPException(429, "Too many attempts. Wait a few minutes and try again.")
+    code_hash = devices.code_hash_for(req.code_id)
+    if code_hash is None:
+        if len(_hello_failures) > 10000:
+            _hello_failures.clear()
+        _hello_failures[ip] = recent + [now]
+        _all_hello_failures.append(now)
+        raise HTTPException(404, "That code isn't waiting on this server. Codes last ten minutes: make a new one.")
+    key = tls.pin()
+    return {"key": key, "proof": security.pairing_proof(code_hash, req.nonce, key), "server_id": settings.server_id()}
 
 
 class ProveRequest(BaseModel):

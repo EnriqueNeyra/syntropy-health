@@ -488,6 +488,13 @@ def get_device(device_id: str) -> Optional[dict]:
     return dict(row) if row else None
 
 
+def device_session(token: Optional[str]) -> bool:
+    """Whether a session cookie is the one a paired phone's web view signed in with (POST /api/devices/web-session), its
+    phone still paired. The network door lets those in (app.services.door); a password's session alone isn't enough."""
+    session = _session(token)
+    return bool(session and session["device_id"] and get_device(session["device_id"]))
+
+
 DEVICE_SEEN_EVERY_S = 60
 
 

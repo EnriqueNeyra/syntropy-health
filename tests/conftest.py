@@ -178,7 +178,7 @@ def isolated_data(tmp_path, monkeypatch):
     monkeypatch.setenv("SYNTROPY_MDNS", "0")
     # Many tests set up without a password (the development allowance); test_security covers requiring one.
     monkeypatch.setenv("SYNTROPY_ALLOW_NO_PASSWORD", "1")
-    for var in ("SYNTROPY_LISTEN_HOST", "SYNTROPY_LISTEN_PORT"):
+    for var in ("SYNTROPY_LISTEN_HOST", "SYNTROPY_LISTEN_PORT", "SYNTROPY_NETWORK_PORT"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("TZ", "UTC")
     # Set, so a database that's already here is encrypted at start-up without waiting for its owner to choose

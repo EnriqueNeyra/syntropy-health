@@ -1,23 +1,13 @@
-// Who can reach this server: only this computer, or phones and other devices at home and on Tailscale too.
+// Who can reach this server: only this computer, or also the phones and computers paired with it (app/services/door.py).
 // Used by Settings → Security, onboarding and the iPhone pairing dialog.
 import { get, post, put } from "./api.js";
 import { $, busy, html, icon, mount, onAction, toast } from "./ui.js";
 
 export const networkStatus = () => get("/api/system/network", undefined, { fresh: true });
 
-/** Wait for the server to answer again after it restarts on its new address. */
-async function backOnline() {
-  await new Promise((r) => setTimeout(r, 1200));
-  for (let i = 0; i < 40; i++) {
-    try { if ((await fetch("/health", { cache: "no-store" })).ok) return true; } catch {}
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  return false;
-}
-
+/** Opens or shuts the network door (nothing restarts), and says where things stand after. */
 export async function switchNetwork(enabled, { withoutPassword = false, password } = {}) {
-  const res = await put("/api/system/network", { enabled, without_password: withoutPassword, ...(password ? { password } : {}) });
-  if (res.restarting && !(await backOnline())) throw new Error("Syntropy Health didn't come back. Quit and reopen it.");
+  await put("/api/system/network", { enabled, without_password: withoutPassword, ...(password ? { password } : {}) });
   return networkStatus();
 }
 
@@ -34,12 +24,12 @@ export function addressList(net) {
 function explain(net) {
   if (!net.managed) {
     return net.on_network
-      ? "This server listens on your network. Open it from your other devices at:"
+      ? "Phones and computers you pair (Sources → Phones & watches) connect to this server over an encrypted connection, at:"
       : html`For now, only this computer can reach it, so a phone can't connect yet. Whoever set it up can change that where it's started (for developers: <code>--host 0.0.0.0</code>).`;
   }
   return net.on_network
-    ? html`Your phone and other devices at home${net.tailscale ? " and on Tailscale" : ""} can connect. Open it from them at:`
-    : html`Only this computer can open Syntropy Health. Turn this on to sync your phone and open it from your other devices at home${net.tailscale ? " or over Tailscale" : ""}.`;
+    ? html`Phones and computers you pair, at home${net.tailscale ? " or on Tailscale" : ""}, can connect over an encrypted connection. Nothing else on the network gets an answer. They connect at:`
+    : html`Only this computer can open Syntropy Health. Turn this on to pair your phone and other devices at home${net.tailscale ? " or on Tailscale" : ""}: only the devices you pair can connect.`;
 }
 
 /**

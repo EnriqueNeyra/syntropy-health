@@ -37,6 +37,8 @@ def health(request: Request, response: Response) -> dict:
     if state["detail"]:
         response.status_code = 503
         out["detail"] = state["detail"] if network.from_this_computer(request) else maintenance.FROM_ELSEWHERE
+    if network.from_this_computer(request):     # for `syntropy-health info`: where paired devices connect, if anywhere
+        out["network_port"] = network.door_port()
     return out
 
 
@@ -323,8 +325,8 @@ class NetworkRequest(BaseModel):
 
 @router.put("/api/system/network")
 def set_network(req: NetworkRequest, request: Request, principal: auth.Principal = Depends(auth.require_owner)) -> dict:
-    """The Mac and Windows apps: listen on the home network and Tailscale too, or only on this computer. The server
-    restarts on the new address a moment after this answers."""
+    """The Mac and Windows apps: open the network door, so paired phones and computers can connect (over HTTPS, see
+    app.services.door), or shut it. Nothing restarts: this computer's own connection carries on as it was."""
     if not network.managed():
         raise HTTPException(409, "This server's network access is set where it's started (for example "
                                  "`syntropy-health serve --host 127.0.0.1`), not here.")
@@ -335,10 +337,12 @@ def set_network(req: NetworkRequest, request: Request, principal: auth.Principal
         raise HTTPException(400, "Set a password first, so other people on your network can't open your records.")
     with db() as conn:
         audit(conn, "user", "network.enabled" if req.enabled else "network.disabled", {"password": password})
-    changing = req.enabled != network.on_network()
-    if changing:
-        network.set_on_network(req.enabled)
-    return {"ok": True, "restarting": changing}
+    if req.enabled != network.on_network():
+        try:
+            network.set_on_network(req.enabled)
+        except OSError as exc:
+            raise HTTPException(409, f"Other devices can't connect yet: {exc}.") from exc
+    return {"ok": True, "restarting": False, "on_network": network.on_network()}
 
 
 # ---------------------------------------------------------------------------

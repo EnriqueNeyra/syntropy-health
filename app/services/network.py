@@ -29,7 +29,7 @@ log = logging.getLogger("syntropy.network")
 logging.getLogger("zeroconf").setLevel(logging.ERROR)
 
 LOCAL_NAME = "syntropyhealth"           # announced as syntropyhealth.local
-SERVICE_TYPE = "_http._tcp.local."
+SERVICE_TYPE = "_https._tcp.local."     # the network door (app.services.door): HTTPS, for paired devices
 TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 # Virtual machines, containers and VPN bridges: their addresses mean nothing to a phone on the home network.
 VIRTUAL_PREFIXES = ("docker", "br-", "veth", "vmnet", "vboxnet", "virbr", "bridge", "cni", "flannel", "tailscale",
@@ -53,11 +53,23 @@ def set_moved_port(home: Optional[int], now: Optional[int], holder: Optional[str
     _moved_port = {"home": home, "now": now, "holder": holder} if home else None
 
 
+_door_problem: dict[str, Optional[str]] = {"text": None}
+
+
+def set_door_problem(text: Optional[str]) -> None:
+    """Set by app.services.door when it couldn't open (cleared when it does)."""
+    _door_problem["text"] = text
+
+
 def problems() -> list[dict[str, str]]:
+    found = []
+    if _door_problem["text"]:
+        found.append({"id": "network-door", "title": "Your phone and other devices can't connect right now",
+                      "text": _door_problem["text"]})
     if not _moved_port:
-        return []
+        return found
     by = f"another program ({_moved_port['holder']})" if _moved_port["holder"] else "another program"
-    return [{"id": f"port-moved-{_moved_port['home']}", "title": "Your phone can't reach Syntropy Health right now",
+    return found + [{"id": f"port-moved-{_moved_port['home']}", "title": "Your phone can't reach Syntropy Health right now",
              "text": f"The port it normally uses, {_moved_port['home']}, is taken by {by}, so it's on {_moved_port['now']} for now. "
                      "Close that program and open Syntropy Health again: it goes back by itself, and your phone starts syncing again."}]
 
@@ -68,16 +80,42 @@ def managed() -> bool:
 
 
 def listen_host() -> str:
+    """Where other devices are meant to reach this server: 0.0.0.0 for every network this computer joins, a single
+    address for that one, or this computer only (127.0.0.1, or unset)."""
     return config.env("SYNTROPY_LISTEN_HOST")
 
 
 def listen_port() -> Optional[int]:
+    """The port this computer itself uses (plain HTTP, on 127.0.0.1)."""
     raw = config.env("SYNTROPY_LISTEN_PORT")
     return int(raw) if raw.isdigit() else None
 
 
+def door_host() -> Optional[str]:
+    """The address the network door listens on (app.services.door), or None to keep it shut."""
+    host = listen_host()
+    return None if not host or host in ("127.0.0.1", "::1", "localhost") else host
+
+
+# Where the network door is open: set by app.services.door as it opens and closes.
+_door: dict[str, Any] = {"host": None, "port": None}
+
+
+def set_door(host: Optional[str], port: Optional[int]) -> None:
+    _door.update(host=host, port=port)
+    if port:
+        start_announcing()
+    else:
+        stop_announcing()
+
+
+def door_port() -> Optional[int]:
+    return _door["port"]
+
+
 def on_network() -> bool:
-    return listen_host() in ("0.0.0.0", "::")
+    """Whether other devices can reach this server now: its network door is open."""
+    return _door["port"] is not None
 
 
 def set_on_network(enabled: bool) -> None:
@@ -167,32 +205,40 @@ def tailscale_name() -> Optional[str]:
 
 
 def describe(port: Optional[int] = None) -> dict[str, Any]:
-    """Where this server can be opened, for Settings, onboarding and the iPhone pairing screen."""
+    """Where this server can be reached, for Settings, onboarding and the pairing screen: this computer's own address,
+    and while the network door is open, the addresses other devices pair with (HTTPS, on the door's port)."""
     port = port or listen_port() or 8000
-    reach = on_network()
+    reach, door = on_network(), door_port()
     urls: list[dict[str, str]] = []
     if reach:
         name = advertiser.name
         if name:
-            urls.append({"kind": "name", "label": "On your home network", "url": f"http://{name}:{port}"})
+            urls.append({"kind": "name", "label": "On your home network", "url": f"https://{name}:{door}"})
         for addr in home_addresses():
-            urls.append({"kind": "home", "label": "Home network address", "url": f"http://{addr}:{port}"})
+            urls.append({"kind": "home", "label": "Home network address", "url": f"https://{addr}:{door}"})
         ts_name = tailscale_name()
         if ts_name:
-            urls.append({"kind": "tailscale", "label": "Tailscale", "url": f"http://{ts_name}:{port}"})
+            urls.append({"kind": "tailscale", "label": "Tailscale", "url": f"https://{ts_name}:{door}"})
         for addr in tailscale_addresses():
-            urls.append({"kind": "tailscale", "label": "Tailscale address", "url": f"http://{addr}:{port}"})
-    return {"managed": managed(), "on_network": reach, "port": port, "local_url": f"http://localhost:{port}",
-            "local_name": advertiser.name if reach else None, "addresses": urls,
-            "tailscale": bool(tailscale_addresses())}
+            urls.append({"kind": "tailscale", "label": "Tailscale address", "url": f"https://{addr}:{door}"})
+    return {"managed": managed(), "on_network": reach, "port": port, "network_port": door,
+            "local_url": f"http://localhost:{port}", "local_name": advertiser.name if reach else None,
+            "addresses": urls, "tailscale": bool(tailscale_addresses())}
 
 
-def phone_address(port: Optional[int]) -> Optional[str]:
-    """The address the iPhone app should use at home, when this server listens on the network."""
+def phone_address(port: Optional[int] = None) -> Optional[str]:
+    """The address a phone should pair with at home, while the network door is open. An address rather than the
+    .local name: the iPhone's own rules let it reach that one whatever it's called."""
     if not on_network():
         return None
     home = home_addresses()
     return home[0] if home else None
+
+
+def phone_url() -> Optional[str]:
+    """https://address:port for a phone to pair with, while the network door is open."""
+    home = phone_address()
+    return f"https://{home}:{door_port()}" if home else None
 
 
 LOCAL_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localhost", ".ts.net")
@@ -308,8 +354,8 @@ ANNOUNCED = {"path": "/", "service": "syntropy-health"}
 
 
 class Advertiser:
-    """Announces ``syntropyhealth.local`` (or a variation if that name is taken) and an
-    ``_http._tcp`` service, and follows this computer to a new address when the network changes."""
+    """Announces ``syntropyhealth.local`` (or a variation if that name is taken) and an ``_https._tcp`` service on the
+    network door's port, and follows this computer to a new address when the network changes."""
 
     def __init__(self) -> None:
         self.zc = None
@@ -362,7 +408,7 @@ class Advertiser:
             properties=ANNOUNCED)
         self.zc.register_service(self.info, allow_name_change=True)
         self.name = name
-        log.info("Announced http://%s:%s (%s)", name, port, addr)
+        log.info("Announced https://%s:%s (%s)", name, port, addr)
 
     def _unregister(self) -> None:
         if self.zc and self.info:
@@ -387,15 +433,16 @@ advertiser = Advertiser()
 
 
 def discover(seconds: float = 2.5) -> list[dict[str, Any]]:
-    """Syntropy Health servers announcing themselves on the home network (for a Mac joining one instead of running
-    its own): [{name, url, address, version}]. Empty when zeroconf isn't installed or nothing answers."""
+    """Syntropy Health servers announcing their network door on the home network (for a desktop app joining one instead
+    of running its own): [{name, url, address, version}]. Empty when zeroconf isn't installed or nothing answers. What
+    answers is only a place to pair with: which server it is, pairing proves."""
     try:
         from zeroconf import IPVersion, ServiceBrowser, ServiceListener, Zeroconf
     except ImportError:
         return []
     found: dict[str, dict[str, Any]] = {}
     own = {primary_address(), "127.0.0.1"}
-    own_port = listen_port() if on_network() else None
+    own_port = door_port()
 
     class Listener(ServiceListener):
         def add_service(self, zc: Any, type_: str, name: str) -> None:
@@ -409,11 +456,11 @@ def discover(seconds: float = 2.5) -> list[dict[str, Any]]:
             if own_port and info.port == own_port and set(addresses) & own:
                 return      # this computer's own server
             host = (info.server or "").rstrip(".")
-            address = f"http://{addresses[0]}:{info.port}" if addresses else None
+            address = f"https://{addresses[0]}:{info.port}" if addresses else None
             # Servers before 1.1 don't announce their computer's name.
             fallback = f"Syntropy Health at {addresses[0]}" if addresses else host or name.split(".")[0]
             found[name] = {"name": props.get("computer") or fallback,
-                           "url": f"http://{host}:{info.port}" if host else address, "address": address,
+                           "url": f"https://{host}:{info.port}" if host else address, "address": address,
                            "version": props.get("version")}
 
         update_service = add_service
@@ -431,10 +478,10 @@ def discover(seconds: float = 2.5) -> list[dict[str, Any]]:
 
 
 def start_announcing() -> None:
-    """On server start: announce the name when listening on the network (not in Docker, whose network is private)."""
+    """When the network door opens: announce it (not in Docker, whose network is private)."""
     from app.services.ai_local import in_docker
-    port = listen_port()
-    if on_network() and port and not in_docker():
+    port = door_port()
+    if port and not in_docker():
         advertiser.start(port)
 
 

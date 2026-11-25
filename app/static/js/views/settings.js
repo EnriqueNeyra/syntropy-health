@@ -10,7 +10,7 @@ import { renderUpdates } from "../updates.js";
 import { importArchive, openBackupDialog, openRestoreDialog, openScheduleDialog, scheduleText } from "../backup.js";
 import { PRIVACY_URL, SOURCE_URL, TERMS_URL } from "../consent.js";
 import {
-  $, busy, capitalize, confirmDialog, fmtDateTime, html, icon, initials, loading, modal, mount, onAction, plural, toast,
+  $, busy, capitalize, confirmDialog, fmtDateTime, html, icon, initials, loading, modal, mount, onAction, plural, raw, toast,
 } from "../ui.js";
 
 // Settings sections, in the order the side navigation lists them. Those marked owner change the server for everyone.
@@ -804,12 +804,25 @@ async function openInvite(p, redraw) {
       Whoever runs this server can still reach the file it's kept in, and its backups.
       ${p.relationship === "child" ? html`For a young child, you may prefer to keep looking after them without an invitation.` : ""}</p></div></div>`;
   const show = (inv) => {
-    const link = `${inv.server_url || location.origin}/#/join/${inv.code}`;
+    // Other devices come in through the app, which checks the server's key (carried by the link and the QR code). A browser
+    // here can join with the code at this computer's own address.
+    const local = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/;
+    const reachable = !local.test(inv.server_url || "");
+    const here = local.test(location.origin) ? `${location.origin}/#/join/${inv.code}` : "";
+    const qr = reachable && typeof inv.qr === "string" && inv.qr.startsWith("<svg") ? raw(inv.qr) : "";
     m.setBody(html`${intro()}
       <div class="invite-code"><span class="mono">${inv.code}</span></div>
-      <div class="field"><div class="label">Or send this link</div>
-        <div class="row"><code class="grow truncate">${link}</code><button class="btn btn-sm" data-copy="${link}">${icon("copy")} Copy</button></div>
-        <div class="hint">Works once, until ${fmtDateTime(inv.expires_at)}. Anyone with it could join as ${p.name}, so send it only to them.</div></div>
+      ${reachable ? html`<div class="field"><div class="label">On ${p.name}'s phone</div>
+        ${qr ? html`<div class="pair-qr">${qr}</div>` : ""}
+        <div class="hint">They scan this with the camera, or in the Syntropy Health app: <b>Settings</b> → <b>Connect to my server</b> →
+          <b>Scan code</b>. Or they type the address <code>${inv.server_url}</code> and the code.</div></div>
+      <div class="field"><div class="label">Or send them the app's link</div>
+        <div class="row"><code class="grow truncate">${inv.link}</code><button class="btn btn-sm" data-copy="${inv.link}">${icon("copy")} Copy</button></div></div>`
+      : html`<div class="banner info small"><div class="grow">To join from a phone, first turn on <b>Let your phone and other devices connect</b>
+          in Settings → Security, then make a new code.</div></div>`}
+      ${here ? html`<div class="field"><div class="label">Or on this computer</div>
+        <div class="row"><code class="grow truncate">${here}</code><button class="btn btn-sm" data-copy="${here}">${icon("copy")} Copy</button></div></div>` : ""}
+      <div class="hint">Works once, until ${fmtDateTime(inv.expires_at)}. Anyone with the code could join as ${p.name}, so give it only to them.</div>
       <div class="row" style="margin-top:14px;gap:8px"><button class="btn btn-sm" data-new>New code</button>
         <button class="btn btn-sm btn-ghost btn-danger" data-cancel-invite>Cancel invitation</button></div>`);
   };

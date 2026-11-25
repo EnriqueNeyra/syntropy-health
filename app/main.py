@@ -25,6 +25,7 @@ from app.core import auth, config, data_fixes, db, encryption, keystore, mainten
 from app.core import private_files
 from app.core.uploads import DecompressUploads
 from app.services import backups as backups_service, imports, network, renormalize, scheduler, updates, wearable_fixes  # noqa: F401 - renormalize and wearable_fixes register data fixes
+from app.services.door import door
 from app.store import biometrics as biometric_store, profiles as profile_store, sample_counts, search
 from app.simulator import server as simulator
 from app.core.sqlite import sqlite3
@@ -174,7 +175,8 @@ def _begin_work(app: FastAPI) -> None:
     if config.scheduler_enabled():
         scheduler.start()
         updates.start()
-    network.start_announcing()
+    # Only now can other devices be let in: the data is usable, and the network door's key is kept with it.
+    app.state.door_opening = asyncio.get_running_loop().create_task(door.start(app))
 
 
 @asynccontextmanager
@@ -201,7 +203,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
     if not getattr(app.state, "working", False):
         return
-    network.stop_announcing()
+    opening = getattr(app.state, "door_opening", None)
+    if opening is not None:
+        await asyncio.gather(opening, return_exceptions=True)
+    await door.stop()
     await asyncio.to_thread(imports.stop_running)
     await scheduler.stop()
     await updates.stop()

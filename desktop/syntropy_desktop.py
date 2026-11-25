@@ -192,6 +192,9 @@ def listening_sockets(host: str, port: int) -> list[socket.socket]:
 
 
 class Server:
+    """The app's server. This computer reaches it with plain HTTP on 127.0.0.1 (and ::1), always; other devices through
+    its network door (app.services.door), which ``host`` opens on every network (0.0.0.0) or keeps shut (127.0.0.1)."""
+
     def __init__(self) -> None:
         self.server = None
         self.thread: Optional[threading.Thread] = None
@@ -213,11 +216,11 @@ class Server:
         from app.main import app
 
         self.host, self.port = host, port
-        # Pairing then gives the iPhone this computer's address, and syntropyhealth.local is announced.
+        # The app opens its network door from this once it has started (and announces syntropyhealth.local).
         os.environ["SYNTROPY_LISTEN_HOST"], os.environ["SYNTROPY_LISTEN_PORT"] = host, str(port)
-        cfg = uvicorn.Config(app, host=host, port=port, loop="asyncio", http="h11", ws="none", lifespan="on",
+        cfg = uvicorn.Config(app, host="127.0.0.1", port=port, loop="asyncio", http="h11", ws="none", lifespan="on",
                              proxy_headers=True, access_log=False, log_config=None, timeout_graceful_shutdown=5)
-        sockets = listening_sockets(host, port)
+        sockets = listening_sockets("127.0.0.1", port)
         self.server = uvicorn.Server(cfg)
         self.thread = threading.Thread(target=self.server.run, kwargs={"sockets": sockets}, daemon=True, name="server")
         self.thread.start()
@@ -262,6 +265,18 @@ class Server:
         if not self.stop():
             raise RuntimeError("The server is still finishing what it was doing.")
         self.start(host, self.port)
+
+    def set_network(self, on: bool) -> None:
+        """Opens or shuts the network door, leaving this computer's own listener as it is. Raises OSError when it can't
+        open (every port it may use is taken), with nothing changed."""
+        from app.services.door import door
+        host = "0.0.0.0" if on else "127.0.0.1"
+        try:
+            door.set_open(on, host)
+        except (RuntimeError, TimeoutError) as exc:
+            raise OSError(str(exc)) from exc
+        self.host = host
+        os.environ["SYNTROPY_LISTEN_HOST"] = host
 
     def problem(self) -> Optional[tuple[str, str]]:
         """(kind, text): up, but the data can't be used, as app.main's start-up found."""
@@ -582,7 +597,6 @@ class DesktopApp:
         self.switching = threading.Lock()
         self.recovering = threading.Lock()
         self.starting = False      # the window shows the starting page until the server answers
-        self.finishing = False     # waiting for the old server's last job, to start it again
         self.location = sites.Location(lambda: self.home_url, own_page=True)
         self.moved_from: Optional[int] = None    # the saved port, while another program holds it
         self.mac = None            # mac_window.MacWindow on a Mac
@@ -596,11 +610,15 @@ class DesktopApp:
         return self.server.host == "0.0.0.0"
 
     def lan_address(self) -> Optional[str]:
+        """Where other devices pair with this server, while its network door is open."""
         from app.services import network
+        port = network.door_port()
+        if not port:
+            return None
         if network.advertiser.name:
-            return f"http://{network.advertiser.name}:{self.server.port}"
+            return f"https://{network.advertiser.name}:{port}"
         found = network.home_addresses()
-        return f"http://{found[0]}:{self.server.port}" if found else None
+        return f"https://{found[0]}:{port}" if found else None
 
     @property
     def joined(self) -> Optional[str]:
@@ -618,8 +636,6 @@ class DesktopApp:
                 "away": self.away, "port_note": self.port_note()}
 
     def port_note(self) -> Optional[str]:
-        if self.finishing:
-            return "Still finishing a job, back when it's done"
         return f"Using port {self.server.port}: {self.moved_from} is busy" if self.moved_from else None
 
     @property
@@ -908,70 +924,32 @@ class DesktopApp:
         if not self.lan and not self.server.status().get("auth_required"):
             self.open_page("/#/settings/security")      # the page's CSP blocks evaluate_js
             return
-        self.set_lan(not self.lan)
-        if self.window and self.server.running and not self.quitting:
-            try:
-                self.window.load_url(self.window.get_current_url() or self.server.url)
-            except Exception:  # noqa: BLE001
-                self.window.load_url(self.server.url)
+        try:
+            self.set_lan(not self.lan)
+        except OSError:
+            pass        # said where it matters: the server lists it among its problems (network.problems)
 
     def set_lan(self, on: bool) -> None:
-        """Listen on the home network and Tailscale as well as this computer (restarts the server)."""
+        """Opens or shuts the network door, so phones and other computers can pair and connect, or can't. This computer's
+        own window carries on as it was: nothing restarts. Raises OSError when the door can't open, with nothing changed."""
         with self.switching:        # the menu and Settings could both ask at once
             if on != self.lan:
-                said_so = self.wait_for_server_to_finish()
-                if self.quitting:
-                    return None
-                self.switch_network_access(on)
-                if self.finishing:
-                    self.finishing = self.starting = False
-                if said_so and self.server.running:     # otherwise the window is saying why not
-                    self.window.load_url(self.server.url)
+                word = "on" if on else "off"
+                try:
+                    self.server.set_network(on)
+                except OSError:
+                    log.exception("Couldn't switch network access %s; staying as it was", word)
+                    self.refresh_menu()
+                    raise
+                self.prefs.set("lan", on)
+                log.info("Network access %s", word)
         self.refresh_menu()
-        # syntropyhealth.local is announced a few seconds after the server starts; show it in the menu then.
+        # syntropyhealth.local is announced a few seconds after the door opens; show it in the menu then.
         threading.Timer(6, self.refresh_menu).start()
 
-    def wait_for_server_to_finish(self) -> bool:
-        """A long job can outlast Server.stop's wait. By then the server has closed its sockets and can't be called back, so
-        nothing answers until it ends, however long that takes, and only then can another start. Returns whether the window
-        was told, and so needs sending back."""
-        if self.server.stop():
-            return False
-        log.warning("The server is still finishing what it was doing; waiting for it")
-        self.finishing = True
-        self.starting = not self.browser_mode       # (there, show() and open_browser() would hand over to each other)
-        self.refresh_menu()
-        said_so = bool(self.window and not self.browser_mode and not self.away)
-        if said_so:         # another site, such as a portal's sign-in, carries on undisturbed
-            self.show_own_page(own_pages.working_page(
-                "Still finishing a job…", f"{APP_NAME} changes who can connect as soon as the job it's working on is done. This "
-                f"usually takes a few minutes at most. If it doesn't come back, quit {APP_NAME} and open it again."))
-            self.show()
-        while self.server.running and not self.quitting:
-            self.server.thread.join(1)
-        return said_so
-
-    def switch_network_access(self, on: bool) -> None:
-        word = "on" if on else "off"
-        try:
-            self.server.restart("0.0.0.0" if on else "127.0.0.1")
-        except (RuntimeError, OSError):
-            log.exception("Couldn't switch network access %s; staying as it was", word)
-        else:
-            self.prefs.set("lan", on)
-            log.info("Network access %s", word)
-            return
-        if self.server.running:
-            return
-        try:
-            self.server.start("127.0.0.1" if on else "0.0.0.0", self.server.port)
-        except (RuntimeError, OSError) as exc:
-            log.exception("The server couldn't start again")
-            self.show_problem(*describe_failure(exc))
-
     def request_lan(self, on: bool) -> None:
-        """From Settings or onboarding (a request to this server): switch after the answer has gone out."""
-        threading.Timer(0.5, self.set_lan, [on]).start()
+        """From Settings or onboarding (a request to this server, answered once this has switched)."""
+        self.set_lan(on)
 
     # ----------------------------------------------------------- updates
     def updater(self) -> Any:

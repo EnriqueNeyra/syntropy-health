@@ -322,14 +322,14 @@ def create_invite(profile_id: str, created_by: Optional[str]) -> dict[str, Any]:
     """A one-time code for this person to choose a password and sign in as themselves. Replaces any earlier one."""
     if for_profile(profile_id):
         raise ValueError("This person already signs in with their own password.")
-    code = security.pairing_code()
+    code = security.device_code()      # used over the network too: see security.DEVICE_CODE_LENGTH
     now = time.time()
     with db() as conn:
         conn.execute("DELETE FROM invites WHERE expires_at < ? OR profile_id = ?", (now, profile_id))
         conn.execute("INSERT INTO invites(code_hash, profile_id, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
                      (security.hash_token(code), profile_id, created_by, now, now + INVITE_TTL))
         audit(conn, "user", "invite.created", None, profile_id)
-    return {"code": f"{code[:4]}-{code[4:]}", "expires_at": now + INVITE_TTL}
+    return {"code": security.format_code(code), "expires_at": now + INVITE_TTL}
 
 
 def pending_invites() -> dict[str, float]:
