@@ -52,14 +52,14 @@ export function renderNetworkPanel(el, net, { onChange, askPassword, waited = 0 
         <div class="set-control"><span class="switch"><input type="checkbox" id="net-on" ${net.on_network ? "checked" : ""}><span></span></span></div></label>`
       : html`<p class="small muted">${explain(net)}</p>`}
     ${needsChoice ? html`<div class="banner warn net-needs-pass" hidden>${icon("shield")}<div class="grow">
-        <p><b>Set a password first.</b> Otherwise anyone on your Wi-Fi could open your records. Your phone gets its own sign-in either way.</p>
+        <p><b>Set a password first.</b> Without one, every device you pair opens everything here. Your phone gets its own sign-in either way.</p>
         <form class="net-pass" id="net-pass">
           <input class="input" type="password" id="net-pass1" minlength="8" autocomplete="new-password" placeholder="Password (8 or more characters)" aria-label="Password">
           <input class="input" type="password" id="net-pass2" autocomplete="new-password" placeholder="Confirm password" aria-label="Confirm password">
           <button class="btn btn-primary btn-sm" type="submit">Set password and turn on</button></form>
         ${net.password_optional ? html`<p class="small"><button class="link-btn" type="button" data-action="no-pass">Development mode: turn on without a password</button></p>` : ""}</div></div>` : ""}
     ${addressList(net)}
-    ${net.on_network && !net.password_set ? html`<div class="banner warn">${icon("shield")}<div class="grow">No password is set: anyone who can reach these addresses can open your records.</div></div>` : ""}
+    ${net.on_network && !net.password_set ? html`<div class="banner warn">${icon("shield")}<div class="grow">No password is set: every device you pair can open all your records without signing in.</div></div>` : ""}
   </div>`);
 
   const apply = async (enabled, withoutPassword = false) => {
@@ -69,7 +69,7 @@ export function renderNetworkPanel(el, net, { onChange, askPassword, waited = 0 
     if (box) box.disabled = true;
     try {
       const next = await switchNetwork(enabled, { withoutPassword, password });
-      toast(enabled ? "Your other devices can connect now" : "Only this computer can connect now", "good");
+      toast(enabled ? "Devices you pair can connect now" : "Only this computer can connect now", "good");
       renderNetworkPanel(el, next, { onChange, askPassword });
       onChange && onChange(next);
     } catch (err) {

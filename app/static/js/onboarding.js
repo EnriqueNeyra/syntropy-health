@@ -260,8 +260,8 @@ export function renderOnboarding(status, onDone) {
   const devices = async () => {
     screen(3, html`
       <h1>Your other devices</h1>
-      <p class="muted onboard-lede">Syntropy Health runs on this computer. Your phone syncs to it, and you can open it from your other
-        devices too.</p>
+      <p class="muted onboard-lede">Syntropy Health runs on this computer. Your phone syncs to it, and so can other devices once you pair
+        them. Nothing else on your network gets an answer.</p>
       <div id="ob-net">${html`<div class="skeleton" style="height:72px"></div>`}</div>
       <div class="onboard-foot"><span class="grow"></span><button class="btn btn-primary" data-action="next">Continue</button></div>`);
     onAction($(".onboard-card"), { next: data });

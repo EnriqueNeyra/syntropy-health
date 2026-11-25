@@ -282,7 +282,7 @@ export async function render({ el, parts, state, navigate }) {
     mount(body, html`<div class="stack">
       ${encryptionSection(encryption)}
       ${section(household() ? "Your password" : "Password", on ? `Needed to open Syntropy Health${household() ? ` as ${appState.status.account.name}` : " in a browser"}. Changing it signs out your other browsers.`
-        : html`<span style="color:var(--warn)">No password is set: anyone who can reach this server can open your records.</span>`, html`
+        : html`<span style="color:var(--warn)">No password is set: anyone using this computer, and every device paired with it, can open your records.</span>`, html`
         <form class="set-form" id="pw-form">
           ${on ? row("Current password", "", html`<input class="input" type="password" id="pw-cur" autocomplete="current-password" aria-label="Current password">`) : ""}
           ${row(on ? "New password" : "Password", isOwner() ? "At least 8 characters. Keep it in your password manager. If you forget it, the sign-in screen shows the command that sets a new one, on the computer this server runs on."
