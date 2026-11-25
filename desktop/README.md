@@ -61,7 +61,8 @@ The release key is optional until it exists: `python scripts/new_release_key.py`
 go. A signature protects against someone who can publish to the repository but doesn't hold the key. Apps that have the
 public key built in can't update to a release without a signature, and the release workflow fails rather than publish one.
 
-A Mac that opens another computer's server checks from **Check for Updates…** only.
+A Mac or Windows PC that opens another computer's server (one it joined by pairing with it) checks from **Check for
+Updates…** only.
 
 ## Signing
 

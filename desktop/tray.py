@@ -19,8 +19,9 @@ def _back(state: dict[str, Any]) -> list[tuple[str, str, bool | None]]:
 def _labels(state: dict[str, Any]) -> list[tuple[str, str, bool | None]]:
     """(action, title, checked) for each menu line; "" is a separator and "info" lines can't be chosen."""
     if state.get("joined"):
-        # This Mac opens the household's server on another computer; it runs no server of its own.
-        return [("show", f"Open {APP_NAME}", None), *_back(state), ("browser", "Open in Browser", None), ("", "", None),
+        # This computer opens the household's server on another computer; it runs no server of its own. No Open in
+        # Browser: only the app's window is paired with that server, and its door turns a browser away.
+        return [("show", f"Open {APP_NAME}", None), *_back(state), ("", "", None),
                 ("info", f"Connected to {state['joined']}", None), ("switch", "Use a Different Server…", None),
                 ("", "", None), ("updates", "Check for Updates…", None), ("quit", f"Quit {APP_NAME}", None)]
     lines: list[tuple[str, str, bool | None]] = [

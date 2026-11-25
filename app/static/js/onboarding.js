@@ -28,10 +28,13 @@ function screen(step, content) {
 export function renderSetup(status, onDone) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const draft = { name: "" };
-  // The Mac app can join the household's server on another computer instead of starting a new one here.
-  const mac = document.documentElement.getAttribute("data-shell") === "mac" && !!window.webkit?.messageHandlers?.syntropyDesktop;
+  // The Mac and Windows apps can join the household's server on another computer instead of starting a new one here, from
+  // this computer's own server only. (A server they joined that isn't set up yet shows its own setup, without the choice.)
+  const shell = document.documentElement.getAttribute("data-shell");
+  const desktop = (shell === "mac" || shell === "windows") && location.protocol === "http:" && ["localhost", "127.0.0.1"].includes(location.hostname);
+  const here = shell === "windows" ? "this PC" : "this Mac";
   let servers = null;          // found on the network (null while looking)
-  const looking = mac ? get("/api/desktop/discover", undefined, { fresh: true }).then((r) => r.servers, () => []) : Promise.resolve([]);
+  const looking = desktop ? get("/api/desktop/discover", undefined, { fresh: true }).then((r) => r.servers, () => []) : Promise.resolve([]);
   looking.then((found) => { servers = found; });
 
   const choose = () => {
@@ -45,8 +48,8 @@ export function renderSetup(status, onDone) {
           <span class="grow"><b>Join your household's Syntropy Health</b><span class="small muted">It already runs on another computer
             at home. Sign in there as yourself.</span></span>${icon("chevronRight")}</button>
         <button class="onboard-tile" type="button" data-action="host"><span class="ev-icon">${icon("monitor")}</span>
-          <span class="grow"><b>Set it up on this Mac</b><span class="small muted">This Mac becomes the server: it keeps everyone's
-            records and should stay on for your phone to sync.</span></span>${icon("chevronRight")}</button>
+          <span class="grow"><b>Set it up on ${here}</b><span class="small muted">${here === "this PC" ? "This PC" : "This Mac"} becomes the
+            server: it keeps everyone's records and should stay on for your phone to sync.</span></span>${icon("chevronRight")}</button>
         <button class="onboard-tile" type="button" data-action="restore"><span class="ev-icon">${icon("upload")}</span>
           <span class="grow"><b>Restore from a backup</b><span class="small muted">Bring back everything from a backup file you made
             with Syntropy Health.</span></span>${icon("chevronRight")}</button>
@@ -63,11 +66,11 @@ export function renderSetup(status, onDone) {
   const join = async () => {
     screen(null, html`
       <h1>Join your household</h1>
-      <p class="muted onboard-lede">Choose the computer Syntropy Health runs on. You'll sign in there with your own password, or the
-        invitation you were given.</p>
+      <p class="muted onboard-lede">Choose the computer Syntropy Health runs on. You'll pair ${here} with it using a code, then sign in
+        there with your own password, or the invitation you were given.</p>
       <div id="ob-servers" class="stack">${servers ? "" : html`<p class="small muted">Looking on your network…</p>`}</div>
       <form id="ob-address" class="field" style="margin-top:14px"><label class="label" for="ob-url">Or enter its address</label>
-        <div class="row" style="gap:8px"><input class="input grow" id="ob-url" placeholder="http://192.168.1.20:8000" autocapitalize="off" spellcheck="false">
+        <div class="row" style="gap:8px"><input class="input grow" id="ob-url" placeholder="192.168.1.20 or https://192.168.1.20:8443" autocapitalize="off" spellcheck="false">
           <button class="btn" type="submit">Connect</button></div>
         <div class="hint">On that computer: Settings → Security shows its addresses. Tailscale addresses work too.</div></form>
       <div class="onboard-foot"><button class="btn" data-action="back">Back</button></div>`);
@@ -86,15 +89,47 @@ export function renderSetup(status, onDone) {
     mount(list, found.length ? html`<div class="onboard-tiles">${found.map((f, i) => html`<button class="onboard-tile" type="button" data-action="pick" data-i="${i}">
         <span class="ev-icon">${icon("monitor")}</span><span class="grow"><b>${f.name}</b><span class="small muted">${f.url}</span></span>${icon("chevronRight")}</button>`)}</div>`
       : html`<p class="small muted">No Syntropy Health server found on this network. It may not let other devices connect yet (on that
-          computer: Settings → Security), or this Mac may be on another network: enter its address below.</p>`);
+          computer: Settings → Security), or ${here} may be on another network: enter its address below.</p>`);
   };
 
   const connect = async (server) => {
     try {
       const ok = await post("/api/desktop/probe", { url: server.url, address: server.address || null });
-      mount($(".onboard-card"), html`<div class="brand">${wordmark()}</div><p class="muted" style="margin-top:14px">Connecting to ${server.name || ok.url}…</p>`);
-      window.webkit.messageHandlers.syntropyDesktop.postMessage(JSON.stringify({ type: "join", url: ok.url, name: server.name }));
+      pair({ ...server, url: ok.url, name: server.name || new URL(ok.url).hostname });
     } catch (err) { toast(err.message, "bad"); }
+  };
+
+  // The code proves the server to this computer before it's sent, and the pairing is kept by the app, not this page.
+  const pair = (server) => {
+    screen(null, html`
+      <h1>Pair with ${server.name}</h1>
+      <p class="muted onboard-lede">On ${server.name}, open Settings → Security → Pair a computer, and type the code it shows.</p>
+      <form id="ob-pair">
+        <div class="field"><label class="label" for="ob-code">Code</label>
+          <input class="input mono" id="ob-code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="24"
+            placeholder="ABCD-EFGH-JKLM" required>
+          <div class="hint">Setting up a new server? Type its one-time setup code instead: it's in the server's log, or run
+            <code>syntropy-health info</code> on it. You'll then choose the password there.</div></div>
+        <div class="onboard-foot"><button class="btn" type="button" data-action="back">Back</button><span class="grow"></span>
+          <button class="btn btn-primary" type="submit">Pair</button></div>
+      </form>`);
+    $("#ob-code").focus();
+    onAction($(".onboard-card"), { back: join });
+    $("#ob-pair").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const code = $("#ob-code").value.trim();
+      if (!code) return;
+      await busy(e.submitter, async () => {
+        try {
+          await post("/api/desktop/join", { url: server.url, address: server.address || null, code, name: server.name });
+          mount($(".onboard-card"), html`<div class="brand">${wordmark()}</div><p class="muted" style="margin-top:14px">Paired. Opening
+            ${server.name}…</p>`);
+        } catch (err) {
+          toast(err.message, "bad");
+          $("#ob-code")?.select();
+        }
+      });
+    });
   };
 
   const restore = (back) => {
@@ -178,7 +213,8 @@ export function renderSetup(status, onDone) {
     });
   };
 
-  if (mac) choose(); else welcome();
+  // "Pair Again…" from the app (it left a server that changed, or that removed this computer) comes straight to joining.
+  if (desktop) (location.hash === "#/join-server" ? join() : choose()); else welcome();
 }
 
 

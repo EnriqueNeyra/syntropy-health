@@ -1,25 +1,30 @@
-"""For the Mac app's first launch: set up a server on this Mac, or join the household's server that already runs on
-another computer. Only the app's own window (this computer) asks, and only before this server is set up: once it is,
-the Mac is the server and there's nothing to join."""
+"""For the Mac and Windows apps' first launch: set up a server on this computer, or join the household's server that
+already runs on another one, by pairing with it (app.services.joining). Only the app's own window (this computer) asks,
+and only before this server is set up: once it is, this computer is the server and there's nothing to join.
+
+The pairing happens here, in Python: the page sends the address and the code, and hears whether it worked. The token
+the other server gives this computer goes to the desktop app, never to the page."""
 
 from __future__ import annotations
 
+import threading
 from typing import Optional
-from urllib.parse import urlsplit
 
-import httpx
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from app.core import auth
-from app.services import network
+from app.services import door, joining, network
 
 router = APIRouter(prefix="/api/desktop", tags=["desktop"], include_in_schema=False)
+ADDRESS_ADVICE = "Enter an address like 192.168.1.20 or https://192.168.1.20:8443."
 
 
 def _only_before_setup_here(request: Request) -> None:
-    if not network.from_this_computer(request) or auth.is_setup_complete():
+    if door.came_through(request) or not network.from_this_computer(request) or auth.is_setup_complete():
         raise HTTPException(404, "Not found")
     if request.headers.get(auth.CSRF_HEADER, "").lower() != auth.CSRF_VALUE:
         raise HTTPException(403, "Missing X-Requested-With: syntropy header.")
@@ -37,38 +42,50 @@ class ProbeRequest(BaseModel):
     address: Optional[str] = Field(None, max_length=300)     # the same server by IP, if its name doesn't resolve
 
 
-def _normalize(raw: str) -> Optional[str]:
-    raw = raw.strip().rstrip("/")
-    if not raw:
-        return None
-    if "://" not in raw:
-        raw = "http://" + raw
-    try:
-        parts = urlsplit(raw)
-        if parts.scheme not in ("http", "https") or not parts.hostname:
-            return None
-        port = parts.port or (8000 if parts.scheme == "http" and parts.port is None else None)
-    except ValueError:      # http://[bad, or a port above 65535
-        return None
-    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname       # an IPv6 address keeps its brackets
-    return f"{parts.scheme}://{host}{f':{port}' if port else ''}"
+def _addresses(url: str, address: Optional[str]) -> list[str]:
+    tried = list(dict.fromkeys(u for u in (joining.normalize(url), joining.normalize(address or "")) if u))
+    if not tried:
+        raise HTTPException(400, ADDRESS_ADVICE)
+    return tried
 
 
 @router.post("/probe")
 async def probe(req: ProbeRequest, request: Request) -> dict:
     """Is a Syntropy Health server answering at this address? The page can't ask another address itself (its
-    Content-Security-Policy keeps it to this server)."""
+    Content-Security-Policy keeps it to this server). Nothing is sent but the question."""
     _only_before_setup_here(request)
-    tried = [u for u in (_normalize(req.url), _normalize(req.address or "")) if u]
-    if not tried:
-        raise HTTPException(400, "Enter an address like http://192.168.1.20:8000.")
-    async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as client:
-        for url in tried:
-            try:
-                info = (await client.get(f"{url}/api/wearables/pair")).json()
-            except (httpx.HTTPError, ValueError):
-                continue
-            if isinstance(info, dict) and info.get("service") == "syntropy-health":
-                return {"ok": True, "url": url, "version": info.get("version")}
-    raise HTTPException(404, "No Syntropy Health server answered there. Check the address, and that the server lets "
-                             "other devices connect (on that computer: Settings → Security).")
+    tried = _addresses(req.url, req.address)
+    try:
+        found = await run_in_threadpool(joining.probe, tried)
+    except joining.Refused as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    return {"ok": True, "url": found["url"], "version": found["version"]}
+
+
+class JoinRequest(BaseModel):
+    url: str = Field(..., max_length=300)
+    address: Optional[str] = Field(None, max_length=300)
+    code: str = Field(..., max_length=24)
+    name: Optional[str] = Field(None, max_length=80)        # the server, as the page found it
+
+
+@router.post("/join")
+async def join(req: JoinRequest, request: Request) -> JSONResponse:
+    """Pairs this computer with the household's server, and has the desktop app open that one from now on. Only the
+    desktop app (which keeps the pairing) can: anything else running this server answers Not found."""
+    _only_before_setup_here(request)
+    keep = joining.keeper()
+    if keep is None:
+        raise HTTPException(404, "Not found")
+    tried = _addresses(req.url, req.address)
+    try:
+        paired = await run_in_threadpool(joining.pair, tried, req.code, joining.this_computer_name())
+        paired["name"] = (req.name or "").strip() or None
+        then = await run_in_threadpool(keep, paired)
+    except joining.Refused as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    except OSError as exc:
+        raise HTTPException(500, f"This computer couldn't keep the pairing: {exc}") from None
+    # Once the page has its answer: this server stops, and the window opens the other one.
+    return JSONResponse({"ok": True, "url": paired["url"]},
+                        background=BackgroundTask(lambda: threading.Thread(target=then, daemon=True, name="joining").start()))

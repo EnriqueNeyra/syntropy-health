@@ -6,7 +6,12 @@ person stranded on a sign-in page:
   pywebview turns off the browser's keys and menus outside debugging, so nothing else in the window can go back.
 - A page can't start another program: the WebView2 event for external schemes is refused, and a link only leaves the
   window when a person clicked it (sites.py).
-- pywebview's bridge, which any page can reach, is dropped. Only pages the app writes itself are listened to.
+- pywebview's bridge, which any page can reach, is dropped. Only pages the app writes itself are listened to. (Joining
+  a household server goes through this computer's own server instead: see app/api/desktop.py.)
+- A household server this computer joined is reached at its network door, HTTPS with a key nothing vouches for, which
+  WebView2 reports as a certificate error. For that address alone, the error is passed over when the server shows the
+  key this computer paired with (sites.PinnedServer), and the request is cancelled when it shows any other. Every other
+  site's certificate error is left to WebView2, which refuses it.
 
 Written against pywebview's EdgeChrome class, given as an argument so the rules can be tested without Windows.
 """
@@ -31,11 +36,14 @@ def _text(value: Any) -> str:
 
 def guard_edge(edge_class: Any, module: Any, on_source: Callable[[str], None],
                on_own_message: Callable[[dict[str, Any]], None],
-               on_view_failed: Optional[Callable[[str], None]] = None) -> None:
+               on_view_failed: Optional[Callable[[str], None]] = None,
+               pinned: Optional[Callable[[], Optional[sites.PinnedServer]]] = None) -> None:
     """Replaces what pywebview subscribes to WebView2's events. It looks each handler up when the view is ready, so this
-    has to run before webview.start. ``module`` is webview.platforms.edgechromium."""
+    has to run before webview.start. ``module`` is webview.platforms.edgechromium. ``pinned`` says which household
+    server this computer joined, and its key."""
     module.js_bridge_call = sites.drop_bridge_call
     real_ready, real_source, real_notify = edge_class.on_webview_ready, edge_class.on_source_changed, edge_class.on_script_notify
+    check_certificate = certificate_checker(module, pinned)
 
     def on_new_window_request(_self: Any, _sender: Any, args: Any) -> None:
         args.set_Handled(True)
@@ -68,6 +76,12 @@ def guard_edge(edge_class: Any, module: Any, on_source: Callable[[str], None],
                 threading.Thread(target=on_own_message, args=(message,), daemon=True).start()
 
     def on_webview_ready(self: Any, sender: Any, args: Any) -> None:
+        if args.IsSuccess:
+            # Before pywebview's own handler, which starts loading the first page.
+            try:
+                sender.CoreWebView2.ServerCertificateErrorDetected += check_certificate
+            except AttributeError:      # a runtime too old to have it: a joined server's page then can't open at all
+                log.warning("This WebView2 runtime can't check a joined server's key; update WebView2 to open one")
         real_ready(self, sender, args)
         if args.IsSuccess:
             try:
@@ -88,16 +102,44 @@ def refuse_external_scheme(_sender: Any, args: Any) -> None:
     log.warning("Refused a page's attempt to start another program")
 
 
+def certificate_checker(module: Any, pinned: Optional[Callable[[], Optional[sites.PinnedServer]]]) -> Callable[[Any, Any], None]:
+    """WebView2's ServerCertificateErrorDetected, for a certificate nothing vouches for. The joined server's door is let
+    through for its pinned key alone; any other site's error is left as it is (WebView2 refuses it).
+
+    AlwaysAllow is the only way WebView2 offers to go ahead, and it remembers the choice for the rest of the session.
+    Chromium, which it's built on, remembers such a choice for the host and that one certificate, so a different key at
+    the same address should be asked about again, and refused here. Not yet tried on Windows itself."""
+
+    def check(_sender: Any, args: Any) -> None:
+        site = None
+        try:
+            site = pinned() if pinned else None
+            if site is None or not site.covers_url(_text(args.RequestUri)):
+                return
+            actions = module.CoreWebView2ServerCertificateErrorAction
+            allow = site.matches_pem(_text(args.ServerCertificate.ToPemEncoding()))
+            args.Action = actions.AlwaysAllow if allow else actions.Cancel
+        except Exception:  # noqa: BLE001 - not allowed, then: WebView2's own answer refuses it
+            log.exception("Couldn't check a server's certificate")
+            return
+        if not allow:
+            site.refused()
+
+    return check
+
+
 class WindowsWindow:
     def __init__(self, window: Any, location: sites.Location, home_url: Callable[[], str],
                  on_request: Callable[[dict[str, Any]], None], on_away_changed: Callable[[], None],
-                 on_view_failed: Optional[Callable[[str], None]] = None):
+                 on_view_failed: Optional[Callable[[str], None]] = None,
+                 pinned: Optional[Callable[[], Optional[sites.PinnedServer]]] = None):
         self.window = window
         self.location = location
         self.home_url = home_url
         self.on_request = on_request
         self.on_away_changed = on_away_changed
         self.on_view_failed = on_view_failed
+        self.pinned = pinned
         self.away = False
         self.bar: Any = None
         self.bar_label: Any = None
@@ -109,7 +151,8 @@ class WindowsWindow:
         from webview.platforms import edgechromium
 
         edgechromium.webbrowser = sites.only_when_clicked(lambda: True)     # on_new_window_request has already asked
-        guard_edge(edgechromium.EdgeChrome, edgechromium, self.source_changed, self.on_request, self.on_view_failed)
+        guard_edge(edgechromium.EdgeChrome, edgechromium, self.source_changed, self.on_request, self.on_view_failed,
+                   self.pinned)
 
     def source_changed(self, url: str) -> None:
         # On WebView2's thread, which set_title has to wait for.
