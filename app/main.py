@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from app.api import agents, assistant, backups, biometrics, connections, data, desktop, directory, insights, labs, profiles, records, settings, system
+from app.api import screens
 from app.core import auth, config, data_fixes, db, encryption, keystore, maintenance, security, settings as instance_settings
 from app.core import private_files
 from app.core.uploads import DecompressUploads
@@ -265,7 +266,8 @@ def create_app() -> FastAPI:
 
     app.add_middleware(DecompressUploads)
 
-    for module in (system, profiles, directory, settings, connections, records, biometrics, insights, data, backups, labs, assistant, agents, desktop):
+    for module in (system, profiles, directory, settings, connections, records, biometrics, insights, data, backups, labs, assistant, agents, desktop,
+                   screens):
         app.include_router(module.router)
     app.include_router(agents.mcp_router)
     app.include_router(profiles.accounts_router)

@@ -35,7 +35,12 @@ def _through_door(app, **kwargs) -> TestClient:
 
 
 def _refused(r) -> bool:
-    return r.status_code == 401 and r.json().get("detail") == door_module.REFUSED
+    """Turned away at the door: the API's answer, or for a page, the door's own (browsers aren't allowed by default)."""
+    if r.status_code != 401:
+        return False
+    if r.headers.get("content-type", "").startswith("text/html"):
+        return "answers devices paired with it" in r.text
+    return r.json().get("detail") == door_module.REFUSED
 
 
 # ---------------------------------------------------------------------------

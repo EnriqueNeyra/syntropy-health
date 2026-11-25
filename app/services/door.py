@@ -10,7 +10,11 @@ has joined, reaches pairing and nothing more: no pages, no sign-in to guess at, 
 Paired means one of:
 - a phone's device token (X-Syntropy-Device-Token, or Authorization: Bearer), as it sends with every sync;
 - the session a paired phone's web view signs in with (POST /api/devices/web-session), while that phone stays paired;
+- a paired computer or browser (app.store.screens): its token, or its cookie. Whoever uses it still signs in;
 - an AI app's agent token (Settings → AI), on /mcp only.
+
+A browser that isn't paired is shown one page of the door's own (browser_page): a box for a pairing code when the
+server's owner allows browsers (Settings → Security), otherwise a note that this server answers paired devices only.
 
 The door only decides who gets through. What a device may see once through is the app's to decide, as before.
 
@@ -31,7 +35,7 @@ from typing import Any, Awaitable, Callable, Optional
 
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
-from starlette.responses import JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse
 
 from app.core import config, settings
 
@@ -48,6 +52,9 @@ PAIRING = frozenset({
     ("POST", "/api/devices/prove"),
     ("POST", "/api/invites/check"),
     ("POST", "/api/invites/accept"),
+    ("POST", "/api/screens/pair"),
+    ("GET", "/api/screens/enter"),
+    ("POST", "/pair"),
 })
 # Said by a proxy about whom it passes a request on for. Nothing sits in front of the door, so anything sending these
 # is only saying it: they're taken out before the app sees the request.
@@ -55,6 +62,9 @@ PROXY_HEADERS = frozenset({b"forwarded", b"x-forwarded-for", b"x-forwarded-host"
                            b"x-forwarded-port", b"x-forwarded-prefix", b"x-real-ip"})
 REFUSED = "This device isn't paired with this server. Pair it from Syntropy Health → Sources → Phones & watches."
 SCOPE_MARK = "syntropy.door"
+PAGE_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
+                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+                                           "frame-ancestors 'none'; base-uri 'none'"}
 
 FIRST_PORT, LAST_PORT = 8443, 8499
 PORT_SETTING = "network.port"       # the port the door last opened on: what paired devices have saved
@@ -73,8 +83,7 @@ def _token(headers: Headers) -> Optional[str]:
     return authz[7:].strip() if authz.lower().startswith("bearer ") else None
 
 
-def _session_cookie(headers: Headers) -> Optional[str]:
-    from app.core import auth
+def _cookie(headers: Headers, name: str) -> Optional[str]:
     raw = headers.get("cookie")
     if not raw:
         return None
@@ -82,7 +91,7 @@ def _session_cookie(headers: Headers) -> Optional[str]:
         jar = SimpleCookie(raw)
     except Exception:  # noqa: BLE001 - a malformed cookie header is just no cookie
         return None
-    morsel = jar.get(auth.SESSION_COOKIE)
+    morsel = jar.get(name)
     return morsel.value if morsel else None
 
 
@@ -90,15 +99,54 @@ def paired(headers: Headers, path: str) -> bool:
     """Whether a request comes from a paired device (see the module's docstring). Reads the database: run it off the
     event loop."""
     from app.core import auth
-    from app.store import agents
+    from app.store import agents, screens
 
     token = _token(headers)
     if token:
         if token.startswith(agents.TOKEN_PREFIX):
             return path == "/mcp" and agents.authenticate(token) is not None
+        if token.startswith(screens.TOKEN_PREFIX):
+            return screens.authenticate(token) is not None
         if auth.device_from_token(token):
             return True
-    return auth.device_session(_session_cookie(headers))
+    screen = _cookie(headers, screens.COOKIE)
+    if screen and screens.authenticate(screen):
+        return True
+    return auth.device_session(_cookie(headers, auth.SESSION_COOKIE))
+
+
+def _wants_a_page(scope: dict) -> bool:
+    return scope["method"] == "GET" and not scope["path"].startswith(("/api/", "/static/", "/mcp"))
+
+
+def _browsers_allowed() -> bool:
+    from app.store import screens
+    return bool(settings.get(screens.BROWSERS_SETTING))
+
+
+PAGE_CSS = ("body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:30rem;margin:0 auto;padding:12vh 16px;"
+            "color-scheme:light dark}h1{font-size:1.25rem}input{font:inherit;font-size:1.25rem;letter-spacing:.1em;width:100%;"
+            "box-sizing:border-box;padding:.6rem;margin:.5rem 0;text-transform:uppercase}button{font:inherit;padding:.6rem 1.2rem}"
+            ".err{color:#c0392b}")
+
+
+def browser_page(allowed: bool = True, error: Optional[str] = None) -> str:
+    """The one page an unpaired browser gets from the door. Self-contained: nothing else is served to it."""
+    import html as html_module
+    if not allowed:
+        body = ("<h1>This server answers devices paired with it</h1><p>Use the Syntropy Health app on your phone or "
+                "computer, and pair it from Syntropy Health → Sources → Phones &amp; watches, or Settings → Security.</p>")
+    else:
+        err = f'<p class="err">{html_module.escape(error)}</p>' if error else ""
+        body = ("<h1>Pair this browser</h1><p>On the computer running Syntropy Health, open Settings → Security → "
+                "Pair a computer, and type the code it shows.</p>" + err +
+                '<form method="post" action="/pair"><input name="code" autocomplete="off" autocapitalize="characters" '
+                'spellcheck="false" placeholder="ABCD-EFGH-JKLM" maxlength="24" aria-label="Pairing code" required autofocus>'
+                "<button type=\"submit\">Pair</button></form><p><small>Once paired, you sign in with your own password, "
+                "as on the computer itself.</small></p>")
+    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
+            f'content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">'
+            f"<title>Syntropy Health</title><style>{PAGE_CSS}</style></head><body>{body}</body></html>")
 
 
 def gate(app: ASGIApp) -> ASGIApp:
@@ -116,7 +164,11 @@ def gate(app: ASGIApp) -> ASGIApp:
         if (scope["method"], scope["path"]) in PAIRING or await run_in_threadpool(paired, Headers(scope=scope), scope["path"]):
             await app(scope, receive, send)
             return
-        response = JSONResponse({"detail": REFUSED}, status_code=401, headers={"Cache-Control": "no-store"})
+        if _wants_a_page(scope):
+            allowed = await run_in_threadpool(_browsers_allowed)
+            response = HTMLResponse(browser_page(allowed), status_code=200 if allowed else 401, headers=PAGE_HEADERS)
+        else:
+            response = JSONResponse({"detail": REFUSED}, status_code=401, headers={"Cache-Control": "no-store"})
         await response(scope, receive, send)
 
     return door

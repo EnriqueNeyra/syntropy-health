@@ -28,12 +28,15 @@ def create_pairing_code(profile_id: str, account_id: Optional[str] = None) -> di
 
 
 def code_hash_for(code_id: str) -> Optional[str]:
-    """The stored hash of the code a device names by security.code_id: a pairing code or an invitation still waiting.
+    """The stored hash of the code a device names by security.code_id: a pairing code, an invitation or a computer's
+    pairing code (app.store.screens) still waiting.
     There are only ever a few of each, so each is worked out rather than kept."""
     now = time.time()
     with read() as conn:
         hashes = [r["code_hash"] for r in conn.execute("SELECT code_hash FROM pairing_codes WHERE expires_at > ?", (now,))]
         hashes += [r["code_hash"] for r in conn.execute("SELECT code_hash FROM invites WHERE expires_at > ?", (now,))]
+    from app.store import screens
+    hashes += screens.waiting_code_hashes()
     for code_hash in hashes:
         if hmac.compare_digest(security.code_id(code_hash), code_id):
             return code_hash

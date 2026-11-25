@@ -277,7 +277,8 @@ export async function render({ el, parts, state, navigate }) {
   }
 
   if (tab === "security") {
-    const [{ sessions }, encryption] = await Promise.all([get("/api/auth/sessions"), get("/api/settings/encryption")]);
+    const [{ sessions }, encryption, paired] = await Promise.all([get("/api/auth/sessions"), get("/api/settings/encryption"),
+      get("/api/screens").catch(() => ({ screens: [], browsers: false }))]);
     const on = settings.auth_required;
     mount(body, html`<div class="stack">
       ${encryptionSection(encryption)}
@@ -293,6 +294,17 @@ export async function render({ el, parts, state, navigate }) {
             ${on && appState.status?.password_optional ? html`<button class="btn btn-ghost btn-danger btn-sm" type="button" data-action="remove-pass">Remove password (development)</button>` : ""}</div>
         </form>`)}
       ${section("Other devices", "Your phone, other computers, and your devices on Tailscale.", html`<div id="net-panel" class="set-pad"><div class="skeleton" style="height:64px"></div></div>`)}
+      ${section("Paired computers and browsers", "Another computer opens Syntropy Health with the Mac or Windows app, paired once with a code. Whoever uses it still signs in.", html`
+        <div class="list">${paired.screens.map((sc) => html`<div class="list-item small">
+          <span class="ev-icon">${icon(sc.kind === "app" ? "monitor" : "globe")}</span><div class="grow truncate">${sc.name}
+          <div class="meta">Paired ${fmtDateTime(sc.created_at)}${sc.last_seen_at ? ` · last seen ${fmtDateTime(sc.last_seen_at)}` : ""}</div></div>
+          <button class="btn btn-sm btn-ghost" data-action="unpair-screen" data-id="${sc.id}" data-name="${sc.name}">Remove</button></div>`)}
+          ${paired.screens.length ? "" : html`<div class="list-item small muted">None yet.</div>`}</div>
+        ${isOwner() ? html`<label class="set-row"><div class="set-label"><div class="set-title">Let browsers on other devices pair</div>
+            <div class="set-hint">A browser can't check it's talking to this server the way the apps do: it shows a security warning first, and
+              something in between could read what's typed. Use the apps where you can.</div></div>
+            <div class="set-control"><span class="switch"><input type="checkbox" id="browsers-on" ${paired.browsers ? "checked" : ""}><span></span></span></div></label>` : ""}
+        <div class="set-foot"><span class="grow"></span><button class="btn btn-sm" data-action="pair-screen">${icon("monitor")} Pair a computer</button></div>`, "flush")}
       ${section(household() ? "Where you're signed in" : "Signed-in browsers", "", html`<div class="list">${sessions.map((s) => html`<div class="list-item small">
           <span class="ev-icon">${icon(s.device_name ? "phone" : "monitor")}</span><div class="grow truncate">${s.device_name ? `The ${s.device_platform === "android" ? "Android" : "iPhone"} app (${s.device_name})` : browserName(s.user_agent)}
           ${s.current ? html` <span class="badge">This browser</span>` : ""}
@@ -314,10 +326,14 @@ export async function render({ el, parts, state, navigate }) {
       if (!panel) return;
       if (isOwner()) renderNetworkPanel(panel, net, { onChange: () => redraw(),
         askPassword: (enabled) => askPassword(enabled ? "Let other devices connect?" : "Only this computer?",
-          enabled ? "Your phone and other devices at home will be able to reach Syntropy Health." : "Phones and other devices stop reaching Syntropy Health, this one included.") });
-      else mount(panel, net.on_network ? html`<p class="small muted" style="margin:0 0 10px">Open Syntropy Health from your other devices at:</p>${addressList(net)}`
+          enabled ? "Phones and computers you pair will be able to connect." : "Phones and other computers stop reaching Syntropy Health, this one included.") });
+      else mount(panel, net.on_network ? html`<p class="small muted" style="margin:0 0 10px">Pair your phone or another computer with this server, at:</p>${addressList(net)}`
         : html`<p class="small muted">Only the computer this server runs on can open it right now. ${ownerName()} can change that.</p>`);
     }).catch((err) => mount($("#net-panel", body), html`<p class="small muted">${err.message}</p>`));
+    $("#browsers-on", body)?.addEventListener("change", async (e) => {
+      try { await put("/api/screens/browsers", { enabled: e.target.checked }); toast(e.target.checked ? "Browsers can pair now" : "Browsers can't pair now", "good"); }
+      catch (err) { e.target.checked = !e.target.checked; toast(err.message, "bad"); }
+    });
     $("#pw-form", body).addEventListener("submit", async (e) => {
       e.preventDefault();
       const next = $("#pw-new", body).value;
@@ -333,6 +349,11 @@ export async function render({ el, parts, state, navigate }) {
     });
     return onAction(body, {
       "encrypt-choice": async ({ on }) => { await put("/api/settings/encryption/at-next-start", { on: Boolean(on) }); redraw(); },
+      "pair-screen": () => openScreenPairing(),
+      "unpair-screen": async ({ id, name }) => {
+        if (!(await confirmDialog(`Remove ${name}?`, "It stops reaching this server until it's paired again.", { confirmLabel: "Remove", danger: true }))) return;
+        try { await del(`/api/screens/${id}`); toast("Removed"); redraw(); } catch (err) { toast(err.message, "bad"); }
+      },
       "end-session": async ({ id }) => {
         try { await del(`/api/auth/sessions/${id}`); toast("Signed out"); redraw(); } catch (err) { toast(err.message, "bad"); }
       },
@@ -341,7 +362,7 @@ export async function render({ el, parts, state, navigate }) {
         try { await post("/api/auth/sessions/end-others"); toast("Signed out everywhere else"); redraw(); } catch (err) { toast(err.message, "bad"); }
       },
       "remove-pass": async () => {
-        if (!(await confirmDialog("Remove password?", "Anyone who can reach this server will be able to open your records.", { confirmLabel: "Remove", danger: true }))) return;
+        if (!(await confirmDialog("Remove password?", "Anyone using this computer, and every device paired with it, will be able to open your records.", { confirmLabel: "Remove", danger: true }))) return;
         await post("/api/auth/password", { current: $("#pw-cur", body).value, new: null });
         toast("Password removed"); redraw();
       },
@@ -792,6 +813,24 @@ async function openSharing(p, redraw) {
 }
 
 /** A one-time code (and link) for someone to choose their own password and sign in as themselves. */
+async function openScreenPairing() {
+  const m = modal({ title: "Pair a computer", body: loading(2) });
+  let made;
+  try { made = await post("/api/screens/pairing-code", {}); } catch (err) { m.close(); toast(err.message, "bad"); return; }
+  const local = !made.on_network;      // the network door is shut: no address another computer can use
+  m.setBody(html`<div class="stack">
+    ${local ? html`<div class="banner warn"><div class="grow">Other computers can't reach this one yet. Turn on <b>Let your phone and other
+      devices connect</b> above first.</div></div>` : ""}
+    <ol class="small" style="margin:0;padding-left:18px;line-height:1.8">
+      <li>On the other computer, open the Syntropy Health app and choose <b>Join your household's Syntropy Health</b>.</li>
+      <li>Address: <code>${made.server_url}</code></li>
+      <li>Code:</li></ol>
+    <div class="code-box">${made.code}</div>
+    ${made.browsers && !local ? html`<p class="small muted">Or in a browser there: open <code>${made.server_url}</code>, accept the security warning, and type the code.</p>` : ""}
+    <p class="small muted" style="text-align:center">The code expires in 10 minutes and works once. The app checks it's talking to this server
+      before it sends the code; whoever uses that computer then signs in with their own password.</p></div>`);
+}
+
 async function openInvite(p, redraw) {
   const m = modal({ title: `Invite ${p.name}`, body: "", footer: html`<button class="btn" data-close-invite>Close</button>` });
   m.el.querySelector("[data-close-invite]").addEventListener("click", () => { m.close(); redraw(); });
@@ -807,7 +846,7 @@ async function openInvite(p, redraw) {
     // Other devices come in through the app, which checks the server's key (carried by the link and the QR code). A browser
     // here can join with the code at this computer's own address.
     const local = /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/;
-    const reachable = !local.test(inv.server_url || "");
+    const reachable = Boolean(inv.on_network);
     const here = local.test(location.origin) ? `${location.origin}/#/join/${inv.code}` : "";
     const qr = reachable && typeof inv.qr === "string" && inv.qr.startsWith("<svg") ? raw(inv.qr) : "";
     m.setBody(html`${intro()}

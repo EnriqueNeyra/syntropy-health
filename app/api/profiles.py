@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.api.deps import check_access, phone_origin, resolve_profile
 from app.core import auth, context, settings, tls
 from app.core.db import db
+from app.services import network
 from app.services.qr import pairing_qr
 from app.store import accounts, biometrics, connections, profiles, records
 
@@ -252,7 +253,7 @@ def invite(profile_id: str, request: Request, req: Optional[InviteRequest] = Non
     # so the invited person's phone knows the server from the start: in a link the app opens, and as a QR code for it.
     server_url, key = phone_origin(request), tls.pin()
     link = "syntropyhealth://join?" + urlencode({"server": server_url, "code": made["code"], "key": key})
-    return {**made, "server_url": server_url, "key": key, "link": link, "qr": pairing_qr(link)}
+    return {**made, "server_url": server_url, "key": key, "link": link, "qr": pairing_qr(link), "on_network": network.on_network()}
 
 
 @router.delete("/{profile_id}/invite", dependencies=[whole_account])
