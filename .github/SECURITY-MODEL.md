@@ -4,6 +4,8 @@ This is the threat model for health data at rest in Syntropy Health: who might g
 before the database was encrypted, what they can get now, and what encryption at rest can't do. The Settings → Security
 page says the same thing in fewer words, for the computer you're on.
 
+Who can reach the server over a network, and how devices are paired with it: see [NETWORK-MODEL.md](NETWORK-MODEL.md).
+
 Reporting a problem: see [SECURITY.md](SECURITY.md).
 
 ## The short version

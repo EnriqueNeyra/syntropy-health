@@ -126,15 +126,16 @@ server** in the app. The phone apps aren't open source; the server and the Mac a
 | **Mac** (Apple silicon, macOS 12 or later) | [Download the app](https://health.syntropylabs.io/download/mac), or `curl -fsSL https://health.syntropylabs.io/install.sh \| sh` |
 | **Windows** (10 and 11, 64-bit) | `irm https://health.syntropylabs.io/install.ps1 \| iex` in PowerShell, or [download the app](https://health.syntropylabs.io/download/windows) |
 | **Linux home server** | `curl -fsSL https://health.syntropylabs.io/install.sh \| sudo sh` |
-| **Docker or a NAS** | In a clone of this repository, `mkdir data && docker compose up -d`; or `docker run -d --name syntropy-health --restart unless-stopped -p 8000:8000 -v syntropy-data:/data ghcr.io/enriqueneyra/syntropy-health` |
+| **Docker or a NAS** | In a clone of this repository, `mkdir data && docker compose up -d`; or `docker run -d --name syntropy-health --restart unless-stopped -p 127.0.0.1:8000:8000 -p 8443:8443 -e SYNTROPY_NETWORK_ADDRESS=<this machine's address> -v syntropy-data:/data ghcr.io/enriqueneyra/syntropy-health` |
 | **From source** | `git clone https://github.com/EnriqueNeyra/syntropy-health && cd syntropy-health && ./run.sh` |
 
 It works best on a computer that stays on, like a Mac mini or a home server, so syncs keep running around the clock.
 A laptop works too: nothing is lost while it sleeps.
 
-The Mac and Windows apps walk you through setup. Otherwise, open <http://localhost:8000> and follow the steps. On a
-server that has no password yet, the first password needs a one-time setup code from the server's log, unless you set
-it from the same computer, your home network or Tailscale.
+The Mac and Windows apps walk you through setup. Otherwise, open <http://localhost:8000> on the server and follow the
+steps. A server with no screen of its own is set up from another computer: `syntropy-health info` on it shows a
+one-time setup code, which pairs the Mac or Windows app there (*Join your household's Syntropy Health*) or a browser at
+the server's `https://…:8443` address.
 
 No accounts handy? Turn on developer mode in **Settings → Developer** to connect the built-in **EHR simulator** and
 simulated Oura or WHOOP data, and explore everything with made-up records.
@@ -174,6 +175,9 @@ AI reads their records. Everything else works with no AI at all.
   storage; on Linux and Docker it stays beside the data unless you put it elsewhere. That protects a copy of the files,
   not a running computer, so keep FileVault or BitLocker on as well. Read
   [what this protects and what it can't](.github/SECURITY-MODEL.md).
+- **Only paired devices get in.** Other devices reach the server only over HTTPS with its own key, and only once paired
+  with a code, which also proves the server to them. Anyone else on the network, at home or on public Wi-Fi, gets
+  nothing past pairing. Read [who can reach your server](.github/NETWORK-MODEL.md).
 - **Locked by default.** A password is required, and AI lookups are logged.
 - **Read-only access** to your patient portals, which you can revoke at the portal at any time.
 - **Open to inspection.** The server and the Mac and Windows apps are public under the AGPL, for you or anyone you
@@ -234,14 +238,17 @@ copied into their settings: with that one, AI apps connect to the server's `/mcp
 
 `syntropy-health accounts` lists who signs in. `accounts reset-password NAME` sets a new password for someone locked
 out, and `accounts make-owner NAME` hands the server to someone else or adds another owner. On a server that has no
-password yet, the first password needs the one-time setup code printed in the server's log, unless it's set from the same
-computer, the home network or Tailscale.
+password yet, the one-time setup code from its log (or `syntropy-health info`) pairs another computer to set it up from.
 
-Away from home, the simplest private option is [Tailscale](https://tailscale.com/) on your server and your phone. Avoid
-opening your server to the internet directly. Behind a reverse proxy (Caddy, nginx, a Cloudflare Tunnel), pass on
-`X-Forwarded-Proto` and `X-Forwarded-Host`, and set `FORWARDED_ALLOW_IPS` to the proxy's address. On your home network
-the connection to the server is plain HTTP unless you use Tailscale or a reverse proxy, so only let devices connect on
-networks you trust.
+This computer uses `http://localhost:8000`. Phones and other computers come in through the network door, HTTPS on port
+8443, once paired: phones from **Sources → Phones & watches**, computers from **Settings → Security**, where the owner
+can also let browsers on other devices pair (they show a certificate warning first). See
+[who can reach your server](.github/NETWORK-MODEL.md).
+
+Away from home, the simplest private option is [Tailscale](https://tailscale.com/) on your server and your phone: the
+door works over it as it is. Avoid opening your server to the internet directly. Behind a reverse proxy of your own
+(Caddy, nginx, a Cloudflare Tunnel) in front of port 8000, pass on `X-Forwarded-Proto` and `X-Forwarded-Host`, and set
+`FORWARDED_ALLOW_IPS` to the proxy's address.
 
 </details>
 

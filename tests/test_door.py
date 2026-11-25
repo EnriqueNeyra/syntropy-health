@@ -351,5 +351,21 @@ def test_an_invited_persons_phone_joins_and_pairs_through_the_door_in_one_step(c
     assert device["profile_id"] == maria and device["key"] == tls.pin() and device["server_url"] == DOOR_URL
     token = {"X-Syntropy-Device-Token": device["device_token"]}
     assert phone.get("/api/wearables/summary", headers=token).status_code == 200
-    # The password's session the answer also set is no way through the door.
+    # No password's session is left behind for a phone that paired instead.
+    assert auth.SESSION_COOKIE not in phone.cookies and "set-cookie" not in r.headers
     assert _refused(phone.post("/api/devices/pairing-code", json={}, headers=CSRF))
+
+
+def test_without_a_password_a_phones_web_view_still_gets_through(raw_client):
+    """Developing with no password: on this computer nobody needs a session, but through the door the web view does."""
+    raw_client.post("/api/setup", json={"profile_name": "Alex", "accept_terms": True}, headers=CSRF)
+    made = raw_client.post("/api/devices/pairing-code", json={}, headers=CSRF).json()
+    phone = _through_door(raw_client.app)
+    paired = phone.post("/api/devices/pair", json={"code": made["code"], "device_name": "iPhone"}).json()
+    token = {"X-Syntropy-Device-Token": paired["device_token"]}
+    cookie = phone.post("/api/devices/web-session", headers=token).json()["cookie"]
+    assert cookie and cookie["name"] == auth.SESSION_COOKIE
+    web = _through_door(raw_client.app, cookies={cookie["name"]: cookie["value"]})
+    assert web.get("/").status_code == 200
+    # On this computer, as before: nothing to sign in to.
+    assert raw_client.post("/api/devices/web-session", headers=token).json()["cookie"] is None

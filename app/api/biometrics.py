@@ -615,12 +615,14 @@ def web_session(request: Request, principal: auth.Principal = Depends(auth.requi
     ends it."""
     if principal.kind != "device":
         raise HTTPException(403, "Only a paired device can open an app session.")
-    if not auth.auth_required():
-        return {"cookie": None}
+    from app.services import door
+    if not auth.auth_required() and not door.came_through(request):
+        return {"cookie": None}     # this computer, with no password: everyone here is signed in already
     # Signed in as whoever paired it: the person's own phone opens everything they can see; a phone someone paired
     # for a person they look after opens only that person (see auth._account_principal). Never as the person it sends
-    # for, unless they paired it themselves: whoever holds it would hold their account.
-    account = accounts.get(principal.account_id)
+    # for, unless they paired it themselves: whoever holds it would hold their account. Through the network door the
+    # session is also what lets the web view in, so it's made even while no password is required (developing).
+    account = accounts.get(principal.account_id) or (None if auth.auth_required() else accounts.first_owner())
     if not account:
         raise HTTPException(403, "Pair this phone again to open Syntropy Health in the app.")
     token = auth.create_session(request, account["id"], device_id=principal.device_id)
