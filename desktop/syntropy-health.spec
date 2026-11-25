@@ -19,12 +19,14 @@ datas = [
     (str(ROOT / "app" / "data"), "app/data"),
     (str(DESKTOP / "icons"), "icons"),
 ]
-hidden = [*collect_submodules("app"), *collect_submodules("uvicorn"), *collect_submodules("zeroconf"), "ifaddr", "sqlcipher3.dbapi2", "sqlcipher3._sqlite3", "tray", "updater", "sites", "own_pages", "recovery"]
+hidden = [*collect_submodules("app"), *collect_submodules("uvicorn"), *collect_submodules("zeroconf"), "ifaddr", "sqlcipher3.dbapi2", "sqlcipher3._sqlite3", "tray", "updater", "sites", "own_pages", "recovery", "joined_server"]
 if sys.platform == "win32":
     hidden += ["pystray._win32", "webview.platforms.edgechromium", "webview.platforms.winforms", "windows_window"]
 elif sys.platform == "darwin":
     # Vision reads photos and scans of lab reports; Quartz reads HEIC. Both are imported only when needed, so the packager can't see them.
-    hidden += ["webview.platforms.cocoa", "mac_window", "mac_sign_in", *collect_submodules("Vision"), *collect_submodules("CoreML"), *collect_submodules("Quartz")]
+    # Security reads the certificate a joined server's door shows the window (mac_trust.py).
+    hidden += ["webview.platforms.cocoa", "mac_window", "mac_sign_in", "mac_trust", *collect_submodules("Security"),
+               *collect_submodules("Vision"), *collect_submodules("CoreML"), *collect_submodules("Quartz")]
 
 a = Analysis([str(DESKTOP / "syntropy_desktop.py")], pathex=[str(ROOT), str(DESKTOP)], datas=datas,
              hiddenimports=hidden, excludes=["tkinter", "pytest", "IPython", *(["pi_heif", "pillow_heif"] if sys.platform == "darwin" else [])], noarchive=False)
@@ -49,12 +51,15 @@ if sys.platform == "darwin":
                "LSMinimumSystemVersion": "12.0", "NSHighResolutionCapable": True,
                "LSApplicationCategoryType": "public.app-category.healthcare-fitness",
                "NSHumanReadableCopyright": "© 2026 Syntropy Labs",
-               # The window loads the app from its own server on this computer.
-               # A household server joined by its Tailscale name is plain http; Tailscale encrypts the link itself.
+               # The window loads the app from its own server on this computer, or a joined household server's network
+               # door: HTTPS with a key nothing vouches for, which the window holds to the key it paired with
+               # (mac_trust.py). macOS lets an app judge a server's certificate itself on the local network, and for
+               # Tailscale names with this exception.
                "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True, "NSExceptionDomains": {
                    "ts.net": {"NSIncludesSubdomains": True, "NSExceptionAllowsInsecureHTTPLoads": True}}},
                "NSLocalNetworkUsageDescription": "Syntropy Health lets your phone and other devices on your network "
-                                                 "reach it when you turn that on.",
-               # Announced as syntropyhealth.local when other devices may connect.
-               "NSBonjourServices": ["_http._tcp"],
+                                                 "reach it when you turn that on, and finds your household's server.",
+               # The network door: announced as syntropyhealth.local when other devices may connect, and looked for
+               # when joining a household's server.
+               "NSBonjourServices": ["_https._tcp"],
            })

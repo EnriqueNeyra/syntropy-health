@@ -210,7 +210,7 @@ def _keychain_delete_all(match: list[str]) -> None:
 # DPAPI
 # ---------------------------------------------------------------------------
 
-def _dpapi(data: bytes, protect: bool) -> bytes:
+def _dpapi(data: bytes, protect: bool, description: str = "Syntropy Health encryption key") -> bytes:
     """No dependency: crypt32 is part of every Windows. The description names the app for anyone looking."""
     import ctypes
     from ctypes import wintypes
@@ -224,8 +224,7 @@ def _dpapi(data: bytes, protect: bool) -> bytes:
     outgoing = Blob()
     ui_forbidden = 0x01     # CRYPTPROTECT_UI_FORBIDDEN: a service has nobody to answer a dialog
     call = crypt32.CryptProtectData if protect else crypt32.CryptUnprotectData
-    description = "Syntropy Health encryption key" if protect else None
-    if not call(ctypes.byref(incoming), description, None, None, None, ui_forbidden, ctypes.byref(outgoing)):
+    if not call(ctypes.byref(incoming), description if protect else None, None, None, None, ui_forbidden, ctypes.byref(outgoing)):
         raise OSError(ctypes.get_last_error() or kernel32.GetLastError(), "DPAPI refused")
     try:
         return ctypes.string_at(outgoing.pbData, outgoing.cbData)

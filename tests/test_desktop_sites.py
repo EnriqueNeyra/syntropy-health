@@ -216,6 +216,128 @@ def test_windows_says_when_the_web_view_wont_start():
     assert failed.wait(2) and reasons == ["no runtime"]
 
 
+# The joined server's key. These certificates are made here, as a server nothing vouches for would have.
+
+def _certificate_pem(key=None) -> tuple[str, str]:
+    """(PEM, pin) of a new self-made certificate, for a new key or the one given."""
+    import datetime
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    from app.core import tls
+    key = key or ec.generate_private_key(ec.SECP256R1())
+    who = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Syntropy Health")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(who).issuer_name(who).public_key(key.public_key())
+            .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=30)).sign(key, hashes.SHA256()))
+    return cert.public_bytes(serialization.Encoding.PEM).decode(), tls.pin_of(cert)
+
+
+def _key():
+    from cryptography.hazmat.primitives.asymmetric import ec
+    return ec.generate_private_key(ec.SECP256R1())
+
+
+JOINED = "https://192.168.1.20:8443"
+RIGHT_KEY = _key()
+RIGHT, RENEWED, WRONG = _certificate_pem(RIGHT_KEY), _certificate_pem(RIGHT_KEY), _certificate_pem()
+
+
+class _Ordered(Event):
+    """WebView2's event, noting when it's subscribed to."""
+
+    def __init__(self, order):
+        super().__init__()
+        self.order = order
+
+    def __iadd__(self, handler):
+        self.order.append("certificates")
+        return super().__iadd__(handler)
+ACTIONS = SimpleNamespace(AlwaysAllow="AlwaysAllow", Cancel="Cancel", Default="Default")
+
+
+@pytest.fixture
+def pinned_edge():
+    """guard_edge with a joined server, and WebView2's certificate event as its handler gets it."""
+    got = SimpleNamespace(refused=[], ready_order=[])
+    pinned = sites.PinnedServer(JOINED, RIGHT[1], lambda: got.refused.append(True))
+    module = SimpleNamespace(js_bridge_call=None, CoreWebView2ServerCertificateErrorAction=ACTIONS)
+    cls = type("Edge", (FakeEdge,), {"on_webview_ready": lambda self, sender, args: got.ready_order.append("pywebview")})
+    windows_window.guard_edge(cls, module, lambda url: None, lambda m: None, pinned=lambda: got.site)
+    got.site = pinned
+    core = SimpleNamespace(ServerCertificateErrorDetected=_Ordered(got.ready_order), LaunchingExternalUriScheme=Event())
+    cls().on_webview_ready(SimpleNamespace(CoreWebView2=core), SimpleNamespace(IsSuccess=True))
+    got.check = core.ServerCertificateErrorDetected.handlers[0]
+
+    def ask(url, pem):
+        args = SimpleNamespace(RequestUri=url, ServerCertificate=SimpleNamespace(ToPemEncoding=lambda: pem), Action=ACTIONS.Default)
+        got.check(None, args)
+        return args.Action
+
+    got.ask = ask
+    return got
+
+
+def test_windows_lets_the_joined_server_through_with_its_key(pinned_edge):
+    assert pinned_edge.ready_order == ["certificates", "pywebview"]      # before the first page starts loading
+    assert pinned_edge.ask(f"{JOINED}/", RIGHT[0]) == "AlwaysAllow"
+    assert pinned_edge.ask(f"{JOINED}/static/js/app.js?v=1", RIGHT[0]) == "AlwaysAllow"
+    assert pinned_edge.refused == []
+
+
+def test_windows_cancels_another_key_at_the_joined_servers_address(pinned_edge):
+    assert pinned_edge.ask(f"{JOINED}/", WRONG[0]) == "Cancel"
+    assert pinned_edge.ask(f"{JOINED}/", "not a certificate") == "Cancel"
+    assert pinned_edge.refused == [True, True]
+
+
+@pytest.mark.parametrize("url", ["https://192.168.1.20:8444/", "https://192.168.1.21:8443/", "https://mychart.example.org/",
+                                 "http://192.168.1.20:8443/", "https://192.168.1.20/"])
+def test_windows_leaves_every_other_sites_certificate_to_webview2(pinned_edge, url):
+    # Even one showing the joined server's own certificate: only its address is let through.
+    assert pinned_edge.ask(url, RIGHT[0]) == "Default"
+    assert pinned_edge.ask(url, WRONG[0]) == "Default"
+    assert pinned_edge.refused == []
+
+
+def test_windows_without_a_joined_server_leaves_certificates_alone(pinned_edge):
+    pinned_edge.site = None
+    assert pinned_edge.ask(f"{JOINED}/", RIGHT[0]) == "Default"
+
+
+def test_windows_cancels_when_its_check_goes_wrong(pinned_edge):
+    def broken():
+        raise RuntimeError("no certificate")
+
+    args = SimpleNamespace(RequestUri=f"{JOINED}/", ServerCertificate=SimpleNamespace(ToPemEncoding=broken), Action="Default")
+    pinned_edge.check(None, args)
+    assert args.Action in ("Default", "Cancel")         # never allowed: WebView2's own answer refuses it
+
+
+@pytest.mark.parametrize("place,covered", [
+    (("https", "192.168.1.20", 8443), True), (("HTTPS", "192.168.1.20", "8443"), True), (("https", "192.168.1.20", 443), False),
+    (("http", "192.168.1.20", 8443), False), (("https", "192.168.1.200", 8443), False), (("https", None, None), False)])
+def test_the_pin_covers_the_joined_servers_door_alone(place, covered):
+    assert sites.PinnedServer(JOINED, RIGHT[1]).covers(*place) is covered
+
+
+def test_the_pin_covers_an_ipv6_door_with_or_without_brackets():
+    pinned = sites.PinnedServer("https://[fe80::1]:8443", RIGHT[1])
+    assert pinned.covers("https", "fe80::1", 8443) and pinned.covers("https", "[FE80::1]", 8443)
+    assert pinned.covers_url("https://[fe80::1]:8443/x") and not pinned.covers_url("https://[fe80::2]:8443/x")
+
+
+def test_the_pin_matches_the_key_not_the_certificate():
+    pinned = sites.PinnedServer(JOINED, RIGHT[1])
+    assert RENEWED[0] != RIGHT[0] and RENEWED[1] == RIGHT[1]           # renewed over the same key, as the server does
+    assert pinned.matches_pem(RIGHT[0]) and pinned.matches_pem(RENEWED[0]) and not pinned.matches_pem(WRONG[0])
+    assert not pinned.matches_der(None) and not pinned.matches_der(b"junk") and not pinned.matches_pem(None)
+
+
 def test_windows_reports_each_address(edge):
     edge.instance.on_source_changed(SimpleNamespace(Source="https://mychart.example.org/"), None)
     assert edge.sources == ["https://mychart.example.org/"] and edge.instance.url == "https://mychart.example.org/"

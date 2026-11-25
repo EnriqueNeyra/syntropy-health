@@ -11,6 +11,8 @@ window, so the window never leaves Syntropy Health and its chrome never changes.
   comes back to this server, while the callback does its work.
 - When the address reaches one of the app's own pages the sheet closes and the window goes there without reloading, so
   the page's existing handling of connected or problem runs. Cancel closes it and stays where you were.
+- A joined server's pages (its callback) are trusted in the sheet as in the window: for the key this computer paired with
+  and no other (mac_trust.py).
 
 Everything here runs on the main thread.
 """
@@ -21,6 +23,7 @@ import logging
 from typing import Any, Callable, Optional
 
 import AppKit
+import mac_trust
 import objc
 import sites
 import WebKit
@@ -105,6 +108,10 @@ class _SheetPage(NSObject):
     def webView_didFinishNavigation_(self, _webview, _navigation):
         self.sheet.finished()
 
+    def webView_didReceiveAuthenticationChallenge_completionHandler_(self, _webview, challenge, handler):
+        # A sign-in comes back to the joined server's callback: its key is the pinned one, as in the window.
+        mac_trust.answer(challenge, handler, self.sheet.pinned if self.sheet else None)
+
     def webView_didFailProvisionalNavigation_withError_(self, _webview, _navigation, error):
         self.sheet.failed(error)
 
@@ -134,9 +141,11 @@ class _SheetPage(NSObject):
 
 class SignInSheet:
     def __init__(self, parent: Any, main_view: Any, home: Callable[[], set[sites.Origin]], person_acted: Callable[[], bool],
-                 on_end: Callable[[Optional[str]], None]):
+                 on_end: Callable[[Optional[str]], None],
+                 pinned: Optional[Callable[[], Optional[sites.PinnedServer]]] = None):
         self.parent = parent                     # the NSWindow
         self.home = home
+        self.pinned = pinned                     # the joined server and its key (mac_trust.py), as the window has it
         self.person_acted = person_acted
         self.leave = sites.only_when_clicked(person_acted).open
         self.on_end = on_end                     # given the hash to show ("" or None: stay where you were)
