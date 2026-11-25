@@ -469,7 +469,8 @@ def accept_invite(req: JoinRequest, request: Request, response: Response) -> dic
         raise HTTPException(404, "That invitation code isn't valid. Codes last a week and work once; ask for a new one.")
     _accept_terms(account["id"])
     accounts.touch_login(account["id"])
-    auth.set_session_cookie(response, auth.create_session(request, account["id"]), request)
+    if not req.device_name:     # a phone pairs below instead: a password's session would only linger unused
+        auth.set_session_cookie(response, auth.create_session(request, account["id"]), request)
     joined: dict = {"ok": True, "account": {"id": account["id"], "name": account["name"]}}
     if req.device_name:
         code = devices.create_pairing_code(account["profile_id"], account["id"])
