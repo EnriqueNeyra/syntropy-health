@@ -330,3 +330,19 @@ def test_the_app_opens_its_door_once_started_and_shuts_it_when_it_stops(monkeypa
         server.should_exit = True
         thread.join(30)
     assert not thread.is_alive() and not network.on_network()
+
+
+def test_an_invited_persons_phone_joins_and_pairs_through_the_door_in_one_step(client):
+    maria = _person(client, "Maria")
+    made = client.post(f"/api/profiles/{maria}/invite").json()
+    phone = _through_door(client.app)
+    assert phone.post("/api/invites/check", json={"code": made["code"]}, headers=CSRF).json()["name"] == "Maria"
+    r = phone.post("/api/invites/accept", headers=CSRF, json={"code": made["code"], "password": "maria's own password",
+                                                              "accept_terms": True, "device_name": "Maria's iPhone"})
+    assert r.status_code == 200, r.text
+    device = r.json()["device"]
+    assert device["profile_id"] == maria and device["key"] == tls.pin() and device["server_url"] == DOOR_URL
+    token = {"X-Syntropy-Device-Token": device["device_token"]}
+    assert phone.get("/api/wearables/summary", headers=token).status_code == 200
+    # The password's session the answer also set is no way through the door.
+    assert _refused(phone.post("/api/devices/pairing-code", json={}, headers=CSRF))

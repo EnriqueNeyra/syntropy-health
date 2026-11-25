@@ -17,10 +17,11 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from app import directory
-from app.core import auth, config, context, data_fixes, maintenance, security, settings
+from app.api.deps import request_origin
+from app.core import auth, config, context, data_fixes, maintenance, security, settings, tls
 from app.core.db import audit, db, read, rows_to_dicts
 from app.services import ai_agents, backup_schedule, network, scheduler, updates
-from app.store import accounts, agents, profiles
+from app.store import accounts, agents, devices, profiles
 
 router = APIRouter(tags=["system"])
 
@@ -441,6 +442,10 @@ class JoinRequest(BaseModel):
     password: str = Field(..., max_length=256)
     accept_terms: bool = False
     name: Optional[str] = Field(None, max_length=80)        # when someone else here already signs in with theirs
+    # From a phone app: pair this phone as the person's own, in the same step. Through the network door a password's
+    # session is no way in (app.services.door), so a phone couldn't ask for a pairing code with it afterwards.
+    device_name: Optional[str] = Field(None, max_length=80)
+    platform: Optional[str] = Field(None, max_length=20)
 
 
 @router.post("/api/invites/accept")
@@ -463,7 +468,14 @@ def accept_invite(req: JoinRequest, request: Request, response: Response) -> dic
     _accept_terms(account["id"])
     accounts.touch_login(account["id"])
     auth.set_session_cookie(response, auth.create_session(request, account["id"]), request)
-    return {"ok": True, "account": {"id": account["id"], "name": account["name"]}}
+    joined: dict = {"ok": True, "account": {"id": account["id"], "name": account["name"]}}
+    if req.device_name:
+        code = devices.create_pairing_code(account["profile_id"], account["id"])
+        paired = devices.claim(code["code"], req.device_name, req.platform)
+        if paired:
+            joined["device"] = {**paired, "server_url": request_origin(request), "server_id": settings.server_id(),
+                                "key": tls.pin()}
+    return joined
 
 
 @router.get("/api/auth/recovery")
