@@ -167,6 +167,21 @@ def home_addresses() -> list[str]:
     return found
 
 
+def in_docker() -> bool:
+    from app.services.ai_local import in_docker as docker
+    return docker()
+
+
+def advertised_addresses() -> list[str]:
+    """The addresses to give other devices for this server's network door. SYNTROPY_NETWORK_ADDRESS (comma-separated
+    names or addresses) when it's set: in Docker, where the container's own addresses mean nothing to a phone, or behind a
+    name of your own. Otherwise this computer's home-network addresses."""
+    fixed = [a.strip() for a in config.env("SYNTROPY_NETWORK_ADDRESS").split(",") if a.strip()]
+    if fixed:
+        return fixed
+    return [] if in_docker() else home_addresses()
+
+
 def tailscale_addresses() -> list[str]:
     return [addr for _, addr in _interfaces() if ipaddress.ip_address(addr) in TAILSCALE_NET]
 
@@ -214,7 +229,7 @@ def describe(port: Optional[int] = None) -> dict[str, Any]:
         name = advertiser.name
         if name:
             urls.append({"kind": "name", "label": "On your home network", "url": f"https://{name}:{door}"})
-        for addr in home_addresses():
+        for addr in advertised_addresses():
             urls.append({"kind": "home", "label": "Home network address", "url": f"https://{addr}:{door}"})
         ts_name = tailscale_name()
         if ts_name:
@@ -231,7 +246,7 @@ def phone_address(port: Optional[int] = None) -> Optional[str]:
     .local name: the iPhone's own rules let it reach that one whatever it's called."""
     if not on_network():
         return None
-    home = home_addresses()
+    home = advertised_addresses()
     return home[0] if home else None
 
 
@@ -479,7 +494,6 @@ def discover(seconds: float = 2.5) -> list[dict[str, Any]]:
 
 def start_announcing() -> None:
     """When the network door opens: announce it (not in Docker, whose network is private)."""
-    from app.services.ai_local import in_docker
     port = door_port()
     if port and not in_docker():
         advertiser.start(port)

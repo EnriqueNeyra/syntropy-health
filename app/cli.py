@@ -135,9 +135,13 @@ def info(port: Optional[int]) -> None:
     print(f"Data:     {config.data_dir()}  (to back it up: syntropy-health backup. A copy of the folder alone may not open without the key)")
     print(f"Program:  {sys.executable}")
     print(f"Open:     http://localhost:{port}")
-    home, tailscale = network.home_addresses(), network.tailscale_addresses()
-    door = _door_port(port)
-    if not door or not (home or tailscale) or not _answers((home + tailscale)[0], door):
+    home, tailscale = network.advertised_addresses(), network.tailscale_addresses()
+    health = _local_health(port)
+    door = health.get("network_port") if isinstance(health.get("network_port"), int) else None
+    if health.get("setup_code"):
+        print(f"Setup:    not finished. From another computer, pair with the setup code {health['setup_code']}: in the Mac or")
+        print("          Windows app, Join your household's Syntropy Health; or in a browser at an https address below")
+    if not door or not (home or tailscale) or (home and not _answers(home[0], door) and not network.in_docker()):
         how = ("In the app, turn on Let Your iPhone and Other Devices Connect" if getattr(sys, "frozen", False)
                else "Start it with --host 0.0.0.0 to change that")
         print(f"          (only from this computer: other devices can't connect. {how})")
@@ -159,17 +163,17 @@ def info(port: Optional[int]) -> None:
 # backup
 # ---------------------------------------------------------------------------
 
-def _door_port(port: int) -> Optional[int]:
-    """Where paired devices connect (app.services.door), as the server running on ``port`` says: None if it isn't
-    running, or its door is shut. Asked rather than read from the database, which this mustn't open under a server (or
-    make, where there's none yet)."""
+def _local_health(port: int) -> dict:
+    """What the server running on ``port`` tells this computer about itself (/health): where paired devices connect
+    (network_port), and the setup code while setup isn't done. Asked rather than read from the database, which this mustn't
+    open under a server (or make, where there's none yet). Empty if nothing answers."""
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open(f"http://127.0.0.1:{port}/health", timeout=3) as r:
-            found = json.loads(r.read()).get("network_port")
+            found = json.loads(r.read())
     except (OSError, ValueError):
-        return None
-    return found if isinstance(found, int) else None
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 def _answers(host: str, port: int) -> bool:

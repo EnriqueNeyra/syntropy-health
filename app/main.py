@@ -93,10 +93,11 @@ def _start_up() -> None:
     search.at_start_up()
     imports.sweep_uploads()
     scheduler.prune()
-    if not instance_settings.get("setup.completed") or auth.password_missing():
-        code = auth.setup_code()
-        log.warning("Setting up from another network? Your one-time setup code is %s-%s. On this computer or your home "
-                    "network, you don't need it.", code[:4], code[4:])
+    if auth.setup_pending():
+        log.warning("Your one-time setup code is %s. To set up from another computer, pair it with this code (in the Mac "
+                    "or Windows app: Join your household's Syntropy Health; or in a browser at this server's https "
+                    "address), then choose a password. On this computer, you don't need it.",
+                    security.format_code(auth.setup_code()))
 
 
 def _finish_deletes() -> None:

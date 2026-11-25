@@ -40,6 +40,8 @@ def health(request: Request, response: Response) -> dict:
         out["detail"] = state["detail"] if network.from_this_computer(request) else maintenance.FROM_ELSEWHERE
     if network.from_this_computer(request):     # for `syntropy-health info`: where paired devices connect, if anywhere
         out["network_port"] = network.door_port()
+        if auth.setup_pending():                  # and what sets it up from another computer (it's in the log too)
+            out["setup_code"] = security.format_code(auth.setup_code())
     return out
 
 

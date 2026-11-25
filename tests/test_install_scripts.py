@@ -246,7 +246,8 @@ def test_a_server_that_does_not_come_back_is_mentioned(machine):
 
 def test_it_says_when_only_this_computer_can_reach_the_server(machine):
     machine.has_uv()
-    assert "from any device on your network" in machine.run("--port", "9000").stdout
+    said = machine.run("--port", "9000").stdout
+    assert "from any device on your network" in said and ":8443" in said and "setup code" in said
     unit = machine.root / "units" / "syntropy-health.service"
     unit.write_text("ExecStart=/x serve --host 127.0.0.1 --port 9000\n")
     done = machine.run()

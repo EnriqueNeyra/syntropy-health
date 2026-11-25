@@ -119,9 +119,17 @@ def _wants_a_page(scope: dict) -> bool:
     return scope["method"] == "GET" and not scope["path"].startswith(("/api/", "/static/", "/mcp"))
 
 
+def _setup_pending() -> bool:
+    from app.core import auth
+    return auth.setup_pending()
+
+
 def _browsers_allowed() -> bool:
+    """Whether an unpaired browser is offered the code box: when the owner allows browsers, and before setup, when the
+    setup code is how a server with no screen of its own gets set up."""
+    from app.core import auth
     from app.store import screens
-    return bool(settings.get(screens.BROWSERS_SETTING))
+    return bool(settings.get(screens.BROWSERS_SETTING)) or auth.setup_pending()
 
 
 PAGE_CSS = ("body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:30rem;margin:0 auto;padding:12vh 16px;"
@@ -130,10 +138,17 @@ PAGE_CSS = ("body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:30r
             ".err{color:#c0392b}")
 
 
-def browser_page(allowed: bool = True, error: Optional[str] = None) -> str:
+def browser_page(allowed: bool = True, error: Optional[str] = None, setup: bool = False) -> str:
     """The one page an unpaired browser gets from the door. Self-contained: nothing else is served to it."""
     import html as html_module
-    if not allowed:
+    if allowed and setup:
+        err = f'<p class="err">{html_module.escape(error)}</p>' if error else ""
+        body = ("<h1>Set up Syntropy Health</h1><p>Type the one-time setup code from the server's log (or run "
+                "<code>syntropy-health info</code> on it). This browser is then paired, and you choose your password.</p>" + err +
+                '<form method="post" action="/pair"><input name="code" autocomplete="off" autocapitalize="characters" '
+                'spellcheck="false" placeholder="ABCD-EFGH-JKLM" maxlength="24" aria-label="Setup code" required autofocus>'
+                '<button type="submit">Continue</button></form>')
+    elif not allowed:
         body = ("<h1>This server answers devices paired with it</h1><p>Use the Syntropy Health app on your phone or "
                 "computer, and pair it from Syntropy Health → Sources → Phones &amp; watches, or Settings → Security.</p>")
     else:
@@ -165,8 +180,8 @@ def gate(app: ASGIApp) -> ASGIApp:
             await app(scope, receive, send)
             return
         if _wants_a_page(scope):
-            allowed = await run_in_threadpool(_browsers_allowed)
-            response = HTMLResponse(browser_page(allowed), status_code=200 if allowed else 401, headers=PAGE_HEADERS)
+            allowed, setup = await run_in_threadpool(lambda: (_browsers_allowed(), _setup_pending()))
+            response = HTMLResponse(browser_page(allowed, setup=setup), status_code=200 if allowed else 401, headers=PAGE_HEADERS)
         else:
             response = JSONResponse({"detail": REFUSED}, status_code=401, headers={"Cache-Control": "no-store"})
         await response(scope, receive, send)

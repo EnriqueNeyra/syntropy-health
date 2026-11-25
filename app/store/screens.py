@@ -46,20 +46,31 @@ def create_code(account_id: Optional[str]) -> dict[str, Any]:
 
 
 def waiting_code_hashes() -> list[str]:
-    """For POST /api/devices/pair/hello, which proves the server for any code waiting here."""
+    """For POST /api/devices/pair/hello, which proves the server for any code waiting here: the setup code too, until
+    setup is done."""
+    from app.core import auth
     with read() as conn:
-        return [r["code_hash"] for r in conn.execute("SELECT code_hash FROM screen_codes WHERE expires_at > ?", (time.time(),))]
+        hashes = [r["code_hash"] for r in conn.execute("SELECT code_hash FROM screen_codes WHERE expires_at > ?", (time.time(),))]
+    if auth.setup_pending():
+        hashes.append(security.hash_token(auth.setup_code()))
+    return hashes
 
 
 def claim(code: str, name: str, kind: str) -> Optional[dict[str, Any]]:
     """Redeems a code. Returns the screen's token exactly once."""
+    from app.core import auth
     code_hash = security.hash_token(security.normalize_pairing_code(code or ""))
     now = time.time()
+    # Before setup, the server's one-time setup code pairs too: the way in for setting up a server with no screen.
+    by_setup_code = auth.setup_pending() and auth.setup_code_matches(code)
     with db() as conn:
         row = conn.execute("SELECT account_id, expires_at FROM screen_codes WHERE code_hash = ?", (code_hash,)).fetchone()
-        if not row or row["expires_at"] < now:
+        if by_setup_code:
+            row = {"account_id": None}
+        elif not row or row["expires_at"] < now:
             return None
-        conn.execute("DELETE FROM screen_codes WHERE code_hash = ?", (code_hash,))
+        else:
+            conn.execute("DELETE FROM screen_codes WHERE code_hash = ?", (code_hash,))
         token = TOKEN_PREFIX + security.random_token(32)
         screen_id = new_id("scr")
         kind = kind if kind in KINDS else "browser"

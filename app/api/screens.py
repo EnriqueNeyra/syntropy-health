@@ -43,6 +43,10 @@ def browsers_allowed() -> bool:
     return bool(settings.get(screens.BROWSERS_SETTING))
 
 
+def _browser_may_pair() -> bool:
+    return browsers_allowed() or auth.setup_pending()
+
+
 @router.post("/api/screens/pairing-code", dependencies=[whole_account])
 def pairing_code(request: Request) -> dict:
     """A code for another computer (the Mac or Windows app, or a browser if those are allowed) to pair with."""
@@ -103,12 +107,13 @@ def enter(request: Request, ticket: str = "") -> RedirectResponse:
 def pair_browser(request: Request, code: str = Form("", max_length=24)) -> HTMLResponse:
     """The network door's page for a browser (app.services.door.browser_page) posts its code here."""
     from app.services import door
-    if not browsers_allowed():
+    setup = auth.setup_pending()
+    if not _browser_may_pair():
         return HTMLResponse(door.browser_page(allowed=False), status_code=403, headers=door.PAGE_HEADERS)
     try:
         ip, recent, now = _check_tries(request)
     except HTTPException as exc:
-        return HTMLResponse(door.browser_page(error=exc.detail), status_code=429, headers=door.PAGE_HEADERS)
+        return HTMLResponse(door.browser_page(error=exc.detail, setup=setup), status_code=429, headers=door.PAGE_HEADERS)
     agent = request.headers.get("user-agent", "")
     name = next((n for key, n in (("iPhone", "iPhone browser"), ("iPad", "iPad browser"), ("Android", "Android browser"),
                                   ("Windows", "Windows browser"), ("Macintosh", "Mac browser"), ("Linux", "Linux browser"))
@@ -116,7 +121,8 @@ def pair_browser(request: Request, code: str = Form("", max_length=24)) -> HTMLR
     paired = screens.claim(code, name, "browser")
     if not paired:
         _note_failure(ip, recent, now)
-        return HTMLResponse(door.browser_page(error="That code is invalid or has expired. Make a new one on the server."),
+        return HTMLResponse(door.browser_page(error="That code is invalid or has expired." if setup else
+                                              "That code is invalid or has expired. Make a new one on the server.", setup=setup),
                             status_code=400, headers=door.PAGE_HEADERS)
     response = HTMLResponse("", status_code=303, headers={"Location": "/", "Cache-Control": "no-store"})
     _set_screen_cookie(response, paired["screen_token"], request)

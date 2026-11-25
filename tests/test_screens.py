@@ -110,3 +110,42 @@ def _fresh_tries():
     screens_api._failures.clear()
     screens_api._all_failures.clear()
     yield
+
+
+def test_a_server_with_no_screen_is_set_up_from_another_computer_with_its_setup_code(raw_client):
+    """A home server with no screen of its own: the one-time setup code from its log pairs another computer's app (or a
+    browser), which then chooses the password. Only until setup is done."""
+    from app.core import security
+    code = security.format_code(auth.setup_code())
+    app = _through_door(raw_client.app)
+    assert _refused(app.post("/api/setup", json={"password": PASSPHRASE, "profile_name": "Alex", "accept_terms": True}, headers=CSRF))
+    proof = app.post("/api/devices/pair/hello", json={"code_id": _code_id(code), "nonce": NONCE}).json()
+    assert proof["proof"] == security.pairing_proof(_code_hash(code), NONCE, tls.pin())
+    token = app.post("/api/screens/pair", json={"code": code, "name": "Laptop"}).json()["screen_token"]
+    window = _window(raw_client, app, token)
+    r = window.post("/api/setup", json={"password": PASSPHRASE, "profile_name": "Alex", "accept_terms": True}, headers=CSRF)
+    assert r.status_code == 200, r.text
+    # Done: the setup code pairs nothing any more, and the door's page for browsers says so.
+    assert _through_door(raw_client.app).post("/api/screens/pair", json={"code": code}).status_code == 400
+    assert _refused(_through_door(raw_client.app).get("/"))
+
+
+def test_a_browser_sets_up_a_server_with_its_setup_code(raw_client):
+    from app.core import security
+    browser = _through_door(raw_client.app)
+    page = browser.get("/")
+    assert page.status_code == 200 and "Set up Syntropy Health" in page.text
+    assert browser.post("/pair", data={"code": "AAAA-BBBB-CCCC"}, follow_redirects=False).status_code == 400
+    r = browser.post("/pair", data={"code": security.format_code(auth.setup_code())}, follow_redirects=False)
+    assert r.status_code == 303 and screens.COOKIE in browser.cookies
+    assert browser.get("/").status_code == 200 and "Set up Syntropy Health" not in browser.get("/").text
+
+
+def test_the_setup_code_is_twelve_characters_and_info_can_ask_for_it(raw_client):
+    import re
+    assert re.fullmatch(r"[A-HJ-NP-Z2-9]{12}", auth.setup_code())
+    here = raw_client.get("/health").json()
+    from app.core import security
+    assert here["setup_code"] == security.format_code(auth.setup_code())
+    elsewhere = TestClient(raw_client.app, base_url="http://192.168.1.10:8000", client=REMOTE).get("/health").json()
+    assert "setup_code" not in elsewhere

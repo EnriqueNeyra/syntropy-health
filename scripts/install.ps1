@@ -35,6 +35,7 @@ $UvVersion = "0.11.15"      # the same in install.sh, the Dockerfile and the wor
 $Requirements = "Syntropy-Health-requirements.txt"
 $SetupAsset = "Syntropy-Health-windows-x64-setup.exe"
 $FirewallRule = "Syntropy Health"
+$DoorPort = 8443      # where paired phones and computers connect (HTTPS); the server says if it had to use another
 $Data = if ($env:SYNTROPY_DATA_DIR) { $env:SYNTROPY_DATA_DIR } else { Join-Path $env:LOCALAPPDATA "Syntropy Health" }
 $AppDir = Join-Path $env:LOCALAPPDATA "Programs\Syntropy Health"
 $AppExe = Join-Path $AppDir "Syntropy Health.exe"
@@ -214,18 +215,24 @@ if (-not $NoService) {
   $said = (syntropy-health service install @portArgs | Out-String)
   if ($LASTEXITCODE -ne 0) { throw "Couldn't set up the server to start when you sign in: $said" }
   if ($said -match 'http://localhost:(\d+)') { $Port = [int]$Matches[1] }
-  if (Wait-Server $Port) { Start-Process "http://localhost:$Port" }
+  if (Wait-Server $Port) {
+    Start-Process "http://localhost:$Port"
+    try {
+      $door = (Invoke-RestMethod -UseBasicParsing "http://localhost:$Port/health" -TimeoutSec 3).network_port
+      if ($door) { $DoorPort = [int]$door }
+    } catch {}
+  }
   else { Write-Host "    The server hasn't answered yet. A big database can take a few minutes to upgrade. If it stays that way, look in $Data\server.log" }
   if (Test-Admin) {
     # Let the iPhone and other devices reach it on private (home) networks only.
     $rule = Get-NetFirewallRule -DisplayName $FirewallRule -ErrorAction SilentlyContinue
     if (-not $rule) {
-      New-NetFirewallRule -DisplayName $FirewallRule -Direction Inbound -Protocol TCP -LocalPort $Port -Action Allow -Profile Private | Out-Null
-    } elseif (($rule | Get-NetFirewallPortFilter).LocalPort -ne "$Port") {
-      Set-NetFirewallRule -DisplayName $FirewallRule -LocalPort $Port -Protocol TCP
+      New-NetFirewallRule -DisplayName $FirewallRule -Direction Inbound -Protocol TCP -LocalPort $DoorPort -Action Allow -Profile Private | Out-Null
+    } elseif (($rule | Get-NetFirewallPortFilter).LocalPort -ne "$DoorPort") {
+      Set-NetFirewallRule -DisplayName $FirewallRule -LocalPort $DoorPort -Protocol TCP
     }
   } else {
-    Write-Host "    For your phone and other devices to connect, allow port $Port through Windows Firewall on private networks"
+    Write-Host "    For your phone and other devices to connect, allow port $DoorPort through Windows Firewall on private networks"
     Write-Host "    (or run this installer once as administrator)."
   }
 }

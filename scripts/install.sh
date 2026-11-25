@@ -309,7 +309,7 @@ $(grep -o '"[0-9a-f]\{32\}"' "$DATA/key.json" 2>/dev/null | tr -d '"' || true)"
   PORT="${PORT:-8000}"
   echo
   say "Syntropy Health $(syntropy-health version) is installed."
-  echo "    Open http://localhost:$PORT to finish setup. From your other devices: http://syntropyhealth.local:$PORT"
+  echo "    Open http://localhost:$PORT to finish setup. Phones and other computers pair with it from Sources and Settings → Security."
   echo "    Data:     $DATA   (back up with: syntropy-health backup /a/folder/on/another/drive)"
   echo "    Update:   syntropy-health update   (or run this installer again)"
   echo "    Logs:     $DATA/server.log"
@@ -483,7 +483,9 @@ UNIT
   if grep -qs -- '--host 127.0.0.1' /etc/systemd/system/syntropy-health.service; then
     echo "    Open http://localhost:$PORT on this computer to finish setup. It's set to answer only here, so other devices can't connect."
   else
-    echo "    Open http://${IP:-this-computer}:$PORT from any device on your network to finish setup."
+    echo "    Finish setup at http://localhost:$PORT on this computer, or from any device on your network: run"
+    echo "    syntropy-health info here for the setup code, then pair with it in the Syntropy Health app (Join your household's"
+    echo "    Syntropy Health), or in a browser at https://${IP:-this-computer}:8443, which warns about the certificate first."
   fi
   echo "    Data:    $DATA (back up with: sudo syntropy-health backup /a/folder/on/another/drive)"
   echo "    Update:  sudo syntropy-health update   (or run this installer again)"

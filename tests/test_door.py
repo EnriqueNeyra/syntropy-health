@@ -330,7 +330,9 @@ def test_the_app_opens_its_door_once_started_and_shuts_it_when_it_stops(monkeypa
             assert json.loads(r.read())["server_url"] == f"http://127.0.0.1:{local}"
         status, body = _pinned_get(door_port, "/api/wearables/pair", tls.pin())
         assert status == 200 and json.loads(body)["server_url"] == f"https://127.0.0.1:{door_port}"
-        assert _pinned_get(door_port, "/", tls.pin())[0] == 401
+        assert _pinned_get(door_port, "/api/profiles", tls.pin())[0] == 401
+        status, body = _pinned_get(door_port, "/", tls.pin())      # not set up yet: the way to set it up from elsewhere
+        assert status == 200 and b"setup code" in body
     finally:
         server.should_exit = True
         thread.join(30)

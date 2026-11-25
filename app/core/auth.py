@@ -109,7 +109,13 @@ _setup_code: dict[str, str] = {}
 def setup_code() -> str:
     """One for each run of the server, kept only in memory and shown only in its log: whoever can read that can already
     do anything to this server."""
-    return _setup_code.setdefault("code", security.pairing_code())
+    return _setup_code.setdefault("code", security.device_code())
+
+
+def setup_pending() -> bool:
+    """No password chosen yet: whoever chooses one claims the server. Until then, the setup code also pairs a computer or
+    browser through the network door (app.store.screens.claim), to set up a server that has no screen of its own."""
+    return not is_setup_complete() or password_missing()
 
 
 def setup_code_matches(code: Optional[str]) -> bool:
