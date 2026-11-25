@@ -51,15 +51,19 @@ def test_mcp_command_for_agents_is_limited_to_one_person(isolated_data):
     assert cmd["env"]["SYNTROPY_DATA_DIR"] == str(isolated_data) and Path(cmd["env"]["PYTHONPATH"]) == config.REPO_ROOT
 
 
-def test_pairing_gives_the_phone_a_network_address(client, monkeypatch):
+def test_pairing_gives_the_phone_the_network_doors_address(client, monkeypatch):
     monkeypatch.setattr(network, "home_addresses", lambda: ["192.168.1.50"])
     code = client.post("/api/devices/pairing-code", json={}, headers={"host": "127.0.0.1:8001"}).json()
-    assert code["server_url"] == "http://127.0.0.1:8001"             # only listening on this computer
-    monkeypatch.setenv("SYNTROPY_LISTEN_HOST", "0.0.0.0")
-    code = client.post("/api/devices/pairing-code", json={}, headers={"host": "127.0.0.1:8001"}).json()
-    assert code["server_url"] == "http://192.168.1.50:8001"
-    code = client.post("/api/devices/pairing-code", json={}, headers={"host": "health.example.ts.net"}).json()
-    assert code["server_url"] == "http://health.example.ts.net"      # a real address is left alone
+    assert code["server_url"] == "http://127.0.0.1:8001"             # the door is shut: nothing a phone can use
+    network.set_door("0.0.0.0", 8443)
+    try:
+        code = client.post("/api/devices/pairing-code", json={}, headers={"host": "127.0.0.1:8001"}).json()
+        assert code["server_url"] == "https://192.168.1.50:8443"
+        # Even a page opened at another name: the door is the only way in for a phone.
+        code = client.post("/api/devices/pairing-code", json={}, headers={"host": "health.example.ts.net"}).json()
+        assert code["server_url"] == "https://192.168.1.50:8443"
+    finally:
+        network.set_door(None, None)
 
 
 def test_cli_version(capsys):
