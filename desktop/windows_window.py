@@ -107,8 +107,12 @@ def certificate_checker(module: Any, pinned: Optional[Callable[[], Optional[site
     through for its pinned key alone; any other site's error is left as it is (WebView2 refuses it).
 
     AlwaysAllow is the only way WebView2 offers to go ahead, and it remembers the choice for the rest of the session.
-    Chromium, which it's built on, remembers such a choice for the host and that one certificate, so a different key at
-    the same address should be asked about again, and refused here. Not yet tried on Windows itself."""
+    Tried on Windows (GitHub's windows-latest, 2026-11-25, with the same handler): the pinned key loads its page, script
+    and fetch; a wrong key is refused; and after the key was allowed at an address, a different key there got no request
+    at all. Two things WebView2 then does fail closed, not open: it raised no event for the swapped key (the page just
+    doesn't load, so the "key changed" page comes from the app's own pinned request, not from here), and it remembers a
+    refusal for the session, so after pairing again with a server whose key changed at the same address, the window may
+    need the app reopened."""
 
     def check(_sender: Any, args: Any) -> None:
         site = None
