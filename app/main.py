@@ -93,7 +93,7 @@ def _start_up() -> None:
     search.at_start_up()
     imports.sweep_uploads()
     scheduler.prune()
-    if auth.setup_pending():
+    if not instance_settings.get("setup.completed") or auth.password_missing():      # auth.setup_pending, read as cheaply
         log.warning("Your one-time setup code is %s. To set up from another computer, pair it with this code (in the Mac "
                     "or Windows app: Join your household's Syntropy Health; or in a browser at this server's https "
                     "address), then choose a password. On this computer, you don't need it.",
@@ -206,7 +206,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if not getattr(app.state, "working", False):
         return
     opening = getattr(app.state, "door_opening", None)
-    if opening is not None:
+    if opening is not None and opening.get_loop() is asyncio.get_running_loop():
         await asyncio.gather(opening, return_exceptions=True)
     await door.stop()
     await asyncio.to_thread(imports.stop_running)

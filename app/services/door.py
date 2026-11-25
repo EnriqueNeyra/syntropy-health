@@ -259,7 +259,10 @@ class Door:
     async def start(self, app: ASGIApp) -> None:
         """On start-up, once the data is usable: opens the door if this server is meant to be reached from elsewhere."""
         from app.services import network
-        self.app, self.loop, self._lock = app, asyncio.get_running_loop(), asyncio.Lock()
+        running = asyncio.get_running_loop()
+        if self.loop is not None and self.loop is not running and not self.loop.is_closed():
+            return      # another server running this app has the door (only in tests, which start one app several times)
+        self.app, self.loop, self._lock = app, running, asyncio.Lock()
         host = network.door_host()
         if host:
             try:
@@ -341,6 +344,8 @@ class Door:
                 await asyncio.wait_for(task, 10)
 
     async def stop(self) -> None:
+        if self.loop is not asyncio.get_running_loop():
+            return      # it belongs to the server that started it
         await self.close()
         self.app = self.loop = self._lock = None
 
