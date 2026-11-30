@@ -12,7 +12,8 @@ name: Directory refresh
 # it eClinicalWorks's 18,000 practices) and records the ones that don't in app/data/sign_in_status.json, so the app warns
 # before sending someone to a sign-in that won't work.
 #
-# A vendor that can't be refreshed keeps its last list. The others carry on, and the job fails at the end, saying which.
+# A download that fails is tried again three times over about four minutes. A vendor that still can't be refreshed
+# keeps its last list. The others carry on, and the job fails at the end, saying which.
 # The result is always kept as this run's "directory" artifact.
 #
 # Opening the pull request needs DIRECTORY_TOKEN, a fine-grained token for this repository with Contents and Pull requests

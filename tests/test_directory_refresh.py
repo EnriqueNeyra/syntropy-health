@@ -2,10 +2,13 @@
 
 import json
 import re
+import ssl
 import subprocess
 import sys
 import tomllib
+from http.client import IncompleteRead
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -389,6 +392,98 @@ def test_downloads_accept_a_list_served_as_a_file(monkeypatch):
     assert refresh.fetch("https://example.org/list.json") == []
     assert "*/*" in seen["Accept"]
     assert refresh.ECW_URL.endswith("/ecwopendev/global/practiceList")     # eClinicalWorks moved it from /external/
+
+
+class Answer:
+    """What urlopen returns: a body to read, or half of one."""
+
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self, *a):
+        return self.body
+
+
+def answers(monkeypatch, *outcomes):
+    """Each download gets the next of ``outcomes`` (raised when it's an error); the waits between tries are returned, not slept."""
+    left, waits = list(outcomes), []
+
+    def urlopen(req, timeout, context=None):
+        outcome = left.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return Answer(outcome)
+
+    monkeypatch.setattr(refresh, "urlopen", urlopen)
+    monkeypatch.setattr(refresh.time, "sleep", waits.append)
+    return left, waits
+
+
+def http_error(code):
+    return HTTPError("https://example.org/list.json", code, "the server's words", None, None)
+
+
+@pytest.mark.parametrize("problem", [
+    http_error(500),                                    # TruBridge's gateway, 30 November 2026: the week's only failure
+    http_error(404),                                    # the same gateway, between two good answers
+    http_error(503),
+    http_error(429),
+    URLError(TimeoutError("timed out")),
+    ConnectionResetError("connection reset by peer"),
+    IncompleteRead(b"[{"),
+    b"<html>Bad gateway</html>",                        # an error page sent as a 200
+    b'[{"facilityName": "County Hosp',                  # a connection closed halfway
+])
+def test_a_download_that_fails_for_a_passing_reason_is_tried_again(monkeypatch, problem):
+    left, waits = answers(monkeypatch, problem, problem, b'[{"facilityName": "County Hospital"}]')
+    assert refresh.fetch("https://example.org/list.json") == [{"facilityName": "County Hospital"}]
+    assert left == [] and waits == list(refresh.RETRY_WAITS[:2])
+
+
+def test_a_download_that_keeps_failing_gives_up_with_what_the_server_said(monkeypatch):
+    tries = len(refresh.RETRY_WAITS) + 1
+    left, waits = answers(monkeypatch, *[http_error(500)] * tries, b"[]")
+    with pytest.raises(HTTPError, match="500"):
+        refresh.fetch("https://example.org/list.json")
+    assert left == [b"[]"] and waits == list(refresh.RETRY_WAITS)      # every wait once, and no try after the last
+    assert sum(refresh.RETRY_WAITS) <= 300                             # nine vendors share a twenty-minute job
+
+
+@pytest.mark.parametrize("problem", [
+    http_error(403),                                    # the address is wrong or closed to us: asking again won't open it
+    http_error(410),
+    URLError(ssl.SSLCertVerificationError(1, "unable to get local issuer certificate")),    # open.epic.com, November 2026
+    ssl.SSLCertVerificationError(1, "certificate has expired"),
+])
+def test_a_download_refused_for_good_is_not_tried_again(monkeypatch, problem):
+    left, waits = answers(monkeypatch, problem, b"[]")
+    with pytest.raises(type(problem)):
+        refresh.fetch("https://example.org/list.json")
+    assert left == [b"[]"] and waits == []
+
+
+def test_a_paged_list_asks_again_for_the_page_that_failed_not_the_whole_list(monkeypatch):
+    def page(n, more):
+        return json.dumps({"resourceType": "Bundle", "entry": [{"fullUrl": f"urn:{n}"}],
+                           "link": [{"relation": "next", "url": f"https://example.org/list?page={n + 1}"}] if more else []}).encode()
+    left, waits = answers(monkeypatch, page(1, True), http_error(502), page(2, False))
+    bundle = refresh.fetch("https://example.org/list")
+    assert [e["fullUrl"] for e in bundle["entry"]] == ["urn:1", "urn:2"]
+    assert left == [] and waits == [refresh.RETRY_WAITS[0]]
+
+
+def test_a_vendor_whose_server_recovers_is_refreshed_and_the_run_passes(scratch_directory, monkeypatch, tmp_path):
+    answers(monkeypatch, http_error(500), json.dumps(medhost_rows(3)).encode())
+    failures = tmp_path / "failed.txt"
+    assert refresh.main(["medhost", "--failures", str(failures)]) == 0
+    assert len(json.loads((scratch_directory / "medhost.json").read_text())) == 3
+    assert failures.read_text() == ""
 
 
 def test_written_files_can_be_read_by_the_app(tmp_path):
