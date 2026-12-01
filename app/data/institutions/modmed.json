@@ -55,6 +55,13 @@
 "fhir_base_url": "https://2020eyecarega.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
+"id": "modmed-20-20-eye-care-2",
+"name": "20/20 Eye Care",
+"location": "Huntsville, AL",
+"platform": "modmed",
+"fhir_base_url": "https://2020eyecarehsv.ef.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
 "id": "modmed-20-20-vision-care",
 "name": "20/20 Vision Care",
 "location": "Wills Point, TX",
@@ -2750,6 +2757,13 @@
 "fhir_base_url": "https://allergyinnovations.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
+"id": "modmed-allergy-asthma-immunology-care-of-central-florida",
+"name": "Allergy, Asthma, Immunology Care of Central Florida",
+"location": "Orlando, FL",
+"platform": "modmed",
+"fhir_base_url": "https://andrade.mmi.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
 "id": "modmed-allergycorp-group",
 "name": "AllergyCorp Group",
 "location": "Lewisville, NC",
@@ -3564,13 +3578,6 @@
 "location": "Great Neck, NY",
 "platform": "modmed",
 "fhir_base_url": "https://azarderm.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
-"id": "modmed-angelo-ayar-md-pa",
-"name": "Angelo Ayar MD PA",
-"location": "Tamarac, FL",
-"platform": "modmed",
-"fhir_base_url": "https://dermexperts.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
 "id": "modmed-angotti-family-eyecare",
@@ -7629,6 +7636,13 @@
 "fhir_base_url": "https://brazos.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
+"id": "modmed-brazos-vision-group-pllc",
+"name": "Brazos Vision Group PLLC",
+"location": "Richmond, TX",
+"platform": "modmed",
+"fhir_base_url": "https://brazosfamilyeye.ef.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
 "id": "modmed-breakthrough-orthopedics",
 "name": "Breakthrough Orthopedics",
 "location": "Brooklyn, NY",
@@ -9642,6 +9656,13 @@
 "fhir_base_url": "https://cvp.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
+"id": "modmed-cedros-medical-group",
+"name": "Cedros Medical Group",
+"location": "San Diego, CA",
+"platform": "modmed",
+"fhir_base_url": "https://cedros.mmi.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
 "id": "modmed-celebration-foot-and-ankle-institute-p-a",
 "name": "Celebration Foot And Ankle Institute, P.A.",
 "location": "Celebration, FL",
@@ -10780,13 +10801,6 @@
 "fhir_base_url": "https://chicagoeyes.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
-"id": "modmed-chicago-orthopaedics-and-sports-medicine",
-"name": "Chicago Orthopaedics and Sports Medicine",
-"location": "Chicago, IL",
-"platform": "modmed",
-"fhir_base_url": "https://cosm.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
 "id": "modmed-chicagoland-oculoplastics-consultants",
 "name": "Chicagoland Oculoplastics Consultants",
 "location": "Elmhurst, IL",
@@ -11361,6 +11375,13 @@
 "location": "Orange Park, FL",
 "platform": "modmed",
 "fhir_base_url": "https://clayeye.mmi.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
+"id": "modmed-clay-rhynes-eye-clinic",
+"name": "Clay Rhynes Eye Clinic",
+"location": "Durant, OK",
+"platform": "modmed",
+"fhir_base_url": "https://visionsource-durant.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
 "id": "modmed-clayton-davis-od-pllc",
@@ -15912,6 +15933,13 @@
 "fhir_base_url": "https://dermatologyeast.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
+"id": "modmed-angelo-ayar-md-pa",
+"name": "Dermatology Experts",
+"location": "Tamarac, FL",
+"platform": "modmed",
+"fhir_base_url": "https://dermexperts.mmi.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
 "id": "modmed-dermatology-group",
 "name": "Dermatology Group",
 "location": "Great River, NY",
@@ -17756,6 +17784,7 @@
 {
 "id": "modmed-dr-laura-anne-potvin-pc",
 "name": "Dr Laura Anne Potvin PC",
+"location": "Groveland, MA",
 "platform": "modmed",
 "fhir_base_url": "https://drlauraannepotvinpc.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -18443,13 +18472,6 @@
 "location": "Honolulu, HI",
 "platform": "modmed",
 "fhir_base_url": "https://drmiyasakaoptometryllc.ef.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
-"id": "modmed-dr-moira-l-mcdermott-dpm",
-"name": "Dr. Moira L McDermott DPM",
-"location": "Hyannis, MA",
-"platform": "modmed",
-"fhir_base_url": "https://lcp.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
 "id": "modmed-dr-monica-scheel-dermatology",
@@ -25922,13 +25944,6 @@
 "fhir_base_url": "https://gemvision.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
-"id": "modmed-gemini-spine-llc",
-"name": "Gemini Spine LLC",
-"location": "Paramus, NJ",
-"platform": "modmed",
-"fhir_base_url": "https://geminihealth.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
 "id": "modmed-gender-confirmation-center-llc",
 "name": "Gender Confirmation Center, LLC",
 "location": "San Francisco, CA",
@@ -26142,6 +26157,13 @@
 "location": "Indianapolis, IN",
 "platform": "modmed",
 "fhir_base_url": "https://8dd8ac6b-bb5a-4dd6-9be4-d1940cf352a5.gastro.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
+"id": "modmed-gi-associates",
+"name": "GI Associates",
+"location": "Milwaukee, WI",
+"platform": "modmed",
+"fhir_base_url": "https://56454cf4-455d-48ff-a232-b68e9ac0ce2a.gastro.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
 "id": "modmed-gi-associates-of-west-al",
@@ -29981,7 +30003,6 @@
 {
 "id": "modmed-invision-ophthalmology",
 "name": "Invision Ophthalmology",
-"location": "Vestavia, AL",
 "platform": "modmed",
 "fhir_base_url": "https://invisioneyemd.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -32915,13 +32936,6 @@
 "fhir_base_url": "https://kimkhanhnguyenod.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
-"id": "modmed-kimberly-a-rau-md",
-"name": "Kimberly A. Rau MD",
-"location": "Allison Park, PA",
-"platform": "modmed",
-"fhir_base_url": "https://rau.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
 "id": "modmed-kimberly-c-stone-md-pc-dba-colorado-skin-care",
 "name": "Kimberly C. Stone, MD PC dba Colorado Skin Care",
 "location": "Englewood, CO",
@@ -33060,6 +33074,13 @@
 "location": "Lake Saint Louis, MO",
 "platform": "modmed",
 "fhir_base_url": "https://kirkseyecenter.ef.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
+"id": "modmed-kirkwood-family-eyecare-llc",
+"name": "Kirkwood Family Eyecare LLC",
+"location": "Kirkwood, MO",
+"platform": "modmed",
+"fhir_base_url": "https://kirkwoodfamilyeyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
 "id": "modmed-kirra-health",
@@ -33616,7 +33637,6 @@
 {
 "id": "modmed-laguna-family-optometry",
 "name": "Laguna Family Optometry",
-"location": "Elk Grove, CA",
 "platform": "modmed",
 "fhir_base_url": "https://lagunafamilyoptometry.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -34000,7 +34020,7 @@
 {
 "id": "modmed-landmark-foot-and-ankle-center-pc",
 "name": "Landmark Foot and Ankle Center, PC",
-"location": "Annandale, VA",
+"location": "Alexandria, VA",
 "platform": "modmed",
 "fhir_base_url": "https://lfac.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -34240,6 +34260,13 @@
 "location": "Doral, FL",
 "platform": "modmed",
 "fhir_base_url": "https://schiffman.mmi.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
+"id": "modmed-lawrence-fortier-md",
+"name": "Lawrence Fortier, MD",
+"location": "Wethersfield, CT",
+"platform": "modmed",
+"fhir_base_url": "https://lawrencefortiermd.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
 "id": "modmed-lawrence-g-mock-od",
@@ -35601,6 +35628,13 @@
 "fhir_base_url": "https://lowcountrydermatologyassociates.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
+"id": "modmed-dr-moira-l-mcdermott-dpm",
+"name": "Lower Cape Podiatry",
+"location": "Hyannis, MA",
+"platform": "modmed",
+"fhir_base_url": "https://lcp.mmi.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
 "id": "modmed-lower-limb-institute",
 "name": "Lower Limb Institute",
 "location": "Paramus, NJ",
@@ -35888,7 +35922,7 @@
 {
 "id": "modmed-mack-eye-center-2",
 "name": "Mack Eye Center",
-"location": "Oakhurst, NJ",
+"location": "Brick, NJ",
 "platform": "modmed",
 "fhir_base_url": "https://mackeye.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -43846,7 +43880,6 @@
 {
 "id": "modmed-optix-vision-eye-care",
 "name": "Optix Vision Eye Care",
-"location": "Tyler, TX",
 "platform": "modmed",
 "fhir_base_url": "https://optixvisioneyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -49014,6 +49047,13 @@
 "fhir_base_url": "https://stbi.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
+"id": "modmed-rayeye-vision-care-llc",
+"name": "Rayeye Vision Care LLC",
+"location": "Leander, TX",
+"platform": "modmed",
+"fhir_base_url": "https://rayeyevisioncarellc.ef.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
 "id": "modmed-raymond-g-cavaliere-dpm",
 "name": "Raymond G Cavaliere, DPM",
 "location": "New York, NY",
@@ -52549,13 +52589,6 @@
 "fhir_base_url": "https://hunteyemd.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
-"id": "modmed-seacoast-dermatology-pllc",
-"name": "Seacoast Dermatology, PLLC",
-"location": "Portsmouth, NH",
-"platform": "modmed",
-"fhir_base_url": "https://seacoastdermnh.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
 "id": "modmed-seacoast-foot-and-ankle-center",
 "name": "Seacoast Foot and Ankle Center",
 "location": "Portland, ME",
@@ -52837,15 +52870,9 @@
 {
 "id": "modmed-sergeant-bluff-eyecare",
 "name": "Sergeant Bluff Eyecare",
+"location": "Sergeant Bluff, IA",
 "platform": "modmed",
 "fhir_base_url": "https://sergeantbluffeyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
-"id": "modmed-set-solution-llc",
-"name": "SET Solution, LLC",
-"location": "Tampa, FL",
-"platform": "modmed",
-"fhir_base_url": "https://radiacure.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
 "id": "modmed-seth-kaufman-md-of-care-center",
@@ -53087,7 +53114,7 @@
 {
 "id": "modmed-sharpevision",
 "name": "SharpeVision",
-"location": "Bellevue, WA",
+"location": "Chicago, IL",
 "platform": "modmed",
 "fhir_base_url": "https://sharpevision.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -55655,7 +55682,6 @@
 {
 "id": "modmed-spectrum-eyewear-gallery",
 "name": "Spectrum Eyewear Gallery",
-"location": "Elkhart, IN",
 "platform": "modmed",
 "fhir_base_url": "https://drbritzke.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -58341,6 +58367,13 @@
 "fhir_base_url": "https://theeye.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
+"id": "modmed-the-eye-institute-surgery-center",
+"name": "The Eye Institute Surgery Center",
+"location": "Melbourne, FL",
+"platform": "modmed",
+"fhir_base_url": "https://f3b13ddf-08fe-4704-809c-26cfb7535934.gastro.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
 "id": "modmed-the-eye-level-inc",
 "name": "The Eye Level Inc",
 "location": "Chicago, IL",
@@ -58954,6 +58987,13 @@
 "location": "Santa Monica, CA",
 "platform": "modmed",
 "fhir_base_url": "https://vanguardeyeinstitute.mmi.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
+"id": "modmed-the-village-eye-care",
+"name": "The Village Eye Care",
+"location": "Surprise, AZ",
+"platform": "modmed",
+"fhir_base_url": "https://thevillageeyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
 "id": "modmed-the-vision-place-inc",
@@ -59960,6 +60000,13 @@
 "location": "Traverse City, MI",
 "platform": "modmed",
 "fhir_base_url": "https://tcortho.mmi.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
+"id": "modmed-travision-eyecare-solutions-llc",
+"name": "Travision Eyecare Solutions, LLC",
+"location": "St Charles, MO",
+"platform": "modmed",
+"fhir_base_url": "https://wanderingeyesco.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
 "id": "modmed-treasure-valley-nasal-sinus-center-pllc",
