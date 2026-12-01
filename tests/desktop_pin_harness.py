@@ -195,6 +195,30 @@ def visit(url):
     return page()
 
 
+def set_cookie(url, name, value):
+    from Foundation import NSHTTPCookie, NSURL
+    done = threading.Event()
+    host = url.split("//")[1].split(":")[0]
+    secure = url.startswith("https")
+    cookie = NSHTTPCookie.cookieWithProperties_({"Name": name, "Value": value, "Domain": host, "Path": "/",
+                                                  "Secure": "TRUE" if secure else "FALSE",
+                                                  "OriginURL": NSURL.URLWithString_(url)})
+    on_main(lambda: mac.webview.configuration().websiteDataStore().httpCookieStore().setCookie_completionHandler_(cookie, done.set))
+    done.wait(5)
+
+
+def cookies():
+    box, done = {}, threading.Event()
+
+    def got(found):
+        box["value"] = sorted(f"{c.domain()}:{c.name()}" for c in (found or []))
+        done.set()
+
+    on_main(lambda: mac.webview.configuration().websiteDataStore().httpCookieStore().getAllCookies_(got))
+    done.wait(5)
+    return box.get("value")
+
+
 def scenario():
     until(lambda: mac.webview is not None)
     try:
@@ -238,6 +262,15 @@ def scenario():
         results["swapped"] = visit(f"{HOME}/")
         results["refused_in_window"] = results["refused"] - before
         results["impostor_served"] = list(impostor.hits)
+
+        # Leaving the joined server: what the window kept for it goes, and nobody else's.
+        # (Cookies belong to a host, not a port: the other site here is this computer by another name.)
+        set_cookie(HOME, "__Host-syntropy_screen", "door")
+        set_cookie(PORTAL.replace("127.0.0.1", "localhost"), "elsewhere", "kept")
+        time.sleep(0.5)
+        results["cookies_before"] = cookies()
+        mac.forget_site_data(HOME)
+        results["cookies_after"] = cookies()
     except Exception as exc:  # noqa: BLE001
         results["error"] = repr(exc)
     finally:

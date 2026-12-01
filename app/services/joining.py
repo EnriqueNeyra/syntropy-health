@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hmac
 import http.client
+import ipaddress
 import json
 import logging
 import platform
@@ -45,6 +46,8 @@ TIMEOUT = 8.0
 MAX_ANSWER = 256 * 1024
 TOKEN = re.compile(r"sh_screen_[A-Za-z0-9_-]{20,200}")
 TICKET = re.compile(r"[A-Za-z0-9_-]{20,200}")
+# Pairing codes (Settings → Security → Pair a computer), and a new server's setup code (app.core.security).
+CODE_LENGTHS = (security.DEVICE_CODE_LENGTH, security.LONG_CODE_LENGTH)
 
 
 class Refused(Exception):
@@ -88,25 +91,97 @@ class Answer:
     pin: str            # the key the server showed on this connection
 
 
+def canonical_host(host: Optional[str]) -> Optional[str]:
+    """A host as a web view's address leaves it, by the WHATWG URL rules Chromium (WebView2) and WebKit follow: an IPv4
+    address in any spelling (3232235796, 0xC0.0xA8.1.20, 192.168.1.020, which is octal) as four decimal numbers, an IPv6
+    address compressed in lower case and without brackets, a name in lower case. Comparing these, rather than what was
+    typed, is what makes "the joined server's address" mean the same thing here and in the web view. None for anything
+    this app doesn't pair with: an IPv6 zone, a name outside plain ASCII, anything empty."""
+    text = (host or "").strip()
+    if text.startswith("[") and text.endswith("]"):
+        text = text[1:-1]
+    if not text:
+        return None
+    if ":" in text:
+        if "%" in text:
+            return None
+        try:
+            return _ipv6_text(ipaddress.IPv6Address(text))
+        except ValueError:
+            return None
+    text = text.lower()
+    labels = text.split(".")
+    last = labels[-2] if labels[-1] == "" and len(labels) > 1 else labels[-1]
+    if re.fullmatch(r"[0-9]+|0x[0-9a-f]*", last):        # "ends in a number": an IPv4 address, or no host at all
+        return _ipv4_text(labels)
+    return text if re.fullmatch(r"[a-z0-9_-]+(\.[a-z0-9_-]+)*\.?", text) else None
+
+
+def _ipv4_text(labels: list[str]) -> Optional[str]:
+    if labels[-1] == "" and len(labels) > 1:
+        labels = labels[:-1]
+    if len(labels) > 4 or "" in labels:
+        return None
+    numbers = []
+    for label in labels:
+        if re.fullmatch(r"0x[0-9a-f]*", label):
+            numbers.append(int(label[2:] or "0", 16))
+        elif re.fullmatch(r"0[0-7]+", label):
+            numbers.append(int(label[1:], 8))
+        elif re.fullmatch(r"0|[1-9][0-9]*", label):
+            numbers.append(int(label))
+        else:
+            return None
+    if any(n > 255 for n in numbers[:-1]) or numbers[-1] >= 256 ** (5 - len(numbers)):
+        return None
+    value = numbers[-1] + sum(n * 256 ** (3 - i) for i, n in enumerate(numbers[:-1]))
+    return str(ipaddress.IPv4Address(value))
+
+
+def _ipv6_text(address: ipaddress.IPv6Address) -> str:
+    """As WHATWG writes one: hex pieces, the first longest run of two or more zero pieces as "::" (Python's own form
+    differs for a single zero piece and for IPv4-mapped addresses)."""
+    pieces = [int.from_bytes(address.packed[i:i + 2], "big") for i in range(0, 16, 2)]
+    start, length, i = -1, 1, 0
+    while i < 8:
+        if pieces[i]:
+            i += 1
+            continue
+        j = i
+        while j < 8 and not pieces[j]:
+            j += 1
+        if j - i > length:
+            start, length = i, j - i
+        i = j
+    if start < 0:
+        return ":".join(f"{p:x}" for p in pieces)
+    return (":".join(f"{p:x}" for p in pieces[:start]) + "::" + ":".join(f"{p:x}" for p in pieces[start + length:]))
+
+
+def url_host(host: str) -> str:
+    return f"[{host}]" if ":" in host else host
+
+
 def normalize(raw: str) -> Optional[str]:
     """An address typed or found, as this computer reaches the door: https, and the door's first port unless one is
-    given. http:// becomes https://, since the door speaks nothing else. None for anything that isn't an address."""
+    given, with its host in canonical form (canonical_host). http:// becomes https://, since the door speaks nothing else.
+    None for anything that isn't an address, or that names a user (user@host): nothing to do with a server."""
     raw = (raw or "").strip().rstrip("/")
-    if not raw:
+    if not raw or any(c.isspace() or c == "\\" for c in raw):
         return None
     if "://" not in raw:
         raw = "https://" + raw
     try:
         parts = urlsplit(raw)
-        if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        if parts.scheme.lower() not in ("http", "https") or "@" in parts.netloc:
             return None
         port = parts.port or DEFAULT_PORT
     except ValueError:      # https://[bad, or a port above 65535
         return None
-    host = parts.hostname.lower()
-    if not re.fullmatch(r"[a-z0-9.:_%-]+", host):
+    host = canonical_host(parts.hostname)
+    if host is None:
         return None
-    return f"https://{f'[{host}]' if ':' in host else host}:{port}"
+    return f"https://{url_host(host)}:{port}"
 
 
 def _place(url: str) -> tuple[str, int]:
@@ -235,12 +310,14 @@ def hello(url: str, code: str) -> tuple[str, Optional[str]]:
         status, body = _send(conn, url, "POST", "/api/devices/pair/hello", {"code_id": security.code_id(code_hash), "nonce": nonce}, None)
     finally:
         conn.close()
-    answer = Answer(status, body, seen)
+    # Nothing this server says is shown yet: its key isn't proven, so the words are this app's own.
     if status == 404:
-        raise WrongCode(_detail(answer, "That code isn't waiting on this server.") + " Check that you typed it as it "
-                        "appears in Settings → Security → Pair a computer there (or, for a new server, its setup code).")
+        raise WrongCode("That code isn't waiting on that server. Check that you typed it as it appears in Settings → "
+                        "Security → Pair a computer there (or, for a new server, its setup code), and that it hasn't "
+                        "expired.")
     if status == 429:
-        raise TooMany(_detail(answer, "Too many attempts. Wait a few minutes and try again."))
+        raise TooMany("That server is turning away codes for now, after too many attempts. Wait a few minutes and try "
+                      "again.")
     if status != 200 or not isinstance(body, dict):
         raise Unreachable(f"The server at {url} didn't answer as Syntropy Health does ({status}). It may need updating.")
     proof = body.get("proof")
@@ -258,8 +335,9 @@ def pair(urls: list[str], code: str, name: str) -> dict[str, Any]:
     """Pairs this computer: hello, then the code, at the first of these addresses that answers. Returns
     {url, pin, server_id, token, screen_id}."""
     code = (code or "").strip()
-    if not security.normalize_pairing_code(code):
-        raise WrongCode("Type the code from Settings → Security → Pair a computer on that server.")
+    if len(security.normalize_pairing_code(code)) not in CODE_LENGTHS:
+        raise WrongCode("A code is 12 characters (from Settings → Security → Pair a computer on that server) or 16 (a new "
+                        "server's setup code).")
     last: Optional[Refused] = None
     for url in urls:
         try:
@@ -267,6 +345,7 @@ def pair(urls: list[str], code: str, name: str) -> dict[str, Any]:
         except Unreachable as exc:
             last = exc
             continue
+        # From here on the server has proven its key, and what it says may be shown.
         answer = request(url, "POST", "/api/screens/pair", pin=pin, body={"code": code, "name": name})
         if answer.status == 400:
             raise WrongCode(_detail(answer, "That code is invalid or has expired."))
@@ -299,6 +378,18 @@ def ticket(url: str, pin: str, token: str) -> str:
     return value
 
 
+def leave(url: str, pin: str, token: str) -> bool:
+    """Takes this computer off the server's list (DELETE /api/screens/self), so its token and its window's cookies stop
+    working there. Best effort: whether the server said so. Only ever sent to the pinned key."""
+    try:
+        answer = request(url, "DELETE", "/api/screens/self", pin=pin, timeout=4.0,
+                         headers={"Authorization": f"Bearer {token}", "X-Requested-With": "syntropy"})
+    except Refused as exc:
+        log.info("Couldn't tell %s this computer is leaving: %s", url, exc)
+        return False
+    return answer.status == 200
+
+
 def reachable(url: str, pin: str) -> bool:
     """Whether the joined server answers, with its key. Raises KeyMismatch when another key answers there."""
     try:
@@ -314,18 +405,20 @@ def reachable(url: str, pin: str) -> bool:
 # The desktop app's part
 # ---------------------------------------------------------------------------
 
-# Set by the desktop app while its own server shows the first-launch choice: keeps a pairing (raising Refused if it
-# can't), and returns what to run once the page has its answer (stop this server, open the joined one).
+# Set by the desktop app while its own server shows the first-launch choice. ``confirm(name, address)`` asks the person in
+# a dialog of the app's own, which no page can answer, before anything is sent; ``keep(paired)`` keeps a pairing (raising
+# Refused if it can't) and returns what to run once the page has its answer (stop this server, open the joined one).
+Confirm = Callable[[str, str], bool]
 Keeper = Callable[[dict[str, Any]], Callable[[], None]]
-_keeper: Optional[Keeper] = None
+_keeper: Optional[tuple[Keeper, Confirm]] = None
 
 
-def set_keeper(fn: Optional[Keeper]) -> None:
+def set_keeper(keep: Optional[Keeper], confirm: Optional[Confirm] = None) -> None:
     global _keeper
-    _keeper = fn
+    _keeper = (keep, confirm) if keep and confirm else None
 
 
-def keeper() -> Optional[Keeper]:
+def keeper() -> Optional[tuple[Keeper, Confirm]]:
     return _keeper
 
 

@@ -87,10 +87,11 @@ def _read_request(conn: socket.socket) -> bytes:
 class RecordingServer:
     """HTTPS on 127.0.0.1 with a key of its own, keeping every byte it's sent and answering with ``reply``."""
 
-    def __init__(self, identity, reply: dict):
+    def __init__(self, identity, reply: dict, status: str = "200 OK"):
         self.pin = identity[2]
         self.ctx = _server_context(identity)
         self.reply = json.dumps(reply).encode()
+        self.status = status
         self.received: list[bytes] = []
         self.sock = socket.socket()
         self.sock.bind(("127.0.0.1", 0))
@@ -109,7 +110,7 @@ class RecordingServer:
                     data = _read_request(conn)
                     self.received.append(data)
                     if data:
-                        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                        conn.sendall(f"HTTP/1.1 {self.status}\r\n".encode() + b"Content-Type: application/json\r\nConnection: close\r\n"
                                      + f"Content-Length: {len(self.reply)}\r\n\r\n".encode() + self.reply)
             except (OSError, ssl.SSLError):
                 pass
@@ -191,10 +192,7 @@ def door(raw_client, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _fresh_tries():
-    from app.api import biometrics, screens as screens_api
-    for record in (screens_api._failures, screens_api._all_failures, biometrics._hello_failures, biometrics._all_hello_failures):
-        record.clear()
+def _no_keeper_left_behind():
     yield
     joining.set_keeper(None)
 
@@ -215,9 +213,44 @@ def test_a_typed_address_means_the_door(typed, url):
     assert joining.normalize(typed) == url
 
 
-@pytest.mark.parametrize("typed", ["", "   ", "file:///etc/passwd", "https://a:99999", "https://[bad", "ftp://x", "https://a b"])
+@pytest.mark.parametrize("typed", ["", "   ", "file:///etc/passwd", "https://a:99999", "https://[bad", "ftp://x", "https://a b",
+                                   "user@192.168.1.20", "https://user:pass@192.168.1.20:8443", "https://192.168.1.20@evil.example",
+                                   "https://[fe80::1%25en0]:8443", "https://mäc.local", "https://1.2.3.4.5", "https://256.1.1.1",
+                                   "https://foo.123", "https://08.1.1.1", r"https://evil.example\@192.168.1.20"])
 def test_what_isnt_an_address_is_refused(typed):
     assert joining.normalize(typed) is None
+
+
+@pytest.mark.parametrize("typed,url", [
+    # IPv4 in the spellings a web view rewrites: kept as it will be seen there.
+    ("3232235796", "https://192.168.1.20:8443"), ("0xC0.0xA8.1.20", "https://192.168.1.20:8443"),
+    ("192.168.1.020", "https://192.168.1.16:8443"), ("0300.0250.01.024", "https://192.168.1.20:8443"),
+    ("192.168.276", "https://192.168.1.20:8443"), ("192.11010324", "https://192.168.1.20:8443"),
+    ("192.168.1.20.", "https://192.168.1.20:8443"),
+    # IPv6 compressed and in lower case, as WHATWG writes it.
+    ("[FE80:0:0:0::1]", "https://[fe80::1]:8443"), ("https://[1:0:2:3:4:5:6:7]:8443", "https://[1:0:2:3:4:5:6:7]:8443"),
+    ("[::ffff:192.168.1.20]", "https://[::ffff:c0a8:114]:8443"), ("[0:0:0:0:0:0:0:1]:9443", "https://[::1]:9443"),
+    ("https://Mac-Mini.LOCAL:8443", "https://mac-mini.local:8443")])
+def test_an_address_is_kept_as_the_web_view_will_see_it(typed, url):
+    assert joining.normalize(typed) == url
+
+
+def test_a_server_whose_key_isnt_proven_doesnt_put_words_on_the_screen(identities):
+    # Whatever answers at the address can say anything in its refusal: none of it is shown before its key is proven.
+    for status in ("404 Not Found", "429 Too Many Requests"):
+        server = RecordingServer(identities.wrong, {"detail": "Call 555-0100 to finish pairing"}, status)
+        try:
+            with pytest.raises(joining.Refused) as refused:
+                joining.pair([server.url], "AAAA-BBBB-CCCC", "Laptop")
+            assert "555-0100" not in str(refused.value) and str(refused.value)
+        finally:
+            server.close()
+
+
+@pytest.mark.parametrize("code", ["AAAA-BBBB", "AAAA-BBBB-CCCC-D", "AAAA-BBBB-CCCC-DDDD-EEEE", "", "----"])
+def test_a_code_that_isnt_12_or_16_characters_is_never_sent(code):
+    with pytest.raises(joining.WrongCode, match="12 characters"):
+        joining.pair(["https://127.0.0.1:9"], code, "Laptop")
 
 
 def test_the_right_key_gets_the_request(identities):
@@ -350,8 +383,9 @@ def _pinned(door, path: str, cookie: str = "") -> tuple[int, dict, bytes]:
 @pytest.fixture
 def kept(monkeypatch):
     """The desktop app's part, as far as the server sees it: what it was given, and what it ran afterwards."""
-    got = SimpleNamespace(paired=[], opened=threading.Event())
-    joining.set_keeper(lambda paired: (got.paired.append(paired), got.opened.set)[1])
+    got = SimpleNamespace(paired=[], opened=threading.Event(), asked=[], answer=True)
+    joining.set_keeper(lambda paired: (got.paired.append(paired), got.opened.set)[1],
+                       lambda name, address: (got.asked.append((name, address)), got.answer)[1])
     monkeypatch.setattr(joining, "this_computer_name", lambda: "Kitchen iMac")
     return got
 
@@ -364,6 +398,7 @@ def test_the_page_pairs_through_this_computers_server_and_never_sees_the_token(d
     assert r.status_code == 200, r.text
     assert r.json() == {"ok": True, "url": door.url} and "sh_screen_" not in r.text
     assert kept.opened.wait(5)                  # once the page had its answer
+    assert kept.asked == [("Mac mini", door.url)]   # the app asked the person first, in a dialog of its own
     paired = kept.paired[0]
     assert paired["name"] == "Mac mini" and paired["pin"] == tls.pin() and paired["token"].startswith(screens.TOKEN_PREFIX)
     assert screens.list_screens()[0]["name"] == "Kitchen iMac"
@@ -386,13 +421,48 @@ def test_only_the_desktop_app_on_this_computer_before_setup_can_join(raw_client,
     from fastapi.testclient import TestClient
     body = {"url": door.url, "code": _setup_code()}
     elsewhere = TestClient(raw_client.app, base_url="http://192.168.1.10:8000", client=REMOTE)
-    assert elsewhere.post("/api/desktop/join", json=body, headers=CSRF).status_code == 404
+    assert elsewhere.post("/api/desktop/join", json=body, headers=CSRF).status_code == 403    # plain HTTP from elsewhere
     assert raw_client.post("/api/desktop/join", json=body).status_code == 403            # a page from another site
     through_door = TestClient(door_module.gate(raw_client.app), base_url=door.url, client=("127.0.0.1", 50000))
     assert through_door.post("/api/desktop/join", json=body, headers=CSRF).status_code == 401
     joining.set_keeper(None)            # not the desktop app (syntropy-health serve, Docker)
     assert raw_client.post("/api/desktop/join", json=body, headers=CSRF).status_code == 404
-    assert kept.paired == [] and screens.list_screens() == []
+    assert kept.paired == [] and kept.asked == [] and screens.list_screens() == []
+
+
+@pytest.mark.parametrize("host,origin", [
+    ("evil.local:8000", None), ("printer:8000", None), ("x.internal:8000", None), ("localhost.evil.example:8000", None),
+    ("localhost:8001", None), ("localhost", None),           # another port, or none: not this server
+    ("localhost:8000", "http://evil.local:8000"), ("localhost:8000", "http://localhost:8001"), ("localhost:8000", "null"),
+    ("localhost:8000", "https://localhost:8000")])
+def test_only_a_page_of_this_computers_own_server_by_its_own_name_can_ask(raw_client, kept, host, origin):
+    # A device on the network can answer for a name (evil.local) with 127.0.0.1 while the person's browser has a page of
+    # that name open: the request then comes from this computer, but names the other site.
+    headers = {**CSRF, "Host": host, **({"Origin": origin} if origin else {})}
+    for method, path in (("GET", "/api/desktop/discover"), ("POST", "/api/desktop/probe"), ("POST", "/api/desktop/join")):
+        r = raw_client.request(method, path, json={"url": "192.168.1.20", "code": "AAAA-BBBB-CCCC"}, headers=headers)
+        assert r.status_code in (404, 421), (method, path, r.status_code)       # 421: a name the server doesn't answer to
+    assert kept.asked == []
+
+
+@pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1:8000", "[::1]:8000", "LOCALHOST:8000"])
+def test_this_computers_own_names_are_accepted(raw_client, kept, host):
+    headers = {**CSRF, "Host": host, "Origin": f"http://{host.lower()}"}
+    r = raw_client.post("/api/desktop/probe", json={"url": "file:///etc/passwd"}, headers=headers)
+    assert r.status_code == 400         # got as far as reading the address
+
+
+def test_joining_waits_for_the_person_and_sends_nothing_if_they_say_no(door, kept):
+    kept.answer = False
+    r = door.client.post("/api/desktop/join", json={"url": door.url, "code": _setup_code(), "name": "Mac mini"}, headers=CSRF)
+    assert r.status_code == 409 and "cancelled" in r.json()["detail"]
+    assert kept.asked == [("Mac mini", door.url)] and kept.paired == [] and screens.list_screens() == []
+
+
+def test_without_a_dialog_to_ask_there_is_no_joining(door, kept):
+    joining.set_keeper(lambda paired: None)             # a keeper that can't ask isn't taken
+    r = door.client.post("/api/desktop/join", json={"url": door.url, "code": _setup_code()}, headers=CSRF)
+    assert r.status_code == 404 and screens.list_screens() == []
 
 
 def test_once_set_up_there_is_nothing_to_join(client, kept):
@@ -408,14 +478,59 @@ def test_the_token_is_kept_apart_from_the_preferences(tmp_path):
     prefs = syntropy_desktop.Prefs(tmp_path)
     pairing = joined_server.Pairing(prefs, tmp_path)
     pairing.save("https://192.168.1.20:8443", "Mac mini", "pin-1", "srv", SECRET)
-    assert pairing.complete and pairing.token() == SECRET and pairing.name == "Mac mini"
-    saved = (tmp_path / "desktop.json").read_text()
-    assert SECRET not in saved and json.loads(saved)["server_pin"] == "pin-1"
+    assert pairing.complete and pairing.token() == SECRET and pairing.name == "Mac mini" and pairing.pin == "pin-1"
+    saved = json.loads((tmp_path / "desktop.json").read_text())
+    assert SECRET not in json.dumps(saved) and "server_pin" not in saved and saved["server"] == "https://192.168.1.20:8443"
     if os.name != "nt":
         assert stat.S_IMODE((tmp_path / joined_server.TOKEN_FILE).stat().st_mode) == 0o600
+        assert stat.S_IMODE((tmp_path / "desktop.json").stat().st_mode) == 0o600
     pairing.forget()
     assert not pairing.complete and pairing.token() is None and not (tmp_path / joined_server.TOKEN_FILE).exists()
     assert not set(json.loads((tmp_path / "desktop.json").read_text())) & set(joined_server.KEYS)
+
+
+def test_the_address_and_key_come_from_the_secret_not_the_preferences(tmp_path):
+    # Whoever can write desktop.json could otherwise have the token sent to an address and a key of their choosing.
+    prefs = syntropy_desktop.Prefs(tmp_path)
+    joined_server.Pairing(prefs, tmp_path).save("https://192.168.1.20:8443", "Mac mini", "pin-1", None, SECRET)
+    text = json.loads((tmp_path / "desktop.json").read_text())
+    text.update(server="https://evil.example:8443", server_pin="evil-pin", server_name="Mac mini")
+    (tmp_path / "desktop.json").write_text(json.dumps(text))
+    pairing = joined_server.Pairing(syntropy_desktop.Prefs(tmp_path), tmp_path)
+    assert pairing.url == "https://192.168.1.20:8443" and pairing.pin == "pin-1" and pairing.token() == SECRET
+
+
+def test_a_damaged_or_altered_secret_is_no_pairing(tmp_path):
+    prefs = syntropy_desktop.Prefs(tmp_path)
+    joined_server.Pairing(prefs, tmp_path).save("https://192.168.1.20:8443", "Mac mini", "pin-1", None, SECRET)
+    for value in ("not base64 json", joined_server._encode({"token": SECRET, "url": "https://user@evil.example:8443", "pin": "p"}),
+                  joined_server._encode({"token": "not-a-token", "url": "https://192.168.1.20:8443", "pin": "p"})):
+        (tmp_path / joined_server.TOKEN_FILE).write_text(value)
+        pairing = joined_server.Pairing(syntropy_desktop.Prefs(tmp_path), tmp_path)
+        assert not pairing.complete and pairing.stale and pairing.token() is None
+
+
+def test_a_named_keychain_that_isnt_there_is_never_written_to(tmp_path, monkeypatch):
+    # The tests' own seat belt (conftest: a keychain file that doesn't exist). Given one, the security tool can put an item
+    # in the login keychain instead of failing: so it isn't run at all, by the pairing or by the database key.
+    monkeypatch.setenv("SYNTROPY_KEY_STORE", keystore.KEYCHAIN)
+    assert not Path(os.environ["SYNTROPY_KEYCHAIN_FILE"]).exists() and keystore.named_keychain_missing()
+    ran = []
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: ran.append(a) or pytest.fail("ran the security tool"))
+    pairing = joined_server.Pairing(syntropy_desktop.Prefs(tmp_path), tmp_path)
+    with pytest.raises(keystore.CantSave):
+        pairing._keychain_write("value")
+    pairing.save("https://192.168.1.20:8443", "Mac mini", "pin-1", None, SECRET)       # kept in the file instead
+    assert pairing.prefs.get("server_token_store") == keystore.FILE and pairing.token() == SECRET
+    with pytest.raises(keystore.CantSave):
+        keystore._keychain_write("account", os.urandom(keystore.KEY_BYTES))
+    with pytest.raises(keystore.Unreachable):
+        keystore._keychain_tool(["find-generic-password", "-s", keystore.KEYCHAIN_SERVICE, "-w"])
+    pairing.forget()
+    assert ran == []
+    for relative in ("login.keychain-db", "no-such.keychain-db"):     # a name the tool would look up itself
+        monkeypatch.setenv("SYNTROPY_KEYCHAIN_FILE", relative)
+        assert keystore.named_keychain_missing()
 
 
 def test_windows_protects_the_token(tmp_path, monkeypatch):
@@ -497,7 +612,7 @@ class FakeWindow:
 def desktop(monkeypatch, tmp_path):
     monkeypatch.setenv("SYNTROPY_DATA_DIR", str(tmp_path))
     for hook in ("update_installer", "network_controller", "when_working", "joining_keeper"):
-        monkeypatch.setattr(syntropy_desktop, hook, lambda fn: None)
+        monkeypatch.setattr(syntropy_desktop, hook, lambda *a: None)
     app = syntropy_desktop.DesktopApp(background=False)
     app.window = FakeWindow()
     monkeypatch.setattr(app.server, "stop", lambda: True)
@@ -509,6 +624,12 @@ def _joined(desktop, door) -> dict:
     then = desktop.paired_with(paired)
     assert then == desktop.open_joined_instead
     return paired
+
+
+def _rekey(desktop, pin=None, url=None) -> None:
+    """As if another server now answered at the address (or the pairing named another one)."""
+    held = desktop.pairing.held()
+    desktop.pairing.save(url or held["url"], held["name"], pin or held["pin"], held["server_id"], held["token"])
 
 
 def test_joining_keeps_the_pairing_and_opens_the_server_with_a_ticket(desktop, door):
@@ -532,7 +653,7 @@ def test_a_removed_computer_is_offered_pairing_again(desktop, door):
 
 def test_another_key_at_the_address_is_said_and_offers_no_way_on(desktop, door):
     _joined(desktop, door)
-    desktop.prefs.update({"server_pin": "a-different-key"})        # as if another server now answered there
+    _rekey(desktop, pin="a-different-key")
     desktop.open_joined()
     page = desktop.window.pages[-1]
     assert "isn't the Mac mini this computer paired with" in page and "nothing was" in page
@@ -541,7 +662,7 @@ def test_another_key_at_the_address_is_said_and_offers_no_way_on(desktop, door):
 
 def test_a_server_thats_off_is_said(desktop, door):
     _joined(desktop, door)
-    desktop.prefs.update({"server": f"https://127.0.0.1:{_free_port()}"})
+    _rekey(desktop, url=f"https://127.0.0.1:{_free_port()}")
     desktop.open_joined()
     assert "Can't reach Mac mini" in desktop.window.pages[-1]
 
@@ -561,7 +682,7 @@ def test_a_load_that_fails_on_the_joined_server_tells_a_new_key_from_trouble(des
     _joined(desktop, door)
     desktop.on_load_failed(f"{door.url}/", -1004, "Could not connect to the server.")
     assert "Can't reach Mac mini" in desktop.window.pages[-1] and "Could not connect" in desktop.window.pages[-1]
-    desktop.prefs.update({"server_pin": "a-different-key"})
+    _rekey(desktop, pin="a-different-key")
     desktop.on_load_failed(f"{door.url}/", -1202, "The certificate for this server is invalid.")
     assert "isn't the Mac mini this computer paired with" in desktop.window.pages[-1]
 
@@ -577,12 +698,64 @@ def test_pairing_again_forgets_everything_and_goes_straight_to_joining(desktop, 
     assert not set(json.loads((Path(os.environ["SYNTROPY_DATA_DIR"]) / "desktop.json").read_text())) & set(joined_server.KEYS)
 
 
-def test_a_different_server_forgets_everything(desktop, door, monkeypatch):
-    _joined(desktop, door)
-    brought_up = []
+def test_a_different_server_forgets_everything_there_and_here(desktop, door, monkeypatch):
+    paired = _joined(desktop, door)
+    assert screens.get(paired["screen_id"])
+    brought_up, forgot = [], []
     monkeypatch.setattr(desktop, "bring_up_own_server", lambda route="": brought_up.append(route))
+    desktop.mac = SimpleNamespace(forget_site_data=forgot.append, away=False, shown=False, in_dock=lambda on: None)
     desktop.on_request({"type": "switch", "_own_page": True})
     assert brought_up == [""] and not desktop.joined and desktop.pairing.token() is None
+    assert screens.get(paired["screen_id"]) is None                  # the server took it off its list
+    assert forgot == [door.url]                                      # and the window forgot what it kept for it
+
+
+def test_leaving_a_server_thats_off_still_forgets_it_here(desktop, door, monkeypatch):
+    _joined(desktop, door)
+    _rekey(desktop, url=f"https://127.0.0.1:{_free_port()}")
+    forgot = []
+    desktop.win = SimpleNamespace(forget_server=forgot.append, away=False, checks_keys=lambda timeout=30: True)
+    monkeypatch.setattr(desktop, "bring_up_own_server", lambda route="": None)
+    desktop.on_request({"type": "pair-again", "_own_page": True})
+    assert not desktop.joined and len(forgot) == 1
+
+
+def test_leaving_another_key_at_the_address_sends_it_nothing(desktop, door, monkeypatch):
+    paired = _joined(desktop, door)
+    _rekey(desktop, pin="a-different-key")
+    monkeypatch.setattr(desktop, "bring_up_own_server", lambda route="": None)
+    desktop.on_request({"type": "switch", "_own_page": True})
+    assert not desktop.joined and screens.get(paired["screen_id"])   # the token wasn't sent to the wrong key
+
+
+@pytest.mark.parametrize("kind", ["retry", "switch", "pair-again"])
+def test_the_joined_servers_own_pages_cant_make_this_computer_leave_or_reload(desktop, door, monkeypatch, kind):
+    # Its main frame is "home" to the window, but what it may ask the app stops at the window's looks.
+    _joined(desktop, door)
+    asked = []
+    monkeypatch.setattr(desktop, "switch_server", lambda pair_again=False: asked.append("switch"))
+    monkeypatch.setattr(desktop, "open_joined", lambda: asked.append("retry"))
+    desktop.on_request({"type": kind, "_origin": door.url, "_from": ("https", "127.0.0.1", door.port), "_main_frame": True})
+    assert asked == [] and desktop.joined
+    desktop.on_request({"type": kind, "_own_page": True})
+    assert asked == ["retry" if kind == "retry" else "switch"]
+
+
+def test_a_webview2_that_cant_check_keys_doesnt_open_the_server(desktop, door):
+    _joined(desktop, door)
+    desktop.win = SimpleNamespace(checks_keys=lambda timeout=30: False, away=False)
+    desktop.open_joined()
+    assert desktop.window.loaded == [] and "Update Microsoft Edge WebView2" in desktop.window.pages[-1]
+    assert "send('switch')" in desktop.window.pages[-1]
+
+
+def test_joining_asks_the_person_in_the_apps_own_dialog(desktop):
+    asked = []
+    desktop.window.create_confirmation_dialog = lambda title, text: asked.append((title, text)) or False
+    assert desktop.confirm_join("Mac mini", "https://192.168.1.20:8443") is False
+    assert asked[0][0] == "Join Mac mini at https://192.168.1.20:8443?"
+    desktop.window = None
+    assert desktop.confirm_join("Mac mini", "https://192.168.1.20:8443") is False
 
 
 def test_uninstalling_with_the_data_forgets_the_pairing(desktop, door, monkeypatch):
@@ -611,8 +784,22 @@ def test_open_in_browser_explains_while_joined(desktop, door, monkeypatch):
 
 
 def test_a_mac_that_joined_before_pairing_starts_over(desktop):
-    desktop.prefs.update({"role": "join", "server": "http://mac-mini.local:8000", "server_name": "Mac mini"})
+    desktop.prefs.update({"role": "join", "server": "http://mac-mini.local:8000", "server_name": "Mac mini", "server_pin": "p"})
+    desktop.pairing.reload()
     assert desktop.joined is None and desktop.pairing.stale
+
+
+def test_a_locked_keychain_keeps_the_pairing_and_says_so(desktop, door, monkeypatch):
+    _joined(desktop, door)
+
+    def locked(_self):
+        raise keystore.Unreachable("The Keychain didn't answer. It may be locked.")
+
+    monkeypatch.setattr(joined_server.Pairing, "_load", locked)
+    desktop.pairing.reload()
+    assert desktop.joined == door.url and not desktop.pairing.stale and desktop.pinned_server() is None
+    desktop.open_joined()
+    assert "may be locked" in desktop.window.pages[-1] and desktop.window.loaded == []
 
 
 def test_without_webview2_a_joined_pc_says_what_it_needs_and_keeps_its_pairing(desktop, door, monkeypatch):
@@ -627,5 +814,5 @@ def test_without_webview2_a_joined_pc_says_what_it_needs_and_keeps_its_pairing(d
 
 def test_own_pages_for_the_joined_server_escape_what_they_show():
     for page in (own_pages.removed_page("<b>x</b>"), own_pages.server_changed_page("<b>x</b>", "https://<x>:8443"),
-                 own_pages.connecting_page("<b>x</b>")):
+                 own_pages.connecting_page("<b>x</b>"), own_pages.webview_too_old_page("<b>x</b>")):
         assert "<b>x</b>" not in page and "&lt;b&gt;" in page

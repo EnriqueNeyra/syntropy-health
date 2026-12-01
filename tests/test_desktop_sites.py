@@ -263,14 +263,22 @@ ACTIONS = SimpleNamespace(AlwaysAllow="AlwaysAllow", Cancel="Cancel", Default="D
 @pytest.fixture
 def pinned_edge():
     """guard_edge with a joined server, and WebView2's certificate event as its handler gets it."""
-    got = SimpleNamespace(refused=[], ready_order=[])
+    got = SimpleNamespace(refused=[], ready_order=[], keys=windows_window.KeyChecks())
     pinned = sites.PinnedServer(JOINED, RIGHT[1], lambda: got.refused.append(True))
     module = SimpleNamespace(js_bridge_call=None, CoreWebView2ServerCertificateErrorAction=ACTIONS)
     cls = type("Edge", (FakeEdge,), {"on_webview_ready": lambda self, sender, args: got.ready_order.append("pywebview")})
-    windows_window.guard_edge(cls, module, lambda url: None, lambda m: None, pinned=lambda: got.site)
+
+    def which():
+        if isinstance(got.site, Exception):
+            raise got.site
+        return got.site
+
+    windows_window.guard_edge(cls, module, lambda url: None, lambda m: None, pinned=which, keys=got.keys)
     got.site = pinned
-    core = SimpleNamespace(ServerCertificateErrorDetected=_Ordered(got.ready_order), LaunchingExternalUriScheme=Event())
+    core = SimpleNamespace(ServerCertificateErrorDetected=_Ordered(got.ready_order), LaunchingExternalUriScheme=Event(),
+                           NavigationCompleted=Event(), NavigationStarting=Event())
     cls().on_webview_ready(SimpleNamespace(CoreWebView2=core), SimpleNamespace(IsSuccess=True))
+    got.core = core
     got.check = core.ServerCertificateErrorDetected.handlers[0]
 
     def ask(url, pem):
@@ -310,12 +318,127 @@ def test_windows_without_a_joined_server_leaves_certificates_alone(pinned_edge):
 
 
 def test_windows_cancels_when_its_check_goes_wrong(pinned_edge):
+    # Default would be WebView2's warning page, not a refusal: once the address is the joined server's, anything that
+    # goes wrong is Cancel.
     def broken():
         raise RuntimeError("no certificate")
 
     args = SimpleNamespace(RequestUri=f"{JOINED}/", ServerCertificate=SimpleNamespace(ToPemEncoding=broken), Action="Default")
     pinned_edge.check(None, args)
-    assert args.Action in ("Default", "Cancel")         # never allowed: WebView2's own answer refuses it
+    assert args.Action == "Cancel" and pinned_edge.refused == [True]
+
+
+def test_windows_cancels_when_it_cant_tell_which_server_or_address(pinned_edge):
+    class Unreadable:
+        @property
+        def RequestUri(self):  # noqa: N802
+            raise RuntimeError("gone")
+        Action = "Default"
+
+    args = Unreadable()
+    pinned_edge.check(None, args)
+    assert args.Action == "Cancel"
+    pinned_edge.site = RuntimeError("the pairing can't be read")
+    assert pinned_edge.ask(f"{JOINED}/", RIGHT[0]) == "Cancel"
+
+
+@pytest.mark.parametrize("seen", ["https://192.168.1.20:8443/", "https://3232235796:8443/", "https://0xC0.0xA8.1.20:8443/",
+                                  "https://0300.0250.01.024:8443/", "HTTPS://192.168.1.20:8443/x"])
+def test_windows_knows_the_joined_server_in_any_spelling_of_its_address(pinned_edge, seen):
+    assert pinned_edge.ask(seen, WRONG[0]) == "Cancel"
+    assert pinned_edge.ask(seen, RIGHT[0]) == "AlwaysAllow"
+
+
+@pytest.mark.parametrize("typed", ["3232235796:8443", "0xC0.0xA8.1.20:8443", "[FE80:0:0:0::1]:8443"])
+def test_a_joined_server_typed_in_any_spelling_is_the_address_webview2_reports(typed):
+    from app.services import joining
+    pinned = sites.PinnedServer(joining.normalize(typed), RIGHT[1])
+    reported = {"3232235796:8443": "https://192.168.1.20:8443/", "0xC0.0xA8.1.20:8443": "https://192.168.1.20:8443/",
+                "[FE80:0:0:0::1]:8443": "https://[fe80::1]:8443/"}[typed]
+    assert pinned.covers_url(reported)
+
+
+def _der_b64(pem: str) -> str:
+    import base64
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+    return base64.b64encode(x509.load_pem_x509_certificate(pem.encode()).public_bytes(serialization.Encoding.DER)).decode()
+
+
+@pytest.fixture
+def devtools_answers(monkeypatch):
+    """WebView2's DevTools protocol, as the post-load check asks it: what was asked, and the answer given."""
+    got = SimpleNamespace(asked=[], answer=None)
+
+    def ask(core, method, params, done):
+        got.asked.append((method, json.loads(params)))
+        done(got.answer)
+
+    monkeypatch.setattr(windows_window, "devtools", ask)
+    return got
+
+
+def _loaded(pinned_edge, url, success=True):
+    pinned_edge.core.NavigationCompleted.handlers[0](SimpleNamespace(Source=url), SimpleNamespace(IsSuccess=success))
+
+
+def test_windows_holds_a_loaded_page_to_the_key_even_when_windows_trusts_its_certificate(pinned_edge, devtools_answers):
+    # WebView2 asks nothing about a certificate Windows trusts: after the page loads, the one it used is read back.
+    devtools_answers.answer = json.dumps({"tableNames": [_der_b64(RIGHT[0])]})
+    _loaded(pinned_edge, f"{JOINED}/#/overview")
+    assert devtools_answers.asked == [("Network.getCertificate", {"origin": JOINED})] and pinned_edge.refused == []
+    devtools_answers.answer = json.dumps({"tableNames": [_der_b64(WRONG[0]), _der_b64(RIGHT[0])]})
+    _loaded(pinned_edge, f"{JOINED}/")
+    assert pinned_edge.refused == [True]
+
+
+@pytest.mark.parametrize("answer", [None, "", "{}", '{"tableNames": []}', '{"tableNames": ["not base64!"]}', "not json"])
+def test_windows_leaves_a_page_whose_certificate_cant_be_read(pinned_edge, devtools_answers, answer):
+    devtools_answers.answer = answer
+    _loaded(pinned_edge, f"{JOINED}/")
+    assert pinned_edge.refused == [True]
+
+
+def test_windows_reads_back_only_the_joined_servers_pages(pinned_edge, devtools_answers):
+    _loaded(pinned_edge, "https://mychart.example.org/")
+    _loaded(pinned_edge, f"{JOINED}/", success=False)
+    _loaded(pinned_edge, "about:blank")
+    assert devtools_answers.asked == [] and pinned_edge.refused == []
+
+
+def test_windows_with_both_checks_can_open_a_joined_server(pinned_edge):
+    assert pinned_edge.keys.ready.is_set() and pinned_edge.keys.available is True
+    assert pinned_edge.core.NavigationStarting.handlers == []
+
+
+def test_windows_too_old_to_check_keys_wont_go_to_the_joined_server():
+    keys, site = windows_window.KeyChecks(), sites.PinnedServer(JOINED, RIGHT[1])
+    cls = type("Edge", (FakeEdge,), {})
+    windows_window.guard_edge(cls, SimpleNamespace(), lambda url: None, lambda m: None, pinned=lambda: site, keys=keys)
+    core = SimpleNamespace(NavigationCompleted=Event(), NavigationStarting=Event())        # no certificate event
+    cls().on_webview_ready(SimpleNamespace(CoreWebView2=core), SimpleNamespace(IsSuccess=True))
+    assert keys.ready.is_set() and keys.available is False
+    going = SimpleNamespace(Uri=f"{JOINED}/api/screens/enter?ticket=x", Cancel=False)
+    core.NavigationStarting.handlers[0](None, going)
+    elsewhere = SimpleNamespace(Uri="http://localhost:8000/", Cancel=False)
+    core.NavigationStarting.handlers[0](None, elsewhere)
+    assert going.Cancel is True and elsewhere.Cancel is False
+
+
+def test_windows_forgets_what_it_kept_for_a_server_it_leaves(devtools_answers):
+    from app.core import auth
+    from app.store import screens
+    cleared, deleted = [], []
+    win = windows_window.WindowsWindow(SimpleNamespace(uid="x"), sites.Location(lambda: HOME), lambda: HOME, lambda m: None,
+                                       lambda: None)
+    win.keys.core = SimpleNamespace(ClearServerCertificateErrorActionsAsync=lambda: cleared.append(True),
+                                    CookieManager=SimpleNamespace(DeleteCookies=lambda name, uri: deleted.append((name, uri))))
+    win.on_ui = lambda fn: fn()
+    win.forget_server("https://3232235796:8443")
+    assert cleared == [True]
+    assert devtools_answers.asked == [("Storage.clearDataForOrigin", {"origin": JOINED, "storageTypes": "all"})]
+    assert deleted == [(screens.COOKIE, f"{JOINED}/"), (auth.SESSION_COOKIE, f"{JOINED}/")]
 
 
 @pytest.mark.parametrize("place,covered", [

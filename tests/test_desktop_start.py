@@ -120,7 +120,8 @@ def test_a_mac_joins_a_new_household_server_and_opens_it_through_its_door(tmp_pa
     assert joined["url"].startswith(door.url) and joined["home"] == joined["joined"] == door.url
     assert joined["away"] is False and "Welcome" in joined["text"]          # the new server's own setup, in the window
     assert joined["own_server"] == "no answer"                              # this Mac's own server stopped
-    assert joined["token_kept"] is True and joined["prefs"]["server_pin"] == tls.pin()
+    assert joined["token_kept"] is True and joined["pin"] == tls.pin() and "server_pin" not in joined["prefs"]
+    assert [title for title, _ in seen["asked"]] == [f"Join 127.0.0.1 at {door.url}?"] * 2      # each time, before anything was sent
     assert not any(str(v).startswith(screens.TOKEN_PREFIX) for v in joined["prefs"].values())
     assert [s["kind"] for s in screens.list_screens()] == ["app"]
 

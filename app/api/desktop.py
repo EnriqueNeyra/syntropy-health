@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 from typing import Optional
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -23,8 +24,22 @@ router = APIRouter(prefix="/api/desktop", tags=["desktop"], include_in_schema=Fa
 ADDRESS_ADVICE = "Enter an address like 192.168.1.20 or https://192.168.1.20:8443."
 
 
+def _asked_for_here(request: Request) -> bool:
+    """Whether the request names this computer's own server: Host is this computer's own name for itself
+    (network.named_this_computer) with this server's port, and Origin, if it's sent, is the same. A page whose name was
+    pointed at 127.0.0.1 behind the person's back (a device on the network answering for evil.local, say) still sends its
+    own name, and is turned away."""
+    port = (request.scope.get("server") or (None, None))[1]
+    host = request.headers.get("host", "").strip().lower()
+    if not port or not network.named_this_computer(host) or not host.endswith(f":{port}"):
+        return False
+    origin = request.headers.get("origin")
+    return origin is None or origin.strip().lower() == f"http://{host}"
+
+
 def _only_before_setup_here(request: Request) -> None:
-    if door.came_through(request) or not network.from_this_computer(request) or auth.is_setup_complete():
+    if (door.came_through(request) or not network.from_this_computer(request) or not _asked_for_here(request)
+            or auth.is_setup_complete()):
         raise HTTPException(404, "Not found")
     if request.headers.get(auth.CSRF_HEADER, "").lower() != auth.CSRF_VALUE:
         raise HTTPException(403, "Missing X-Requested-With: syntropy header.")
@@ -72,12 +87,17 @@ class JoinRequest(BaseModel):
 @router.post("/join")
 async def join(req: JoinRequest, request: Request) -> JSONResponse:
     """Pairs this computer with the household's server, and has the desktop app open that one from now on. Only the
-    desktop app (which keeps the pairing) can: anything else running this server answers Not found."""
+    desktop app (which keeps the pairing) can: anything else running this server answers Not found. The app first asks
+    the person, in a dialog of its own that no page can answer, whether to join that server at that address."""
     _only_before_setup_here(request)
-    keep = joining.keeper()
-    if keep is None:
+    hooks = joining.keeper()
+    if hooks is None:
         raise HTTPException(404, "Not found")
+    keep, confirm = hooks
     tried = _addresses(req.url, req.address)
+    name = (req.name or "").strip() or urlsplit(tried[0]).hostname or tried[0]
+    if not await run_in_threadpool(confirm, name, tried[0]):
+        raise HTTPException(409, "Joining was cancelled on this computer. Nothing was sent to that server.")
     try:
         paired = await run_in_threadpool(joining.pair, tried, req.code, joining.this_computer_name())
         paired["name"] = (req.name or "").strip() or None

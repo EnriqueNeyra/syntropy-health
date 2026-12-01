@@ -104,6 +104,15 @@ on {html.escape(name)}.</p>
 {_button("Pair Again…", "pair-again", True)}</main>""")
 
 
+def webview_too_old_page(name: str) -> str:
+    """Windows, with a WebView2 too old to hold the household's server to the key this computer paired with."""
+    return _page(f"""<main><h1>Update Microsoft Edge WebView2 to open {html.escape(name)}</h1>
+<p>{APP_NAME}'s window is drawn by Microsoft Edge WebView2, and the version on this PC can't check that it's talking to
+the {html.escape(name)} this computer paired with, so it doesn't open it. Update WebView2 from Windows Update, or install
+it again from Microsoft, then open {APP_NAME} again.</p>
+{_button("Use a Different Server…", "switch")}</main>""")
+
+
 def server_changed_page(name: str, url: str) -> str:
     """Something answered at the household's server's address with another key than the one this computer paired with.
     Nothing was sent to it, and there's no way past this but pairing again (or the real server coming back)."""

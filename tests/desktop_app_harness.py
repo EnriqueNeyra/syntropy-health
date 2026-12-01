@@ -186,6 +186,9 @@ def join():
     wait_for(lambda: "Pair with" in page_text(), 20)
     results["code_page"] = page_text()
     picture("join-code")
+    asked = results.setdefault("asked", [])
+    # The app's own dialog, "Join … at …?": the person says yes.
+    app.window.create_confirmation_dialog = lambda title, text: asked.append([title, text]) or True
     run_js("document.querySelector('#ob-code').value = 'AAAA-BBBB-CCCC'; document.querySelector('#ob-pair').requestSubmit();")
     wait_for(lambda: "isn't waiting" in page_text(), 20)
     picture("join-wrong-code")
@@ -195,11 +198,12 @@ def join():
     time.sleep(1)
     picture("joined")
     results["joined"] = {**snapshot(), "home": app.home_url, "joined": app.joined, "own_server": answers_at(own),
-                         "token_kept": (app.pairing.token() or "").startswith("sh_screen_"),
+                         "token_kept": (app.pairing.token() or "").startswith("sh_screen_"), "pin": app.pairing.pin,
                          "prefs": json.loads((app.data / "desktop.json").read_text()),
                          "own_page_says": app.menu_state()}
     # The server's key changes (reinstalled, or another device at its address): opening it again says so.
-    app.prefs.update({"server_pin": "a-different-key"})
+    held = app.pairing.held()
+    app.pairing.save(held["url"], held["name"], "a-different-key", held["server_id"], held["token"])
     app.open_joined()
     wait_for(lambda: "paired with" in page_text(), 20)
     time.sleep(1.2)

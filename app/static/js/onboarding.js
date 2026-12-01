@@ -108,8 +108,8 @@ export function renderSetup(status, onDone) {
         <div class="field"><label class="label" for="ob-code">Code</label>
           <input class="input mono" id="ob-code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="24"
             placeholder="ABCD-EFGH-JKLM" required>
-          <div class="hint">Setting up a new server? Type its one-time setup code instead: it's in the server's log, or run
-            <code>syntropy-health info</code> on it. You'll then choose the password there.</div></div>
+          <div class="hint">That code is 12 characters. Setting up a new server? Type its 16-character setup code instead: it's
+            in the server's log, or run <code>syntropy-health info</code> on it. You'll then choose the password there.</div></div>
         <div class="onboard-foot"><button class="btn" type="button" data-action="back">Back</button><span class="grow"></span>
           <button class="btn btn-primary" type="submit">Pair</button></div>
       </form>`);
@@ -118,7 +118,10 @@ export function renderSetup(status, onDone) {
     $("#ob-pair").addEventListener("submit", async (e) => {
       e.preventDefault();
       const code = $("#ob-code").value.trim();
-      if (!code) return;
+      if (![12, 16].includes(code.replace(/[^0-9a-z]/gi, "").length)) {
+        toast("A code is 12 characters, or 16 for a new server's setup code.", "bad");
+        return $("#ob-code").focus();
+      }
       await busy(e.submitter, async () => {
         try {
           await post("/api/desktop/join", { url: server.url, address: server.address || null, code, name: server.name });

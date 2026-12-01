@@ -52,3 +52,9 @@ def test_another_key_at_the_joined_servers_address_is_refused_and_said(seen):
     assert (seen["sheet_after_swap"].get("m") or {}).get("who") != "impostor"
     assert (seen["swapped"].get("m") or {}).get("who") != "impostor"
     assert seen["impostor_served"] == [], story(seen)       # it never got a request: refused before one was sent
+
+
+def test_leaving_the_joined_server_forgets_what_the_window_kept_for_it_alone(seen):
+    assert "127.0.0.1:__Host-syntropy_screen" in seen["cookies_before"], story(seen)
+    assert not any(c.endswith("__Host-syntropy_screen") for c in seen["cookies_after"]), story(seen)
+    assert "localhost:elsewhere" in seen["cookies_after"]
