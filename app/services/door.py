@@ -30,11 +30,11 @@ import contextlib
 import logging
 import socket
 import sys
-from http.cookies import SimpleCookie
 from typing import Any, Awaitable, Callable, Optional
 
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
+from starlette.requests import cookie_parser
 from starlette.responses import HTMLResponse, JSONResponse
 
 from app.core import config, settings
@@ -84,15 +84,10 @@ def _token(headers: Headers) -> Optional[str]:
 
 
 def _cookie(headers: Headers, name: str) -> Optional[str]:
+    """As the app itself reads them (Starlette's parser): a stricter one would turn a paired browser away over some
+    other site's cookie at the same address."""
     raw = headers.get("cookie")
-    if not raw:
-        return None
-    try:
-        jar = SimpleCookie(raw)
-    except Exception:  # noqa: BLE001 - a malformed cookie header is just no cookie
-        return None
-    morsel = jar.get(name)
-    return morsel.value if morsel else None
+    return cookie_parser(raw).get(name) if raw else None
 
 
 def paired(headers: Headers, path: str) -> bool:
@@ -205,6 +200,92 @@ def _listener_class() -> type:
     return Listener
 
 
+# Anyone on the network can connect to the door, so a connection that isn't getting anywhere isn't kept: without these, a
+# few hundred idle ones (a Mac gives an app 256 open files) stopped the whole server, this computer's own page included.
+FIRST_REQUEST_S = 15        # to finish sending a request's headers, from connecting or from the last answer
+BODY_STALL_S = 30           # between pieces of a request's body
+MAX_CONNECTIONS = 256
+MAX_PER_ADDRESS = 64        # a household behind one address (Docker Desktop shows every device as one) still fits
+OPEN_FILES = 4096
+
+
+def _raise_file_limit() -> None:
+    """Room for the door's connections beside everything else the server has open."""
+    try:
+        import resource
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        want = OPEN_FILES if hard == resource.RLIM_INFINITY else min(OPEN_FILES, hard)
+        if soft < want:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (want, hard))
+    except (ImportError, ValueError, OSError):      # Windows has no such limit to raise
+        pass
+
+
+def _protocol_class() -> type:
+    from uvicorn.protocols.http.h11_impl import H11Protocol
+
+    counts: dict[str, int] = {}
+
+    class DoorProtocol(H11Protocol):
+        """uvicorn's HTTP/1.1 connection, which waits for a request as long as the other end likes."""
+
+        _peer: Optional[str] = None
+        _waiting: Optional[asyncio.TimerHandle] = None
+
+        def connection_made(self, transport: Any) -> None:  # type: ignore[override]
+            super().connection_made(transport)
+            self._peer = self.client[0] if self.client else ""
+            counts[self._peer] = counts.get(self._peer, 0) + 1
+            if sum(counts.values()) > MAX_CONNECTIONS or counts[self._peer] > MAX_PER_ADDRESS:
+                transport.abort()       # not close(): that waits on the other end to say goodbye, holding the place
+                return
+            self._watch()
+
+        def data_received(self, data: bytes) -> None:
+            super().data_received(data)
+            self._watch()
+
+        def on_response_complete(self) -> None:
+            super().on_response_complete()
+            self._watch()
+
+        def _watch(self) -> None:
+            """Sets the clock for what's being waited on: a request's headers, or the rest of its body."""
+            if self._waiting is not None:
+                self._waiting.cancel()
+                self._waiting = None
+            if self.transport is None or self.transport.is_closing():
+                return
+            cycle = self.cycle
+            if cycle is None or cycle.response_complete:
+                self._waiting = self.loop.call_later(FIRST_REQUEST_S, self._give_up, None)
+            elif cycle.more_body:
+                self._waiting = self.loop.call_later(BODY_STALL_S, self._give_up, cycle)
+
+        def _give_up(self, cycle: Any) -> None:
+            self._waiting = None
+            now = self.cycle
+            still = (now is None or now.response_complete) if cycle is None else (now is cycle and cycle.more_body
+                                                                                 and not cycle.response_complete)
+            if still and self.transport is not None and not self.transport.is_closing():
+                self.transport.abort()
+
+        def connection_lost(self, exc: Optional[Exception]) -> None:
+            if self._waiting is not None:
+                self._waiting.cancel()
+                self._waiting = None
+            if self._peer is not None:
+                left = counts.get(self._peer, 1) - 1
+                if left > 0:
+                    counts[self._peer] = left
+                else:
+                    counts.pop(self._peer, None)
+                self._peer = None
+            super().connection_lost(exc)
+
+    return DoorProtocol
+
+
 def _answering(port: int) -> bool:
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
@@ -251,6 +332,7 @@ class Door:
         self.host: Optional[str] = None
         self.port: Optional[int] = None
         self._lock: Optional[asyncio.Lock] = None
+        self._fresh: Optional[asyncio.Task] = None
 
     @property
     def is_open(self) -> bool:
@@ -263,6 +345,7 @@ class Door:
         if self.loop is not None and self.loop is not running and not self.loop.is_closed():
             return      # another server running this app has the door (only in tests, which start one app several times)
         self.app, self.loop, self._lock = app, running, asyncio.Lock()
+        self._fresh = running.create_task(self._keep_fresh(), name="network-door-certificate")
         host = network.door_host()
         if host:
             try:
@@ -292,11 +375,16 @@ class Door:
         port = sock.getsockname()[1]
         try:
             context = await asyncio.to_thread(tls.ssl_context)
+        except tls.Unreadable as exc:
+            sock.close()
+            network.set_door_problem(str(exc))
+            raise OSError(str(exc)) from exc
         except BaseException:
             sock.close()
             raise
         import uvicorn
-        cfg = uvicorn.Config(gate(self.app), host=host, port=port, loop="none", http="h11", ws="none", lifespan="off",
+        _raise_file_limit()
+        cfg = uvicorn.Config(gate(self.app), host=host, port=port, loop="none", http=_protocol_class(), ws="none", lifespan="off",
                              proxy_headers=False, server_header=False, date_header=False, access_log=False,
                              log_config=None, timeout_graceful_shutdown=5,
                              ssl_context_factory=lambda _cfg, _default: context)
@@ -343,9 +431,28 @@ class Door:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(task, 10)
 
+    async def _keep_fresh(self) -> None:
+        """A server left running for months: when its certificate comes due, the door reopens with the new one (same key,
+        so nothing changes for a paired device but a moment's reconnecting)."""
+        from app.core import tls
+        while True:
+            await asyncio.sleep(12 * 3600)
+            try:
+                if self.port is not None and await asyncio.to_thread(tls.renewal_due):
+                    host = self.host
+                    assert self._lock is not None and host is not None
+                    async with self._lock:
+                        await self._close()
+                        await self._open(host)
+            except Exception:  # noqa: BLE001 - tried again in half a day
+                log.exception("Couldn't renew the certificate for other devices")
+
     async def stop(self) -> None:
         if self.loop is not asyncio.get_running_loop():
             return      # it belongs to the server that started it
+        fresh, self._fresh = self._fresh, None
+        if fresh is not None:
+            fresh.cancel()
         await self.close()
         self.app = self.loop = self._lock = None
 

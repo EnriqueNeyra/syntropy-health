@@ -10,7 +10,7 @@ from app.core import auth, tls
 from app.services import door as door_module, network
 from app.store import screens
 from tests.conftest import CSRF, PASSPHRASE
-from tests.test_accounts import _join, _person, _signed_in_owner
+from tests.test_accounts import MARIA_PASSWORD, _join, _person, _signed_in_owner
 from tests.test_door import DOOR_URL, NONCE, REMOTE, _code_hash, _code_id, _refused, _through_door
 
 
@@ -104,14 +104,6 @@ def test_only_the_owner_allows_browsers_and_members_see_their_own_computers(raw_
     assert maria.delete(f"/api/screens/{owners['id']}").status_code == 404
 
 
-@pytest.fixture(autouse=True)
-def _fresh_tries():
-    from app.api import screens as screens_api
-    screens_api._failures.clear()
-    screens_api._all_failures.clear()
-    yield
-
-
 def test_a_server_with_no_screen_is_set_up_from_another_computer_with_its_setup_code(raw_client):
     """A home server with no screen of its own: the one-time setup code from its log pairs another computer's app (or a
     browser), which then chooses the password. Only until setup is done."""
@@ -194,3 +186,25 @@ def test_a_computer_takes_itself_off_the_list_when_it_leaves(raw_client):
     assert app.delete("/api/screens/self", headers={**CSRF, **mine}).status_code == 200
     assert client.get("/api/screens").json()["screens"] == [] and _refused(window.get("/"))
     assert app.delete("/api/screens/self", headers={**CSRF, **mine}).status_code == 401
+
+
+def test_a_windows_cookie_cant_make_tickets_or_remove_the_computer(raw_client):
+    client = _signed_in_owner(raw_client)
+    app, token = _pair_a_computer(client)
+    window = _window(client, app, token)
+    copied = {"Authorization": f"Bearer {window.cookies[screens.COOKIE]}"}
+    assert app.post("/api/screens/ticket", headers={**CSRF, **copied}).status_code == 401
+    assert app.delete("/api/screens/self", headers={**CSRF, **copied}).status_code == 401
+    assert window.get("/").status_code == 200           # still a way through the door, as a cookie
+
+
+def test_a_paired_computer_goes_with_the_account_that_paired_it(raw_client):
+    client = _signed_in_owner(raw_client)
+    maria, _ = _join(client, _person(client, "Maria"))
+    made = maria.post("/api/screens/pairing-code", json={}).json()
+    app = _through_door(client.app)
+    token = app.post("/api/screens/pair", json={"code": made["code"], "name": "Maria's laptop"}).json()["screen_token"]
+    window = _window(client, app, token)
+    assert window.get("/").status_code == 200
+    assert maria.post("/api/accounts/me/delete", json={"password": MARIA_PASSWORD}).status_code == 200
+    assert _refused(window.get("/")) and client.get("/api/screens").json()["screens"] == []

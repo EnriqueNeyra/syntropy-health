@@ -1050,6 +1050,17 @@ def dev_no_password(state: Optional[str]) -> None:
               "syntropy-health dev no-password off")
 
 
+def new_door_key() -> None:
+    """When the key other devices know this server by can't be read any more (app.core.tls): throws it away, so the next
+    start makes a new one. Every paired phone and computer then has to pair again."""
+    from app.core import db, tls
+    if not config.db_path().exists():
+        sys.exit("There's no Syntropy Health data here.")
+    db.ensure_migrated()
+    tls.forget()
+    print("Done. Restart Syntropy Health: it makes a new key, and each phone and computer pairs again.")
+
+
 def new_key() -> None:
     """When the encryption key is lost for good. Only from this computer, and only by someone who says so: a new key
     can't open anything saved with the old one."""
@@ -1299,7 +1310,7 @@ def _command(argv: Optional[list[str]] = None) -> None:
     a.add_argument("name", nargs="?")
     k = sub.add_parser("key", help="the encryption key: status, recover (with a password), export FILE (keep a copy), recovery on|off, or "
                                    "new (replace a lost key, while the database isn't encrypted)")
-    k.add_argument("action", nargs="?", choices=["status", "recover", "export", "recovery", "new"], default="status")
+    k.add_argument("action", nargs="?", choices=["status", "recover", "export", "recovery", "new", "new-door"], default="status")
     k.add_argument("value", nargs="?", help="export: where to put it. recovery: on or off")
     dbp = sub.add_parser("database", help="database decrypt FILE: an unencrypted copy, to go back to an earlier version or use another tool")
     dbp.add_argument("action", choices=["decrypt"])
@@ -1343,7 +1354,7 @@ def _command(argv: Optional[list[str]] = None) -> None:
     elif args.command == "accounts":
         accounts_command(args.action, args.name)
     elif args.command == "key":
-        {"new": lambda: new_key(), "status": key_status, "recover": key_recover, "export": lambda: key_export(args.value),
+        {"new": lambda: new_key(), "new-door": new_door_key, "status": key_status, "recover": key_recover, "export": lambda: key_export(args.value),
          "recovery": lambda: key_recovery_setting(args.value)}[args.action]()
     elif args.command == "database":
         database_decrypt(args.file)

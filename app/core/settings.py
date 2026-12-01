@@ -90,6 +90,11 @@ def _raw_get(key: str) -> Optional[str]:
     return row["value"] if row else None
 
 
+def stored(key: str) -> bool:
+    """Whether anything is kept under ``key``, readable or not (a secret whose key was lost reads as nothing)."""
+    return _raw_get(key) is not None
+
+
 def get(key: str, default: Any = None) -> Any:
     raw = _raw_get(key)
     if raw is None:

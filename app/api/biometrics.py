@@ -13,6 +13,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationEr
 
 from app.api.deps import check_access, phone_origin, request_origin, resolve_profile, visible_profile_ids
 from app.core import auth, config, context, security, settings, tls
+from app.core.tries import Tries
 from app.core.uploads import UPLOAD_ENCODINGS
 from app.services import healthkit_import, network
 from app.services.qr import pairing_qr
@@ -518,38 +519,28 @@ class PairRequest(BaseModel):
     platform: Optional[str] = Field("ios", max_length=20)
 
 
-_pair_failures: dict[str, list[float]] = {}
-_all_pair_failures: list[float] = []
-# Per address, and across all addresses: a code can only be guessed, and one that's refused only has to be tried again.
-PAIR_WINDOW, PAIR_MAX_FAILURES, PAIR_MAX_FAILURES_ALL = 900, 10, 200
+# Wrong tries from one address before it's told to wait (app.core.tries says why there's no limit across addresses).
+PAIR_WINDOW, PAIR_MAX_FAILURES = 900, 10
+_pair_tries = Tries(PAIR_MAX_FAILURES, PAIR_WINDOW)
+_hello_tries = Tries(PAIR_MAX_FAILURES, PAIR_WINDOW)
+TOO_MANY = "Too many attempts. Wait a few minutes and try again."
 
 
 @router.post("/api/devices/pair")
 def pair(req: PairRequest, request: Request) -> dict:
     ip = network.client_address(request) or "forwarded"     # see auth._tries_from
-    now = time.time()
-    recent = [t for t in _pair_failures.get(ip, []) if now - t < PAIR_WINDOW]
-    _all_pair_failures[:] = [t for t in _all_pair_failures if now - t < PAIR_WINDOW]
-    if len(recent) >= PAIR_MAX_FAILURES or len(_all_pair_failures) >= PAIR_MAX_FAILURES_ALL:
-        raise HTTPException(429, "Too many attempts. Wait a few minutes and try again.")
+    if not _pair_tries.admit(ip):
+        raise HTTPException(429, TOO_MANY)
     result = devices.claim(req.code, req.device_name, req.platform)
     if not result:
-        if len(_pair_failures) > 10000:
-            _pair_failures.clear()
-        _pair_failures[ip] = recent + [now]
-        _all_pair_failures.append(now)
         raise HTTPException(400, "That pairing code is invalid or has expired.")
-    _pair_failures.pop(ip, None)
+    _pair_tries.forgive(ip)
     return {**result, "server_url": request_origin(request), "server_id": settings.server_id(), "key": tls.pin()}
 
 
 class HelloRequest(BaseModel):
     code_id: str = Field(..., min_length=32, max_length=32, pattern=r"^[0-9a-f]+$")
     nonce: str = Field(..., min_length=16, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
-
-
-_hello_failures: dict[str, list[float]] = {}
-_all_hello_failures: list[float] = []
 
 
 @router.post("/api/devices/pair/hello")
@@ -564,18 +555,12 @@ def pair_hello(req: HelloRequest, request: Request) -> dict:
     (POST /api/devices/pair, or an invitation's) and pin the key. Asks for nothing secret, and an address asking about
     codes that don't exist is made to wait, as for pairing itself."""
     ip = network.client_address(request) or "forwarded"
-    now = time.time()
-    recent = [t for t in _hello_failures.get(ip, []) if now - t < PAIR_WINDOW]
-    _all_hello_failures[:] = [t for t in _all_hello_failures if now - t < PAIR_WINDOW]
-    if len(recent) >= PAIR_MAX_FAILURES or len(_all_hello_failures) >= PAIR_MAX_FAILURES_ALL:
-        raise HTTPException(429, "Too many attempts. Wait a few minutes and try again.")
+    if not _hello_tries.admit(ip):
+        raise HTTPException(429, TOO_MANY)
     code_hash = devices.code_hash_for(req.code_id)
     if code_hash is None:
-        if len(_hello_failures) > 10000:
-            _hello_failures.clear()
-        _hello_failures[ip] = recent + [now]
-        _all_hello_failures.append(now)
         raise HTTPException(404, "That code isn't waiting on this server. Codes last ten minutes: make a new one.")
+    _hello_tries.forgive(ip)
     key = tls.pin()
     return {"key": key, "proof": security.pairing_proof(code_hash, req.nonce, key), "server_id": settings.server_id()}
 
@@ -585,8 +570,8 @@ class ProveRequest(BaseModel):
     nonce: str = Field(..., min_length=16, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
 
 
-_prove_failures: dict[str, list[float]] = {}
 PROVE_WINDOW, PROVE_MAX_FAILURES = 900, 10
+_prove_tries = Tries(PROVE_MAX_FAILURES, PROVE_WINDOW)
 
 
 @router.post("/api/devices/prove")
@@ -595,16 +580,12 @@ def prove(req: ProveRequest, request: Request) -> dict:
     nonce signed with the hash of that token, which only this server keeps. Asks for no token itself. Phones this
     server doesn't know get a 404, and an address asking about many of them is made to wait, as for pairing codes."""
     ip = network.client_address(request) or "forwarded"
-    now = time.time()
-    recent = [t for t in _prove_failures.get(ip, []) if now - t < PROVE_WINDOW]
-    if len(recent) >= PROVE_MAX_FAILURES:
-        raise HTTPException(429, "Too many attempts. Wait a few minutes and try again.")
+    if not _prove_tries.admit(ip):
+        raise HTTPException(429, TOO_MANY)
     signed = devices.proof(req.device_id, req.nonce)
     if signed is None:
-        if len(_prove_failures) > 10000:
-            _prove_failures.clear()
-        _prove_failures[ip] = recent + [now]
         raise HTTPException(404, "This phone isn't paired with this server.")
+    _prove_tries.forgive(ip)
     return {"server_id": settings.server_id(), "proof": signed}
 
 
