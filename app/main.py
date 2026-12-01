@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api import agents, assistant, backups, biometrics, connections, data, desktop, directory, insights, labs, profiles, records, settings, system
 from app.api import screens
 from app.core import auth, config, data_fixes, db, encryption, keystore, maintenance, security, settings as instance_settings
-from app.core import private_files
+from app.core import private_files, tls
 from app.core.uploads import DecompressUploads
 from app.services import backups as backups_service, imports, network, renormalize, scheduler, updates, wearable_fixes  # noqa: F401 - renormalize and wearable_fixes register data fixes
 from app.services import door as door_module
@@ -363,6 +363,10 @@ def create_app() -> FastAPI:
             return JSONResponse({"detail": known[1]}, status_code=known[0], headers={"Cache-Control": "no-store"})
         return JSONResponse({"detail": "Something went wrong on the server. Try again; if it keeps happening, the server "
                                        "log has the details."}, status_code=500, headers={"Cache-Control": "no-store"})
+
+    @app.exception_handler(tls.Unreadable)
+    async def door_key_unreadable(request: Request, exc: tls.Unreadable) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=503, headers={"Cache-Control": "no-store"})
 
     @app.exception_handler(404)
     async def not_found(request: Request, exc) -> Response:

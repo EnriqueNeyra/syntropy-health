@@ -38,7 +38,9 @@ def health(request: Request, response: Response) -> dict:
     if state["detail"]:
         response.status_code = 503
         out["detail"] = state["detail"] if network.from_this_computer(request) else maintenance.FROM_ELSEWHERE
-    if network.from_this_computer(request):     # for `syntropy-health info`: where paired devices connect, if anywhere
+    # For `syntropy-health info`: where paired devices connect, if anywhere. Only to this computer asking by its own name:
+    # a page elsewhere that has a name pointed here mustn't be able to read the setup code out of a browser.
+    if network.from_this_computer(request) and network.named_this_computer(request.headers.get("host")):
         out["network_port"] = network.door_port()
         if auth.setup_pending():                  # and what sets it up from another computer (it's in the log too)
             out["setup_code"] = security.format_code(auth.setup_code())
@@ -431,7 +433,7 @@ def check_invite(req: InviteCode, request: Request) -> dict:
     """Whom an invitation is for, before choosing a password. Counts toward the guessing limits like a sign-in."""
     if request.headers.get(auth.CSRF_HEADER, "").lower() != auth.CSRF_VALUE:
         raise HTTPException(403, "Missing X-Requested-With: syntropy header.")
-    auth.check_attempts(request, "invite")
+    auth.check_attempts(request, "invite", everywhere=False)
     invite = accounts.peek_invite(req.code)
     if not invite:
         auth.note_failure(request, "invite")
@@ -459,7 +461,7 @@ def accept_invite(req: JoinRequest, request: Request, response: Response) -> dic
     auth.validate_password(req.password)
     if not req.accept_terms:
         raise HTTPException(400, "Agree to the terms to continue.")
-    auth.check_attempts(request, "invite")
+    auth.check_attempts(request, "invite", everywhere=False)
     name = (req.name or "").strip() or None
     if name and accounts.name_taken(name):
         raise HTTPException(409, f"Someone here already signs in as {name}. Choose a different name.")

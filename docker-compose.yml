@@ -56,6 +56,9 @@ services:
       # The address phones and other computers use to reach this machine, such as 192.168.1.10 or nas.local: the
       # container can't see it. Pairing hands it out, on port 8443.
       - SYNTROPY_NETWORK_ADDRESS
+      # Port 8000 (plain HTTP) answers only this machine. Other addresses or networks that may use it, comma-separated:
+      # rarely needed. A reverse proxy is named in FORWARDED_ALLOW_IPS instead.
+      - SYNTROPY_PLAIN_HTTP_FROM
       - SYNTROPY_ALLOW_NO_PASSWORD
       - SYNTROPY_UPDATE_CHECK
       - SYNTROPY_SCHEDULER

@@ -167,14 +167,10 @@ def test_an_invitation_proves_the_server_the_same_way(client):
 
 def test_guessing_at_codes_is_made_to_wait(client):
     from app.api import biometrics
-    biometrics._hello_failures.clear()
-    biometrics._all_hello_failures.clear()
     phone = _through_door(client.app)
     answers = [phone.post("/api/devices/pair/hello", json={"code_id": f"{i:032x}", "nonce": NONCE}).status_code
                for i in range(biometrics.PAIR_MAX_FAILURES + 1)]
     assert answers[:-1] == [404] * biometrics.PAIR_MAX_FAILURES and answers[-1] == 429
-    biometrics._hello_failures.clear()
-    biometrics._all_hello_failures.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -369,3 +365,110 @@ def test_without_a_password_a_phones_web_view_still_gets_through(raw_client):
     assert web.get("/").status_code == 200
     # On this computer, as before: nothing to sign in to.
     assert raw_client.post("/api/devices/web-session", headers=token).json()["cookie"] is None
+
+
+# ---------------------------------------------------------------------------
+# What anyone on the network can do to the door without being paired
+# ---------------------------------------------------------------------------
+
+def _tls(port: int) -> ssl.SSLSocket:
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    return ctx.wrap_socket(socket.create_connection(("127.0.0.1", port), timeout=5))
+
+
+def _ask(conn: ssl.SSLSocket, path: str = "/api/wearables/pair") -> int:
+    """One request on a kept-open connection, its whole answer read; the status."""
+    conn.sendall(f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+    data = b""
+    while b"\r\n\r\n" not in data:
+        piece = conn.recv(65536)
+        if not piece:
+            return 0
+        data += piece
+    head, _, body = data.partition(b"\r\n\r\n")
+    length = next((int(line.split(b":")[1]) for line in head.split(b"\r\n") if line.lower().startswith(b"content-length")), 0)
+    while len(body) < length:
+        piece = conn.recv(65536)
+        if not piece:
+            return 0
+        body += piece
+    return int(head.split()[1])
+
+
+def _closed_by_server(conn: ssl.SSLSocket, within: float) -> bool:
+    conn.settimeout(within)
+    try:
+        return conn.recv(1) == b""
+    except (TimeoutError, socket.timeout):
+        return False
+    except OSError:
+        return True
+
+
+def test_a_connection_that_sends_nothing_is_closed(real_door, monkeypatch):
+    monkeypatch.setattr(door_module, "FIRST_REQUEST_S", 0.4)
+    idle, slow = _tls(real_door.port), _tls(real_door.port)
+    slow.sendall(b"GET /api/wearables/pair HTTP/1.1\r\nHost: x\r\nX-Half:")        # headers never finished
+    assert _closed_by_server(idle, 3) and _closed_by_server(slow, 3)
+    # One that asks properly is answered, and may ask again on the same connection.
+    polite = _tls(real_door.port)
+    assert _ask(polite) == 200 and _ask(polite) == 200
+    polite.close()
+
+
+def test_a_request_whose_body_stops_coming_is_closed(real_door, monkeypatch):
+    monkeypatch.setattr(door_module, "BODY_STALL_S", 0.4)
+    stalled = _tls(real_door.port)
+    stalled.sendall(b"POST /api/devices/pair HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                    b"Content-Length: 500\r\n\r\n{\"code\":")
+    assert _closed_by_server(stalled, 3)
+
+
+def test_one_address_can_only_hold_so_many_connections(real_door, monkeypatch):
+    monkeypatch.setattr(door_module, "MAX_PER_ADDRESS", 3)
+    held = [_tls(real_door.port) for _ in range(3)]
+    for conn in held:           # make sure each is counted before the next is judged
+        assert _ask(conn) == 200
+    extra = _tls(real_door.port)
+    assert _closed_by_server(extra, 3)
+    held[0].close()
+    import time
+    time.sleep(0.3)
+    again = _tls(real_door.port)
+    assert _ask(again) == 200
+    for conn in (*held[1:], again):
+        conn.close()
+
+
+def test_a_key_that_cant_be_read_is_said_not_replaced(client):
+    first = tls.pin()
+    from app.core.db import db
+    with db() as conn:      # as after the database's own key was replaced: there, and unreadable
+        conn.execute("UPDATE app_settings SET value = ? WHERE key = ?", (json.dumps("not-what-was-stored"), tls.KEY_SETTING))
+    with pytest.raises(tls.Unreadable):
+        tls.pin()
+    r = client.post("/api/devices/pairing-code", json={})
+    assert r.status_code == 503 and "can't be read" in r.json()["detail"]
+    tls.forget()            # `syntropy-health key new-door`: on purpose, a different server from now on
+    assert tls.pin() != first
+
+
+def test_an_unrelated_cookie_doesnt_lock_a_paired_browser_out(raw_client):
+    client = _signed_in_owner(raw_client)
+    _, _, _, screens_client = _phone(client)
+    session = screens_client.cookies[auth.SESSION_COOKIE]
+    for other in ('other=a b', 'prefs={"a":1}', "path=/x", "café=1"):
+        web = _through_door(client.app, headers={"Cookie": f"{other}; {auth.SESSION_COOKIE}={session}; z=1".encode("utf-8")})
+        assert web.get("/api/profiles", headers=CSRF).status_code == 200, other
+
+
+def test_through_the_door_nothing_is_this_computer(raw_client):
+    # Even from a loopback address (another program here, a forwarder): the setup code and local details stay local.
+    here_via_door = TestClient(door_module.gate(raw_client.app), base_url="https://127.0.0.1:8443", client=("127.0.0.1", 50000))
+    asked = here_via_door.get("/health")        # not set up yet: the door's own page for the setup code, not the answer
+    assert "Set up Syntropy Health" in asked.text and security.format_code(auth.setup_code()) not in asked.text
+    assert _refused(here_via_door.get("/api/status"))
+    assert "setup_code" in raw_client.get("/health").json()
+    renamed = raw_client.get("/health", headers={"Host": "printer.local:8000"}).json()
+    assert "setup_code" not in renamed and "network_port" not in renamed

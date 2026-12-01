@@ -82,7 +82,6 @@ def test_a_nonce_has_to_be_a_real_one(client):
 
 
 def test_guessing_phones_is_slowed_per_address(client, monkeypatch):
-    monkeypatch.setattr(biometrics, "_prove_failures", {})
     phone, paired = _pair(client)
     guesser = TestClient(client.app, base_url=BASE, client=("192.168.1.66", 4000))
     codes = [guesser.post("/api/devices/prove", json={"device_id": f"dev_{i}", "nonce": NONCE}).status_code

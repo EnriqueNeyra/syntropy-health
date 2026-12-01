@@ -224,17 +224,19 @@ def _tries_from(request: Request) -> str:
     return network.client_address(request) or "forwarded"
 
 
-def check_attempts(request: Request, what: str) -> None:
+def check_attempts(request: Request, what: str, *, everywhere: bool = True) -> None:
     """Guessing limits: tries from this address at ``what`` (an account, or "invite"), and from every address at once.
     They're counted before the answer is known (note_failure), so sending many at once doesn't get more tries than
-    sending them one by one."""
+    sending them one by one. ``everywhere=False`` leaves out the limit across addresses, for what's too long to guess
+    (an invitation's 80 bits): there it would only let one device keep the invited person out."""
     now = time.time()
     window = _failed_logins[f"{_tries_from(request)}|{what}"]
     anywhere = _failed_logins[f"{_ANYWHERE}|{what}"]
     for q in (window, anywhere, _all_failures):
         while q and now - q[0] > LOGIN_WINDOW:
             q.popleft()
-    if len(window) >= LOGIN_MAX_FAILURES or (len(anywhere) >= LOGIN_MAX_FAILURES_ANYWHERE and not network.from_this_computer(request)):
+    if len(window) >= LOGIN_MAX_FAILURES or (everywhere and len(anywhere) >= LOGIN_MAX_FAILURES_ANYWHERE
+                                             and not network.from_this_computer(request)):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again in a few minutes.")
     if len(_all_failures) >= LOGIN_SLOW_AFTER:
         time.sleep(LOGIN_SLOW_S)

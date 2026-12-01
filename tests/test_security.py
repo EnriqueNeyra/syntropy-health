@@ -123,16 +123,37 @@ def test_a_right_password_clears_only_its_own_tries(raw_client):
     assert c.post("/api/auth/login", json={"account": "Nobody", "password": "wrong"}).status_code == 429
 
 
-def test_pairing_codes_can_only_be_guessed_so_many_times_in_all(client, monkeypatch):
+def test_wrong_pairing_codes_make_one_address_wait_and_nobody_else(client):
+    # Codes are 60 bits and more: guessing from many addresses gets nowhere, and a limit everyone shared would let one
+    # device on the network keep everyone else from pairing.
     from app.api import biometrics
-    monkeypatch.setattr(biometrics, "_pair_failures", {})
-    monkeypatch.setattr(biometrics, "_all_pair_failures", [])
-    monkeypatch.setattr(biometrics, "PAIR_MAX_FAILURES_ALL", 3)
-    for i in range(3):
-        c = TestClient(client.app, base_url=BASE, client=(f"10.0.0.{i + 1}", 5000))
-        assert c.post("/api/devices/pair", json={"code": "ZZZZ-ZZZZ", "device_name": "x"}).status_code == 400
-    c = TestClient(client.app, base_url=BASE, client=("10.0.1.1", 5000))
-    assert c.post("/api/devices/pair", json={"code": "ZZZZ-ZZZZ", "device_name": "x"}).status_code == 429
+    guesser = TestClient(client.app, base_url=BASE, client=("10.0.0.1", 5000))
+    answers = [guesser.post("/api/devices/pair", json={"code": "ZZZZ-ZZZZ-ZZZZ", "device_name": "x"}).status_code
+               for _ in range(biometrics.PAIR_MAX_FAILURES + 1)]
+    assert answers == [400] * biometrics.PAIR_MAX_FAILURES + [429]
+    for i in range(30):         # and from many more addresses
+        other = TestClient(client.app, base_url=BASE, client=(f"10.0.2.{i + 1}", 5000))
+        assert other.post("/api/devices/pair", json={"code": "ZZZZ-ZZZZ-ZZZZ", "device_name": "x"}).status_code == 400
+    code = client.post("/api/devices/pairing-code", json={}).json()["code"]
+    phone = TestClient(client.app, base_url=BASE, client=("10.0.9.9", 5000))
+    assert phone.post("/api/devices/pair", json={"code": code, "device_name": "x"}).status_code == 200
+
+
+def test_a_burst_of_wrong_codes_gets_no_more_tries_than_one_at_a_time(client):
+    import threading
+    from app.api import biometrics
+    answers: list[int] = []
+
+    def guess():
+        c = TestClient(client.app, base_url=BASE, client=("10.0.0.7", 5000))
+        answers.append(c.post("/api/devices/pair", json={"code": "ZZZZ-ZZZZ-ZZZZ", "device_name": "x"}).status_code)
+
+    threads = [threading.Thread(target=guess) for _ in range(40)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert answers.count(400) == biometrics.PAIR_MAX_FAILURES and answers.count(429) == 40 - biometrics.PAIR_MAX_FAILURES
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")

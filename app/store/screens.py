@@ -83,14 +83,17 @@ def claim(code: str, name: str, kind: str) -> Optional[dict[str, Any]]:
     return {"screen_id": screen_id, "screen_token": token, "name": label, "kind": kind}
 
 
-def authenticate(token: Optional[str]) -> Optional[dict[str, Any]]:
-    """The screen holding this token, if it's still paired. Read without the write lock: anyone at the door can send one."""
+def authenticate(token: Optional[str], *, cookies: bool = True) -> Optional[dict[str, Any]]:
+    """The screen holding this token, if it's still paired. Read without the write lock: anyone at the door can send one.
+    ``cookies=False`` takes only the token the screen paired with, not one of its window's cookies: what makes new
+    cookies (a ticket) or removes the screen mustn't be something a copied cookie can do."""
     if not token or not token.startswith(TOKEN_PREFIX):
         return None
     token_hash = security.hash_token(token)
     with read() as conn:
-        row = conn.execute("SELECT * FROM screens WHERE token_hash = ?", (token_hash,)).fetchone() or conn.execute(
+        row = conn.execute("SELECT * FROM screens WHERE token_hash = ?", (token_hash,)).fetchone() or (conn.execute(
             "SELECT s.* FROM screen_cookies c JOIN screens s ON s.id = c.screen_id WHERE c.token_hash = ?", (token_hash,)).fetchone()
+            if cookies else None)
     if not row:
         return None
     screen = dict(row)

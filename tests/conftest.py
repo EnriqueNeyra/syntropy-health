@@ -200,6 +200,8 @@ def isolated_data(tmp_path, monkeypatch):
     # Failed sign-ins are counted in memory too: another test's wrong passwords mustn't lock this one out.
     auth._failed_logins.clear()
     auth._all_failures.clear()
+    from app.core import tries
+    tries.reset_all()       # and wrong pairing codes
     yield tmp_path
     _background_finished()      # while the environment still names this test's folder
     db.reset_migration_cache()

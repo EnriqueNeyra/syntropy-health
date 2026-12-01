@@ -406,10 +406,23 @@ def plain_http_allowed(request: Any) -> bool:
     return False
 
 
+def named_this_computer(host: Optional[str]) -> bool:
+    """Whether a Host header is this computer's own name for itself and nothing else: localhost, 127.0.0.1 or [::1], with
+    or without a port. Stricter than is_local_name: a name on the home network (printer.local, a single word) can be
+    pointed at 127.0.0.1 by whoever answers for it, to have a browser here ask in a page of theirs."""
+    host = (host or "").strip().lower()
+    if host.startswith("["):
+        host = host[1:host.find("]")] if "]" in host else host[1:]
+    elif host.count(":") == 1:
+        host = host.rsplit(":", 1)[0]
+    ip = _address(host)
+    return host == "localhost" or (ip is not None and ip.is_loopback)
+
+
 def from_this_computer(request: Any) -> bool:
     """Whether a request came from this computer itself. One a proxy passed on doesn't, even a proxy on this computer:
     it's from whoever the proxy heard from, and with FORWARDED_ALLOW_IPS="*", the address it gives is anyone's to write."""
-    if through_a_proxy(request):
+    if through_a_proxy(request) or request.scope.get("syntropy.door"):      # (the door's mark: app.services.door)
         return False
     try:
         return ipaddress.ip_address((request.client.host if request.client else "").split("%")[0]).is_loopback

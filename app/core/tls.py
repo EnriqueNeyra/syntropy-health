@@ -41,6 +41,14 @@ NAME = "Syntropy Health"
 _lock = threading.Lock()
 
 
+class Unreadable(RuntimeError):
+    """This server's own key is stored but can't be read."""
+
+    def __init__(self) -> None:
+        super().__init__("This server's key for other devices is stored but can't be read, so they can't connect. If the "
+                         "encryption key was replaced, pair your devices again after running: syntropy-health key new-door")
+
+
 def _now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
 
@@ -78,8 +86,17 @@ def identity() -> tuple[ec.EllipticCurvePrivateKey, x509.Certificate]:
         key_pem = settings.get(KEY_SETTING)
         key: Optional[ec.EllipticCurvePrivateKey] = None
         if isinstance(key_pem, str):
-            loaded = serialization.load_pem_private_key(key_pem.encode(), password=None)
+            try:
+                loaded = serialization.load_pem_private_key(key_pem.encode(), password=None)
+            except ValueError as exc:
+                raise Unreadable() from exc
             key = loaded if isinstance(loaded, ec.EllipticCurvePrivateKey) else None
+            if key is None:
+                raise Unreadable()
+        elif settings.stored(KEY_SETTING):
+            # There is one, and it can't be opened (the database's encryption key changed under it, say). Making another
+            # would turn this into a different server to every device paired with it, with nothing said.
+            raise Unreadable()
         if key is None:
             key = ec.generate_private_key(ec.SECP256R1())
             settings.set(KEY_SETTING, key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
@@ -92,6 +109,23 @@ def identity() -> tuple[ec.EllipticCurvePrivateKey, x509.Certificate]:
             cert = _certificate(key)
             settings.set(CERT_SETTING, cert.public_bytes(serialization.Encoding.PEM).decode())
         return key, cert
+
+
+def renewal_due() -> bool:
+    """Whether the certificate being served should be swapped for a new one (identity() makes it)."""
+    cert_pem = settings.get(CERT_SETTING)
+    if not isinstance(cert_pem, str):
+        return True
+    cert = x509.load_pem_x509_certificate(cert_pem.encode())
+    return cert.not_valid_after_utc - _now() < datetime.timedelta(days=RENEW_DAYS)
+
+
+def forget() -> None:
+    """Throws the key away, for one that can't be read any more. The next start makes a new one, and every paired
+    device has to pair again: to them it's a different server."""
+    with _lock:
+        settings.set(KEY_SETTING, None)
+        settings.set(CERT_SETTING, None)
 
 
 def pin_of(cert: x509.Certificate) -> str:

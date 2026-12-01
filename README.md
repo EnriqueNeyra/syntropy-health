@@ -134,7 +134,7 @@ A laptop works too: nothing is lost while it sleeps.
 
 The Mac and Windows apps walk you through setup. Otherwise, open <http://localhost:8000> on the server and follow the
 steps. A server with no screen of its own is set up from another computer: `syntropy-health info` on it shows a
-one-time setup code, which pairs the Mac or Windows app there (*Join your household's Syntropy Health*) or a browser at
+setup code, which pairs the Mac or Windows app there (*Join your household's Syntropy Health*) or a browser at
 the server's `https://…:8443` address.
 
 No accounts handy? Turn on developer mode in **Settings → Developer** to connect the built-in **EHR simulator** and
@@ -238,7 +238,8 @@ copied into their settings: with that one, AI apps connect to the server's `/mcp
 
 `syntropy-health accounts` lists who signs in. `accounts reset-password NAME` sets a new password for someone locked
 out, and `accounts make-owner NAME` hands the server to someone else or adds another owner. On a server that has no
-password yet, the one-time setup code from its log (or `syntropy-health info`) pairs another computer to set it up from.
+password yet, the setup code from its log (or `syntropy-health info`) pairs another computer to set it up from; after
+that, `syntropy-health pair` makes a code for another computer when there's no screen to make one on.
 
 This computer uses `http://localhost:8000`. Phones and other computers come in through the network door, HTTPS on port
 8443, once paired: phones from **Sources → Phones & watches**, computers from **Settings → Security**, where the owner
