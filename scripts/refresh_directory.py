@@ -31,8 +31,10 @@ addresses must be https with a real host, names and places are written one way, 
 become one. Epic's facility names and towns go to ``app/data/facilities.tsv``, which only search reads, so that someone
 can find Mass General Brigham by typing Brigham and Women's.
 
-A vendor whose download fails, or whose list shrinks by half, keeps its current file: the others carry on, and the run
-exits 1 at the end. Only the standard library is used, so this runs before anything is installed.
+A download that fails for a passing reason (a server error, a timeout, a dropped connection, half a document) is tried
+again three times over about four minutes. A vendor whose download still fails, or whose list shrinks by half, keeps its
+current file: the others carry on, and the run exits 1 at the end. Only the standard library is used, so this runs before
+anything is installed.
 """
 
 from __future__ import annotations
@@ -48,8 +50,11 @@ import sys
 import tempfile
 from collections import Counter, defaultdict
 from datetime import date
+from http.client import HTTPException
 from pathlib import Path
+from time import sleep
 from typing import Any, Callable, Iterable, Optional
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
@@ -61,6 +66,11 @@ MAX_PLACES = 8
 MIN_KEPT = 0.5          # a list that shrinks more than this is a broken feed, not a wave of closures
 MOVES_FOR_REVIEW = 10   # same host, new path: routine in ones and twos, odd in bulk
 SIGN_INS_LISTED = 40    # of each kind of failed sign-in: GitHub refuses a pull request's text over 65,536 characters
+# Seconds to wait before each further try at a download. One server in a dozen having a bad minute on a Monday shouldn't
+# cost a vendor its week: TruBridge's gateway answered one request with a 500, and another with a 404, between good ones.
+RETRY_WAITS = (10, 60, 180)
+# Answers that say the request itself is wrong, which asking again won't change. A 404 isn't among them: see above.
+SETTLED_STATUSES = frozenset({400, 401, 403, 405, 406, 410, 451})
 
 EPIC_BRANDS_URL = "https://open.epic.com/Endpoints/Brands"
 EPIC_R4_URL = "https://open.epic.com/Endpoints/R4"
@@ -161,16 +171,39 @@ TLS = tls_context()
 # Helpers
 # ---------------------------------------------------------------------------
 
+def worth_another_try(exc: Exception) -> bool:
+    """Whether a download that failed this way may work a moment later."""
+    if isinstance(exc, HTTPError):
+        return exc.code not in SETTLED_STATUSES
+    # A certificate that doesn't check out won't in a minute either (open.epic.com's missing intermediate, above).
+    return not isinstance(getattr(exc, "reason", exc), ssl.SSLCertVerificationError)
+
+
+def fetch_page(url: str) -> Any:
+    """One JSON document, asked for again after a wait when the server has a passing problem."""
+    # MEDHOST serves its list as a download and answers a plain "application/json" with an error.
+    req = Request(url, headers={"Accept": "application/json, */*;q=0.5", "User-Agent": "SyntropyHealth directory refresh"})
+    for wait in (*RETRY_WAITS, None):
+        try:
+            with urlopen(req, timeout=600, context=TLS) as resp:  # noqa: S310 - https URLs from the vendor's own list
+                return json.load(resp)
+        # What a network or a server having a bad moment raises: a refused or dropped connection, a timeout or an error
+        # status (OSError), a body that stops short (HTTPException), and an error page or half a document where the JSON
+        # should be (ValueError).
+        except (OSError, HTTPException, ValueError) as exc:
+            if wait is None or not worth_another_try(exc):
+                raise
+            print(f"  {type(exc).__name__}: {exc}; trying again in {wait} s", file=sys.stderr)
+            sleep(wait)
+
+
 def fetch(url: str) -> Any:
     """The document at ``url``; a paged FHIR search (ModMed's) is followed to its last page and returned as one Bundle."""
     print(f"Downloading {url} …", file=sys.stderr)
     first: Any = None
     next_url: Optional[str] = url
     while next_url:
-        # MEDHOST serves its list as a download and answers a plain "application/json" with an error.
-        req = Request(next_url, headers={"Accept": "application/json, */*;q=0.5", "User-Agent": "SyntropyHealth directory refresh"})
-        with urlopen(req, timeout=600, context=TLS) as resp:  # noqa: S310 - https URLs from the vendor's own list
-            page = json.load(resp)
+        page = fetch_page(next_url)
         if first is None:
             first = page
         elif page.get("entry"):

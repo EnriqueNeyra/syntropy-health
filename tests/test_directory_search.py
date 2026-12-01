@@ -3,12 +3,14 @@
 import json
 import shutil
 import time
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
 
 from app import directory
 from app.core import config
+from app.directory_search import Index
 from tests import pauses
 
 CONNECTABLE = {"epic", "cerner", "healow", "athena"}
@@ -589,6 +591,37 @@ def test_a_printed_letter_does_not_stay_behind_for_the_next_print():
 # Words that are spelled right, or left out of the search
 # ---------------------------------------------------------------------------
 
+# A practice's name is its vendor's to change. In November 2026 eClinicalWorks renamed 6,800 of its 18,000 in one week
+# ("ZealthCare PLLC" became "Zealth Care PLLC", "Oveido Childrens Helath Center" lost its typo, "Patient First
+# Physician Group" went behind its owner's name), and the weekly refresh's pull request, which may only change the
+# lists, couldn't pass the tests that searched for them. So a test about a kind of name brings its own practice, and
+# looks for it among everything shipped.
+PRACTICES = [
+    ("ZealthCare PLLC", "Houston, TX"),                     # a word nothing else has, one letter from a common one
+    # A typo of the kind the vendors make, and one of its own: "helath" is also in two of Epic's facility names, and a
+    # fourth listing spelled that way would make it a word (directory_search._RARE).
+    ("Oviedo Childrens Medcial Center", "Oviedo, FL"),
+    ("Patient First Physician Group", "San Jacinto, CA"),   # "patient" is a word the search otherwise sets aside
+    ("Acute Patient Care", "Kissimmee, FL"),
+    ("Washington DC STD/TB Clinics", "Washington, DC"),
+]
+
+
+@lru_cache(maxsize=1)
+def _index_with_practices():
+    # After the shipped rows, which keep their places: what's known about a row (a failed sign-in) goes by its number.
+    added = [{"id": f"ecw-example-{n}", "name": name, "location": place, "platform": "healow",
+              "fhir_base_url": f"https://fhir4.healow.com/fhir/r4/EXAMPLE{n}"} for n, (name, place) in enumerate(PRACTICES)]
+    return Index(list(directory._institutions()) + added, directory._facilities(), directory._aliases(), directory._SEARCH_WORDS)
+
+
+@pytest.fixture
+def practices(monkeypatch):
+    """Searches look through the shipped directory and the practices above, listed with eClinicalWorks's. Built once."""
+    index = _index_with_practices()
+    monkeypatch.setattr(directory, "_index", lambda: index)
+
+
 @pytest.mark.parametrize("q, listed", [
     ("uchicago", "UChicago Medicine"),
     ("TempleHealth", "TempleHealth"),
@@ -596,13 +629,18 @@ def test_a_printed_letter_does_not_stay_behind_for_the_next_print():
     ("Advocare", "Advocare"),
     ("HealthArc LLC", "HealthArc"),
     ("Healthcore Clinic", "Healthcore Clinic"),
-    ("ZealthCare PLLC", "ZealthCare"),
     ("leung", "Leung"),
 ])
 def test_a_rare_name_spelled_as_listed_is_not_called_a_typo(q, listed):
     found = find(q)
     assert "corrected" not in found
     assert listed.lower() in found["results"][0]["name"].lower(), [r["name"] for r in found["results"][:5]]
+
+
+def test_a_name_one_letter_from_a_common_word_is_not_called_a_typo(practices):
+    found = find("ZealthCare PLLC")
+    assert "corrected" not in found
+    assert found["results"][0]["name"] == "ZealthCare PLLC", [r["name"] for r in found["results"][:5]]
 
 
 def test_rows_spelled_as_typed_come_before_similar_spellings():
@@ -614,10 +652,10 @@ def test_rows_spelled_as_typed_come_before_similar_spellings():
     assert "as_typed" not in find("kaiser")
 
 
-def test_a_typo_the_vendors_share_still_finds_the_common_spelling():
-    found = find("helath")
-    assert "helath" in found["results"][0]["name"].lower() and "corrected" not in found
-    assert found["total"] > 1000 and any("health" in r["name"].lower() for r in found["results"])
+def test_a_typo_the_vendors_share_still_finds_the_common_spelling(practices):
+    found = find("medcial")
+    assert "medcial" in found["results"][0]["name"].lower() and "corrected" not in found
+    assert found["total"] > 1000 and any("medical" in r["name"].lower() for r in found["results"])
 
 
 def test_a_name_spelled_as_typed_beats_a_similar_one_known_to_be_in_the_state():
@@ -627,8 +665,9 @@ def test_a_name_spelled_as_typed_beats_a_similar_one_known_to_be_in_the_state():
     assert found["total"] > found["as_typed"]
 
 
-def test_a_word_only_on_a_hidden_platform_is_still_corrected():
+def test_a_word_only_on_a_hidden_platform_is_still_corrected(practices):
     hidden = {r["platform"] for r in directory.search("zealthcare", limit=50)["results"] if "zealthcare" in r["name"].lower()}
+    assert hidden == {"healow"}
     found = directory.search("zealthcare", limit=5, hidden=frozenset(hidden))
     assert found.get("corrected") and "as_typed" not in found
 
@@ -645,7 +684,7 @@ def test_every_name_spelled_right_finds_itself_on_the_first_page():
     ("patient first", "Patient First"),
     ("acute patient care", "Acute Patient Care"),
 ])
-def test_a_name_with_a_noise_word_in_it_comes_first(q, first):
+def test_a_name_with_a_noise_word_in_it_comes_first(practices, q, first):
     assert names(q)[0].lower().startswith(first.lower()), names(q)[:5]
 
 
@@ -658,7 +697,7 @@ def test_a_noise_word_changes_only_the_order():
     assert find("patient first")["total"] == find("first")["total"]
 
 
-def test_a_typo_beside_a_noise_word_still_finds_the_whole_name():
+def test_a_typo_beside_a_noise_word_still_finds_the_whole_name(practices):
     found = find("patient firsst")
     assert found["corrected"] == "first"
     assert found["results"][0]["name"].lower().startswith("patient first"), [r["name"] for r in found["results"][:5]]
@@ -707,7 +746,7 @@ def test_the_api_says_how_many_have_no_location(client):
     assert "res.no_state" in picker and "res.as_typed" in picker
 
 
-def test_district_of_columbia_is_a_state():
+def test_district_of_columbia_is_a_state(practices):
     word = next(w for w in directory._index()._parse("clinic district of columbia") if w.state)
     assert ("dc",) in word.terms
     spelled_out = {r["id"] for r in find("clinic district of columbia", limit=200)["results"]}
@@ -726,7 +765,10 @@ def test_no_two_listings_read_the_same():
 def test_a_hint_names_the_part_of_the_address_that_differs():
     hints = {i["id"]: i["hint"] for i in directory._institutions() if i["id"].startswith("trubridge-athens-limestone-hospital")}
     assert hints == {"trubridge-athens-limestone-hospital": "sign-in server athens", "trubridge-athens-limestone-hospital-2": "sign-in server athens_mcc"}
-    assert directory.get_institution("ecw-edafbd")["hint"] == "sign-in server ending EDAFBD"
+    twins = [{"platform": "healow", "name": "Advocare LLC", "location": "Marlton, NJ", "fhir_base_url": f"https://fhir4.healow.com/fhir/r4/{code}"}
+             for code in ("EDAFBD", "HCJBAA")]
+    directory._hints(twins)
+    assert [i["hint"] for i in twins] == ["sign-in server ending EDAFBD", "sign-in server ending HCJBAA"]
     same_tail = [{"platform": "x", "name": "Same", "fhir_base_url": f"https://a.example.com/r4/{tenant}"} for tenant in ("1-234567", "9-234567")]
     directory._hints(same_tail)
     assert same_tail[0]["hint"] != same_tail[1]["hint"]
