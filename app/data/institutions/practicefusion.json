@@ -21,6 +21,13 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/dca13975-2eae-429b-bead-f4a0e2a58fdd"
 },
 {
+"id": "practicefusion-1981md",
+"name": "1981MD",
+"location": "Birmingham, AL",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/06fb5f5d-da3a-427d-92c9-80180c525335"
+},
+{
 "id": "practicefusion-202-pediatrics",
 "name": "202 Pediatrics",
 "location": "Haverstraw, NY",
@@ -54,6 +61,13 @@
 "location": "Miami, FL",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/24701a57-60e4-4d07-87e9-631bd612fb37"
+},
+{
+"id": "practicefusion-360-degree-health",
+"name": "360 Degree Health",
+"location": "Hillsborough, NC",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/10ed1edb-dc04-40e6-bb50-b645ad5aa610"
 },
 {
 "id": "practicefusion-360-medicine",
@@ -187,6 +201,13 @@
 "location": "Dallas, TX",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/071135ee-9ca5-4e06-93bd-0656619433d5"
+},
+{
+"id": "practicefusion-a-w-s-services-and-nursing-practice",
+"name": "A W S Services and Nursing Practice",
+"location": "Carson, CA",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/262fddf2-c819-4fda-bcff-2b3a5afdc3fe"
 },
 {
 "id": "practicefusion-a-m-medical-group-pllc",
@@ -984,7 +1005,7 @@
 "name": "Alamo Childrens Heart Center, PA",
 "location": "Schertz, TX",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/4f8d758a-7203-4f43-9bc3-67a516e7574c"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/4f8d758a-7203-4f43-9bc3-67a516e7574c"
 },
 {
 "id": "practicefusion-alan-tony-amberg-pllc",
@@ -1323,13 +1344,6 @@
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/33dcb1bf-6f7e-495d-8bde-335ae49e9e1b"
 },
 {
-"id": "practicefusion-alma-care-services-practice",
-"name": "Alma Care Services Practice",
-"location": "Detroit, MI",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/833a695f-9b96-47f1-befa-4d481a0734ad"
-},
-{
 "id": "practicefusion-almodovar-neurosurgery",
 "name": "Almodovar Neurosurgery",
 "location": "Caguas, PR",
@@ -1463,13 +1477,6 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/0672f353-ecd8-4bec-a763-696a68958d90"
 },
 {
-"id": "practicefusion-amc-primary-care-consultants-pllc",
-"name": "Amc Primary Care & Consultants PLLC",
-"location": "Dearborn Heights, MI",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d28bd2af-cc54-4f6f-b7a0-3e6459892f4f"
-},
-{
 "id": "practicefusion-amd-family-health-wellness",
 "name": "AMD Family Health & Wellness",
 "location": "Houston, TX",
@@ -1495,7 +1502,7 @@
 "name": "American Pain & Spine Center, PC",
 "location": "Dearborn, MI",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/97aef23e-0d63-4828-8edc-57d437434b71"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/97aef23e-0d63-4828-8edc-57d437434b71"
 },
 {
 "id": "practicefusion-american-psychiatric-care",
@@ -1510,6 +1517,13 @@
 "location": "Brooklyn, NY",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/088016fc-b29b-42fc-9abe-e8590a5a7744"
+},
+{
+"id": "practicefusion-amityville-medical-care",
+"name": "Amityville Medical Care",
+"location": "Amityville, NY",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/e24c4094-d88c-49e3-8c36-82f577582159"
 },
 {
 "id": "practicefusion-amk-medical-pc",
@@ -1638,6 +1652,13 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d5321e22-0552-4bda-bc2c-8ee8aca938ad"
 },
 {
+"id": "practicefusion-andrew-s-goggin-s-practice",
+"name": "Andrew S Goggin's Practice",
+"location": "Greenville, IL",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/bae32ff7-9c96-4a5f-a11e-ebc2e8d9aa74"
+},
+{
 "id": "practicefusion-andy-nguyen-practice",
 "name": "Andy Nguyen Practice",
 "location": "Westminster, CA",
@@ -1649,7 +1670,7 @@
 "name": "Angel Ernesto Rico MD PA II",
 "location": "Hialeah, FL",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/974c09dd-5e19-4830-bab3-8d6cf3d38622"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/974c09dd-5e19-4830-bab3-8d6cf3d38622"
 },
 {
 "id": "practicefusion-angel-m-aviles-aviles",
@@ -1873,7 +1894,7 @@
 "name": "Appalachian Development",
 "location": "Maryville, TN",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/704b491a-1974-45a0-920a-32e67e0a2d08"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/704b491a-1974-45a0-920a-32e67e0a2d08"
 },
 {
 "id": "practicefusion-appalachian-wellness-l-l-c",
@@ -1960,11 +1981,11 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/9350adde-7f39-4e04-9ad7-60a913e6170f"
 },
 {
-"id": "practicefusion-arexi-health",
-"name": "Arexi Health",
-"location": "Jacksonville, FL",
+"id": "practicefusion-arete-wellness-pc",
+"name": "Arete Wellness, PC",
+"location": "Trenton, NJ",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/39353f07-db63-46e7-897e-05f0d73f7add"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/4903b765-243a-4db8-afdd-458cf460d850"
 },
 {
 "id": "practicefusion-argent-medical-group-inc",
@@ -2076,7 +2097,7 @@
 "name": "Arnel M Joaquin, MD",
 "location": "Los Angeles, CA",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/032675de-18ed-4abb-8358-a7a12569834d"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/032675de-18ed-4abb-8358-a7a12569834d"
 },
 {
 "id": "practicefusion-arogya-med-care",
@@ -2527,6 +2548,13 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/5126f1e1-f680-4302-9b7e-787c53c265d8"
 },
 {
+"id": "practicefusion-b-familyhealthgrouppa",
+"name": "B & FamilyHealthGroupPa",
+"location": "Hialeah, FL",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/4e0a71bb-aa78-4eaf-abef-e18699fb47bd"
+},
+{
 "id": "practicefusion-b-k-chhabra-llc",
 "name": "B K Chhabra LLC",
 "location": "Elk Grove Village, IL",
@@ -2681,13 +2709,6 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/bafeeae6-9a98-4d94-a136-e6aeb4637ebb"
 },
 {
-"id": "practicefusion-bare-beauty-female-wellness-center",
-"name": "Bare Beauty Female Wellness Center",
-"location": "Edinburg, TX",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/0a6a08c2-b053-4760-9b50-253054280849"
-},
-{
 "id": "practicefusion-bariatric-medicine-institute",
 "name": "Bariatric Medicine Institute",
 "location": "Flourtown, PA",
@@ -2728,13 +2749,6 @@
 "location": "Tampa, FL",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/1348b0bf-fa40-4588-837f-5466ccbb500f"
-},
-{
-"id": "practicefusion-bay-area-home-care-medical-group",
-"name": "Bay Area Home Care Medical Group",
-"location": "San Ramon, CA",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/c6d34564-3932-4b1d-b69f-a7cfd3f5e425"
 },
 {
 "id": "practicefusion-bay-area-metabolic-health",
@@ -3325,6 +3339,13 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/749bf585-7385-4f21-a8b0-bbc85549462a"
 },
 {
+"id": "practicefusion-box-one-health-and-wellness",
+"name": "Box One Health and Wellness",
+"location": "Gilbert, AZ",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/bacf123a-68f2-4d2e-ab62-be77173cd737"
+},
+{
 "id": "practicefusion-bernard-boehmer-md",
 "name": "BR Boehmer MD PA",
 "location": "Burley, ID",
@@ -3379,6 +3400,27 @@
 "location": "Mount Pleasant, TX",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/2cdcf69f-65ef-457d-af63-ba590372ae44"
+},
+{
+"id": "practicefusion-breedlove-wound-care-of-arkansas",
+"name": "Breedlove Wound Care of Arkansas",
+"location": "Nashville, AR",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/f0c2e9b1-8285-4f9a-9150-2b893b809bb4"
+},
+{
+"id": "practicefusion-breedlove-wound-care-of-oklahoma",
+"name": "Breedlove Wound Care of Oklahoma",
+"location": "Hugo, OK",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/f452aa27-315f-4e7e-a96c-ce89c0593ec1"
+},
+{
+"id": "practicefusion-breedlove-wound-care-llc",
+"name": "Breedlove Wound Care, LLC",
+"location": "Tatum, TX",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/7f709907-bce7-4902-b8de-7b478c43fd27"
 },
 {
 "id": "practicefusion-brian-olofsson-m-d",
@@ -3546,7 +3588,7 @@
 "name": "Bryan Internal Medicine",
 "location": "San Juan, PR",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/c18ea4a4-31db-428b-84b8-6b6faf506e6d"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/c18ea4a4-31db-428b-84b8-6b6faf506e6d"
 },
 {
 "id": "practicefusion-bryant-family-practice",
@@ -3665,7 +3707,7 @@
 "name": "California Vascular & Vein Center, Inc.",
 "location": "Bakersfield, CA",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/e0c21e01-b1bf-45c0-9809-7696fb98e05e"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/e0c21e01-b1bf-45c0-9809-7696fb98e05e"
 },
 {
 "id": "practicefusion-calimed-wellness-center",
@@ -3994,7 +4036,7 @@
 "name": "Carrollton First care Medical ctr.",
 "location": "Carrollton, TX",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/6119cc62-e8e8-4b96-9d0b-f3b3426c0604"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/6119cc62-e8e8-4b96-9d0b-f3b3426c0604"
 },
 {
 "id": "practicefusion-cas-medicine",
@@ -4069,7 +4111,7 @@
 {
 "id": "practicefusion-celestino-neninger-md-pa",
 "name": "CELESTINO NENINGER, MD, PA",
-"location": "Coral Gables, FL",
+"location": "Miami, FL",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/2bcdde90-492e-446f-af4b-536225c15429"
 },
@@ -4100,6 +4142,13 @@
 "location": "Allen, TX",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/a3b0cd68-0a4a-44bb-bc43-d1bc6129ff12"
+},
+{
+"id": "practicefusion-center-for-brief-therapy-dba-indiana-center-for-cbt",
+"name": "Center for Brief Therapy DBA Indiana Center for CBT",
+"location": "Fort Wayne, IN",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d70c361e-cffb-44f5-8aef-43f48b8fe23f"
 },
 {
 "id": "practicefusion-center-for-colon-and-digestive-diseases",
@@ -4249,6 +4298,13 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/56240e8e-a8ab-44cc-96fd-c5ebbc04afea"
 },
 {
+"id": "practicefusion-farid-shahkoohi-md",
+"name": "Charles A Mitgang MDPC",
+"location": "Rockville Centre, NY",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/73166c6c-ce61-47a5-83c0-93a53ec3cb9f"
+},
+{
 "id": "practicefusion-chau-minh-huynh-md",
 "name": "Chau Minh Huynh, MD",
 "location": "San Jose, CA",
@@ -4295,7 +4351,7 @@
 "name": "Chicago Gastro - Dr. Andrew Albert",
 "location": "Chicago, IL",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/5a036419-3b8b-49a9-9bdb-91065201c209"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/5a036419-3b8b-49a9-9bdb-91065201c209"
 },
 {
 "id": "practicefusion-chicago-pain-relief",
@@ -4523,7 +4579,7 @@
 },
 {
 "id": "practicefusion-clear-minds-psychiatry-llc",
-"name": "Clear Minds Psychiatry LLC",
+"name": "Clear Minds Psychiatry PLLC",
 "location": "Gilbert, AZ",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d1d3680a-ae5f-4f1a-b5b7-26ffb4bc19ce"
@@ -4900,6 +4956,13 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/ab142b39-9296-4af7-baa9-07497ac28b8d"
 },
 {
+"id": "practicefusion-collier-medical-llc",
+"name": "Collier Medical LLC",
+"location": "Naples, FL",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/bf4e0385-50b5-48f3-b726-23ff5f113b62"
+},
+{
 "id": "practicefusion-colmedical-care",
 "name": "Colmedical Care",
 "location": "Orlando, FL",
@@ -4971,7 +5034,7 @@
 },
 {
 "id": "practicefusion-community-home-care-nurse-practioners",
-"name": "Community Home Care Nurse Practioners",
+"name": "Community Home Care Nurse Practioners LLC",
 "location": "East Stroudsburg, PA",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d79b7bdb-e919-47fb-9f03-f0238f6e1f0b"
@@ -5038,6 +5101,13 @@
 "location": "New Albany, OH",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/00f48e57-f101-43b6-98d9-689c6a3c007e"
+},
+{
+"id": "practicefusion-comprehensive-endocrinology-pc",
+"name": "Comprehensive Endocrinology PC",
+"location": "Maywood, NJ",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/48f38503-0136-4eba-a807-9472fd09ea58"
 },
 {
 "id": "practicefusion-comprehensive-health-wellness-center",
@@ -5155,6 +5225,13 @@
 ]
 },
 {
+"id": "practicefusion-consultorio-medico-dr-josue-canales-15409",
+"name": "Consultorio Medico Dr. Josue Canales 15409",
+"location": "Dorado, PR",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d1072ecf-939e-4a56-aecf-6c054b123a35"
+},
+{
 "id": "practicefusion-consultorio-medico-dr-pedro-n-ciprian-liranzo",
 "name": "Consultorio Medico Dr. Pedro N. Ciprian Liranzo",
 "location": "San Juan, PR",
@@ -5251,6 +5328,13 @@
 "location": "Dalhart, TX",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/aabce8d5-420d-4796-bd7e-67f5b35db50e"
+},
+{
+"id": "practicefusion-corey-w-wesner-dpm-sc",
+"name": "COREY W WESNER DPM SC",
+"location": "Neenah, WI",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/b6703032-896d-4c24-a956-4ef6dd7660c6"
 },
 {
 "id": "practicefusion-corsano-health-and-wellness",
@@ -5383,7 +5467,7 @@
 "name": "Cumberland Mountain Behavioral Health",
 "location": "Williamsburg, KY",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/f4ae2c7b-4e96-4d58-8646-4fa213402cd8"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/f4ae2c7b-4e96-4d58-8646-4fa213402cd8"
 },
 {
 "id": "practicefusion-curando-medical-center",
@@ -5558,7 +5642,7 @@
 "name": "Daniel Silverstein MD LLC",
 "location": "Morristown, NJ",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/7e716f57-ae22-470b-af3f-dd5b62af3b5a"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/7e716f57-ae22-470b-af3f-dd5b62af3b5a"
 },
 {
 "id": "practicefusion-danielle-conroe-practice",
@@ -5572,7 +5656,7 @@
 "name": "Danny Benmoshe M.D. Inc.",
 "location": "Los Angeles, CA",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/b3a78e76-46f1-4a1c-8193-853254ef8c7b"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/b3a78e76-46f1-4a1c-8193-853254ef8c7b"
 },
 {
 "id": "practicefusion-darius-peikari-md-pa",
@@ -5776,6 +5860,13 @@
 "location": "Tampa, FL",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/ae2a47eb-a1fc-402f-bd0b-a5e8a8f8c41c"
+},
+{
+"id": "practicefusion-delphi-health-and-wellness",
+"name": "Delphi Health and Wellness",
+"location": "Fort Pierce, FL",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/fbd2ddda-c900-4d86-80ac-75fb60103d77"
 },
 {
 "id": "practicefusion-delta-medical-foundation",
@@ -6000,6 +6091,13 @@
 "location": "Derry, NH",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d072e3d3-69cf-4fea-ac09-d3ef78cfdc07"
+},
+{
+"id": "practicefusion-diabetes-management-associates",
+"name": "Diabetes Management Associates",
+"location": "Mount Pleasant, TN",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/a80eb910-a23f-49bd-825b-eb2135dd8a2c"
 },
 {
 "id": "practicefusion-diabetic-care-centers-of-louisiana",
@@ -6345,6 +6443,13 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/7cad3e98-d1c2-4303-b191-15e74f2ffa28"
 },
 {
+"id": "practicefusion-revive-wellness-center",
+"name": "Dr. Atudonyang Medical Group",
+"location": "Fairview, TX",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d7134567-60be-4b02-bf94-504c8c89e8a3"
+},
+{
 "id": "practicefusion-dr-barbara-ann-scherer",
 "name": "Dr. Barbara Ann Scherer",
 "location": "Fort Lauderdale, FL",
@@ -6608,7 +6713,7 @@
 "name": "Dr. Ricardo Gago-Pinero office",
 "location": "San Juan, PR",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/d70a39f5-89ec-4f33-88c7-01eefc7f39a8"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d70a39f5-89ec-4f33-88c7-01eefc7f39a8"
 },
 {
 "id": "practicefusion-dr-richard-graulau-rosario",
@@ -6646,18 +6751,11 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d7755fd6-d868-4246-9688-12e131e131eb"
 },
 {
-"id": "practicefusion-dr-thomas-stack",
-"name": "Dr. Thomas Stack",
-"location": "Montville, NJ",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/227a1e5c-8b2d-4514-85cd-bd35a637b55e"
-},
-{
 "id": "practicefusion-dr-v-health",
 "name": "Dr. V Health",
 "location": "Mission, TX",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/b7c59305-6d0d-4268-907e-29e11e748b61"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/b7c59305-6d0d-4268-907e-29e11e748b61"
 },
 {
 "id": "practicefusion-dr-zaytoun-medical-care-pc",
@@ -6678,7 +6776,7 @@
 "name": "Dr.Martin Martino M.D.",
 "location": "Bayamon, PR",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/4ad8f759-f243-4711-ad32-54ce9bdfb78d"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/4ad8f759-f243-4711-ad32-54ce9bdfb78d"
 },
 {
 "id": "practicefusion-dr-stein",
@@ -7283,13 +7381,6 @@
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/01c7dd63-3b7f-49f0-8323-ad7a1968285e"
 },
 {
-"id": "practicefusion-encompass-wellness",
-"name": "Encompass Wellness",
-"location": "Twain Harte, CA",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/6a7e9a06-aa9e-4d7a-a3b6-9655a17e6588"
-},
-{
 "id": "practicefusion-endo247-llc",
 "name": "Endo247 LLC",
 "location": "Memphis, TN",
@@ -7378,7 +7469,7 @@
 "name": "Enspire Consulting Group",
 "location": "Flourtown, PA",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/59bae78a-3313-4696-bf07-d9536da49e95"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/59bae78a-3313-4696-bf07-d9536da49e95"
 },
 {
 "id": "practicefusion-entour-medicine",
@@ -7787,13 +7878,6 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/c6ce22f9-5852-4000-84c6-9354d6bd0519"
 },
 {
-"id": "practicefusion-faith-wellness-center",
-"name": "Faith Wellness Center",
-"location": "Jacksonville, FL",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/91f14752-0bf1-4456-b22b-4477b29d17e4"
-},
-{
 "id": "practicefusion-faithfirst-health-clinic-and-urgent-care-llc",
 "name": "Faithfirst Health Clinic and Urgent Care LLC",
 "location": "Temple Hills, MD",
@@ -7987,7 +8071,7 @@
 "name": "Family Medical Health Care PLLC",
 "location": "Brooklyn, NY",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/0383e78e-ba00-4397-a0e5-3ed0a3337f5d"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/0383e78e-ba00-4397-a0e5-3ed0a3337f5d"
 },
 {
 "id": "practicefusion-family-medicine-and-geriatric-clinic",
@@ -8064,21 +8148,14 @@
 "name": "Fanuel Dorilas Practice",
 "location": "Fort Lauderdale, FL",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/79e4e006-ebc2-4729-8573-df7626cdbc52"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/79e4e006-ebc2-4729-8573-df7626cdbc52"
 },
 {
 "id": "practicefusion-fariborz-shams-d-o",
 "name": "Fariborz Shams D.O.",
 "location": "Anaheim, CA",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/6b215c7c-bbc7-4a73-9b6c-104bec869419"
-},
-{
-"id": "practicefusion-farid-shahkoohi-md",
-"name": "Farid Shahkoohi MD",
-"location": "Rockville Centre, NY",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/73166c6c-ce61-47a5-83c0-93a53ec3cb9f"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/6b215c7c-bbc7-4a73-9b6c-104bec869419"
 },
 {
 "id": "practicefusion-fariz-habib-m-d-p-a",
@@ -8121,13 +8198,6 @@
 "location": "San Antonio, TX",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/3e6feed8-cee8-40e5-bdfd-9c20d8191769"
-},
-{
-"id": "practicefusion-feel-better-live-better",
-"name": "Feel Better, Live Better",
-"location": "Las Vegas, NV",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/97882238-d3cb-4153-a79a-36086fade2db"
 },
 {
 "id": "practicefusion-feet-first-institute-of-beavercreek",
@@ -8312,6 +8382,13 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/7058c7fe-0766-40fd-8ea2-26f1dd67c175"
 },
 {
+"id": "practicefusion-firstline-medical-care-ltd",
+"name": "Firstline Medical Care LTD",
+"location": "Northbrook, IL",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d8f5a939-bc69-4187-8aa4-c0e591f9d62c"
+},
+{
 "id": "practicefusion-fishburn-medical-llc",
 "name": "Fishburn Medical, LLC",
 "location": "Albuquerque, NM",
@@ -8393,7 +8470,7 @@
 "name": "Florida Kidney & Hypertension Care",
 "location": "Fort Lauderdale, FL",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/08e2f954-42f1-48b3-aea2-d1e9aca0a1ee"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/08e2f954-42f1-48b3-aea2-d1e9aca0a1ee"
 },
 {
 "id": "practicefusion-florida-lung-and-sleep-apnea-center",
@@ -8575,7 +8652,7 @@
 "name": "Francisco Badar MD Inc",
 "location": "Cerritos, CA",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/b02f52c4-c257-4b38-8930-cc941004ab4d"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/b02f52c4-c257-4b38-8930-cc941004ab4d"
 },
 {
 "id": "practicefusion-francisco-l-chuy-practice",
@@ -8851,13 +8928,6 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/b93a7175-220b-46cd-881e-ed7b709ca45e"
 },
 {
-"id": "practicefusion-gem-surgical-pllc",
-"name": "Gem Surgical PLLC",
-"location": "Southfield, MI",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/5125757e-0259-4143-a62c-d4324e9d26cb"
-},
-{
 "id": "practicefusion-gemini-spine-llc",
 "name": "Gemini spine LLC",
 "location": "Paramus, NJ",
@@ -8891,6 +8961,13 @@
 "location": "Grand Blanc, MI",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/51f9d969-3a58-47fb-8370-bb12875c02e2"
+},
+{
+"id": "practicefusion-genesis-family-medical",
+"name": "Genesis Family Medical",
+"location": "North Bethesda, MD",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/476b9e41-ba85-45ca-99ac-d45624cafb92"
 },
 {
 "id": "practicefusion-genesis-infinity-medical-group",
@@ -9016,7 +9093,7 @@
 "name": "Get Well Clinic",
 "location": "Humble, TX",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/173c18db-ef38-4a4d-bc2e-94d1d12d4f4d"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/173c18db-ef38-4a4d-bc2e-94d1d12d4f4d"
 },
 {
 "id": "practicefusion-get-well-medical-care-of-south-florida-p-a",
@@ -9201,6 +9278,13 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/c4773844-1496-41f7-b6b9-d16675a8698a"
 },
 {
+"id": "practicefusion-good-shepherd-medical-center",
+"name": "Good Shepherd Medical Center",
+"location": "Newport Beach, CA",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/ed6ebdfe-c8b4-47c7-bdac-abbf8e5b7a82"
+},
+{
 "id": "practicefusion-good-stress-company-pllc",
 "name": "Good Stress Company, PLLC",
 "location": "Charlotte, NC",
@@ -9339,13 +9423,6 @@
 "location": "Humble, TX",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/6f6cf939-9261-4fbc-b214-95cb84efa48e"
-},
-{
-"id": "practicefusion-greater-houston-infectious-diseases-center",
-"name": "Greater Houston Infectious Diseases Center",
-"location": "Kingwood, TX",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/e4559847-9c5d-4c28-982f-bfc4b8c0f710"
 },
 {
 "id": "practicefusion-greenlake-primary-care",
@@ -9803,13 +9880,6 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/1d064ede-dbf3-4d68-b404-ab5a981bade6"
 },
 {
-"id": "practicefusion-healing-hands-wellness-rejuvenation-pllc",
-"name": "Healing Hands Wellness & Rejuvenation, PLLC",
-"location": "Sophia, NC",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/2ae843e8-2731-4dd0-be67-ea1c901758b3"
-},
-{
 "id": "practicefusion-healing-hawaii-psychiatry",
 "name": "Healing Hawaii Psychiatry",
 "location": "Honolulu, HI",
@@ -10052,7 +10122,7 @@
 "name": "Heber Varela Practice",
 "location": "Miami, FL",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/b4b6fe82-23dd-41d7-b617-c1e4f8f7837e"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/b4b6fe82-23dd-41d7-b617-c1e4f8f7837e"
 },
 {
 "id": "practicefusion-heisu-research-group",
@@ -10171,7 +10241,7 @@
 "name": "Hillsboro Urgent Care",
 "location": "Deerfield Beach, FL",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/becdb16c-8f0b-45a9-b059-35ac02dffe95"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/becdb16c-8f0b-45a9-b059-35ac02dffe95"
 },
 {
 "id": "practicefusion-hillside-medical-group",
@@ -10374,7 +10444,7 @@
 "name": "Housecall Doctors PC",
 "location": "Highland, IN",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/d398a5cd-c9f6-40e0-b9e6-c06c57e2f0fc"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d398a5cd-c9f6-40e0-b9e6-c06c57e2f0fc"
 },
 {
 "id": "practicefusion-houston-family-physicians-pa",
@@ -10755,6 +10825,13 @@
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/774420c6-8ffe-4ea0-a1f3-cb2bd2f3e3de"
 },
 {
+"id": "practicefusion-indiana-exceptional-medical-care",
+"name": "Indiana Exceptional Medical Care",
+"location": "Evansville, IN",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/46d2f08b-3200-4400-ab8a-b0c3b69423e8"
+},
+{
 "id": "practicefusion-infectious-disease-associates",
 "name": "Infectious Disease Associates",
 "location": "Las Vegas, NV",
@@ -10767,6 +10844,13 @@
 "location": "Santa Ana, CA",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/c829ee4f-42c9-48b5-9101-e601e02c3248"
+},
+{
+"id": "practicefusion-infinity-health-and-hydration",
+"name": "Infinity Health and Hydration",
+"location": "Portland, TX",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/817ac95b-d18e-44f8-bb50-633fd8db1a8a"
 },
 {
 "id": "practicefusion-inland-nephrology-medical-associates-inc",
@@ -10822,7 +10906,7 @@
 "name": "Innovative Cardiology",
 "location": "Ponce, PR",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/924c04a5-5670-4bed-b7be-d052f70fc90d"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/924c04a5-5670-4bed-b7be-d052f70fc90d"
 },
 {
 "id": "practicefusion-innovative-primary-care",
@@ -11056,13 +11140,6 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/5fc9f88a-7a87-438f-868f-17116e19fff7"
 },
 {
-"id": "practicefusion-internal-medicine-primary-care-of-sebastian",
-"name": "Internal Medicine & Primary Care of Sebastian",
-"location": "Sebastian, FL",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/968b87ba-bb8e-418d-b47d-c04cd3f010f2"
-},
-{
 "id": "practicefusion-internal-medicine-primary-care-specialists",
 "name": "Internal Medicine & Primary Care Specialists",
 "location": "West Bloomfield, MI",
@@ -11238,13 +11315,6 @@
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/535ee180-ba8a-40d8-93ea-3cddd3dad0c1"
 },
 {
-"id": "practicefusion-j-essential-health-wellness-llc",
-"name": "J'Essential Health & Wellness LLC",
-"location": "Miami, FL",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/bcaaf9a0-8087-412c-971d-d6cfca42bc32"
-},
-{
 "id": "practicefusion-j-stephen-jaramillo-md",
 "name": "J. Stephen Jaramillo, MD",
 "location": "Brooklyn, NY",
@@ -11263,7 +11333,7 @@
 "name": "Jack Andrew Harvey DPM Inc",
 "location": "Manteca, CA",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/e0ec273e-2310-49a9-b7d7-dca120748fad"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/e0ec273e-2310-49a9-b7d7-dca120748fad"
 },
 {
 "id": "practicefusion-jackson-m-lim-d-p-m",
@@ -11508,7 +11578,7 @@
 "name": "JC Fast Clinic",
 "location": "Toa Baja, PR",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/34bccfb7-b281-415b-a8f0-0d5a622ff918"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/34bccfb7-b281-415b-a8f0-0d5a622ff918"
 },
 {
 "id": "practicefusion-jcg-np-adult-health-pllc",
@@ -11550,7 +11620,7 @@
 "name": "Jean P. Carrasquillo, MD, FACS & Astrid R. Soares Medina MD, FEBPS",
 "location": "Mayaguez, PR",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/7dc0ea85-d725-4278-a3ef-4740f069a85d"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/7dc0ea85-d725-4278-a3ef-4740f069a85d"
 },
 {
 "id": "practicefusion-jeanne-birkenhauer-md-pc",
@@ -11833,6 +11903,13 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/5436e149-e866-4b22-b3e8-9713d9bb03b7"
 },
 {
+"id": "practicefusion-john-w-baker-md",
+"name": "John W. Baker MD",
+"location": "New Orleans, LA",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/b53197aa-e2f9-4413-b57d-982345fc33be"
+},
+{
 "id": "practicefusion-joi-of-housecalls-integrative-health-wellness",
 "name": "Joi of Housecalls Integrative Health & Wellness",
 "location": "Las Cruces, NM",
@@ -11950,6 +12027,13 @@
 "location": "Pompano Beach, FL",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/ff926197-d5fa-4739-8211-33631700c647"
+},
+{
+"id": "practicefusion-jp-family-practice-center-pa",
+"name": "JP Family Practice Center, PA",
+"location": "Boynton Beach, FL",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/af5709fc-7c2b-47b0-9dcc-03b233dc06c6"
 },
 {
 "id": "practicefusion-jp-psychiatry",
@@ -12239,6 +12323,13 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/b1693bbf-d321-4342-816d-cac836d51583"
 },
 {
+"id": "practicefusion-kelley-ross-pharmacy",
+"name": "Kelley-Ross Pharmacy",
+"location": "Seattle, WA",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d2039179-b058-4d6d-9225-22c85658e4ad"
+},
+{
 "id": "practicefusion-kencare-clinic",
 "name": "Kencare Clinic",
 "location": "Lake Wales, FL",
@@ -12269,7 +12360,7 @@
 {
 "id": "practicefusion-kevin-chu-md",
 "name": "Kevin Chu, MD",
-"location": "Redondo Beach, CA",
+"location": "Manhattan Beach, CA",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/67bc704a-cde9-4ab3-b86d-d3feeb4fdb80"
 },
@@ -12404,7 +12495,7 @@
 "name": "Kim Podiatry",
 "location": "Rockville, MD",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/e4a9a6e6-0280-4105-8a80-2f6a2cce1fb7"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/e4a9a6e6-0280-4105-8a80-2f6a2cce1fb7"
 },
 {
 "id": "practicefusion-kim-youngrae-medical-inc",
@@ -12542,7 +12633,7 @@
 {
 "id": "practicefusion-krishna-m-pinnamaneni-md-facp-face-frcp-c",
 "name": "Krishna M. Pinnamaneni MD, FACP, FACE, FRCP(c)",
-"location": "Tempe, AZ",
+"location": "Scottsdale, AZ",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/ce922c7e-76e6-4fd8-b83f-0000f2dd8c89"
 },
@@ -13174,7 +13265,7 @@
 "name": "Little Lantern Clinic",
 "location": "Carrollton, TX",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/fe10845a-906b-4174-b593-03ac1882cd50"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/fe10845a-906b-4174-b593-03ac1882cd50"
 },
 {
 "id": "practicefusion-live-again",
@@ -13471,6 +13562,13 @@
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/dab6fc62-0249-4232-93ac-63b74a10d1d4"
 },
 {
+"id": "practicefusion-pathway-healthcare-solutions",
+"name": "Mab & Associates",
+"location": "Park Ridge, IL",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/0945a5b8-9fa4-4149-9999-bfa4e262761b"
+},
+{
 "id": "practicefusion-macdremma-wellness",
 "name": "Macdremma Wellness",
 "location": "Cathedral City, CA",
@@ -13552,7 +13650,7 @@
 "name": "Main Street Family Clinic, LLC",
 "location": "Canton, OK",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/4df110f4-1375-4404-930c-8d732806a18e"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/4df110f4-1375-4404-930c-8d732806a18e"
 },
 {
 "id": "practicefusion-main-street-medical-center",
@@ -13662,7 +13760,7 @@
 {
 "id": "practicefusion-mannahatta-medical-practice-llc",
 "name": "Mannahatta Medical Practice LLC",
-"location": "Long Island City, NY",
+"location": "New York, NY",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/c76b6e71-2132-4f50-a957-df10b76b0f71"
 },
@@ -13713,7 +13811,7 @@
 "name": "Maran Healthcare",
 "location": "Mcdonough, GA",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/96ce033b-ed09-4638-8a50-f8842200055a"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/96ce033b-ed09-4638-8a50-f8842200055a"
 },
 {
 "id": "practicefusion-marc-s-rabinowitz-md",
@@ -13860,7 +13958,7 @@
 "name": "Marilyn Asistores-Quilon, M.D. P.A. Family Practice",
 "location": "Edinburg, TX",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/e4c23f66-a687-4591-b3d6-f9c5d6afe8c8"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/e4c23f66-a687-4591-b3d6-f9c5d6afe8c8"
 },
 {
 "id": "practicefusion-marimer-rensoli-velazquez-practice",
@@ -13889,6 +13987,13 @@
 "location": "Arecibo, PR",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/04ff8622-df52-45b0-9039-c0860d4aa7d3"
+},
+{
+"id": "practicefusion-marissa-magsino-mdpa",
+"name": "Marissa Magsino MDPA",
+"location": "Orlando, FL",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/36b379f6-2720-4f69-a5b6-2aa149d2a8a6"
 },
 {
 "id": "practicefusion-mark-a-eberle-m-d",
@@ -13931,6 +14036,13 @@
 "location": "Omaha, NE",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/a86372fe-e0dd-45da-bda1-194c4b402414"
+},
+{
+"id": "practicefusion-mark-wagner-md-seattle-sports-regenerative-medicine",
+"name": "Mark Wagner MD, Seattle Sports & Regenerative Medicine",
+"location": "Seattle, WA",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/60ea9953-d004-4006-81d7-47b5e9882507"
 },
 {
 "id": "practicefusion-marla-mental-health-sol-llc",
@@ -14017,6 +14129,13 @@
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/64bef0b5-67d4-40b5-ae33-c3ea35df88d8"
 },
 {
+"id": "practicefusion-masi-clinic",
+"name": "MASI Clinic",
+"location": "San Jose, CA",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/328489bc-6c0c-4df1-a587-f31bd8c5147c"
+},
+{
 "id": "practicefusion-masp-ns-pediatric-gastro",
 "name": "Maspóns Pediatric Gastro",
 "location": "El Paso, TX",
@@ -14094,6 +14213,13 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/5b009901-a173-4d00-b756-f813a9fddde8"
 },
 {
+"id": "practicefusion-mcgregor-medical-and-wellness-llc",
+"name": "McGregor Medical and Wellness, LLC",
+"location": "Fort Myers, FL",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/6a1ac13e-605a-4f14-9440-36cb1400a4be"
+},
+{
 "id": "practicefusion-mcguire-cares-medical-co",
 "name": "McGuire CARES Medical, Co.",
 "location": "Blackwell, OK",
@@ -14109,7 +14235,7 @@
 },
 {
 "id": "practicefusion-mcj-surgical",
-"name": "MCJ Surgical",
+"name": "MCJ Surgical LLC",
 "location": "Miami, FL",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/ee9361eb-b9d4-42a5-873b-e731f42d6d2b"
@@ -14609,7 +14735,7 @@
 "name": "Metro Cardiovascular Consultants",
 "location": "Oak Lawn, IL",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/5186183d-2ae8-4080-8a4e-ab705d45e459"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/5186183d-2ae8-4080-8a4e-ab705d45e459"
 },
 {
 "id": "practicefusion-metro-heart-vascular-institute",
@@ -14953,6 +15079,13 @@
 "location": "Smithtown, NY",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/f5af6258-e470-48d0-a6fa-d12b99707265"
+},
+{
+"id": "practicefusion-mikhail-gendel-family-practice",
+"name": "Mikhail Gendel Family Practice",
+"location": "Gaithersburg, MD",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/530c09fa-6fa9-438e-a0e5-502be1f03f2b"
 },
 {
 "id": "practicefusion-mikhail-novikov-md-pc",
@@ -15319,11 +15452,25 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/b5b09dff-d6f6-4113-838a-c7cdc327be57"
 },
 {
+"id": "practicefusion-morris-medical",
+"name": "Morris Medical",
+"location": "Elizabethtown, KY",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/c3f05ae2-a4d5-46c6-8684-7d7ab18319f4"
+},
+{
 "id": "practicefusion-moscoso-medical-group",
 "name": "Moscoso Medical Group",
 "location": "Hialeah, FL",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/ed63604a-1391-4d0e-bb45-f0f11b8d3465"
+},
+{
+"id": "practicefusion-mosheim-recovery",
+"name": "Mosheim Recovery",
+"location": "Mosheim, TN",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/0ceebc8c-7ba4-4254-aa0c-1fe218a92202"
 },
 {
 "id": "practicefusion-motley-family-medical-dr-barry-workman-collab-md",
@@ -15463,7 +15610,7 @@
 "name": "N.E. Where Footcare",
 "location": "Manasquan, NJ",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/50279efc-f361-40ca-b2c1-24f3b5ac2906"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/50279efc-f361-40ca-b2c1-24f3b5ac2906"
 },
 {
 "id": "practicefusion-nabil-khawand-md-and-associates-pc",
@@ -15569,6 +15716,13 @@
 "location": "Madison, TN",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/e81476f3-769c-4099-9d57-c6c66f6920cd"
+},
+{
+"id": "practicefusion-nasser-sukhon-m-d-p-c",
+"name": "Nasser Sukhon M.D,P.C",
+"location": "Ann Arbor, MI",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/de6d8301-8ec4-4ea6-a075-6b5f0ff8a3d5"
 },
 {
 "id": "practicefusion-nat-l-medical-rehabilitation",
@@ -15737,13 +15891,6 @@
 "location": "Houston, TX",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/161a80f2-7fa0-40db-b94a-7d936b12b0bb"
-},
-{
-"id": "practicefusion-neovida-medicenter-family-medicine",
-"name": "Neovida Medicenter Family Medicine",
-"location": "Miami, FL",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/15081c05-434b-4b20-92ff-ec51be7b27df"
 },
 {
 "id": "practicefusion-nephro-health-clinic",
@@ -16366,7 +16513,7 @@
 "name": "Northland Cares",
 "location": "Prescott Valley, AZ",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/6357ce8a-54e5-4716-93c5-fa0407e9e9ed"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/6357ce8a-54e5-4716-93c5-fa0407e9e9ed"
 },
 {
 "id": "practicefusion-northstar-rehab-pain-clinics",
@@ -16486,6 +16633,13 @@
 "location": "Friendswood, TX",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/a6c0eb3a-3757-4805-ad68-8ccb2c856420"
+},
+{
+"id": "practicefusion-novellas-s-health-care",
+"name": "Novellas S Health Care",
+"location": "Hialeah, FL",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/2531dae1-f59f-40ec-8e1d-9aaefa3c98dc"
 },
 {
 "id": "practicefusion-novellis-health",
@@ -16870,14 +17024,14 @@
 "name": "Old Town manassas Medical Center",
 "location": "Manassas, VA",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/36be1729-5417-4eca-be47-face81983659"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/36be1729-5417-4eca-be47-face81983659"
 },
 {
 "id": "practicefusion-oldtown-medical-care",
 "name": "Oldtown Medical Care",
 "location": "Galax, VA",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/be695231-aab4-406c-917d-90357af1664e"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/be695231-aab4-406c-917d-90357af1664e"
 },
 {
 "id": "practicefusion-ole-saetrum-opgaard-md-inc",
@@ -17010,7 +17164,7 @@
 "name": "One 2 Wellness Family & Obesity Medicine",
 "location": "Plano, TX",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/eed14848-aab2-4c95-8efa-dca1c2704b5a"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/eed14848-aab2-4c95-8efa-dca1c2704b5a"
 },
 {
 "id": "practicefusion-one-direction-healthcare",
@@ -17158,6 +17312,13 @@
 "location": "Chino Hills, CA",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/f88ded16-328b-4c88-b3ca-539c48fd4265"
+},
+{
+"id": "practicefusion-orthopedic-centers-of-ohio-llc",
+"name": "Orthopedic Centers of Ohio, LLC",
+"location": "Portsmouth, OH",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/ded925c9-545a-4015-af2f-6059d4501d29"
 },
 {
 "id": "practicefusion-orthopedic-specialists-of-oakland-county",
@@ -17367,7 +17528,7 @@
 "name": "Palm Beach Medical Clinic,LLC",
 "location": "Palm Beach Gardens, FL",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/6ed2d218-748b-4f98-bfde-da6c1fe3f1b8"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/6ed2d218-748b-4f98-bfde-da6c1fe3f1b8"
 },
 {
 "id": "practicefusion-palm-beach-mental-health-charles-raele-md",
@@ -17483,7 +17644,7 @@
 },
 {
 "id": "practicefusion-parkway-podiatry",
-"name": "Parkway Podiatry",
+"name": "Parkway Podiatry PC",
 "location": "Brooklyn, NY",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/7156e25e-c554-41ed-b598-4893db8625b9"
@@ -17550,13 +17711,6 @@
 "location": "Raleigh, NC",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/a12ed016-613c-4c03-8a90-7ebfd8eadb6e"
-},
-{
-"id": "practicefusion-pathway-healthcare-solutions",
-"name": "Pathway Healthcare Solutions",
-"location": "Park Ridge, IL",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/0945a5b8-9fa4-4149-9999-bfa4e262761b"
 },
 {
 "id": "practicefusion-patricia-kettlehake-md",
@@ -17781,6 +17935,13 @@
 "location": "Perris, CA",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/78981a93-a3be-4aa5-9a98-af73d0e4b2b5"
+},
+{
+"id": "practicefusion-perry-mlk-medical",
+"name": "Perry MLK Medical",
+"location": "Pontiac, MI",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/5ba96a23-6080-4ee5-a0a5-9197e1a97be5"
 },
 {
 "id": "practicefusion-personalized-cancer-medicine-pllc",
@@ -18116,7 +18277,7 @@
 "name": "Ponders Podiatry",
 "location": "Atlanta, GA",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/6a010885-8cdf-4a61-8167-504a51e2817a"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/6a010885-8cdf-4a61-8167-504a51e2817a"
 },
 {
 "id": "practicefusion-pono-health-md",
@@ -18714,6 +18875,13 @@
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/7253e85e-b844-4cc8-b385-45886bffcc4e"
 },
 {
+"id": "practicefusion-promega-wellness-center",
+"name": "Promega Wellness Center",
+"location": "Madison, WI",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/eeb26d48-ffd0-438d-bb05-b4987a560664"
+},
+{
 "id": "practicefusion-prominence-wc-wellness-assessment-program",
 "name": "Prominence WC Wellness Assessment Program",
 "location": "Fernley, NV",
@@ -18817,13 +18985,6 @@
 "location": "Spring Hill, TN",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/e3b5479d-2d10-4be3-b760-f257f1ff08c4"
-},
-{
-"id": "practicefusion-psychiatric-mental-health-solutions-l-l-c",
-"name": "Psychiatric Mental Health Solutions, L.L.C.",
-"location": "Evansville, WY",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/f01b6380-6a47-4842-b032-8d2e39d6faff"
 },
 {
 "id": "practicefusion-psychiatric-nurse-practitioners-of-warwick",
@@ -19260,13 +19421,6 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/4d20e597-8a6b-4af5-a532-7073c6a4fd82"
 },
 {
-"id": "practicefusion-recovertbi",
-"name": "RecoverTBI",
-"location": "Hialeah, FL",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/bc762c51-b462-45b6-a764-7c0cb1d5d049"
-},
-{
 "id": "practicefusion-recovery-unlimited",
 "name": "Recovery Unlimited",
 "location": "Colorado Springs, CO",
@@ -19293,13 +19447,6 @@
 "location": "Sandy, UT",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/762311cf-f264-4d62-b90a-3f440445477a"
-},
-{
-"id": "practicefusion-reed-migraine",
-"name": "Reed Migraine",
-"location": "Sherman, TX",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/5338449a-d1a9-474e-9bc6-83633f11adf0"
 },
 {
 "id": "practicefusion-reeder-psychiatry-pllc",
@@ -19453,7 +19600,7 @@
 "name": "Renacer Medical Wellness Center (DM 315275)",
 "location": "Arecibo, PR",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/71915ccb-84a3-4f02-b09e-1e8d0c121bf7"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/71915ccb-84a3-4f02-b09e-1e8d0c121bf7"
 },
 {
 "id": "practicefusion-renaissance-healthcare-enterprises-pc",
@@ -19608,13 +19755,6 @@
 "location": "Lafayette, LA",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/05b819d5-0ae7-4758-ba80-06a4c24d689c"
-},
-{
-"id": "practicefusion-revive-wellness-center",
-"name": "Revive Wellness Center. Mediweight and Hydrate. Walk In Wellness. MedRefillCare",
-"location": "Spring, TX",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d7134567-60be-4b02-bf94-504c8c89e8a3"
 },
 {
 "id": "practicefusion-rheinchard-reyes-md-pa",
@@ -19904,6 +20044,13 @@
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/75e9eb9a-ae5a-4cc0-8946-417b4328ea13"
 },
 {
+"id": "practicefusion-robert-e-cooper-od",
+"name": "Robert E Cooper OD",
+"location": "Oklahoma City, OK",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/68e0a39f-da55-440e-86c7-1f720e9f7dbf"
+},
+{
 "id": "practicefusion-robert-lee-american-medical-group-practice",
 "name": "Robert Lee - American Medical Group Practice",
 "location": "Hackensack, NJ",
@@ -20153,7 +20300,7 @@
 "name": "Rosenberg Center",
 "location": "Saint Paul, MN",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/98501666-09d2-4acc-8ddd-ba93769d9ea6"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/98501666-09d2-4acc-8ddd-ba93769d9ea6"
 },
 {
 "id": "practicefusion-rosenberg-family-clinic",
@@ -20401,6 +20548,13 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/b5e90bbe-d662-4412-b31e-7e73a0337e80"
 },
 {
+"id": "practicefusion-saminachughtaip",
+"name": "saminachughtaip",
+"location": "Louisville, OH",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/95dd0c3e-7e8a-4998-8163-153adcfd0124"
+},
+{
 "id": "practicefusion-sammy-nzivo-msn-arnp-fnp-c-practice",
 "name": "SAMMY NZIVO MSN, ARNP-FNP-C Practice",
 "location": "Chandler, AZ",
@@ -20412,7 +20566,7 @@
 "name": "Samuel C. Hartman, M. D., P. A.",
 "location": "Corpus Christi, TX",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/b51e452e-1564-4caa-9a93-7789068b4a1d"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/b51e452e-1564-4caa-9a93-7789068b4a1d"
 },
 {
 "id": "practicefusion-samuel-nokuri-practice",
@@ -20692,7 +20846,7 @@
 "name": "Saude Medical Services, LLC",
 "location": "Newark, NJ",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/e330de73-294e-4c89-9636-18c47a1742e8"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/e330de73-294e-4c89-9636-18c47a1742e8"
 },
 {
 "id": "practicefusion-saurabh-gupta-md-plc",
@@ -21050,6 +21204,13 @@
 "location": "Oakland, CA",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/e380ff84-b328-4e18-800f-e2d030706b51"
+},
+{
+"id": "practicefusion-shaun-s-daneshrad-md-facc",
+"name": "Shaun S. Daneshrad MD, FACC",
+"location": "Beverly Hills, CA",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/1d5aed8f-a2bc-4869-92a9-9621272d0ba1"
 },
 {
 "id": "practicefusion-shed-weight-loss-llc",
@@ -21931,7 +22092,7 @@
 "name": "Steve Marlow PC",
 "location": "Terre Haute, IN",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/af95d3d1-9352-4a84-a885-f28d46479bb3"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/af95d3d1-9352-4a84-a885-f28d46479bb3"
 },
 {
 "id": "practicefusion-steven-a-sawelson-m-d-facp",
@@ -21987,7 +22148,7 @@
 "name": "Strategic Medical Associates",
 "location": "Punta Gorda, FL",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/e28c0822-023b-42d0-a12a-0346b4b26e51"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/e28c0822-023b-42d0-a12a-0346b4b26e51"
 },
 {
 "id": "practicefusion-strawberry-creek-medical",
@@ -22216,7 +22377,7 @@
 {
 "id": "practicefusion-supreme-house-calls",
 "name": "Supreme House Calls",
-"location": "Balch Springs, TX",
+"location": "Wylie, TX",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/30b147e7-5b2f-4aec-be24-5b7feffbdccd"
 },
@@ -22806,7 +22967,7 @@
 "name": "The Stand By Me Team",
 "location": "Branford, CT",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/ded610c6-873b-44cc-af3b-02a51d25ca1b"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/ded610c6-873b-44cc-af3b-02a51d25ca1b"
 },
 {
 "id": "practicefusion-the-sternberg-clinic",
@@ -22855,7 +23016,7 @@
 "name": "Thomas B Faulkner, MD, AME",
 "location": "Atlanta, GA",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/337c6cf4-4ba8-453e-bef4-435e0feb1a32"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/337c6cf4-4ba8-453e-bef4-435e0feb1a32"
 },
 {
 "id": "practicefusion-thomas-parisi-md-pc",
@@ -23086,7 +23247,7 @@
 "name": "Trinity Clinic",
 "location": "Joliet, IL",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/26346ed5-7540-4f53-8fea-6f092f2596f2"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/26346ed5-7540-4f53-8fea-6f092f2596f2"
 },
 {
 "id": "practicefusion-trinity-internal-medicine",
@@ -23835,7 +23996,7 @@
 "name": "Vijay Saaraswat medical LLC",
 "location": "Hazlet, NJ",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/d2305833-f186-49d5-9d65-6eb699312d3b"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d2305833-f186-49d5-9d65-6eb699312d3b"
 },
 {
 "id": "practicefusion-village-physicians",
@@ -23843,13 +24004,6 @@
 "location": "Houston, TX",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/aa93a4f3-d423-4f1c-b730-d5c7d79953b5"
-},
-{
-"id": "practicefusion-vinh-nguyen-practice",
-"name": "vinh nguyen Practice",
-"location": "El Monte, CA",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/ab98d14c-f5d0-4072-80d4-39ad0471b6db"
 },
 {
 "id": "practicefusion-vinod-kohli-mdpc",
@@ -23912,7 +24066,7 @@
 "name": "Virtue Medical Group",
 "location": "Santa Ana, CA",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/db6e1a57-a0dc-4055-b813-713587082813"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/db6e1a57-a0dc-4055-b813-713587082813"
 },
 {
 "id": "practicefusion-vision-care-and-surgery-associates-inc",
@@ -24146,6 +24300,13 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/cb30feec-1098-44d8-af72-1bdbacdc82f9"
 },
 {
+"id": "practicefusion-walk-in-clinic-inc",
+"name": "Walk In Clinic Inc.",
+"location": "Minneapolis, MN",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/5d910251-1c5e-4674-b569-87a4276bd94b"
+},
+{
 "id": "practicefusion-walkitria-smith-practice",
 "name": "Walkitria Smith Practice",
 "location": "Atlanta, GA",
@@ -24258,13 +24419,6 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/77e22dc9-5a13-4e57-a5e5-15226deb5851"
 },
 {
-"id": "practicefusion-well-rooted",
-"name": "Well-Rooted",
-"location": "Crystal Lake, IL",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/69876d9f-14b6-414a-a4d6-fb9d1ecc1b2d"
-},
-{
 "id": "practicefusion-wellbein-orthopedic-xpress",
 "name": "Wellbein Orthopedic Xpress",
 "location": "Birmingham, AL",
@@ -24283,7 +24437,7 @@
 "name": "Wellness Alliance, PMA",
 "location": "Greer, SC",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/725a016e-c8fc-4773-a955-6dec22b86411"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/725a016e-c8fc-4773-a955-6dec22b86411"
 },
 {
 "id": "practicefusion-wellness-by-dr-elain",
@@ -24298,6 +24452,13 @@
 "location": "Holly, MI",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/af072874-935a-4ccb-8772-355681ae6602"
+},
+{
+"id": "practicefusion-bare-beauty-female-wellness-center",
+"name": "Wellness Center",
+"location": "Edinburg, TX",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/0a6a08c2-b053-4760-9b50-253054280849"
 },
 {
 "id": "practicefusion-wellness-help-center",
@@ -24346,7 +24507,7 @@
 "name": "Wellness Therapy & Medical Care Center, Inc",
 "location": "Miami Lakes, FL",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/3db0a03e-1c76-42db-8f0f-1e5806d05d51"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/3db0a03e-1c76-42db-8f0f-1e5806d05d51"
 },
 {
 "id": "practicefusion-wellspring",
@@ -24402,7 +24563,7 @@
 "name": "West Cayuga Medicine",
 "location": "Philadelphia, PA",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/6d312acb-afc4-4f8d-a2cd-23591397736f"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/6d312acb-afc4-4f8d-a2cd-23591397736f"
 },
 {
 "id": "practicefusion-west-dearborn-urgent-care",
@@ -24599,13 +24760,6 @@
 "location": "Lebanon, TN",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/5dc8b452-e44f-4a18-a513-afceb192b72f"
-},
-{
-"id": "practicefusion-william-shay-mdpa",
-"name": "William Shay MDPA",
-"location": "Victoria, TX",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/9e68af2d-e04f-4334-818b-a7525020e759"
 },
 {
 "id": "practicefusion-william-weissinger-practice",
