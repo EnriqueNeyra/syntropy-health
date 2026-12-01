@@ -48,11 +48,11 @@ import ssl
 import subprocess
 import sys
 import tempfile
-import time
 from collections import Counter, defaultdict
 from datetime import date
 from http.client import HTTPException
 from pathlib import Path
+from time import sleep
 from typing import Any, Callable, Iterable, Optional
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -194,7 +194,7 @@ def fetch_page(url: str) -> Any:
             if wait is None or not worth_another_try(exc):
                 raise
             print(f"  {type(exc).__name__}: {exc}; trying again in {wait} s", file=sys.stderr)
-            time.sleep(wait)
+            sleep(wait)
 
 
 def fetch(url: str) -> Any:

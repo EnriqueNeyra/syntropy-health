@@ -421,7 +421,9 @@ def answers(monkeypatch, *outcomes):
         return Answer(outcome)
 
     monkeypatch.setattr(refresh, "urlopen", urlopen)
-    monkeypatch.setattr(refresh.time, "sleep", waits.append)
+    # The script's own name for it. time.sleep itself belongs to every thread in the process: with it replaced, the
+    # thread that watches for a frozen machine (tests/pauses.py) stops sleeping, and fills this list until memory runs out.
+    monkeypatch.setattr(refresh, "sleep", waits.append)
     return left, waits
 
 
