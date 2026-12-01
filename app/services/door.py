@@ -146,7 +146,7 @@ def browser_page(allowed: bool = True, error: Optional[str] = None, setup: bool 
         body = ("<h1>Set up Syntropy Health</h1><p>Type the one-time setup code from the server's log (or run "
                 "<code>syntropy-health info</code> on it). This browser is then paired, and you choose your password.</p>" + err +
                 '<form method="post" action="/pair"><input name="code" autocomplete="off" autocapitalize="characters" '
-                'spellcheck="false" placeholder="ABCD-EFGH-JKLM" maxlength="24" aria-label="Setup code" required autofocus>'
+                'spellcheck="false" placeholder="ABCD-EFGH-JKLM-NPQR" maxlength="24" aria-label="Setup code" required autofocus>'
                 '<button type="submit">Continue</button></form>')
     elif not allowed:
         body = ("<h1>This server answers devices paired with it</h1><p>Use the Syntropy Health app on your phone or "

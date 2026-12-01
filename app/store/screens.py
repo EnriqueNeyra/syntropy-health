@@ -23,7 +23,9 @@ from app.core import security
 from app.core.db import audit, db, new_id, read, rows_to_dicts
 
 TOKEN_PREFIX = "sh_screen_"
-COOKIE = "syntropy_screen"
+# Only ever set through the network door, which is HTTPS: the __Host- prefix has browsers refuse it from anything else
+# at that name (another port's plain page, a subdomain) and keep it to this exact host.
+COOKIE = "__Host-syntropy_screen"
 COOKIE_MAX_AGE = 400 * 24 * 3600        # browsers keep a cookie at most about this long; pairing again renews it
 CODE_TTL = 10 * 60
 TICKET_TTL = 60

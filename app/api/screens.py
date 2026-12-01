@@ -88,9 +88,19 @@ def ticket(request: Request) -> dict:
     return {"ticket": screens.ticket(_screen_from_bearer(request)["id"])}
 
 
+@router.delete("/api/screens/self")
+def forget_self(request: Request) -> dict:
+    """A desktop app leaving this server ("Use a Different Server…") takes itself off the list: its token and its
+    window's cookies stop working here."""
+    if request.headers.get(auth.CSRF_HEADER, "").lower() != auth.CSRF_VALUE:
+        raise HTTPException(403, "Missing X-Requested-With: syntropy header.")
+    screens.revoke(_screen_from_bearer(request)["id"])
+    return {"ok": True}
+
+
 def _set_screen_cookie(response, token: str, request: Request) -> None:
     response.set_cookie(screens.COOKIE, token, max_age=screens.COOKIE_MAX_AGE, httponly=True, samesite="lax",
-                        secure=request.url.scheme == "https", path="/")
+                        secure=True, path="/")
 
 
 @router.get("/api/screens/enter", include_in_schema=False)

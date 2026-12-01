@@ -673,6 +673,16 @@ def device_code() -> str:
     return pairing_code(DEVICE_CODE_LENGTH)
 
 
+# Codes that wait longer than minutes (an invitation's week, a new server's setup code): 16 characters, about 80 bits.
+# A device that types one names it by code_id to whatever answers at the address it typed, and that name can be tried
+# against guesses offline for as long as the code is good. 60 bits holds for ten minutes, not for a week.
+LONG_CODE_LENGTH = 16
+
+
+def long_code() -> str:
+    return pairing_code(LONG_CODE_LENGTH)
+
+
 def format_code(code: str) -> str:
     """ABCD-EFGH-JKLM: in fours, to read out and type."""
     return "-".join(code[i:i + 4] for i in range(0, len(code), 4))

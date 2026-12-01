@@ -26,6 +26,7 @@ from app.core import auth, config, data_fixes, db, encryption, keystore, mainten
 from app.core import private_files
 from app.core.uploads import DecompressUploads
 from app.services import backups as backups_service, imports, network, renormalize, scheduler, updates, wearable_fixes  # noqa: F401 - renormalize and wearable_fixes register data fixes
+from app.services import door as door_module
 from app.services.door import door
 from app.store import biometrics as biometric_store, profiles as profile_store, sample_counts, search
 from app.simulator import server as simulator
@@ -242,6 +243,22 @@ def create_app() -> FastAPI:
         if problem and not (request.url.path == "/unlock" and _can_unlock(request.app, network.from_this_computer(request))):
             return _problem_response(request, problem)
         return await call_next(request)
+
+    @app.middleware("http")
+    async def plain_http_stays_on_this_computer(request: Request, call_next):
+        # Other devices come in through the network door, encrypted and paired. Where the plain port can be reached from
+        # elsewhere at all (Docker, uvicorn started on every address), it answers this computer and nothing else.
+        if door_module.came_through(request) or network.plain_http_allowed(request):
+            return await call_next(request)
+        said = ("This address answers only on the computer Syntropy Health runs on. Other devices pair with it and connect "
+                "over HTTPS (port 8443 unless it says otherwise). If this is a reverse proxy of your own, set "
+                "FORWARDED_ALLOW_IPS to its address.")
+        if request.url.path.startswith("/api/") or request.url.path in ("/mcp", "/health"):
+            return JSONResponse({"detail": said}, status_code=403, headers={"Cache-Control": "no-store"})
+        return HTMLResponse(f"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{config.APP_NAME}</title></head>"
+                            f"<body style=\"font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:12vh auto;padding:0 16px\">"
+                            f"<h1 style=\"font-size:1.25rem\">Not from here</h1><p>{html.escape(said)}</p></body></html>",
+                            status_code=403, headers={"Cache-Control": "no-store"})
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

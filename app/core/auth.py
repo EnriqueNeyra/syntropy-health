@@ -109,7 +109,7 @@ _setup_code: dict[str, str] = {}
 def setup_code() -> str:
     """One for each run of the server, kept only in memory and shown only in its log: whoever can read that can already
     do anything to this server."""
-    return _setup_code.setdefault("code", security.device_code())
+    return _setup_code.setdefault("code", security.long_code())
 
 
 def setup_pending() -> bool:

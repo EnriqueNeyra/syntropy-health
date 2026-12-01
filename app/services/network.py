@@ -19,7 +19,7 @@ import socket
 import subprocess
 import threading
 import time
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Union
 
 from app.core import config
 
@@ -306,6 +306,104 @@ def client_address(request: Any) -> Optional[str]:
     if trusts_every_proxy() and _has_header(request, (b"x-forwarded-for",)):
         return None
     return request.client.host
+
+
+# ---------------------------------------------------------------------------
+# Plain HTTP is for this computer
+#
+# Other devices come in through the network door (app.services.door). `syntropy-health serve` and the desktop apps
+# listen for plain HTTP on 127.0.0.1 only, so nothing else can reach it. In Docker, and wherever uvicorn is started on
+# every address, the plain port listens on a network interface, and who reaches it is up to how the port is published
+# (docker-compose.yml publishes it to 127.0.0.1). That shouldn't be the only thing in the way, so the server checks too.
+# ---------------------------------------------------------------------------
+
+def _address(text: Optional[str]) -> Optional[Union[ipaddress.IPv4Address, ipaddress.IPv6Address]]:
+    try:
+        ip = ipaddress.ip_address((text or "").split("%")[0])
+    except ValueError:
+        return None
+    return ip.ipv4_mapped or ip if isinstance(ip, ipaddress.IPv6Address) else ip
+
+
+def _networks(setting: str) -> list[Union[ipaddress.IPv4Network, ipaddress.IPv6Network]]:
+    found = []
+    for entry in config.env(setting).split(","):
+        try:
+            found.append(ipaddress.ip_network(entry.strip(), strict=False))
+        except ValueError:
+            continue
+    return found
+
+
+_gateway: dict[str, Any] = {"read": False, "address": None}
+
+
+def docker_host() -> Optional[Union[ipaddress.IPv4Address, ipaddress.IPv6Address]]:
+    """In a container, the address the machine running Docker reaches it from: the default route's gateway."""
+    if not _gateway["read"]:
+        _gateway["read"] = True
+        try:
+            with open("/proc/net/route", encoding="ascii") as routes:
+                for line in routes.read().splitlines()[1:]:
+                    fields = line.split()
+                    if len(fields) > 2 and fields[1] == "00000000":
+                        _gateway["address"] = ipaddress.ip_address(socket.inet_ntoa(bytes.fromhex(fields[2])[::-1]))
+                        break
+        except (OSError, ValueError):
+            pass
+    return _gateway["address"]
+
+
+def declares_a_proxy() -> bool:
+    """FORWARDED_ALLOW_IPS names something other than this computer: whoever runs this server put a reverse proxy in
+    front of it, on another address."""
+    for entry in config.env("FORWARDED_ALLOW_IPS").split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        ip = _address(entry)
+        if ip is None or not ip.is_loopback:
+            return True
+    return False
+
+
+def arrived_on_this_computer(request: Any) -> bool:
+    """Whether the connection was made to one of this computer's own loopback addresses, which only it can do. (The
+    address connected *to*: a proxy's headers don't change it.) A socket file counts: only this computer can open one."""
+    server = request.scope.get("server")
+    if not server or not server[0]:
+        return True
+    ip = _address(str(server[0]))
+    # Not an address: a test's stand-in name. A real server always gives the address the connection was made to.
+    return ip is None or ip.is_loopback
+
+
+def plain_http_allowed(request: Any) -> bool:
+    """Whether a request that didn't come through the network door may be answered. Yes on this computer. Over a network
+    interface, only for:
+    - an address named in SYNTROPY_PLAIN_HTTP_FROM (addresses or networks, comma-separated);
+    - a reverse proxy the server was told about (FORWARDED_ALLOW_IPS), which says so in its headers;
+    - in Docker, the machine running Docker (the container's gateway), opening it by a name that means itself
+      (localhost): what a port published to 127.0.0.1 looks like from there.
+
+    Tried on Docker Desktop 29 for Mac (2026-11-30): a port published to 127.0.0.1 arrives from the gateway and is
+    answered; one published to every address, or to the machine's network address, arrives from another address
+    (192.168.65.1) whoever asks, the machine itself included, and is turned away. On Linux a device elsewhere arrives
+    from its own address (not tried here). Where some Docker would show every device as the gateway, the name asked for
+    is all that's left to tell them apart, and a device can lie about that: publish the port to 127.0.0.1 regardless."""
+    if arrived_on_this_computer(request):
+        return True
+    peer = _address(request.client.host if request.client else None)
+    if peer is not None and any(peer in net for net in _networks("SYNTROPY_PLAIN_HTTP_FROM")):
+        return True
+    if through_a_proxy(request):
+        return declares_a_proxy()
+    if in_docker() and peer is not None and peer == docker_host():
+        host = (request.headers.get("host") or "").lower()
+        host = host[1:host.find("]")] if host.startswith("[") and "]" in host else host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+        named = _address(host)
+        return host == "localhost" or (named is not None and named.is_loopback)
+    return False
 
 
 def from_this_computer(request: Any) -> bool:

@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core import auth, tls
-from app.services import door as door_module
+from app.services import door as door_module, network
 from app.store import screens
 from tests.conftest import CSRF, PASSPHRASE
 from tests.test_accounts import _join, _person, _signed_in_owner
@@ -141,11 +141,56 @@ def test_a_browser_sets_up_a_server_with_its_setup_code(raw_client):
     assert browser.get("/").status_code == 200 and "Set up Syntropy Health" not in browser.get("/").text
 
 
-def test_the_setup_code_is_twelve_characters_and_info_can_ask_for_it(raw_client):
+def test_the_setup_code_is_sixteen_characters_and_info_can_ask_for_it(raw_client):
     import re
-    assert re.fullmatch(r"[A-HJ-NP-Z2-9]{12}", auth.setup_code())
+    assert re.fullmatch(r"[A-HJ-NP-Z2-9]{16}", auth.setup_code())
     here = raw_client.get("/health").json()
     from app.core import security
     assert here["setup_code"] == security.format_code(auth.setup_code())
-    elsewhere = TestClient(raw_client.app, base_url="http://192.168.1.10:8000", client=REMOTE).get("/health").json()
-    assert "setup_code" not in elsewhere
+    # Through a reverse proxy, the only other way to reach plain HTTP: not this computer, so no code.
+    proxied = TestClient(raw_client.app, client=REMOTE).get("/health", headers={"X-Forwarded-For": REMOTE[0]}).json()
+    assert "setup_code" not in proxied
+
+
+def test_the_pair_command_makes_a_code_for_a_server_with_no_screen(raw_client, capsys, monkeypatch):
+    from app import cli
+    monkeypatch.setattr(cli, "_local_health", lambda port: {"network_port": 8443})
+    monkeypatch.setattr(network, "advertised_addresses", lambda: ["192.168.1.10"])
+    monkeypatch.setattr(network, "tailscale_addresses", lambda: [])
+    with pytest.raises(SystemExit) as stopped:      # not set up: the setup code is the way in
+        cli.pair_command()
+    assert "setup code" in str(stopped.value)
+    client = _signed_in_owner(raw_client)
+    cli.pair_command()
+    said = capsys.readouterr().out
+    assert "https://192.168.1.10:8443" in said
+    code = said.split("Pairing code: ")[1].split()[0]
+    paired = _through_door(client.app).post("/api/screens/pair", json={"code": code, "name": "Laptop"})
+    assert paired.status_code == 200 and client.get("/api/screens").json()["screens"][0]["name"] == "Laptop"
+
+
+def test_the_pair_command_makes_nothing_where_there_is_no_server(isolated_data):
+    from app import cli
+    with pytest.raises(SystemExit):
+        cli.pair_command()
+    assert list(isolated_data.iterdir()) == []
+
+
+def test_codes_that_wait_a_week_are_sixteen_characters_and_pairing_codes_twelve(raw_client):
+    import re
+    client = _signed_in_owner(raw_client)
+    invite = client.post(f"/api/profiles/{_person(client, 'Maria')}/invite").json()["code"]
+    assert re.fullmatch(r"([A-HJ-NP-Z2-9]{4}-){3}[A-HJ-NP-Z2-9]{4}", invite)
+    assert re.fullmatch(r"([A-HJ-NP-Z2-9]{4}-){2}[A-HJ-NP-Z2-9]{4}", client.post("/api/screens/pairing-code", json={}).json()["code"])
+    assert re.fullmatch(r"([A-HJ-NP-Z2-9]{4}-){2}[A-HJ-NP-Z2-9]{4}", client.post("/api/devices/pairing-code", json={}).json()["code"])
+
+
+def test_a_computer_takes_itself_off_the_list_when_it_leaves(raw_client):
+    client = _signed_in_owner(raw_client)
+    app, token = _pair_a_computer(client)
+    window = _window(client, app, token)
+    mine = {"Authorization": f"Bearer {token}"}
+    assert app.delete("/api/screens/self", headers=mine).status_code == 403                 # not without the header
+    assert app.delete("/api/screens/self", headers={**CSRF, **mine}).status_code == 200
+    assert client.get("/api/screens").json()["screens"] == [] and _refused(window.get("/"))
+    assert app.delete("/api/screens/self", headers={**CSRF, **mine}).status_code == 401

@@ -322,7 +322,7 @@ def create_invite(profile_id: str, created_by: Optional[str]) -> dict[str, Any]:
     """A one-time code for this person to choose a password and sign in as themselves. Replaces any earlier one."""
     if for_profile(profile_id):
         raise ValueError("This person already signs in with their own password.")
-    code = security.device_code()      # used over the network too: see security.DEVICE_CODE_LENGTH
+    code = security.long_code()        # good for a week, and used over the network: see security.LONG_CODE_LENGTH
     now = time.time()
     with db() as conn:
         conn.execute("DELETE FROM invites WHERE expires_at < ? OR profile_id = ?", (now, profile_id))

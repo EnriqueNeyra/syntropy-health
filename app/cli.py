@@ -9,6 +9,7 @@ The ``syntropy-health`` command: run the server, keep it running in the backgrou
     syntropy-health update                install the latest release and restart the service
     syntropy-health info                  where the data is and the addresses to open
     syntropy-health mcp [--profile NAME]  the MCP server on stdio, for AI apps on this computer
+    syntropy-health pair                  a code for another computer to pair with this server
     syntropy-health accounts              who signs in; `accounts reset-password NAME` for someone locked out;
                                           `accounts make-owner NAME` to hand the server over
     syntropy-health key new               replace a lost encryption key
@@ -1164,6 +1165,37 @@ def database_decrypt(target: Optional[str]) -> None:
           "done with it. Passwords and sign-ins in it still need the encryption key.")
 
 
+def pair_command() -> None:
+    """A code for another computer to pair with this server, for one with no screen to make it on (Settings → Security →
+    Pair a computer does the same). Only from this computer: someone here can read the database anyway, so this adds no
+    way in that wasn't already there. Pairing only lets a computer through the network door: whoever uses it signs in."""
+    from app.core import auth, db
+    from app.services import network
+    from app.store import accounts, screens
+    if not config.db_path().exists():
+        sys.exit("There's no Syntropy Health data here yet: start the server first.")
+    db.ensure_migrated()
+    port = _running_port() or DEFAULT_PORT
+    door = _local_health(port).get("network_port")
+    if auth.setup_pending():
+        sys.exit("This server isn't set up yet. `syntropy-health info` shows its setup code, which pairs a computer to set it "
+                 "up from.")
+    owner = accounts.first_owner()
+    made = screens.create_code(owner["id"] if owner else None)
+    print(f"Pairing code: {made['code']}   (works once, for ten minutes)")
+    print("On the other computer, open the Syntropy Health app, choose Join your household's Syntropy Health, and type")
+    print("this server's address and the code.")
+    addresses = network.advertised_addresses() + network.tailscale_addresses()
+    if isinstance(door, int) and addresses:
+        for addr in addresses:
+            print(f"    https://{addr}:{door}")
+    elif isinstance(door, int):
+        print(f"    https://<this server's address>:{door}")
+    else:
+        print("Other devices can't reach this server right now: it's started for this computer only (--host 127.0.0.1), or")
+        print("it isn't running.")
+
+
 def accounts_command(action: Optional[str], name: Optional[str]) -> None:
     """Who signs in, and a new password for someone who forgot theirs. Only from this computer: someone here can read
     the database anyway, so this adds no way in that wasn't already there."""
@@ -1261,6 +1293,7 @@ def _command(argv: Optional[list[str]] = None) -> None:
     m = sub.add_parser("mcp", help="the MCP server on stdio, for AI apps on this computer")
     m.add_argument("--profile", help="read only this person's records (a name or id); without it, everyone's")
     sub.add_parser("version", help="print the version")
+    sub.add_parser("pair", help="a code for another computer to pair with this server (one with no screen to make it on)")
     a = sub.add_parser("accounts", help="who signs in; reset-password NAME for someone locked out; make-owner NAME")
     a.add_argument("action", nargs="?", choices=["list", "reset-password", "make-owner"], default="list")
     a.add_argument("name", nargs="?")
@@ -1305,6 +1338,8 @@ def _command(argv: Optional[list[str]] = None) -> None:
         mcp_server.main(args.profile)
     elif args.command == "version":
         print(config.APP_VERSION)
+    elif args.command == "pair":
+        pair_command()
     elif args.command == "accounts":
         accounts_command(args.action, args.name)
     elif args.command == "key":

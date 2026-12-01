@@ -258,7 +258,7 @@ def test_the_command_runs_data_commands_as_the_service_account(machine):
     machine.has_uv()
     machine.run()
     wrapper = (machine.local_bin / "syntropy-health").read_text()
-    assert "serve|mcp|info|accounts|key|dev)" in wrapper and 'runuser -u "syntropy"' in wrapper
+    assert "serve|mcp|info|accounts|key|dev|pair)" in wrapper and 'runuser -u "syntropy"' in wrapper
     assert "backup|restore)" in wrapper and '--service-account "syntropy"' in wrapper
 
 
