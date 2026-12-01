@@ -145,6 +145,12 @@ jobs:
         run: |
           uv export --frozen --no-dev --extra desktop --no-emit-project --no-header -o "$RUNNER_TEMP/locked.txt"
           python -m pip install --require-hashes --no-deps -r "$RUNNER_TEMP/locked.txt"
+      # The window, from source, holding a joined server to its pinned key in a real WebView2. It adds a root certificate
+      # to this runner's store for its last check (and takes it out again).
+      - name: The window holds a joined server to its key (scripts/check_windows_pin.py)
+        shell: bash
+        timeout-minutes: 5
+        run: python scripts/check_windows_pin.py "$RUNNER_TEMP/pin-check.json" --trust-test-root
       - name: The relay key (scripts/release_key.py)
         if: startsWith(github.ref, 'refs/tags/v')
         run: python scripts/release_key.py

@@ -24,21 +24,17 @@ router = APIRouter(prefix="/api/desktop", tags=["desktop"], include_in_schema=Fa
 ADDRESS_ADVICE = "Enter an address like 192.168.1.20 or https://192.168.1.20:8443."
 
 
-LOOPBACK_NAMES = ("localhost", "127.0.0.1", "[::1]")
-
-
 def _asked_for_here(request: Request) -> bool:
-    """Whether the request names this computer's own server exactly: Host is localhost, 127.0.0.1 or [::1] with this
-    server's port, and Origin, if it's sent, is the same. A page whose name was pointed at 127.0.0.1 behind the person's
-    back (a device on the network answering for evil.local, say) still sends its own name, and is turned away."""
-    server = request.scope.get("server") or (None, None)
-    port = server[1]
-    allowed = {f"{name}:{port}" for name in LOOPBACK_NAMES} if port else set()
-    host = request.headers.get("host", "").lower()
-    if host not in allowed:
+    """Whether the request names this computer's own server: Host is this computer's own name for itself
+    (network.named_this_computer) with this server's port, and Origin, if it's sent, is the same. A page whose name was
+    pointed at 127.0.0.1 behind the person's back (a device on the network answering for evil.local, say) still sends its
+    own name, and is turned away."""
+    port = (request.scope.get("server") or (None, None))[1]
+    host = request.headers.get("host", "").strip().lower()
+    if not port or not network.named_this_computer(host) or not host.endswith(f":{port}"):
         return False
     origin = request.headers.get("origin")
-    return origin is None or origin.lower() == f"http://{host}"
+    return origin is None or origin.strip().lower() == f"http://{host}"
 
 
 def _only_before_setup_here(request: Request) -> None:

@@ -85,3 +85,11 @@ server makes a code for another computer when there's none to make it from.
   many one address holds, so this computer's own page keeps working, but a device there can still slow pairing down or
   use up an address's tries (Docker Desktop shows every device as one address).
 - Protect a server you've put on the internet directly. Use Tailscale, which works with the door as it is.
+- Check the key before the first request on Windows, when Windows itself trusts the certificate shown at the joined
+  server's address (a company's or an antivirus program's inspection certificate, or one issued by mistake for that
+  name). WebView2, which draws the Windows window, only lets the app judge certificates Windows distrusts. The app reads
+  back the certificate each page of that server came over and leaves at once if it isn't the paired key, but by then the
+  window's first request has gone: the one-time ticket that gives the window its cookie for the door. Someone holding
+  such a certificate, in between, could use it within its minute to get through the door as that computer, and would
+  still face the sign-in page. The app's own token is only ever sent to the paired key. A Mac checks every connection
+  before it's used.

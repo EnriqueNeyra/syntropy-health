@@ -192,10 +192,7 @@ def door(raw_client, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _fresh_tries():
-    from app.api import biometrics, screens as screens_api
-    for record in (screens_api._failures, screens_api._all_failures, biometrics._hello_failures, biometrics._all_hello_failures):
-        record.clear()
+def _no_keeper_left_behind():
     yield
     joining.set_keeper(None)
 
@@ -424,7 +421,7 @@ def test_only_the_desktop_app_on_this_computer_before_setup_can_join(raw_client,
     from fastapi.testclient import TestClient
     body = {"url": door.url, "code": _setup_code()}
     elsewhere = TestClient(raw_client.app, base_url="http://192.168.1.10:8000", client=REMOTE)
-    assert elsewhere.post("/api/desktop/join", json=body, headers=CSRF).status_code in (403, 404)    # plain HTTP, or this
+    assert elsewhere.post("/api/desktop/join", json=body, headers=CSRF).status_code == 403    # plain HTTP from elsewhere
     assert raw_client.post("/api/desktop/join", json=body).status_code == 403            # a page from another site
     through_door = TestClient(door_module.gate(raw_client.app), base_url=door.url, client=("127.0.0.1", 50000))
     assert through_door.post("/api/desktop/join", json=body, headers=CSRF).status_code == 401
@@ -817,5 +814,5 @@ def test_without_webview2_a_joined_pc_says_what_it_needs_and_keeps_its_pairing(d
 
 def test_own_pages_for_the_joined_server_escape_what_they_show():
     for page in (own_pages.removed_page("<b>x</b>"), own_pages.server_changed_page("<b>x</b>", "https://<x>:8443"),
-                 own_pages.connecting_page("<b>x</b>")):
+                 own_pages.connecting_page("<b>x</b>"), own_pages.webview_too_old_page("<b>x</b>")):
         assert "<b>x</b>" not in page and "&lt;b&gt;" in page

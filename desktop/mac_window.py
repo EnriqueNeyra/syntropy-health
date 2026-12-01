@@ -735,8 +735,9 @@ class MacWindow:
         done.wait(10)
 
     def forget_site_data(self, url: str) -> None:
-        """Leaving a joined server: what the window kept for that server alone (its cookies, storage and cache) goes,
-        and nothing of any other site's. Call from another thread: waits until WebKit is done."""
+        """Leaving a joined server: what the window kept for that server's host (its cookies, storage and cache) goes,
+        and nothing of any other host's. (Cookies belong to a host, whatever its port.) Call from another thread: waits
+        until WebKit is done."""
         here = sites.origin(url)
         if here is None or self.webview is None:
             return
