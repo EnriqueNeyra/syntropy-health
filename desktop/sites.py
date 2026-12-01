@@ -35,14 +35,29 @@ def is_own_page_token(value: Any) -> bool:
     return isinstance(value, str) and hmac.compare_digest(value.encode(), OWN_PAGE_TOKEN.encode())
 
 
+def canonical_host(host: Any) -> Optional[str]:
+    """A host as the web view's address has it (app.services.joining.canonical_host): 0xC0.0xA8.1.20 is 192.168.1.20."""
+    from app.services.joining import canonical_host as canonical
+    return canonical(str(host or ""))
+
+
+def url_host(host: str) -> str:
+    """A canonical host as it's written in an address: IPv6 in brackets."""
+    return f"[{host}]" if ":" in host else host
+
+
 def origin(url: Optional[str]) -> Optional[Origin]:
-    """An http or https address's origin; None for anything else, or an address that can't be read."""
+    """An http or https address's origin, its host in canonical form; None for anything else, or an address that can't
+    be read."""
     try:
         parts = urllib.parse.urlsplit(url or "")
         scheme = parts.scheme.lower()
         if scheme not in ("http", "https") or not parts.hostname:
             return None
-        return scheme, parts.hostname.lower(), parts.port or {"http": 80, "https": 443}[scheme]
+        host = canonical_host(parts.hostname)
+        if host is None:
+            return None
+        return scheme, host, parts.port or {"http": 80, "https": 443}[scheme]
     except ValueError:
         return None
 
@@ -107,15 +122,20 @@ class PinnedServer:
         self.on_refused = on_refused
 
     def covers(self, scheme: Any, host: Any, port: Any) -> bool:
-        """Whether a connection to this place is to the joined server's door."""
+        """Whether a connection to this place is to the joined server's door. Hosts are compared in canonical form, so
+        any spelling of the address the web view might be given is the same place. Never raises."""
         try:
-            place = (str(scheme or "").lower(), str(host or "").lower().strip("[]"), int(port or 0))
-        except (TypeError, ValueError):
+            scheme = str(scheme or "").lower()
+            place = (scheme, canonical_host(host), int(port or 0) or {"http": 80, "https": 443}.get(scheme, 0))
+        except Exception:  # noqa: BLE001 - not this place, then; the caller decides what that means
             return False
-        return self.origin is not None and self.origin[0] == "https" and place == self.origin
+        return self.origin is not None and self.origin[0] == "https" and place[1] is not None and place == self.origin
 
     def covers_url(self, url: Optional[str]) -> bool:
-        here = origin(url)
+        try:
+            here = origin(url)
+        except Exception:  # noqa: BLE001
+            return False
         return here is not None and self.covers(*here)
 
     def matches_der(self, der: Optional[bytes]) -> bool:

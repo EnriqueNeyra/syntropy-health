@@ -65,10 +65,12 @@ def resource(name: str) -> Path:
 # ---------------------------------------------------------------------------
 
 def write_whole(path: Path, text: str) -> None:
-    """A crash or a full disk leaves the old file, not half a new one."""
+    """A crash or a full disk leaves the old file, not half a new one. Readable by this account only."""
     temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
-        temporary.write_text(text)
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(text)
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -632,8 +634,9 @@ class DesktopApp:
 
     @property
     def joined(self) -> Optional[str]:
-        """The household server this computer opens instead of running its own (None: it's the server)."""
-        return self.pairing.url if self.pairing.complete else None
+        """The household server this computer opens instead of running its own (None: it's the server). From the
+        pairing's secret (joined_server.py), not desktop.json."""
+        return self.pairing.url if self.pairing.joining else None
 
     @property
     def joined_name(self) -> str:
@@ -706,11 +709,13 @@ class DesktopApp:
         if msg.get("_own_page") and kind in ("problem-retry", "problem-restore", "problem-fresh", "problem-folder",
                                              "problem-latest", "problem-quit", "problem-unlock", "go-home"):
             return self.on_own_page_request(kind)
-        if kind == "retry" and self.joined:
+        if not msg.get("_own_page") or not self.joined:
+            return      # a page of the joined server, even its main frame, can't make this computer leave it
+        if kind == "retry":
             self.open_joined()
-        elif kind == "switch" and self.joined:
+        elif kind == "switch":
             self.switch_server()
-        elif kind == "pair-again" and msg.get("_own_page") and self.joined:
+        elif kind == "pair-again":
             self.switch_server(pair_again=True)
 
     def paired_with(self, paired: dict[str, Any]) -> Callable[[], None]:
@@ -724,6 +729,17 @@ class DesktopApp:
         self.pairing.save(paired["url"], name, paired["pin"], paired.get("server_id"), paired["token"])
         log.info("Paired with the server at %s", paired["url"])
         return self.open_joined_instead
+
+    def confirm_join(self, name: str, address: str) -> bool:
+        """Asked by this computer's own server before it sends anything (POST /api/desktop/join): a dialog of the app's
+        own, which no page can answer, so a request that didn't come from the person can't finish by itself."""
+        if not self.window:
+            return False
+        self.show()
+        return bool(self.window.create_confirmation_dialog(
+            f"Join {name} at {address}?",
+            f"{APP_NAME} on this computer will pair with the server at {address} and open it from now on, instead of "
+            f"keeping records here. Go ahead only if you've just chosen to join it."))
 
     def open_joined_instead(self) -> None:
         """This computer opens the household's server from now on; the server it started for the choice stops (nothing
@@ -745,6 +761,10 @@ class DesktopApp:
         if not self.window or not self.joined:
             return
         url, name = self.joined, self.joined_name
+        if self.win and not self.win.checks_keys():
+            # A WebView2 that can't hold the server to its key doesn't open it at all.
+            self.show_own_page(own_pages.webview_too_old_page(name))
+            return self.show()
         try:
             token = self.pairing.token()
             if not token:
@@ -764,6 +784,30 @@ class DesktopApp:
             page = own_pages.unreachable_page(name, url)
         self.show_own_page(page)
         self.show()
+
+    def leave_server(self) -> None:
+        """Everything this computer had with the joined server goes: the server is asked to take it off its list (over a
+        connection holding it to its key; it may be off, and that's all right), the window forgets what it kept for
+        that server, and then the pairing itself."""
+        from app.core import keystore
+        from app.services import joining
+
+        url, pin = self.pairing.url, self.pairing.pin
+        try:
+            token = self.pairing.token()
+        except keystore.Unreachable:
+            token = None
+        if url and pin and token:
+            joining.leave(url, pin, token)
+        if url:
+            try:
+                if self.mac:
+                    self.mac.forget_site_data(url)
+                elif self.win:
+                    self.win.forget_server(url)
+            except Exception:  # noqa: BLE001 - the pairing goes regardless
+                log.exception("Couldn't clear what the window kept for %s", url)
+        self.pairing.forget()
 
     def show_own_page(self, page: str) -> None:
         self.location.showing_own_page()
@@ -811,7 +855,7 @@ class DesktopApp:
         """Back to the first-launch choice (or straight to pairing): set up here, or join a server. Everything kept about
         the server it leaves goes, its token included."""
         log.info("Leaving the server at %s", self.joined)
-        self.pairing.forget()
+        self.leave_server()
         self.refresh_menu()
         self.show()
         self.bring_up_own_server("/#/join-server" if pair_again else "")
@@ -821,7 +865,7 @@ class DesktopApp:
 
         network_controller(self.request_lan)
         update_installer(self.updater())
-        joining_keeper(self.paired_with)       # the first-launch choice may join another server instead (app/api/desktop.py)
+        joining_keeper(self.paired_with, self.confirm_join)    # the first-launch choice may join another server (app/api/desktop.py)
         # A problem got past later (the key unlocked with a password, a backup restored) is a new version that works.
         when_working(lambda: updater.started_fine(self.data / "updates"))
         host = "0.0.0.0" if self.prefs.get("lan") else "127.0.0.1"
@@ -1098,7 +1142,7 @@ class DesktopApp:
             if self.mac and bundle:
                 self.mac.forget_website_data(LOGIN_LABEL)
             keystore.forget()       # the key that opened it, wherever it was kept
-            self.pairing.forget()   # and a household server's pairing, kept in the Keychain apart from that key
+            self.leave_server()     # and a household server's pairing, kept in the Keychain apart from that key
             shutil.rmtree(self.data, ignore_errors=True)
         else:
             shutil.rmtree(self.data / "updates", ignore_errors=True)      # downloaded installers
@@ -1283,9 +1327,10 @@ def when_working(fn: Optional[Callable[[], None]]) -> None:
     updates.set_on_working(fn)
 
 
-def joining_keeper(fn: Optional[Callable[[dict[str, Any]], Callable[[], None]]]) -> None:
+def joining_keeper(keep: Optional[Callable[[dict[str, Any]], Callable[[], None]]],
+                   confirm: Optional[Callable[[str, str], bool]] = None) -> None:
     from app.services import joining
-    joining.set_keeper(fn)
+    joining.set_keeper(keep, confirm)
 
 
 def window_icon() -> dict[str, str]:

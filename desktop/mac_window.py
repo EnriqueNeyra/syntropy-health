@@ -734,6 +734,47 @@ class MacWindow:
         AppHelper.callAfter(remove)
         done.wait(10)
 
+    def forget_site_data(self, url: str) -> None:
+        """Leaving a joined server: what the window kept for that server alone (its cookies, storage and cache) goes,
+        and nothing of any other site's. Call from another thread: waits until WebKit is done."""
+        here = sites.origin(url)
+        if here is None or self.webview is None:
+            return
+        host = here[1]
+        done = threading.Event()
+
+        def remove() -> None:
+            store = self.webview.configuration().websiteDataStore()
+            kinds = WebKit.WKWebsiteDataStore.allWebsiteDataTypes()
+
+            def cookies_next() -> None:
+                cookie_store = store.httpCookieStore()
+
+                def got(cookies: Any) -> None:
+                    mine = [c for c in (cookies or []) if str(c.domain()).lower().lstrip(".") == host]
+                    left = [len(mine)]
+                    if not mine:
+                        return done.set()
+
+                    def one_gone() -> None:
+                        left[0] -= 1
+                        if not left[0]:
+                            done.set()
+
+                    for cookie in mine:
+                        cookie_store.deleteCookie_completionHandler_(cookie, one_gone)
+
+                cookie_store.getAllCookies_(got)
+
+            def fetched(records: Any) -> None:
+                mine = [r for r in (records or []) if str(r.displayName()).lower() in (host, host.rstrip("."))]
+                store.removeDataOfTypes_forDataRecords_completionHandler_(kinds, mine, cookies_next)
+
+            store.fetchDataRecordsOfTypes_completionHandler_(kinds, fetched)
+
+        AppHelper.callAfter(remove)
+        done.wait(10)
+
     def _dock_menu(self) -> None:
         """Right-clicking the Dock icon: the network switch and Open in Browser, like the menu bar item."""
         owner = self

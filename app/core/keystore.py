@@ -123,7 +123,16 @@ def _keychain_args() -> list[str]:
     return [chosen] if chosen else []
 
 
+def named_keychain_missing() -> bool:
+    """SYNTROPY_KEYCHAIN_FILE names a keychain file that isn't there. The ``security`` tool, given such a path, doesn't
+    always fail: an item it was told to add there can land in the login keychain instead. So nothing is asked of it."""
+    chosen = config.env("SYNTROPY_KEYCHAIN_FILE")
+    return bool(chosen) and not (os.path.isabs(chosen) and os.path.isfile(chosen))
+
+
 def _keychain_tool(args: list[str]) -> subprocess.CompletedProcess:
+    if named_keychain_missing():
+        raise Unreachable("The keychain file named by SYNTROPY_KEYCHAIN_FILE isn't there.")
     try:
         return subprocess.run([SECURITY_TOOL, *args, *_keychain_args()], capture_output=True, text=True, errors="replace",
                               timeout=_KEYCHAIN_WAIT_S, stdin=subprocess.DEVNULL)
@@ -176,6 +185,8 @@ def _keychain_items() -> list[dict[str, str]]:
 
 def _keychain_write(account: str, key: bytes) -> None:
     """Through the tool's standard input, since anything on a command line can be seen by every program on the computer."""
+    if named_keychain_missing():
+        raise CantSave("The keychain file named by SYNTROPY_KEYCHAIN_FILE isn't there.")
     value = base64.urlsafe_b64encode(key).decode()
     keychain = " ".join(f'"{k}"' for k in _keychain_args())
     folder = _folder_tag()

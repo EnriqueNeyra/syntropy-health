@@ -147,7 +147,7 @@ def test_a_busy_saved_port_stays_saved_and_is_tried_again_next_time(monkeypatch,
     monkeypatch.setattr(syntropy_desktop, "update_installer", lambda fn: None)
     monkeypatch.setattr(syntropy_desktop, "network_controller", lambda fn: None)
     monkeypatch.setattr(syntropy_desktop, "when_working", lambda fn: None)
-    monkeypatch.setattr(syntropy_desktop, "joining_keeper", lambda fn: None)
+    monkeypatch.setattr(syntropy_desktop, "joining_keeper", lambda *a: None)
     monkeypatch.setattr(syntropy_desktop, "program_on_port", lambda p: "some-dev-server")
     with _listener(socket.AF_INET, "127.0.0.1") as held:
         home = held.getsockname()[1]
@@ -169,7 +169,7 @@ def test_first_port_is_saved(monkeypatch, tmp_path):
     monkeypatch.setattr(syntropy_desktop, "update_installer", lambda fn: None)
     monkeypatch.setattr(syntropy_desktop, "network_controller", lambda fn: None)
     monkeypatch.setattr(syntropy_desktop, "when_working", lambda fn: None)
-    monkeypatch.setattr(syntropy_desktop, "joining_keeper", lambda fn: None)
+    monkeypatch.setattr(syntropy_desktop, "joining_keeper", lambda *a: None)
     app = syntropy_desktop.DesktopApp(background=True)
     monkeypatch.setattr(app.server, "start", lambda host, port: setattr(app.server, "port", port))
     app.start_own_server()
@@ -727,7 +727,7 @@ def desktop(monkeypatch, tmp_path):
     monkeypatch.setattr(syntropy_desktop, "update_installer", lambda fn: None)
     monkeypatch.setattr(syntropy_desktop, "network_controller", lambda fn: None)
     monkeypatch.setattr(syntropy_desktop, "when_working", lambda fn: None)
-    monkeypatch.setattr(syntropy_desktop, "joining_keeper", lambda fn: None)
+    monkeypatch.setattr(syntropy_desktop, "joining_keeper", lambda *a: None)
     app = syntropy_desktop.DesktopApp(background=False)
     app.window = FakeWindow()
     return app
@@ -766,7 +766,7 @@ def test_a_joined_server_that_macos_wont_open_is_explained(desktop, monkeypatch)
     # A name that's neither on the home network nor Tailscale: macOS won't let the app judge its certificate itself, and
     # the window was left blank.
     from app.services import joining
-    desktop.prefs.update({"role": "join", "server": "https://server.example.org:8443", "server_pin": "pin"})
+    desktop.pairing.save("https://server.example.org:8443", None, "pin", None, "sh_screen_" + "t" * 43)
     monkeypatch.setattr(joining, "reachable", lambda url, pin: True)        # it answers, with its key, to the app itself
     desktop.on_load_failed("https://server.example.org:8443/", syntropy_desktop.ATS_REFUSED, "App Transport Security policy")
     assert "home network or Tailscale" in desktop.window.pages[0] and "send('switch')" in desktop.window.pages[0]
