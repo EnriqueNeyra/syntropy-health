@@ -93,3 +93,8 @@ server makes a code for another computer when there's none to make it from.
   such a certificate, in between, could use it within its minute to get through the door as that computer, and would
   still face the sign-in page. The app's own token is only ever sent to the paired key. A Mac checks every connection
   before it's used.
+- The same, for the web app shown inside the Android app: Android only asks the app about certificates it distrusts. The
+  Android app checks the key of each page of the server as it arrives and leaves if it isn't the paired one, but the
+  page's first request, with the phone's sign-in for the web app, has gone by then. That needs a certificate Android
+  trusts for the server's address, which nobody can get for a home-network address or a `.local` name. Everything else
+  the Android app sends (syncs, pairing) checks the key first, and the iPhone app checks every connection.
