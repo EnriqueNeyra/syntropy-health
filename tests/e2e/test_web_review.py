@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import date, timedelta
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -193,6 +194,52 @@ def test_ask_reads_an_answer_out_once_when_its_written(browser, fresh_server):
     page.wait_for_timeout(300)
     assert page.evaluate("window.__said.length") == 1
     assert s.errors == []
+    s.close()
+
+
+def test_the_health_system_search_says_what_it_found_without_moving_focus(browser, server):
+    """The count under the search box is drawn again with every answer, where a screen reader in the box never comes
+    across it (issue 79). The directory's answers are made up, so the vendors' lists can change under this."""
+    def answer(route):
+        asked = parse_qs(urlsplit(route.request.url).query)
+        if asked["q"] == ["unknown"]:
+            return route.fulfill(json={"total": 0, "results": [], "states": {}})
+        total = 22 if asked.get("state") == ["CA"] else 33
+        rows = [{"id": f"example-{n}", "name": f"Example Clinic {n}", "platform": "epic", "location": "Fresno, CA", "available": True}
+                for n in range(min(total, int(asked["limit"][0])))]
+        route.fulfill(json={"total": total, "results": rows, "states": {"CA": 22, "NY": 11}})
+
+    s = Session(browser, server)
+    page = s.open("#/sources")
+    page.route(re.compile(r".*/api/directory\?.*"), answer)
+    page.locator("[data-action=add-ehr]").first.click()
+    page.wait_for_selector("#dir-q")
+    # There before anything is searched for: a status added along with its first words isn't read out.
+    assert page.get_attribute("#dir-said", "role") == "status" and page.inner_text("#dir-said") == ""
+    assert page.get_attribute("#dir-q", "aria-label")
+    page.evaluate("""() => { window.__said = [];
+      const status = document.querySelector('#dir-said');
+      new MutationObserver(() => window.__said.push(status.textContent))
+        .observe(status, { childList: true, characterData: true, subtree: true }); }""")
+    focused = "document.activeElement.id"
+
+    page.locator("#dir-q").fill("clinic")
+    page.wait_for_function("() => window.__said.at(-1) === '33 matches. Add a city or state to narrow this.'")
+    assert page.evaluate(focused) == "dir-q"
+    assert "33 matches." in page.inner_text("#dir-results")           # and still there to see
+
+    page.locator("#dir-state").focus()
+    page.locator("#dir-state").select_option("CA")
+    page.wait_for_function("() => window.__said.at(-1) === '22 matches.'")
+    assert page.evaluate(focused) == "dir-state"
+
+    page.locator("#dir-q").fill("unknown")
+    page.wait_for_function("""() => window.__said.at(-1) === 'No matches for "unknown".'""")
+    assert page.evaluate(focused) == "dir-q"
+
+    page.locator("#dir-q").fill("")
+    page.wait_for_function("() => window.__said.at(-1) === ''")         # the popular ones again: nothing found to speak of
+    assert not s.errors, s.errors
     s.close()
 
 
