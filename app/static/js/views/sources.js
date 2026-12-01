@@ -263,8 +263,13 @@ async function openAddHealthSystem(profileId) {
   let query = { q: "", state: "" };
 
   const resultsEl = () => m.body.querySelector("#dir-results");
+  // The count under the search box is drawn again with every answer, and someone whose screen reader is in the box or
+  // on the list of states never comes across it. What it says is repeated in a status that stays where it is, so it's
+  // read out without moving them.
+  const say = (words) => { m.body.querySelector("#dir-said").textContent = words; };
   const showPopular = () => {
     shown = featured.results;
+    say("");
     mount(m.body.querySelector("#dir-narrow"), "");
     mount(resultsEl(), shown.length ? html`<div class="small muted" style="margin:4px 0 10px">Popular</div>
       <div class="inst-grid">${shown.map(institutionButton)}</div>`
@@ -287,11 +292,13 @@ async function openAddHealthSystem(profileId) {
       <div class="inst-grid" id="dir-grid">${shown.map(institutionButton)}</div>
       ${res.total > shown.length ? html`<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-action="show-more" data-total="${res.total}">Show more</button></div>` : ""}`
       : emptyState(`No matches for "${query.q}"`, "Try the name on your bill, the portal you log in to, or your town. If it isn't listed, the choices below still work."));
+    say(res.total ? label : `No matches for "${query.q}".`);
   };
   const facility = () => query.q;
   m.setBody(html`
     ${featured.problem ? html`<div class="banner warn">${icon("alert")}<div class="grow"><p>${featured.problem}</p></div></div>` : ""}
-    <div class="search" style="margin-bottom:6px">${icon("search")}<input class="input" id="dir-q" maxlength="200" placeholder="Search by hospital, clinic, portal or town, e.g. Kaiser, Mayo, Cedars…" autofocus></div>
+    <div class="search" style="margin-bottom:6px">${icon("search")}<input class="input" id="dir-q" maxlength="200" aria-label="Search by hospital, clinic, portal or town" placeholder="Search by hospital, clinic, portal or town, e.g. Kaiser, Mayo, Cedars…" autofocus></div>
+    <div class="sr-only" id="dir-said" role="status"></div>
     <p class="tiny faint" style="margin:0 0 12px">${directorySize(featured)}</p>
     <div id="dir-narrow"></div>
     <div id="dir-results"></div>
