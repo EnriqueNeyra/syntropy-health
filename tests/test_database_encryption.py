@@ -790,7 +790,7 @@ def test_a_file_windows_holds_for_a_moment_is_still_swapped_in(monkeypatch, tmp_
         os.replace(source, target)
     monkeypatch.setattr(db, "os", types.SimpleNamespace(replace=replace))
     monkeypatch.setattr(db, "WINDOWS", True)
-    monkeypatch.setattr(db.time, "sleep", lambda s: None)
+    # The waits between tries stay real (under a second for these three): on Windows something may really have the file.
     encryption._replace(new, old)
     assert old.read_text() == "encrypted" and len(refused) == 3
     new.write_text("again")
@@ -820,7 +820,9 @@ def test_putting_a_database_back_waits_for_a_file_windows_holds_for_a_moment(mon
         real(source, target)
     monkeypatch.setattr(db.os, "replace", replace)
     monkeypatch.setattr(db, "WINDOWS", True)
-    monkeypatch.setattr(db.time, "sleep", lambda s: None)
+    # The waits between tries stay real. With them switched off, this failed on Windows CI (2026-12-02) the very way the
+    # code is there to prevent: after the two refusals made up here, something really did hold the file for a moment,
+    # and every try that was left had gone by before it let go.
     assert db.restore_pre_upgrade(since, path) and len(refused) == 2
     assert not db.is_encrypted(path)
 
