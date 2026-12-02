@@ -222,7 +222,7 @@ def test_other_writers_get_their_turn_during_a_long_rewrite():
             started = time.monotonic()
             with db.db() as conn:
                 conn.execute("INSERT OR REPLACE INTO app_settings(key, value, updated_at) VALUES ('other', '1', 0)")
-            waits.append(time.monotonic() - started)
+            waits.append(pauses.elapsed(started))     # not the time the whole machine stood still
             time.sleep(0.02)
     thread = threading.Thread(target=other_writer)
     thread.start()
