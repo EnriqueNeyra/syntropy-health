@@ -114,6 +114,11 @@ def script():
         picture("starting")
     wait_for(lambda: not app.starting, 60)
     wait_for(lambda: on_main(lambda: bool(app.mac.ns_window.isVisible())), 8)
+    if scenario in ("normal", "slow"):
+        # The window goes to the app's page once the server answers. A fixed second and a half wasn't always enough on a
+        # shared Mac (2026-12-01: the window was still on its "Starting" page), so wait for it to have gone there.
+        wait_for(lambda: str(on_main(lambda: app.mac.webview.URL().absoluteString() if app.mac.webview.URL() else "")
+                             or "").startswith("http"), 30)
     time.sleep(1.5)
     results["first"] = snapshot()
     results["health"] = answers()
