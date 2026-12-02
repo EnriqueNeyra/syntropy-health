@@ -31,6 +31,12 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - The test that walks every route as someone who shouldn't get in had been checking only 4 of them since a FastAPI
   update. It checks all of them again.
 
+### Fixes
+
+- **Saving no longer waits behind the database's housekeeping while something is being read.** Emptying the database's
+  log held every save for as long as it was willing to wait for an open read to finish: two seconds, and ten after a
+  rewrite. It now waits a moment at a time and lets saves through in between.
+
 ## 1.7.3
 
 - **Uninstalling on Windows no longer reports a failure when it worked.** The uninstaller stopped its own first step along
