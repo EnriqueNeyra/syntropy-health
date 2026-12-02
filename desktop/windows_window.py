@@ -230,8 +230,8 @@ def certificate_checker(module: Any, pinned: Optional[Callable[[], Optional[site
     fail-closed changes): the pinned key loaded its page, script and fetch; a wrong key was refused; after the key was
     allowed at an address, a different key there got no request at all, and WebView2 raised no event for it (the page
     just didn't load), so the "key changed" page then comes from the app's own pinned request; and a refusal was
-    remembered for the session too. scripts/check_windows_pin.py now runs these against this code itself, in the
-    windows CI job; until that has run, this version is untried on Windows."""
+    remembered for the session too. scripts/check_windows_pin.py runs these against this code itself, in the windows
+    CI job, where all of them held on 2026-12-01."""
 
     def cancel(args: Any) -> None:
         try:
