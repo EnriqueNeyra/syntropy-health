@@ -13,6 +13,7 @@ import pytest
 from app.core import config, data_fixes, db, maintenance
 from app.services import imports
 from app.store import activity, biometrics, chats, connections, profiles
+from tests import pauses
 
 
 def _bytes_on_disk(marker: bytes) -> int:
@@ -123,7 +124,7 @@ def test_reclaiming_gives_space_back_without_holding_the_lock(client):
             with db.db() as conn:
                 conn.execute("INSERT INTO app_settings(key, value, updated_at) VALUES ('t', '1', 0) "
                              "ON CONFLICT(key) DO UPDATE SET updated_at = updated_at + 1")
-            waits.append(time.monotonic() - started)
+            waits.append(pauses.elapsed(started))
             time.sleep(0.001)
     t = threading.Thread(target=writer)
     t.start()

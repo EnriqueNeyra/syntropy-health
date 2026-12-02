@@ -743,18 +743,33 @@ def take_deleted() -> bool:
     return False
 
 
+CHECKPOINT_TRY_MS = 50      # how long one try at emptying the log may keep the write lock while a reader finishes
+CHECKPOINT_GAP = 0.15       # between tries: a writer waiting on SQLite's busy handler retries every 100 ms or so
+
+
 def checkpoint(path: Optional[Path] = None, wait_seconds: float = 2.0) -> bool:
     """Moves the write-ahead log into the database and empties it. True if it did; if writers or readers are busy
-    (``wait_seconds``), the next try will. Most of the copying happens first, without holding up writers."""
+    (``wait_seconds``), the next try will. Most of the copying happens first, without holding up writers.
+
+    Emptying the log takes the write lock, and SQLite keeps it for as long as it then waits for a reader to finish. Asked
+    to wait the whole of ``wait_seconds`` in one go, a single read left open kept every write waiting that long (a save
+    behind two of these in a row waited 3.3 s in a test on Windows, 2026-12-01). So each try waits only a moment, and
+    the lock is free between tries."""
     path = path or config.db_path()
+    deadline = time.monotonic() + wait_seconds
     try:
         conn = open_connection(path, timeout=wait_seconds)
     except (sqlite3.Error, StartupProblem):
         return False
     try:
-        conn.execute(f"PRAGMA busy_timeout = {int(wait_seconds * 1000)}")
+        conn.execute(f"PRAGMA busy_timeout = {max(0, min(CHECKPOINT_TRY_MS, int(wait_seconds * 1000)))}")
         conn.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
-        return conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+        while conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] != 0:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return False
+            time.sleep(min(CHECKPOINT_GAP, left))
+        return True
     except sqlite3.Error as exc:
         log.info("Couldn't check-point the database right now: %s", exc)
         return False

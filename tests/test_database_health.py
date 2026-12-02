@@ -79,6 +79,46 @@ def test_a_checkpoint_gives_way_to_a_writer():
     assert db.checkpoint(path) is True and _wal_bytes(path) == 0
 
 
+def test_a_checkpoint_waiting_for_a_reader_lets_writers_in():
+    # Emptying the log takes the write lock, and SQLite keeps it while it waits for a reader. One read left open used to
+    # hold every save for as long as the checkpoint was willing to wait.
+    db.ensure_migrated()
+    path = config.db_path()
+    reading, done_reading = threading.Event(), threading.Event()
+
+    def read():
+        with db.read() as conn:
+            conn.execute("SELECT COUNT(*) FROM app_settings").fetchone()
+            reading.set()
+            done_reading.wait(30)
+
+    def write() -> float:
+        started = time.monotonic()
+        with db.db() as conn:
+            conn.execute("INSERT INTO app_settings(key, value, updated_at) VALUES ('t', '1', 0) "
+                         "ON CONFLICT(key) DO UPDATE SET updated_at = updated_at + 1")
+        return pauses.elapsed(started)
+
+    reader = threading.Thread(target=read)
+    reader.start()
+    emptied: list[bool] = []
+    checkpointer = threading.Thread(target=lambda: emptied.append(db.checkpoint(path, wait_seconds=20)))
+    try:
+        assert reading.wait(10)
+        write()         # past what the reader sees, so the log can't be emptied until it's done
+        checkpointer.start()
+        began, waits = time.monotonic(), []
+        while time.monotonic() - began < 1.0:
+            waits.append(write())
+        assert checkpointer.is_alive() and max(waits) < 1.0
+    finally:
+        done_reading.set()
+        reader.join()
+        if checkpointer.ident:
+            checkpointer.join()
+    assert emptied == [True] and _wal_bytes(path) == 0        # and it got there once the reader had finished
+
+
 def test_the_background_thread_shrinks_the_log_and_shutdown_leaves_none(monkeypatch):
     monkeypatch.setattr(maintenance, "TICK_SECONDS", 0.02)
     monkeypatch.setattr(db, "WAL_LIMIT", 1024 * 1024)
