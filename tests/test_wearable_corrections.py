@@ -1414,12 +1414,14 @@ def test_a_comma_in_a_sources_name_stays_one_source(client):
     assert next(m for m in biometrics.available_metrics(profile) if m["metric"] == "step_count")["sources"] == ["Withings, Inc"]
 
 
-def test_pairing_guesses_from_many_addresses_hit_a_shared_limit(client, monkeypatch):
+def test_pairing_guesses_make_their_own_address_wait(client):
+    # Each address has its own limit and there's none across addresses: codes are too long to guess from many, and a
+    # shared limit would let one device keep everyone else from pairing (tests/test_security.py has the other half).
     from app.api import biometrics as api
-    with monkeypatch.context() as m:
-        m.setattr(api, "_all_pair_failures", [datetime.now().timestamp()] * api.PAIR_MAX_FAILURES_ALL)
-        phone = TestClient(client.app, base_url=BASE)
-        assert phone.post("/api/devices/pair", json={"code": "WRONG-CODE", "device_name": "P"}).status_code == 429
+    phone = TestClient(client.app, base_url=BASE)
+    answers = [phone.post("/api/devices/pair", json={"code": "WRONG-CODE", "device_name": "P"}).status_code
+               for _ in range(api.PAIR_MAX_FAILURES + 1)]
+    assert answers == [400] * api.PAIR_MAX_FAILURES + [429]
 
 
 def test_an_interrupted_import_says_so_and_leaves_no_upload_behind(client):

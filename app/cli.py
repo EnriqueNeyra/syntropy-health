@@ -9,6 +9,7 @@ The ``syntropy-health`` command: run the server, keep it running in the backgrou
     syntropy-health update                install the latest release and restart the service
     syntropy-health info                  where the data is and the addresses to open
     syntropy-health mcp [--profile NAME]  the MCP server on stdio, for AI apps on this computer
+    syntropy-health pair                  a code for another computer to pair with this server
     syntropy-health accounts              who signs in; `accounts reset-password NAME` for someone locked out;
                                           `accounts make-owner NAME` to hand the server over
     syntropy-health key new               replace a lost encryption key
@@ -112,15 +113,15 @@ def serve(host: str = "0.0.0.0", port: int = DEFAULT_PORT, reload: bool = False)
         note_serving(port)
     except OSError as exc:      # a full disk, perhaps: the records can still be read, and that's when they may be needed
         print(f"Couldn't write {_pid_file().name}, but starting anyway: {exc}")
-    # So pairing can give the iPhone a reachable address, and syntropyhealth.local is announced on the network.
+    # This computer uses plain HTTP on 127.0.0.1. Other devices, if --host lets them, come in through the network door
+    # (app.services.door): HTTPS on a port of its own, for paired devices only. The app opens it once it has started.
     os.environ["SYNTROPY_LISTEN_HOST"], os.environ["SYNTROPY_LISTEN_PORT"] = host, str(port)
     print(f"Syntropy Health {config.APP_VERSION}: data in {config.data_dir()}")
     print(f"Open http://localhost:{port}")
-    if host in ("0.0.0.0", "::"):
-        for addr in network.home_addresses() + network.tailscale_addresses():
-            print(f"  or http://{addr}:{port} from your other devices")
+    if network.door_host():
+        print("  Phones and other computers pair with it from Sources → Phones & watches (HTTPS, port 8443 unless taken)")
     try:
-        uvicorn.run("app.main:app", host=host, port=port, reload=reload, proxy_headers=True,
+        uvicorn.run("app.main:app", host="127.0.0.1", port=port, reload=reload, proxy_headers=True,
                     forwarded_allow_ips=config.env("FORWARDED_ALLOW_IPS") or "127.0.0.1", log_level="info",
                     timeout_graceful_shutdown=10)      # a local AI answer or a long download doesn't hold up stopping
     finally:
@@ -135,16 +136,22 @@ def info(port: Optional[int]) -> None:
     print(f"Data:     {config.data_dir()}  (to back it up: syntropy-health backup. A copy of the folder alone may not open without the key)")
     print(f"Program:  {sys.executable}")
     print(f"Open:     http://localhost:{port}")
-    home, tailscale = network.home_addresses(), network.tailscale_addresses()
-    if (home or tailscale) and not _answers((home + tailscale)[0], port):
+    home, tailscale = network.advertised_addresses(), network.tailscale_addresses()
+    health = _local_health(port)
+    door = health.get("network_port") if isinstance(health.get("network_port"), int) else None
+    if health.get("setup_code"):
+        print(f"Setup:    not finished. From another computer, pair with the setup code {health['setup_code']}: in the Mac or")
+        print("          Windows app, Join your household's Syntropy Health; or in a browser at an https address below")
+    if not door or not (home or tailscale) or (home and not _answers(home[0], door) and not network.in_docker()):
         how = ("In the app, turn on Let Your iPhone and Other Devices Connect" if getattr(sys, "frozen", False)
                else "Start it with --host 0.0.0.0 to change that")
         print(f"          (only from this computer: other devices can't connect. {how})")
     else:
+        print("Pair:     phones and other computers pair from Sources → Phones & watches, then connect over HTTPS at")
         for addr in home:
-            print(f"          http://{addr}:{port}  (other devices on your home network)")
+            print(f"          https://{addr}:{door}  (your home network)")
         for addr in tailscale:
-            print(f"          http://{addr}:{port}  (your devices on Tailscale)")
+            print(f"          https://{addr}:{door}  (Tailscale)")
     if getattr(sys, "frozen", False):
         print("Runs in:  the Syntropy Health app (its menu bar or tray icon has Open at Login)")
     elif config.env("SYNTROPY_INSTALL") == "docker":
@@ -156,6 +163,19 @@ def info(port: Optional[int]) -> None:
 # ---------------------------------------------------------------------------
 # backup
 # ---------------------------------------------------------------------------
+
+def _local_health(port: int) -> dict:
+    """What the server running on ``port`` tells this computer about itself (/health): where paired devices connect
+    (network_port), and the setup code while setup isn't done. Asked rather than read from the database, which this mustn't
+    open under a server (or make, where there's none yet). Empty if nothing answers."""
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{port}/health", timeout=3) as r:
+            found = json.loads(r.read())
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
 
 def _answers(host: str, port: int) -> bool:
     import socket
@@ -1030,6 +1050,17 @@ def dev_no_password(state: Optional[str]) -> None:
               "syntropy-health dev no-password off")
 
 
+def new_door_key() -> None:
+    """When the key other devices know this server by can't be read any more (app.core.tls): throws it away, so the next
+    start makes a new one. Every paired phone and computer then has to pair again."""
+    from app.core import db, tls
+    if not config.db_path().exists():
+        sys.exit("There's no Syntropy Health data here.")
+    db.ensure_migrated()
+    tls.forget()
+    print("Done. Restart Syntropy Health: it makes a new key, and each phone and computer pairs again.")
+
+
 def new_key() -> None:
     """When the encryption key is lost for good. Only from this computer, and only by someone who says so: a new key
     can't open anything saved with the old one."""
@@ -1145,6 +1176,37 @@ def database_decrypt(target: Optional[str]) -> None:
           "done with it. Passwords and sign-ins in it still need the encryption key.")
 
 
+def pair_command() -> None:
+    """A code for another computer to pair with this server, for one with no screen to make it on (Settings → Security →
+    Pair a computer does the same). Only from this computer: someone here can read the database anyway, so this adds no
+    way in that wasn't already there. Pairing only lets a computer through the network door: whoever uses it signs in."""
+    from app.core import auth, db
+    from app.services import network
+    from app.store import accounts, screens
+    if not config.db_path().exists():
+        sys.exit("There's no Syntropy Health data here yet: start the server first.")
+    db.ensure_migrated()
+    port = _running_port() or DEFAULT_PORT
+    door = _local_health(port).get("network_port")
+    if auth.setup_pending():
+        sys.exit("This server isn't set up yet. `syntropy-health info` shows its setup code, which pairs a computer to set it "
+                 "up from.")
+    owner = accounts.first_owner()
+    made = screens.create_code(owner["id"] if owner else None)
+    print(f"Pairing code: {made['code']}   (works once, for ten minutes)")
+    print("On the other computer, open the Syntropy Health app, choose Join your household's Syntropy Health, and type")
+    print("this server's address and the code.")
+    addresses = network.advertised_addresses() + network.tailscale_addresses()
+    if isinstance(door, int) and addresses:
+        for addr in addresses:
+            print(f"    https://{addr}:{door}")
+    elif isinstance(door, int):
+        print(f"    https://<this server's address>:{door}")
+    else:
+        print("Other devices can't reach this server right now: it's started for this computer only (--host 127.0.0.1), or")
+        print("it isn't running.")
+
+
 def accounts_command(action: Optional[str], name: Optional[str]) -> None:
     """Who signs in, and a new password for someone who forgot theirs. Only from this computer: someone here can read
     the database anyway, so this adds no way in that wasn't already there."""
@@ -1194,6 +1256,11 @@ def main(argv: Optional[list[str]] = None) -> None:
 
     from app.core import keystore, security
 
+    # Windows gives output that isn't going to a console its old code page (cp1252), which has no arrow: a line like
+    # "Settings → Security" then raised instead of printing, and took `info` and a server started with --host with it.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+
     try:
         _command(argv)
     except StartupProblem as exc:
@@ -1211,13 +1278,15 @@ def _command(argv: Optional[list[str]] = None) -> None:
     parser.add_argument("--service-account", help=argparse.SUPPRESS, default=None)     # the Linux installer's command, as root
     sub = parser.add_subparsers(dest="command")
     p = sub.add_parser("serve", help="run the server in the foreground")
-    p.add_argument("--host", default="0.0.0.0", help="0.0.0.0 lets other devices connect; 127.0.0.1 keeps it to this computer")
+    p.add_argument("--host", default="0.0.0.0", help="where paired phones and computers connect (HTTPS, port 8443 unless taken): "
+                                                      "0.0.0.0 for every network; 127.0.0.1 keeps it to this computer. "
+                                                      "This computer itself always uses http://localhost:PORT")
     p.add_argument("--port", type=int, default=int(config.env("PORT") or DEFAULT_PORT))
     p.add_argument("--reload", action="store_true", help=argparse.SUPPRESS)
     s = sub.add_parser("service", help="start with the computer (systemd, launchd or a Windows sign-in task)")
     s.add_argument("action", choices=["install", "uninstall", "status", "start", "stop", "restart"])
-    s.add_argument("--host", help="install: 0.0.0.0 lets other devices connect, 127.0.0.1 keeps it to this computer "
-                                  "(default: what's already set, or 0.0.0.0)")
+    s.add_argument("--host", help="install: 0.0.0.0 lets paired devices connect over HTTPS, 127.0.0.1 keeps it to this "
+                                  "computer (default: what's already set, or 0.0.0.0)")
     s.add_argument("--port", type=int, help=f"install: default: what's already set, or {DEFAULT_PORT}")
     s.add_argument("--user", help="Linux, as root: the account that runs the server")
     b = sub.add_parser("backup", help="everything in one encrypted file: the database, encryption key and uploads")
@@ -1240,12 +1309,13 @@ def _command(argv: Optional[list[str]] = None) -> None:
     m = sub.add_parser("mcp", help="the MCP server on stdio, for AI apps on this computer")
     m.add_argument("--profile", help="read only this person's records (a name or id); without it, everyone's")
     sub.add_parser("version", help="print the version")
+    sub.add_parser("pair", help="a code for another computer to pair with this server (one with no screen to make it on)")
     a = sub.add_parser("accounts", help="who signs in; reset-password NAME for someone locked out; make-owner NAME")
     a.add_argument("action", nargs="?", choices=["list", "reset-password", "make-owner"], default="list")
     a.add_argument("name", nargs="?")
     k = sub.add_parser("key", help="the encryption key: status, recover (with a password), export FILE (keep a copy), recovery on|off, or "
                                    "new (replace a lost key, while the database isn't encrypted)")
-    k.add_argument("action", nargs="?", choices=["status", "recover", "export", "recovery", "new"], default="status")
+    k.add_argument("action", nargs="?", choices=["status", "recover", "export", "recovery", "new", "new-door"], default="status")
     k.add_argument("value", nargs="?", help="export: where to put it. recovery: on or off")
     dbp = sub.add_parser("database", help="database decrypt FILE: an unencrypted copy, to go back to an earlier version or use another tool")
     dbp.add_argument("action", choices=["decrypt"])
@@ -1284,10 +1354,12 @@ def _command(argv: Optional[list[str]] = None) -> None:
         mcp_server.main(args.profile)
     elif args.command == "version":
         print(config.APP_VERSION)
+    elif args.command == "pair":
+        pair_command()
     elif args.command == "accounts":
         accounts_command(args.action, args.name)
     elif args.command == "key":
-        {"new": lambda: new_key(), "status": key_status, "recover": key_recover, "export": lambda: key_export(args.value),
+        {"new": lambda: new_key(), "new-door": new_door_key, "status": key_status, "recover": key_recover, "export": lambda: key_export(args.value),
          "recovery": lambda: key_recovery_setting(args.value)}[args.action]()
     elif args.command == "database":
         database_decrypt(args.file)

@@ -10,8 +10,9 @@ icon, so the iPhone app can keep syncing and automations keep running. From that
 - Check for updates (see updater.py; Settings → General → Updates has the choices).
 - Quit.
 
-A Mac can instead join the household's server running on another computer (chosen on first launch): then it runs no
-server of its own, and the window opens that one, where each person signs in as themselves.
+A Mac or Windows PC can instead join the household's server running on another computer (chosen on first launch), by
+pairing with it (app.services.joining, joined_server.py): then it runs no server of its own, and the window opens that
+one through its network door, holding it to the key it paired with, and each person signs in there as themselves.
 
 Run with a command (``serve``, ``mcp``, ``backup``, ``restore``, ``info``...) it behaves like the ``syntropy-health`` command
 instead, without a window; that's how AI apps start its MCP server and how ``service install`` runs it.
@@ -40,6 +41,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+import joined_server
 import own_pages
 import sites
 
@@ -63,10 +65,12 @@ def resource(name: str) -> Path:
 # ---------------------------------------------------------------------------
 
 def write_whole(path: Path, text: str) -> None:
-    """A crash or a full disk leaves the old file, not half a new one."""
+    """A crash or a full disk leaves the old file, not half a new one. Readable by this account only."""
     temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
-        temporary.write_text(text)
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(text)
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
@@ -93,7 +97,13 @@ class Prefs:
         return value if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 65535 else None
 
     def set(self, key: str, value: Any) -> None:
-        self.values[key] = value
+        self.update({key: value})
+
+    def update(self, values: dict[str, Any]) -> None:
+        """Several at once, in one write: a crash leaves all of them or none."""
+        self.values.update(values)
+        for key in [k for k, v in self.values.items() if v is None]:
+            del self.values[key]
         try:
             write_whole(self.path, json.dumps(self.values, indent=2))
         except OSError:
@@ -192,6 +202,9 @@ def listening_sockets(host: str, port: int) -> list[socket.socket]:
 
 
 class Server:
+    """The app's server. This computer reaches it with plain HTTP on 127.0.0.1 (and ::1), always; other devices through
+    its network door (app.services.door), which ``host`` opens on every network (0.0.0.0) or keeps shut (127.0.0.1)."""
+
     def __init__(self) -> None:
         self.server = None
         self.thread: Optional[threading.Thread] = None
@@ -213,11 +226,11 @@ class Server:
         from app.main import app
 
         self.host, self.port = host, port
-        # Pairing then gives the iPhone this computer's address, and syntropyhealth.local is announced.
+        # The app opens its network door from this once it has started (and announces syntropyhealth.local).
         os.environ["SYNTROPY_LISTEN_HOST"], os.environ["SYNTROPY_LISTEN_PORT"] = host, str(port)
-        cfg = uvicorn.Config(app, host=host, port=port, loop="asyncio", http="h11", ws="none", lifespan="on",
+        cfg = uvicorn.Config(app, host="127.0.0.1", port=port, loop="asyncio", http="h11", ws="none", lifespan="on",
                              proxy_headers=True, access_log=False, log_config=None, timeout_graceful_shutdown=5)
-        sockets = listening_sockets(host, port)
+        sockets = listening_sockets("127.0.0.1", port)
         self.server = uvicorn.Server(cfg)
         self.thread = threading.Thread(target=self.server.run, kwargs={"sockets": sockets}, daemon=True, name="server")
         self.thread.start()
@@ -262,6 +275,18 @@ class Server:
         if not self.stop():
             raise RuntimeError("The server is still finishing what it was doing.")
         self.start(host, self.port)
+
+    def set_network(self, on: bool) -> None:
+        """Opens or shuts the network door, leaving this computer's own listener as it is. Raises OSError when it can't
+        open (every port it may use is taken), with nothing changed."""
+        from app.services.door import door
+        host = "0.0.0.0" if on else "127.0.0.1"
+        try:
+            door.set_open(on, host)
+        except (RuntimeError, TimeoutError) as exc:
+            raise OSError(str(exc)) from exc
+        self.host = host
+        os.environ["SYNTROPY_LISTEN_HOST"] = host
 
     def problem(self) -> Optional[tuple[str, str]]:
         """(kind, text): up, but the data can't be used, as app.main's start-up found."""
@@ -574,6 +599,8 @@ class DesktopApp:
 
         self.data = config.data_dir()
         self.prefs = Prefs(self.data)
+        self.pairing = joined_server.Pairing(self.prefs, self.data)
+        self.key_refused_at = 0.0  # when the window last met another key at the joined server's address
         self.server = Server()
         self.window = None
         self.tray = None
@@ -582,7 +609,6 @@ class DesktopApp:
         self.switching = threading.Lock()
         self.recovering = threading.Lock()
         self.starting = False      # the window shows the starting page until the server answers
-        self.finishing = False     # waiting for the old server's last job, to start it again
         self.location = sites.Location(lambda: self.home_url, own_page=True)
         self.moved_from: Optional[int] = None    # the saved port, while another program holds it
         self.mac = None            # mac_window.MacWindow on a Mac
@@ -596,16 +622,30 @@ class DesktopApp:
         return self.server.host == "0.0.0.0"
 
     def lan_address(self) -> Optional[str]:
+        """Where other devices pair with this server, while its network door is open."""
         from app.services import network
+        port = network.door_port()
+        if not port:
+            return None
         if network.advertiser.name:
-            return f"http://{network.advertiser.name}:{self.server.port}"
+            return f"https://{network.advertiser.name}:{port}"
         found = network.home_addresses()
-        return f"http://{found[0]}:{self.server.port}" if found else None
+        return f"https://{found[0]}:{port}" if found else None
 
     @property
     def joined(self) -> Optional[str]:
-        """The household server this Mac opens instead of running its own (None: it's the server)."""
-        return self.prefs.get("server") if self.prefs.get("role") == "join" else None
+        """The household server this computer opens instead of running its own (None: it's the server). From the
+        pairing's secret (joined_server.py), not desktop.json."""
+        return self.pairing.url if self.pairing.joining else None
+
+    @property
+    def joined_name(self) -> str:
+        return self.pairing.name or "the server"
+
+    def pinned_server(self) -> Optional[sites.PinnedServer]:
+        """For the window's web view: the joined server's door, and the only key it may show there."""
+        url, pin = self.joined, self.pairing.pin
+        return sites.PinnedServer(url, pin, self.server_key_refused) if url and pin else None
 
     @property
     def away(self) -> bool:
@@ -613,13 +653,11 @@ class DesktopApp:
 
     def menu_state(self) -> dict[str, Any]:
         if self.joined:
-            return {"joined": self.prefs.get("server_name") or urllib.parse.urlsplit(self.joined).hostname, "away": self.away}
+            return {"joined": self.joined_name, "away": self.away}
         return {"lan": self.lan, "login": open_at_login(), "address": self.lan_address() if self.lan else None,
                 "away": self.away, "port_note": self.port_note()}
 
     def port_note(self) -> Optional[str]:
-        if self.finishing:
-            return "Still finishing a job, back when it's done"
         return f"Using port {self.server.port}: {self.moved_from} is busy" if self.moved_from else None
 
     @property
@@ -643,6 +681,13 @@ class DesktopApp:
     def open_browser(self) -> None:
         if self.starting:
             return self.show()
+        if self.joined:
+            # Only this app's window is paired with that server: a browser would meet its door, which turns it away.
+            # (The menus leave it out while joined; a Mac's ⇧⌘O can still ask.)
+            return self.message("Open in Browser isn't available here",
+                                f"Only {APP_NAME}'s window is paired with {self.joined_name}, so a browser on this computer "
+                                f"would be turned away there. To use a browser too, allow browsers in Settings → Security "
+                                f"on {self.joined_name}, open {self.joined} in it and type a pairing code.")
         webbrowser.open(self.home_url)
 
     def open_page(self, path: str) -> None:
@@ -657,41 +702,112 @@ class DesktopApp:
 
     # ----------------------------------------------------------- joining another computer's server
     def on_request(self, msg: dict[str, Any]) -> None:
-        """What the page asks the app to do. Joining is only taken from this Mac's own server (its setup screen), and what
-        recovers from a start-up problem only from the page saying so, which the app wrote itself."""
+        """What the page asks the app to do. What recovers from a start-up problem, or pairs again, is only taken from a
+        page the app wrote itself. (Joining isn't asked of the app by a page at all: this computer's own server pairs, and
+        tells the app, see paired_with.)"""
         kind = msg.get("type")
         if msg.get("_own_page") and kind in ("problem-retry", "problem-restore", "problem-fresh", "problem-folder",
                                              "problem-latest", "problem-quit", "problem-unlock", "go-home"):
             return self.on_own_page_request(kind)
-        own = msg.get("_origin", "").rstrip("/") in (f"http://localhost:{self.server.port}", f"http://127.0.0.1:{self.server.port}")
-        if kind == "join" and own and not self.joined and isinstance(msg.get("url"), str):
-            self.join(msg["url"], str(msg.get("name") or "")[:80] or None)
-        elif kind == "retry" and self.joined:
+        if not msg.get("_own_page") or not self.joined:
+            return      # a page of the joined server, even its main frame, can't make this computer leave it
+        if kind == "retry":
             self.open_joined()
-        elif kind == "switch" and self.joined:
+        elif kind == "switch":
             self.switch_server()
+        elif kind == "pair-again":
+            self.switch_server(pair_again=True)
 
-    def join(self, url: str, name: Optional[str]) -> None:
-        """This Mac opens the household's server from now on; the server it started for the choice stops (nothing
+    def paired_with(self, paired: dict[str, Any]) -> Callable[[], None]:
+        """From this computer's own server (POST /api/desktop/join), once this computer has paired with the household's
+        server: keeps the pairing now, so the page hears if that fails, and returns what opens that server, which runs
+        once the page has its answer."""
+        from app.services import joining
+        if self.joined:
+            raise joining.Refused("This computer has already joined a server.")
+        name = paired.get("name") or urllib.parse.urlsplit(paired["url"]).hostname
+        self.pairing.save(paired["url"], name, paired["pin"], paired.get("server_id"), paired["token"])
+        log.info("Paired with the server at %s", paired["url"])
+        return self.open_joined_instead
+
+    def confirm_join(self, name: str, address: str) -> bool:
+        """Asked by this computer's own server before it sends anything (POST /api/desktop/join): a dialog of the app's
+        own, which no page can answer, so a request that didn't come from the person can't finish by itself."""
+        if not self.window:
+            return False
+        self.show()
+        return bool(self.window.create_confirmation_dialog(
+            f"Join {name} at {address}?",
+            f"{APP_NAME} on this computer will pair with the server at {address} and open it from now on, instead of "
+            f"keeping records here. Go ahead only if you've just chosen to join it."))
+
+    def open_joined_instead(self) -> None:
+        """This computer opens the household's server from now on; the server it started for the choice stops (nothing
         was set up in it)."""
-        log.info("Joining the server at %s", url)
-        self.prefs.set("role", "join")
-        self.prefs.set("server", url)
-        self.prefs.set("server_name", name)
+        from app.services import joining
         network_controller(None)
         update_installer(None)
+        joining.set_keeper(None)
         self.server.stop()
         self.open_joined()
         self.refresh_menu()
 
     def open_joined(self) -> None:
+        """Lets the window in at the joined server: a one-time ticket, asked for over a connection holding that server to
+        its key, which the window takes to the server's door. Otherwise a page saying what's wrong."""
+        from app.core import keystore
+        from app.services import joining
+
         if not self.window or not self.joined:
             return
-        if reachable(self.joined):
-            self.window.load_url(self.joined)
-        else:
-            self.show_own_page(own_pages.unreachable_page(self.menu_state()["joined"], self.joined))
-            self.show()
+        url, name = self.joined, self.joined_name
+        if self.win and not self.win.checks_keys():
+            # A WebView2 that can't hold the server to its key doesn't open it at all.
+            self.show_own_page(own_pages.webview_too_old_page(name))
+            return self.show()
+        try:
+            token = self.pairing.token()
+            if not token:
+                page = own_pages.removed_page(name, "The pairing this computer kept with it has gone missing.")
+            else:
+                ticket = joining.ticket(url, self.pairing.pin or "", token)
+                self.window.load_url(f"{url}/api/screens/enter?ticket={urllib.parse.quote(ticket)}")
+                return
+        except joining.KeyMismatch:
+            page = own_pages.server_changed_page(name, url)
+        except joining.Removed:
+            page = own_pages.removed_page(name)
+        except keystore.Unreachable as exc:
+            page = own_pages.unreachable_page(name, url, str(exc))
+        except joining.Refused as exc:
+            log.info("Can't open %s: %s", url, exc)
+            page = own_pages.unreachable_page(name, url)
+        self.show_own_page(page)
+        self.show()
+
+    def leave_server(self) -> None:
+        """Everything this computer had with the joined server goes: the server is asked to take it off its list (over a
+        connection holding it to its key; it may be off, and that's all right), the window forgets what it kept for
+        that server, and then the pairing itself."""
+        from app.core import keystore
+        from app.services import joining
+
+        url, pin = self.pairing.url, self.pairing.pin
+        try:
+            token = self.pairing.token()
+        except keystore.Unreachable:
+            token = None
+        if url and pin and token:
+            joining.leave(url, pin, token)
+        if url:
+            try:
+                if self.mac:
+                    self.mac.forget_site_data(url)
+                elif self.win:
+                    self.win.forget_server(url)
+            except Exception:  # noqa: BLE001 - the pairing goes regardless
+                log.exception("Couldn't clear what the window kept for %s", url)
+        self.pairing.forget()
 
     def show_own_page(self, page: str) -> None:
         self.location.showing_own_page()
@@ -699,34 +815,57 @@ class DesktopApp:
         self.window.html = page
         self.window.load_html(page)
 
+    def server_key_refused(self) -> None:
+        """The window's web view met another key at the joined server's address, and refused it (mac_trust.py,
+        windows_window.py). Says so, once for the lot: each connection the page tries is refused in turn."""
+        now = time.monotonic()
+        if self.quitting or not self.joined or not self.window or now - self.key_refused_at < 5:
+            return
+        self.key_refused_at = now
+
+        def say() -> None:
+            self.show_own_page(own_pages.server_changed_page(self.joined_name, self.joined or ""))
+            self.show()
+
+        threading.Thread(target=say, daemon=True).start()     # the web view asked on its own thread, which must go on
+
     def on_load_failed(self, url: str, code: int, reason: str) -> None:
         """The window couldn't open a page (Mac: WebKit otherwise leaves it blank, or on the page it was on)."""
+        from app.services import joining
+
         if self.quitting or sites.origin(url) is None:      # a page trying an app's own scheme simply carries on
             return
         if sites.origin(url) in sites.home_origins(self.home_url):
             if self.joined:
+                try:
+                    joining.reachable(self.joined, self.pairing.pin or "")
+                except joining.KeyMismatch:
+                    self.show_own_page(own_pages.server_changed_page(self.joined_name, self.joined))
+                    self.show()
+                    return
                 if code == ATS_REFUSED:
-                    reason = (f"This Mac only opens {self.joined} over a secure connection. Use its Tailscale name, or its "
-                              "address on your home network, or an https:// address.")
-                self.show_own_page(own_pages.unreachable_page(self.menu_state()["joined"], self.joined, reason))
+                    reason = (f"macOS only lets {APP_NAME} open {self.joined} on your home network or Tailscale. Use the "
+                              "server's address on your home network, or its Tailscale name.")
+                self.show_own_page(own_pages.unreachable_page(self.joined_name, self.joined, reason))
                 self.show()
             return
         self.show_own_page(own_pages.load_failed_page(sites.site_name(url), reason))
 
-    def switch_server(self) -> None:
-        """Back to the first-launch choice: set up here, or join another server."""
+    def switch_server(self, pair_again: bool = False) -> None:
+        """Back to the first-launch choice (or straight to pairing): set up here, or join a server. Everything kept about
+        the server it leaves goes, its token included."""
         log.info("Leaving the server at %s", self.joined)
-        self.prefs.set("role", None)
-        self.prefs.set("server", None)
-        self.prefs.set("server_name", None)
+        self.leave_server()
+        self.refresh_menu()
         self.show()
-        self.bring_up_own_server()
+        self.bring_up_own_server("/#/join-server" if pair_again else "")
 
     def start_own_server(self) -> None:
         import updater
 
         network_controller(self.request_lan)
         update_installer(self.updater())
+        joining_keeper(self.paired_with, self.confirm_join)    # the first-launch choice may join another server (app/api/desktop.py)
         # A problem got past later (the key unlocked with a password, a backup restored) is a new version that works.
         when_working(lambda: updater.started_fine(self.data / "updates"))
         host = "0.0.0.0" if self.prefs.get("lan") else "127.0.0.1"
@@ -749,7 +888,7 @@ class DesktopApp:
         else:
             network.set_moved_port(None, None, None)
 
-    def bring_up_own_server(self) -> None:
+    def bring_up_own_server(self, route: str = "") -> None:
         """Runs beside the window, which shows the starting page: the first start after an update can take minutes."""
         import updater
 
@@ -777,7 +916,7 @@ class DesktopApp:
         else:
             updater.started_fine(self.data / "updates")
             if self.window:
-                self.window.load_url(self.server.url)
+                self.window.load_url(self.server.url + route)
         self.refresh_menu()
 
     def show_encrypting(self, finished: threading.Event) -> None:
@@ -908,70 +1047,32 @@ class DesktopApp:
         if not self.lan and not self.server.status().get("auth_required"):
             self.open_page("/#/settings/security")      # the page's CSP blocks evaluate_js
             return
-        self.set_lan(not self.lan)
-        if self.window and self.server.running and not self.quitting:
-            try:
-                self.window.load_url(self.window.get_current_url() or self.server.url)
-            except Exception:  # noqa: BLE001
-                self.window.load_url(self.server.url)
+        try:
+            self.set_lan(not self.lan)
+        except OSError:
+            pass        # said where it matters: the server lists it among its problems (network.problems)
 
     def set_lan(self, on: bool) -> None:
-        """Listen on the home network and Tailscale as well as this computer (restarts the server)."""
+        """Opens or shuts the network door, so phones and other computers can pair and connect, or can't. This computer's
+        own window carries on as it was: nothing restarts. Raises OSError when the door can't open, with nothing changed."""
         with self.switching:        # the menu and Settings could both ask at once
             if on != self.lan:
-                said_so = self.wait_for_server_to_finish()
-                if self.quitting:
-                    return None
-                self.switch_network_access(on)
-                if self.finishing:
-                    self.finishing = self.starting = False
-                if said_so and self.server.running:     # otherwise the window is saying why not
-                    self.window.load_url(self.server.url)
+                word = "on" if on else "off"
+                try:
+                    self.server.set_network(on)
+                except OSError:
+                    log.exception("Couldn't switch network access %s; staying as it was", word)
+                    self.refresh_menu()
+                    raise
+                self.prefs.set("lan", on)
+                log.info("Network access %s", word)
         self.refresh_menu()
-        # syntropyhealth.local is announced a few seconds after the server starts; show it in the menu then.
+        # syntropyhealth.local is announced a few seconds after the door opens; show it in the menu then.
         threading.Timer(6, self.refresh_menu).start()
 
-    def wait_for_server_to_finish(self) -> bool:
-        """A long job can outlast Server.stop's wait. By then the server has closed its sockets and can't be called back, so
-        nothing answers until it ends, however long that takes, and only then can another start. Returns whether the window
-        was told, and so needs sending back."""
-        if self.server.stop():
-            return False
-        log.warning("The server is still finishing what it was doing; waiting for it")
-        self.finishing = True
-        self.starting = not self.browser_mode       # (there, show() and open_browser() would hand over to each other)
-        self.refresh_menu()
-        said_so = bool(self.window and not self.browser_mode and not self.away)
-        if said_so:         # another site, such as a portal's sign-in, carries on undisturbed
-            self.show_own_page(own_pages.working_page(
-                "Still finishing a job…", f"{APP_NAME} changes who can connect as soon as the job it's working on is done. This "
-                f"usually takes a few minutes at most. If it doesn't come back, quit {APP_NAME} and open it again."))
-            self.show()
-        while self.server.running and not self.quitting:
-            self.server.thread.join(1)
-        return said_so
-
-    def switch_network_access(self, on: bool) -> None:
-        word = "on" if on else "off"
-        try:
-            self.server.restart("0.0.0.0" if on else "127.0.0.1")
-        except (RuntimeError, OSError):
-            log.exception("Couldn't switch network access %s; staying as it was", word)
-        else:
-            self.prefs.set("lan", on)
-            log.info("Network access %s", word)
-            return
-        if self.server.running:
-            return
-        try:
-            self.server.start("127.0.0.1" if on else "0.0.0.0", self.server.port)
-        except (RuntimeError, OSError) as exc:
-            log.exception("The server couldn't start again")
-            self.show_problem(*describe_failure(exc))
-
     def request_lan(self, on: bool) -> None:
-        """From Settings or onboarding (a request to this server): switch after the answer has gone out."""
-        threading.Timer(0.5, self.set_lan, [on]).start()
+        """From Settings or onboarding (a request to this server, answered once this has switched)."""
+        self.set_lan(on)
 
     # ----------------------------------------------------------- updates
     def updater(self) -> Any:
@@ -1041,6 +1142,7 @@ class DesktopApp:
             if self.mac and bundle:
                 self.mac.forget_website_data(LOGIN_LABEL)
             keystore.forget()       # the key that opened it, wherever it was kept
+            self.leave_server()     # and a household server's pairing, kept in the Keychain apart from that key
             shutil.rmtree(self.data, ignore_errors=True)
         else:
             shutil.rmtree(self.data / "updates", ignore_errors=True)      # downloaded installers
@@ -1091,18 +1193,21 @@ class DesktopApp:
         instance.listen()
 
         mac = sys.platform == "darwin"
-        if not mac and self.joined:          # joining is offered on a Mac; elsewhere this computer is the server
-            self.prefs.set("role", None)
-        # The window first, showing that it's starting: the server may take minutes (see own_pages.starting_page).
-        first_url, first_page = None, None
+        if self.pairing.stale:
+            # Joined before servers had a network door (plain http, no key): that can't get in any more. Back to the
+            # first-launch choice, to pair.
+            log.info("Forgetting the server at %s, joined without pairing", self.prefs.get("server"))
+            self.pairing.forget()
+        # The window first, showing that it's starting: the server may take minutes (see own_pages.starting_page). A
+        # joined server is opened once the window is there (open_joined).
         if self.joined:
-            first_url = self.joined if reachable(self.joined) else "about:blank"
+            first_page = own_pages.connecting_page(self.joined_name)
         else:
             self.starting = True
             first_page = own_pages.starting_page()
 
         # On a Mac the window stays hidden until the page has drawn (mac_window shows it), so it never flashes blank.
-        self.window = webview.create_window(APP_NAME, first_url, html=first_page, width=1280, height=860, min_size=(900, 600),
+        self.window = webview.create_window(APP_NAME, None, html=first_page, width=1280, height=860, min_size=(900, 600),
                                             hidden=self.background or mac, text_select=True,
                                             background_color="#0b0b0e" if dark_mode() else "#f6f7f9")
         self.window.events.closing += self.on_closing
@@ -1116,7 +1221,7 @@ class DesktopApp:
             self.mac = MacWindow(self.window, background=self.background, prefs=self.prefs, tray_actions=actions,
                                  dock_menu_state=self.menu_state, on_request=self.on_request,
                                  home_url=lambda: self.home_url, on_uninstall=self.uninstall, location=self.location,
-                                 on_load_failed=self.on_load_failed,
+                                 on_load_failed=self.on_load_failed, pinned=self.pinned_server,
                                  on_away_changed=lambda: threading.Thread(target=self.refresh_menu, daemon=True).start())
         elif sys.platform == "win32":
             self.guard_windows_window()
@@ -1131,8 +1236,7 @@ class DesktopApp:
                 import updater
                 updater.review_last_attempt(self.data / "updates")
                 updater.started_fine(self.data / "updates")
-                if first_url == "about:blank":      # the server's computer is off or away
-                    self.open_joined()
+                self.open_joined()
 
         webview.start(started, private_mode=False, storage_path=str(self.data / "webview"), user_agent=user_agent(),
                       **window_icon())
@@ -1145,7 +1249,7 @@ class DesktopApp:
     def guard_windows_window(self) -> None:
         from windows_window import WindowsWindow
         self.win = WindowsWindow(self.window, self.location, lambda: self.home_url, self.on_request, self.refresh_menu,
-                                 self.on_view_failed)
+                                 self.on_view_failed, self.pinned_server)
         try:
             self.win.guard()
         except Exception:  # noqa: BLE001 - sites.guard_external_links still keeps links to the web and mail
@@ -1154,6 +1258,11 @@ class DesktopApp:
     def on_view_failed(self, reason: str) -> None:
         """WebView2 is installed but wouldn't start (a damaged runtime, say), which leaves an empty window: the browser instead."""
         log.error("The window's web view didn't start: %s", reason)
+        if self.joined:     # a browser here isn't paired with that server: nothing else can open it
+            alert(f"{APP_NAME}'s window couldn't open", f"Microsoft Edge WebView2, which draws the window, didn't start, "
+                  f"and only the window is paired with {self.joined_name}. Install WebView2 again from {WEBVIEW2_DOWNLOAD}, "
+                  f"then open {APP_NAME} again.")
+            return self.quit()
         alert(f"{APP_NAME}'s window couldn't open", f"Microsoft Edge WebView2, which draws the window, didn't start. "
               f"{APP_NAME} will open in your web browser instead. To get the window back, install WebView2 again from "
               f"{WEBVIEW2_DOWNLOAD}, then quit {APP_NAME} from its notification-area icon and open it again.")
@@ -1169,8 +1278,14 @@ class DesktopApp:
         instance = SingleInstance(self.data, self.open_browser)
         if instance.signal_existing():
             return
+        if self.pairing.stale:
+            self.pairing.forget()
+        if self.joined:
+            # A browser here isn't paired with that server, and pairing is kept for when the window works again.
+            alert(APP_NAME, f"{APP_NAME} opens {self.joined_name} in its own window, which needs the Microsoft Edge WebView2 "
+                            f"Runtime. Install it from {WEBVIEW2_DOWNLOAD} (free, from Microsoft), then open {APP_NAME} again.")
+            return
         instance.listen()
-        self.prefs.set("role", None)
         import updater
         updater.review_last_attempt(self.data / "updates")
         self.start_own_server()
@@ -1210,6 +1325,12 @@ def update_installer(fn: Optional[Callable[[dict, bool], None]]) -> None:
 def when_working(fn: Optional[Callable[[], None]]) -> None:
     from app.services import updates
     updates.set_on_working(fn)
+
+
+def joining_keeper(keep: Optional[Callable[[dict[str, Any]], Callable[[], None]]],
+                   confirm: Optional[Callable[[str, str], bool]] = None) -> None:
+    from app.services import joining
+    joining.set_keeper(keep, confirm)
 
 
 def window_icon() -> dict[str, str]:
@@ -1298,17 +1419,7 @@ def reveal_folder(folder: Path) -> None:
         subprocess.run(["/usr/bin/open", str(folder)], check=False)
 
 
-ATS_REFUSED = -1022     # App Transport Security: macOS refuses plain http to this name
-
-
-def reachable(url: str) -> bool:
-    import httpx   # its own certificate authorities: the packaged Mac app has none for urllib, so https:// failed
-
-    try:
-        r = httpx.get(f"{url.rstrip('/')}/api/wearables/pair", timeout=4.0, follow_redirects=True)
-        return r.json().get("service") == "syntropy-health"
-    except (httpx.HTTPError, ValueError, AttributeError):
-        return False
+ATS_REFUSED = -1022     # App Transport Security: macOS refuses this address's connection as it is
 
 
 def main() -> None:
@@ -1327,7 +1438,7 @@ def main() -> None:
             desktop.run()
             return
         log.warning("The Microsoft Edge WebView2 runtime isn't installed; opening in the browser instead")
-        if not background:
+        if not background and not desktop.joined:       # (joined: run_in_browser says what's needed instead)
             threading.Thread(target=alert, daemon=True, args=(
                 APP_NAME, f"{APP_NAME} is open in your web browser, because this PC doesn't have the Microsoft Edge "
                           f"WebView2 Runtime its window needs. Install it from {WEBVIEW2_DOWNLOAD} (free, from "

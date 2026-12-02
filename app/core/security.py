@@ -663,6 +663,44 @@ def normalize_pairing_code(code: str) -> str:
     return "".join(ch for ch in code.upper() if ch.isalnum())
 
 
+# Codes that let another device in over the network (pairing a phone or computer, an invitation): 12 characters, about
+# 60 bits. Typed, such a code also proves the server to the device (pairing_proof), and that answer can be tried against
+# guesses offline for as long as the code lasts; 60 bits keeps that out of reach. 8 would not.
+DEVICE_CODE_LENGTH = 12
+
+
+def device_code() -> str:
+    return pairing_code(DEVICE_CODE_LENGTH)
+
+
+# Codes that wait longer than minutes (an invitation's week, a new server's setup code): 16 characters, about 80 bits.
+# A device that types one names it by code_id to whatever answers at the address it typed, and that name can be tried
+# against guesses offline for as long as the code is good. 60 bits holds for ten minutes, not for a week.
+LONG_CODE_LENGTH = 16
+
+
+def long_code() -> str:
+    return pairing_code(LONG_CODE_LENGTH)
+
+
+def format_code(code: str) -> str:
+    """ABCD-EFGH-JKLM: in fours, to read out and type."""
+    return "-".join(code[i:i + 4] for i in range(0, len(code), 4))
+
+
+def code_id(code_hash: str) -> str:
+    """Which code a device holds, named without giving it away: from the code's stored hash (hash_token of the code as
+    normalize_pairing_code leaves it), which the device works out from the code itself."""
+    return hashlib.sha256(f"syntropy-code-id:{code_hash}".encode()).hexdigest()[:32]
+
+
+def pairing_proof(code_hash: str, nonce: str, key_pin: str) -> str:
+    """The server's answer to a device that typed a code: its nonce and the key the server holds (app.core.tls.pin),
+    signed with what both know of the code. A device compares it with the same thing made with the key it was shown: a
+    server in between, with a key of its own, can't make the answer for its key without the code."""
+    return hmac.new(code_hash.encode(), f"{nonce}:{key_pin}".encode(), hashlib.sha256).hexdigest()
+
+
 # ---------------------------------------------------------------------------
 # Signed compact tokens (payload.signature, base64url)
 # ---------------------------------------------------------------------------

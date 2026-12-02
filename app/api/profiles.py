@@ -5,14 +5,17 @@ from __future__ import annotations
 import time
 from datetime import date
 from typing import Any, Optional
+from urllib.parse import urlencode
 from zoneinfo import available_timezones
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
 from app.api.deps import check_access, phone_origin, resolve_profile
-from app.core import auth, context, settings
+from app.core import auth, context, settings, tls
 from app.core.db import db
+from app.services import network
+from app.services.qr import pairing_qr
 from app.store import accounts, biometrics, connections, profiles, records
 
 router = APIRouter(prefix="/api/profiles", tags=["profiles"], dependencies=[Depends(auth.require_user)])
@@ -246,8 +249,11 @@ def invite(profile_id: str, request: Request, req: Optional[InviteRequest] = Non
         made = accounts.create_invite(profile_id, principal.account_id if principal else None)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    # The address other devices use (not "localhost", which on their device would mean themselves).
-    return {**made, "server_url": phone_origin(request)}
+    # The address other devices use (not "localhost", which on their device would mean themselves), and the server's key,
+    # so the invited person's phone knows the server from the start: in a link the app opens, and as a QR code for it.
+    server_url, key = phone_origin(request), tls.pin()
+    link = "syntropyhealth://join?" + urlencode({"server": server_url, "code": made["code"], "key": key})
+    return {**made, "server_url": server_url, "key": key, "link": link, "qr": pairing_qr(link), "on_network": network.on_network()}
 
 
 @router.delete("/{profile_id}/invite", dependencies=[whole_account])

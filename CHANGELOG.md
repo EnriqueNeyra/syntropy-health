@@ -3,6 +3,34 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+### Only paired devices reach your server
+
+- **Other devices come in only through an encrypted door, and only once paired.** The computer the server runs on keeps
+  `http://localhost:8000`, which now listens there and nowhere else. Phones and other computers connect over HTTPS on
+  port 8443, with a key the server makes itself, and anything that isn't paired gets nothing past pairing: no pages, no
+  sign-in screen. A laptop running the server on public Wi-Fi offers nothing to the people around it.
+  See [who can reach your server](.github/NETWORK-MODEL.md).
+- **Pairing proves the server.** The pairing screen shows a QR code that carries the server's key; a typed code makes
+  the server prove it made the code before the phone sends it. Pairing codes are 12 characters. Phones paired before this
+  version pair again once, with the next versions of the iPhone and Android apps.
+- **Pair another computer from Settings → Security.** The Mac and Windows apps join a household server by pairing, and
+  whoever uses them still signs in. The owner can let browsers on other devices pair too (off by default: a browser
+  can't check the server's key, and shows a certificate warning).
+- **A server with no screen is set up from another computer** with its setup code, shown by `syntropy-health info`.
+- **Turning network access on or off no longer restarts the server.**
+- **Docker publishes port 8000 to this machine only, and 8443 to the network.** Set `SYNTROPY_NETWORK_ADDRESS` to the
+  address phones should use. **If your own compose file or `docker run` publishes `8000:8000`, change it to
+  `127.0.0.1:8000:8000` and add `8443:8443`:** the server now turns away plain HTTP from anything but the machine
+  running Docker, whatever the port mapping says. A reverse proxy needs `FORWARDED_ALLOW_IPS` set to its address.
+- **`syntropy-health pair`** makes a code for another computer on a server with no screen, and
+  `syntropy-health key new-door` starts over when the server's key for other devices can't be read.
+- **Invitations and the setup code are 16 characters.** Wrong codes make one address wait without holding up anyone
+  else, and the door closes connections that send nothing.
+- The test that walks every route as someone who shouldn't get in had been checking only 4 of them since a FastAPI
+  update. It checks all of them again.
+
 ## 1.7.3
 
 - **Uninstalling on Windows no longer reports a failure when it worked.** The uninstaller stopped its own first step along

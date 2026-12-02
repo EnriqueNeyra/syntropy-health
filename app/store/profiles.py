@@ -147,6 +147,10 @@ def delete_profile(profile_id: str) -> None:
         conn.execute("UPDATE agent_tokens SET revoked_at = ? WHERE revoked_at IS NULL AND profile_id = ?", (time.time(), profile_id))
         if account:
             conn.execute("DELETE FROM user_sessions WHERE account_id = ?", (account["id"],))
+            # The computers and browsers they paired, too: nothing of theirs keeps a way through the door.
+            conn.execute("DELETE FROM screen_cookies WHERE screen_id IN (SELECT id FROM screens WHERE account_id = ?)", (account["id"],))
+            conn.execute("DELETE FROM screens WHERE account_id = ?", (account["id"],))
+            conn.execute("DELETE FROM screen_codes WHERE account_id = ?", (account["id"],))
             conn.execute("UPDATE agent_tokens SET revoked_at = ? WHERE revoked_at IS NULL AND account_id = ?", (time.time(), account["id"]))
             for row in conn.execute("SELECT DISTINCT profile_id FROM devices WHERE account_id = ?", (account["id"],)).fetchall():
                 devices.revoke_paired_in(conn, row["profile_id"], account["id"])

@@ -19,7 +19,7 @@ import socket
 import subprocess
 import threading
 import time
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Union
 
 from app.core import config
 
@@ -29,7 +29,7 @@ log = logging.getLogger("syntropy.network")
 logging.getLogger("zeroconf").setLevel(logging.ERROR)
 
 LOCAL_NAME = "syntropyhealth"           # announced as syntropyhealth.local
-SERVICE_TYPE = "_http._tcp.local."
+SERVICE_TYPE = "_https._tcp.local."     # the network door (app.services.door): HTTPS, for paired devices
 TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 # Virtual machines, containers and VPN bridges: their addresses mean nothing to a phone on the home network.
 VIRTUAL_PREFIXES = ("docker", "br-", "veth", "vmnet", "vboxnet", "virbr", "bridge", "cni", "flannel", "tailscale",
@@ -53,11 +53,23 @@ def set_moved_port(home: Optional[int], now: Optional[int], holder: Optional[str
     _moved_port = {"home": home, "now": now, "holder": holder} if home else None
 
 
+_door_problem: dict[str, Optional[str]] = {"text": None}
+
+
+def set_door_problem(text: Optional[str]) -> None:
+    """Set by app.services.door when it couldn't open (cleared when it does)."""
+    _door_problem["text"] = text
+
+
 def problems() -> list[dict[str, str]]:
+    found = []
+    if _door_problem["text"]:
+        found.append({"id": "network-door", "title": "Your phone and other devices can't connect right now",
+                      "text": _door_problem["text"]})
     if not _moved_port:
-        return []
+        return found
     by = f"another program ({_moved_port['holder']})" if _moved_port["holder"] else "another program"
-    return [{"id": f"port-moved-{_moved_port['home']}", "title": "Your phone can't reach Syntropy Health right now",
+    return found + [{"id": f"port-moved-{_moved_port['home']}", "title": "Your phone can't reach Syntropy Health right now",
              "text": f"The port it normally uses, {_moved_port['home']}, is taken by {by}, so it's on {_moved_port['now']} for now. "
                      "Close that program and open Syntropy Health again: it goes back by itself, and your phone starts syncing again."}]
 
@@ -68,16 +80,42 @@ def managed() -> bool:
 
 
 def listen_host() -> str:
+    """Where other devices are meant to reach this server: 0.0.0.0 for every network this computer joins, a single
+    address for that one, or this computer only (127.0.0.1, or unset)."""
     return config.env("SYNTROPY_LISTEN_HOST")
 
 
 def listen_port() -> Optional[int]:
+    """The port this computer itself uses (plain HTTP, on 127.0.0.1)."""
     raw = config.env("SYNTROPY_LISTEN_PORT")
     return int(raw) if raw.isdigit() else None
 
 
+def door_host() -> Optional[str]:
+    """The address the network door listens on (app.services.door), or None to keep it shut."""
+    host = listen_host()
+    return None if not host or host in ("127.0.0.1", "::1", "localhost") else host
+
+
+# Where the network door is open: set by app.services.door as it opens and closes.
+_door: dict[str, Any] = {"host": None, "port": None}
+
+
+def set_door(host: Optional[str], port: Optional[int]) -> None:
+    _door.update(host=host, port=port)
+    if port:
+        start_announcing()
+    else:
+        stop_announcing()
+
+
+def door_port() -> Optional[int]:
+    return _door["port"]
+
+
 def on_network() -> bool:
-    return listen_host() in ("0.0.0.0", "::")
+    """Whether other devices can reach this server now: its network door is open."""
+    return _door["port"] is not None
 
 
 def set_on_network(enabled: bool) -> None:
@@ -129,6 +167,21 @@ def home_addresses() -> list[str]:
     return found
 
 
+def in_docker() -> bool:
+    from app.services.ai_local import in_docker as docker
+    return docker()
+
+
+def advertised_addresses() -> list[str]:
+    """The addresses to give other devices for this server's network door. SYNTROPY_NETWORK_ADDRESS (comma-separated
+    names or addresses) when it's set: in Docker, where the container's own addresses mean nothing to a phone, or behind a
+    name of your own. Otherwise this computer's home-network addresses."""
+    fixed = [a.strip() for a in config.env("SYNTROPY_NETWORK_ADDRESS").split(",") if a.strip()]
+    if fixed:
+        return fixed
+    return [] if in_docker() else home_addresses()
+
+
 def tailscale_addresses() -> list[str]:
     return [addr for _, addr in _interfaces() if ipaddress.ip_address(addr) in TAILSCALE_NET]
 
@@ -167,32 +220,40 @@ def tailscale_name() -> Optional[str]:
 
 
 def describe(port: Optional[int] = None) -> dict[str, Any]:
-    """Where this server can be opened, for Settings, onboarding and the iPhone pairing screen."""
+    """Where this server can be reached, for Settings, onboarding and the pairing screen: this computer's own address,
+    and while the network door is open, the addresses other devices pair with (HTTPS, on the door's port)."""
     port = port or listen_port() or 8000
-    reach = on_network()
+    reach, door = on_network(), door_port()
     urls: list[dict[str, str]] = []
     if reach:
         name = advertiser.name
         if name:
-            urls.append({"kind": "name", "label": "On your home network", "url": f"http://{name}:{port}"})
-        for addr in home_addresses():
-            urls.append({"kind": "home", "label": "Home network address", "url": f"http://{addr}:{port}"})
+            urls.append({"kind": "name", "label": "On your home network", "url": f"https://{name}:{door}"})
+        for addr in advertised_addresses():
+            urls.append({"kind": "home", "label": "Home network address", "url": f"https://{addr}:{door}"})
         ts_name = tailscale_name()
         if ts_name:
-            urls.append({"kind": "tailscale", "label": "Tailscale", "url": f"http://{ts_name}:{port}"})
+            urls.append({"kind": "tailscale", "label": "Tailscale", "url": f"https://{ts_name}:{door}"})
         for addr in tailscale_addresses():
-            urls.append({"kind": "tailscale", "label": "Tailscale address", "url": f"http://{addr}:{port}"})
-    return {"managed": managed(), "on_network": reach, "port": port, "local_url": f"http://localhost:{port}",
-            "local_name": advertiser.name if reach else None, "addresses": urls,
-            "tailscale": bool(tailscale_addresses())}
+            urls.append({"kind": "tailscale", "label": "Tailscale address", "url": f"https://{addr}:{door}"})
+    return {"managed": managed(), "on_network": reach, "port": port, "network_port": door,
+            "local_url": f"http://localhost:{port}", "local_name": advertiser.name if reach else None,
+            "addresses": urls, "tailscale": bool(tailscale_addresses())}
 
 
-def phone_address(port: Optional[int]) -> Optional[str]:
-    """The address the iPhone app should use at home, when this server listens on the network."""
+def phone_address(port: Optional[int] = None) -> Optional[str]:
+    """The address a phone should pair with at home, while the network door is open. An address rather than the
+    .local name: the iPhone's own rules let it reach that one whatever it's called."""
     if not on_network():
         return None
-    home = home_addresses()
+    home = advertised_addresses()
     return home[0] if home else None
+
+
+def phone_url() -> Optional[str]:
+    """https://address:port for a phone to pair with, while the network door is open."""
+    home = phone_address()
+    return f"https://{home}:{door_port()}" if home else None
 
 
 LOCAL_SUFFIXES = (".local", ".lan", ".home", ".home.arpa", ".internal", ".localhost", ".ts.net")
@@ -247,10 +308,121 @@ def client_address(request: Any) -> Optional[str]:
     return request.client.host
 
 
+# ---------------------------------------------------------------------------
+# Plain HTTP is for this computer
+#
+# Other devices come in through the network door (app.services.door). `syntropy-health serve` and the desktop apps
+# listen for plain HTTP on 127.0.0.1 only, so nothing else can reach it. In Docker, and wherever uvicorn is started on
+# every address, the plain port listens on a network interface, and who reaches it is up to how the port is published
+# (docker-compose.yml publishes it to 127.0.0.1). That shouldn't be the only thing in the way, so the server checks too.
+# ---------------------------------------------------------------------------
+
+def _address(text: Optional[str]) -> Optional[Union[ipaddress.IPv4Address, ipaddress.IPv6Address]]:
+    try:
+        ip = ipaddress.ip_address((text or "").split("%")[0])
+    except ValueError:
+        return None
+    return ip.ipv4_mapped or ip if isinstance(ip, ipaddress.IPv6Address) else ip
+
+
+def _networks(setting: str) -> list[Union[ipaddress.IPv4Network, ipaddress.IPv6Network]]:
+    found = []
+    for entry in config.env(setting).split(","):
+        try:
+            found.append(ipaddress.ip_network(entry.strip(), strict=False))
+        except ValueError:
+            continue
+    return found
+
+
+_gateway: dict[str, Any] = {"read": False, "address": None}
+
+
+def docker_host() -> Optional[Union[ipaddress.IPv4Address, ipaddress.IPv6Address]]:
+    """In a container, the address the machine running Docker reaches it from: the default route's gateway."""
+    if not _gateway["read"]:
+        _gateway["read"] = True
+        try:
+            with open("/proc/net/route", encoding="ascii") as routes:
+                for line in routes.read().splitlines()[1:]:
+                    fields = line.split()
+                    if len(fields) > 2 and fields[1] == "00000000":
+                        _gateway["address"] = ipaddress.ip_address(socket.inet_ntoa(bytes.fromhex(fields[2])[::-1]))
+                        break
+        except (OSError, ValueError):
+            pass
+    return _gateway["address"]
+
+
+def declares_a_proxy() -> bool:
+    """FORWARDED_ALLOW_IPS names something other than this computer: whoever runs this server put a reverse proxy in
+    front of it, on another address."""
+    for entry in config.env("FORWARDED_ALLOW_IPS").split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        ip = _address(entry)
+        if ip is None or not ip.is_loopback:
+            return True
+    return False
+
+
+def arrived_on_this_computer(request: Any) -> bool:
+    """Whether the connection was made to one of this computer's own loopback addresses, which only it can do. (The
+    address connected *to*: a proxy's headers don't change it.) A socket file counts: only this computer can open one."""
+    server = request.scope.get("server")
+    if not server or not server[0]:
+        return True
+    ip = _address(str(server[0]))
+    # Not an address: a test's stand-in name. A real server always gives the address the connection was made to.
+    return ip is None or ip.is_loopback
+
+
+def plain_http_allowed(request: Any) -> bool:
+    """Whether a request that didn't come through the network door may be answered. Yes on this computer. Over a network
+    interface, only for:
+    - an address named in SYNTROPY_PLAIN_HTTP_FROM (addresses or networks, comma-separated);
+    - a reverse proxy the server was told about (FORWARDED_ALLOW_IPS), which says so in its headers;
+    - in Docker, the machine running Docker (the container's gateway), opening it by a name that means itself
+      (localhost): what a port published to 127.0.0.1 looks like from there.
+
+    Tried on Docker Desktop 29 for Mac (2026-11-30): a port published to 127.0.0.1 arrives from the gateway and is
+    answered; one published to every address, or to the machine's network address, arrives from another address
+    (192.168.65.1) whoever asks, the machine itself included, and is turned away. On Linux a device elsewhere arrives
+    from its own address (not tried here). Where some Docker would show every device as the gateway, the name asked for
+    is all that's left to tell them apart, and a device can lie about that: publish the port to 127.0.0.1 regardless."""
+    if arrived_on_this_computer(request):
+        return True
+    peer = _address(request.client.host if request.client else None)
+    if peer is not None and any(peer in net for net in _networks("SYNTROPY_PLAIN_HTTP_FROM")):
+        return True
+    if through_a_proxy(request):
+        return declares_a_proxy()
+    if in_docker() and peer is not None and peer == docker_host():
+        host = (request.headers.get("host") or "").lower()
+        host = host[1:host.find("]")] if host.startswith("[") and "]" in host else host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+        named = _address(host)
+        return host == "localhost" or (named is not None and named.is_loopback)
+    return False
+
+
+def named_this_computer(host: Optional[str]) -> bool:
+    """Whether a Host header is this computer's own name for itself and nothing else: localhost, 127.0.0.1 or [::1], with
+    or without a port. Stricter than is_local_name: a name on the home network (printer.local, a single word) can be
+    pointed at 127.0.0.1 by whoever answers for it, to have a browser here ask in a page of theirs."""
+    host = (host or "").strip().lower()
+    if host.startswith("["):
+        host = host[1:host.find("]")] if "]" in host else host[1:]
+    elif host.count(":") == 1:
+        host = host.rsplit(":", 1)[0]
+    ip = _address(host)
+    return host == "localhost" or (ip is not None and ip.is_loopback)
+
+
 def from_this_computer(request: Any) -> bool:
     """Whether a request came from this computer itself. One a proxy passed on doesn't, even a proxy on this computer:
     it's from whoever the proxy heard from, and with FORWARDED_ALLOW_IPS="*", the address it gives is anyone's to write."""
-    if through_a_proxy(request):
+    if through_a_proxy(request) or request.scope.get("syntropy.door"):      # (the door's mark: app.services.door)
         return False
     try:
         return ipaddress.ip_address((request.client.host if request.client else "").split("%")[0]).is_loopback
@@ -308,8 +480,8 @@ ANNOUNCED = {"path": "/", "service": "syntropy-health"}
 
 
 class Advertiser:
-    """Announces ``syntropyhealth.local`` (or a variation if that name is taken) and an
-    ``_http._tcp`` service, and follows this computer to a new address when the network changes."""
+    """Announces ``syntropyhealth.local`` (or a variation if that name is taken) and an ``_https._tcp`` service on the
+    network door's port, and follows this computer to a new address when the network changes."""
 
     def __init__(self) -> None:
         self.zc = None
@@ -362,7 +534,7 @@ class Advertiser:
             properties=ANNOUNCED)
         self.zc.register_service(self.info, allow_name_change=True)
         self.name = name
-        log.info("Announced http://%s:%s (%s)", name, port, addr)
+        log.info("Announced https://%s:%s (%s)", name, port, addr)
 
     def _unregister(self) -> None:
         if self.zc and self.info:
@@ -387,15 +559,16 @@ advertiser = Advertiser()
 
 
 def discover(seconds: float = 2.5) -> list[dict[str, Any]]:
-    """Syntropy Health servers announcing themselves on the home network (for a Mac joining one instead of running
-    its own): [{name, url, address, version}]. Empty when zeroconf isn't installed or nothing answers."""
+    """Syntropy Health servers announcing their network door on the home network (for a desktop app joining one instead
+    of running its own): [{name, url, address, version}]. Empty when zeroconf isn't installed or nothing answers. What
+    answers is only a place to pair with: which server it is, pairing proves."""
     try:
         from zeroconf import IPVersion, ServiceBrowser, ServiceListener, Zeroconf
     except ImportError:
         return []
     found: dict[str, dict[str, Any]] = {}
     own = {primary_address(), "127.0.0.1"}
-    own_port = listen_port() if on_network() else None
+    own_port = door_port()
 
     class Listener(ServiceListener):
         def add_service(self, zc: Any, type_: str, name: str) -> None:
@@ -409,11 +582,11 @@ def discover(seconds: float = 2.5) -> list[dict[str, Any]]:
             if own_port and info.port == own_port and set(addresses) & own:
                 return      # this computer's own server
             host = (info.server or "").rstrip(".")
-            address = f"http://{addresses[0]}:{info.port}" if addresses else None
+            address = f"https://{addresses[0]}:{info.port}" if addresses else None
             # Servers before 1.1 don't announce their computer's name.
             fallback = f"Syntropy Health at {addresses[0]}" if addresses else host or name.split(".")[0]
             found[name] = {"name": props.get("computer") or fallback,
-                           "url": f"http://{host}:{info.port}" if host else address, "address": address,
+                           "url": f"https://{host}:{info.port}" if host else address, "address": address,
                            "version": props.get("version")}
 
         update_service = add_service
@@ -431,10 +604,9 @@ def discover(seconds: float = 2.5) -> list[dict[str, Any]]:
 
 
 def start_announcing() -> None:
-    """On server start: announce the name when listening on the network (not in Docker, whose network is private)."""
-    from app.services.ai_local import in_docker
-    port = listen_port()
-    if on_network() and port and not in_docker():
+    """When the network door opens: announce it (not in Docker, whose network is private)."""
+    port = door_port()
+    if port and not in_docker():
         advertiser.start(port)
 
 

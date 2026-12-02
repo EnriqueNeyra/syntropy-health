@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from urllib.parse import urlsplit
-
 from fastapi import HTTPException, Request
 
 from app.core import context
@@ -20,16 +18,16 @@ def request_origin(request: Request) -> str:
 
 
 def phone_origin(request: Request) -> str:
-    """The address to give the iPhone app. A page opened as localhost (the Mac and Windows apps' own window) would
-    hand the phone an address that means the phone itself; when this server also listens on the home network
-    (``SYNTROPY_LISTEN_HOST`` is set by ``syntropy-health serve`` and the desktop apps), give it that address instead."""
+    """The address to give a phone (or another computer) to pair with. A device that reached this server through its
+    network door gets the address it used. Anything else (the desktop app's own window, a browser on this computer, a
+    proxy in front) gets the network door's address on the home network, while the door is open: the only way in for
+    other devices. With the door shut there's none, and this one is returned for the page to say so."""
+    from app.services import door, network
+
     origin = request_origin(request)
-    parts = urlsplit(origin)
-    if parts.hostname not in ("localhost", "127.0.0.1", "::1"):
+    if door.came_through(request):
         return origin
-    from app.services import network
-    home = network.phone_address(parts.port)
-    return f"{parts.scheme}://{home}{f':{parts.port}' if parts.port else ''}" if home else origin
+    return network.phone_url() or origin
 
 
 def resolve_profile(profile_id: Optional[str], level: Optional[str] = None) -> dict[str, Any]:

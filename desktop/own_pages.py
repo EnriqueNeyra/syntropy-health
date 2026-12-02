@@ -80,13 +80,49 @@ def problem_page(problem: str, kind: str, folder: str, log_file: str, can_unlock
 <p class="small">Your data folder is {html.escape(folder)}. Details are in {html.escape(log_file)}.</p></main>""")
 
 
+def connecting_page(name: str) -> str:
+    """While the app asks the household's server to let its window in. Usually gone before it can be seen."""
+    return _page(f"""<main class="quietly"><div class="wait"></div><h1>Opening {html.escape(name)}…</h1></main>""")
+
+
 def unreachable_page(name: str, url: str, reason: str = "") -> str:
-    """Shown in the window when the household's server doesn't answer (its computer is asleep, or this Mac is away)."""
+    """Shown in the window when the household's server doesn't answer (its computer is asleep, or this one is away)."""
     why = f"<p>{html.escape(reason)}</p>" if reason else ""
     return _page(f"""<main><h1>Can't reach {html.escape(name)}</h1>
 <p>{APP_NAME} runs on {html.escape(name)} ({html.escape(url)}). Make sure that computer is on and awake, and that this
-Mac is on the same network (or on Tailscale).</p>{why}
+computer is on the same network (or on Tailscale).</p>{why}
 {_button("Try Again", "retry", True)}{_button("Use a Different Server…", "switch")}</main>""")
+
+
+def removed_page(name: str, reason: str = "") -> str:
+    """The household's server no longer knows this computer: removed in Settings → Security there, or set up again."""
+    why = html.escape(reason) if reason else (f"Someone removed it in Settings → Security on {html.escape(name)}, or "
+                                              f"{html.escape(name)} was set up again.")
+    return _page(f"""<main><h1>This computer isn't paired with {html.escape(name)} any more</h1>
+<p>{why} To use it from here again, pair this computer again with a new code from Settings → Security → Pair a computer
+on {html.escape(name)}.</p>
+{_button("Pair Again…", "pair-again", True)}</main>""")
+
+
+def webview_too_old_page(name: str) -> str:
+    """Windows, with a WebView2 too old to hold the household's server to the key this computer paired with."""
+    return _page(f"""<main><h1>Update Microsoft Edge WebView2 to open {html.escape(name)}</h1>
+<p>{APP_NAME}'s window is drawn by Microsoft Edge WebView2, and the version on this PC can't check that it's talking to
+the {html.escape(name)} this computer paired with, so it doesn't open it. Update WebView2 from Windows Update, or install
+it again from Microsoft, then open {APP_NAME} again.</p>
+{_button("Use a Different Server…", "switch")}</main>""")
+
+
+def server_changed_page(name: str, url: str) -> str:
+    """Something answered at the household's server's address with another key than the one this computer paired with.
+    Nothing was sent to it, and there's no way past this but pairing again (or the real server coming back)."""
+    return _page(f"""<main><h1>That isn't the {html.escape(name)} this computer paired with</h1>
+<p>The server answering at {html.escape(url)} has a different key from the one this computer paired with, so nothing was
+sent to it. Another device may have taken its address on the network, or {html.escape(name)} was reinstalled or
+replaced.</p>
+<p>If {html.escape(name)} was set up again, pair this computer again with a code from Settings → Security → Pair a computer
+there. Otherwise, try again once it's back.</p>
+{_button("Try Again", "retry")}{_button("Pair Again…", "pair-again", True)}</main>""")
 
 
 def load_failed_page(site: str, reason: str) -> str:

@@ -1,7 +1,7 @@
 import { api, del, get, post } from "../api.js";
 import {
   $, EASE_OUT, confirmDialog, debounce, dropdown, emptyState, fmtAgo, fmtDate, fmtDateTime, html, icon, initials, loading, modal, modeBadge, mount,
-  onAction, plural, prefersStill, toast,
+  onAction, plural, prefersStill, raw, toast,
 } from "../ui.js";
 import { embedded, nativeNav, setToolbar } from "../app.js";
 import { networkStatus, renderNetworkPanel } from "../network.js";
@@ -422,25 +422,28 @@ async function openPairing(profile) {
       networkStatus().catch(() => null),
     ]);
   } catch (err) { m.close(); throw err; }     // the page's handler says what went wrong
-  const link = `syntropyhealth://pair?server=${encodeURIComponent(res.server_url)}&code=${encodeURIComponent(res.code)}`;
-  // The Mac and Windows apps start out reachable only from this computer; the phone can't connect until that changes.
-  const blocked = net && !net.on_network && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(res.server_url);
+  // Phones reach this server only through its network door (HTTPS, for paired devices). Shut, there's no address to give.
+  const blocked = net && !net.on_network;
   const away = net?.addresses.find((a) => a.kind === "tailscale");
+  // The QR code is drawn by this server (app/services/qr.py): an SVG of the pairing link, which carries the server's key.
+  const qr = typeof res.qr === "string" && res.qr.startsWith("<svg") ? raw(res.qr) : "";
   m.setBody(html`
     <div class="stack">
       ${blocked ? html`<div class="banner warn">${icon("phone")}<div class="grow"><p><b>Your phone can't reach this computer yet.</b></p>
           <div id="pair-net"></div></div></div>` : ""}
       <p class="small"><a href="https://health.syntropylabs.io/setup/" target="_blank" rel="noopener">Get the app for iPhone or Android</a> if it isn't on your phone yet.</p>
-      <ol class="small" style="margin:0;padding-left:18px;line-height:1.8">
-        <li>In the app, open <b>Settings</b> → <b>Connect to my server</b>.</li>
-        <li>Server address: <code>${res.server_url}</code></li>
-        <li>Sign in with your password, or choose to use a pairing code and enter:</li></ol>
+      ${blocked ? "" : html`
+        <p class="small" style="margin:0">Scan this with your phone's camera, or in the app: <b>Settings</b> → <b>Connect to my server</b> → <b>Scan code</b>.</p>
+        ${qr ? html`<div class="pair-qr" aria-label="Pairing code to scan">${qr}</div>` : ""}
+        <p class="small" style="margin:0">Or type the address and the code:</p>
+        <div class="addr-row"><span class="addr-kind">Address</span><code class="grow">${res.server_url}</code></div>`}
       <div class="code-box">${res.code}</div>
-      ${away ? html`<p class="small muted">Away from home: in the app's <b>Settings</b> → <b>Addresses</b> → <b>Away from home</b>, enter <code>${away.url}</code> to sync over Tailscale.</p>` : ""}
-      ${embedded || !window.matchMedia("(pointer: coarse)").matches ? "" : html`<a class="btn" href="${link}" style="align-self:center">${icon("phone")} Open in the app</a>`}
+      ${away && !blocked ? html`<p class="small muted">Away from home: in the app's <b>Settings</b> → <b>Addresses</b> → <b>Away from home</b>, enter <code>${away.url}</code> to sync over Tailscale.</p>` : ""}
+      ${embedded || blocked || !window.matchMedia("(pointer: coarse)").matches ? "" : html`<a class="btn" href="${res.link}" style="align-self:center">${icon("phone")} Open in the app</a>`}
       <p class="small muted" style="text-align:center">Data is saved to <b>${profile.name}</b>. The code expires in 10 minutes and works once.
         Pairing the same phone again picks up where it left off.</p>
-      <p class="small muted">The Syntropy Health apps send your phone's health data straight to this server over your network, with no
+      <p class="small muted">The phone checks it's talking to this server, by a key only this server holds, before it sends anything.
+        Then the Syntropy Health apps send your phone's health data straight to this server over an encrypted connection, with no
         cloud in between: Apple Health from the iPhone app (heart, HRV, sleep stages, steps, workouts with routes, symptoms,
         cycle tracking, ECG and more), and Health Connect from the Android app (Fitbit, Pixel Watch, Samsung Health, Oura and
         other apps that write to it).</p>

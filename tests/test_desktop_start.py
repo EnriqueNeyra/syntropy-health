@@ -19,8 +19,10 @@ pytest.importorskip("WebKit")
 
 HARNESS = Path(__file__).with_name("desktop_app_harness.py")
 
+from tests.test_desktop_joining import door  # noqa: E402,F401 - the household server's door, for joining
 
-def _run(scenario: str, folder: Path, seconds: int = 200) -> dict:
+
+def _run(scenario: str, folder: Path, seconds: int = 200, **extra: str) -> dict:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -29,7 +31,7 @@ def _run(scenario: str, folder: Path, seconds: int = 200) -> dict:
     (data / "desktop.json").write_text(json.dumps({"port": port}))
     out = folder / "result.json"
     env = {**os.environ, "SYNTROPY_DATA_DIR": str(data), "SYNTROPY_SCHEDULER": "false", "SYNTROPY_MDNS": "0",
-           "SYNTROPY_UPDATE_CHECK": "false", "SYNTROPY_NO_DOTENV": "1", "PYWEBVIEW_LOG": "ERROR"}
+           "SYNTROPY_UPDATE_CHECK": "false", "SYNTROPY_NO_DOTENV": "1", "PYWEBVIEW_LOG": "ERROR", **extra}
     proc = subprocess.run([sys.executable, str(HARNESS), scenario, str(out)], capture_output=True, text=True, timeout=seconds,
                           check=False, env=env, cwd=folder)
     assert out.exists(), f"The app's test run ended early:\n{proc.stdout}\n{proc.stderr}\n{_log(data)}"
@@ -101,6 +103,31 @@ def test_quitting_stays_responsive_and_ends(tmp_path):
     # Cmd-Q waited for the server on the main thread: a beachball for up to 15 seconds.
     seen = _run("quit", tmp_path, seconds=25)      # the harness waits 30 seconds unless the app really ends
     assert seen["main_thread_free_while_stopping"] is True
+
+
+def test_a_mac_joins_a_new_household_server_and_opens_it_through_its_door(tmp_path, door):
+    """The household's server is this test's own, not set up yet, behind its real network door on 127.0.0.1. The app,
+    with a data folder of its own, joins it from its first-launch page with the server's setup code."""
+    from app.core import auth, security, tls
+    from app.store import screens
+
+    seen = _run("join", tmp_path, HARNESS_JOIN_URL=door.url, HARNESS_JOIN_CODE=security.format_code(auth.setup_code()))
+    assert "Set it up on this Mac" in seen["choice"]
+    assert "setup code" in seen["code_page"]
+    assert "isn't waiting" in seen["wrong_code"]["text"] and seen["wrong_code"]["joined"] is None
+
+    joined = seen["joined"]
+    assert joined["url"].startswith(door.url) and joined["home"] == joined["joined"] == door.url
+    assert joined["away"] is False and "Welcome" in joined["text"]          # the new server's own setup, in the window
+    assert joined["own_server"] == "no answer"                              # this Mac's own server stopped
+    assert joined["token_kept"] is True and joined["pin"] == tls.pin() and "server_pin" not in joined["prefs"]
+    assert [title for title, _ in seen["asked"]] == [f"Join 127.0.0.1 at {door.url}?"] * 2      # each time, before anything was sent
+    assert not any(str(v).startswith(screens.TOKEN_PREFIX) for v in joined["prefs"].values())
+    assert [s["kind"] for s in screens.list_screens()] == ["app"]
+
+    changed = seen["changed"]
+    assert "isn't the" in changed["text"] and "paired with" in changed["text"]
+    assert "Pair Again…" in changed["buttons"] and changed["away"] is False
 
 
 def test_the_window_says_its_starting_during_a_long_start(tmp_path):

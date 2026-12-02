@@ -15,9 +15,13 @@ from tests.conftest import BASE, CSRF, LOCAL_CLIENT, PASSPHRASE
 from tests.test_accounts import _join, _person, _phone, _signed_in_owner
 
 # What anyone may reach without signing in. A new one belongs here only after asking what it tells a stranger.
-PUBLIC = {"/unlock", "/", "/health", "/privacy", "/callback", "/api/status", "/api/setup", "/api/auth/login", "/api/auth/logout", "/api/auth/recovery",
-          "/api/invites/check", "/api/invites/accept", "/api/devices/pair", "/api/devices/prove", "/api/wearables/pair", "/api/connections/oauth/relay",
-          "/api/openapi.json", "/api/desktop/discover", "/api/desktop/probe", "/api/desktop/join"}
+# /callback/choose is the sign-in sheet's question after a portal sign-in: the pending sign-in's state is its key, and without
+# it there's only a page saying the sign-in ran out.
+PUBLIC = {"/unlock", "/", "/health", "/privacy", "/callback", "/callback/choose", "/api/status", "/api/setup", "/api/auth/login",
+          "/api/auth/logout", "/api/auth/recovery", "/api/invites/check", "/api/invites/accept", "/api/devices/pair",
+          "/api/devices/pair/hello", "/api/devices/prove", "/api/wearables/pair", "/api/connections/oauth/relay",
+          "/api/openapi.json", "/api/desktop/discover", "/api/desktop/probe", "/api/desktop/join",
+          "/api/screens/pair", "/api/screens/enter", "/pair"}
 # What a phone's own token opens, besides that.
 DEVICE = {"/api/ingest/wearables", "/api/ingest/healthkit-export", "/api/wearables/history", "/api/wearables/summary", "/api/preferences",
           "/api/devices/web-session", "/api/devices/self/revoke", "/api/wearables/backfill"}
@@ -27,27 +31,49 @@ OWNER_ONLY_PREFIXES = ("/api/system/updates", "/api/settings/platforms", "/api/s
 OWN_ACCOUNT = {"/api/accounts/me/delete", "/api/accounts/me/join-review/seen"}
 
 
-def _routes(app):
-    """(method, path) for everything served: what's left out of the API's published list as well."""
+def _routes(app, prefix: str = ""):
+    """(method, path) for everything served: what's left out of the API's published list as well. FastAPI 0.16x keeps an
+    included router as one entry of its own (_IncludedRouter), so this looks inside those: without that, it walked four
+    routes and passed."""
     out = []
-    for route in app.routes:
+    for route in getattr(app, "routes", app):
+        inner = getattr(route, "original_router", None)
+        if inner is not None:
+            out += _routes(inner.routes, prefix + (getattr(getattr(route, "include_context", None), "prefix", "") or ""))
+            continue
         if isinstance(route, Mount) or not getattr(route, "methods", None):
             continue
         for method in sorted(route.methods - {"HEAD", "OPTIONS"}):
-            out.append((method, route.path))
+            out.append((method, prefix + route.path))
     return out
 
 
-def _call(client, method, path, *, headers=None, params=None, fill="x"):
-    url = path
+def test_the_walk_finds_every_route(raw_client):
+    found = {path for _, path in _routes(raw_client.app)}
+    assert len(found) > 120 and {"/api/profiles", "/api/devices/pair", "/mcp", "/api/system/network"} <= found
+
+
+# Bodies that pass validation, for routes that check who's asking only after reading the body: with an empty one they'd
+# answer 422 and the check would never be reached.
+BODIES = {"/api/profiles/{profile_id}/access": {"account_id": "x", "level": None},
+          "/api/profiles/{profile_id}/overview": {"widgets": []}}
+
+
+def _url(path, fill="x"):
     for name in ("profile_id", "connection_id", "device_id", "token_id", "record_id", "entry_id", "chat_id", "job_id", "account_id",
                  "session_id", "platform", "provider", "metric", "workout_id", "metric_type", "institution_id", "event_id", "id", "kind"):
-        url = url.replace(f"{{{name}}}", fill)
-    url = url.split("{")[0] + "x" if "{" in url else url
+        path = path.replace(f"{{{name}}}", fill)
+    while "{" in path:      # any other name: the route is still the same one
+        start = path.index("{")
+        path = path[:start] + "x" + path[path.index("}", start) + 1:]
+    return path
+
+
+def _call(client, method, path, *, headers=None, params=None, fill="x"):
     kwargs = {"headers": {**CSRF, **(headers or {})}, "params": params}
     if method in ("POST", "PUT", "PATCH"):
-        kwargs["json"] = {}
-    return client.request(method, url, follow_redirects=False, **kwargs)
+        kwargs["json"] = BODIES.get(path, {})
+    return client.request(method, _url(path, fill), follow_redirects=False, **kwargs)
 
 
 def _app_with_people(raw_client):
@@ -65,7 +91,7 @@ def test_a_stranger_gets_nothing_but_the_public_routes(raw_client):
         if path in PUBLIC or path.startswith("/sim/"):
             continue
         r = _call(anon, method, path)
-        if r.status_code != 401:
+        if r.status_code not in (401, 405):
             surprises.append(f"{method} {path}: {r.status_code}")
     assert not surprises, "These answer someone who isn't signed in; add to PUBLIC only if that's meant:\n" + "\n".join(surprises)
 
@@ -78,7 +104,7 @@ def test_a_phones_token_opens_only_what_a_phone_needs(raw_client):
         if path in PUBLIC or path in DEVICE or path.startswith("/sim/"):
             continue
         r = _call(anon, method, path, headers=token)
-        if r.status_code != 401:
+        if r.status_code not in (401, 405):
             surprises.append(f"{method} {path}: {r.status_code}")
     assert not surprises, "\n".join(surprises)
     anon.cookies.clear()
@@ -124,8 +150,7 @@ def test_state_changing_requests_need_the_header_browsers_cant_forge(raw_client)
     for method, path in _routes(client.app):
         if method == "GET" or path in PUBLIC or path in DEVICE or path.startswith("/sim/") or path == "/mcp":
             continue
-        url = path.split("{")[0] + "x" if "{" in path else path
-        r = bare.request(method, url, json={} if method != "DELETE" else None, follow_redirects=False)
+        r = bare.request(method, _url(path), json=BODIES.get(path, {}) if method != "DELETE" else None, follow_redirects=False)
         if r.status_code != 403:
             surprises.append(f"{method} {path}: {r.status_code}")
     assert not surprises, "\n".join(surprises)

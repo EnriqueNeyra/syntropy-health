@@ -1204,7 +1204,7 @@ def test_the_ready_dialog_fits_a_phone():
 def test_the_linux_wrapper_goes_through_root_for_backup_and_restore():
     script = (config.REPO_ROOT / "scripts" / "install.sh").read_text()
     assert '--service-account "$RUN_AS"' in script
-    assert "serve|mcp|info|accounts|key|dev)" in script and "backup|restore)" in script
+    assert "serve|mcp|info|accounts|key|dev|pair)" in script and "backup|restore)" in script
 
 
 @pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs time.tzset")

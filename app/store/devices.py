@@ -16,7 +16,7 @@ PAIRING_TTL = 10 * 60
 
 def create_pairing_code(profile_id: str, account_id: Optional[str] = None) -> dict[str, Any]:
     """A code for a phone to send ``profile_id``'s data, made by ``account_id`` (whose sign-in its screens use)."""
-    code = security.pairing_code()
+    code = security.device_code()
     now = time.time()
     with db() as conn:
         conn.execute("DELETE FROM pairing_codes WHERE expires_at < ?", (now,))
@@ -24,7 +24,23 @@ def create_pairing_code(profile_id: str, account_id: Optional[str] = None) -> di
             "INSERT INTO pairing_codes(code_hash, profile_id, created_at, expires_at, account_id) VALUES (?, ?, ?, ?, ?)",
             (security.hash_token(code), profile_id, now, now + PAIRING_TTL, account_id),
         )
-    return {"code": f"{code[:4]}-{code[4:]}", "expires_at": now + PAIRING_TTL, "ttl_seconds": PAIRING_TTL}
+    return {"code": security.format_code(code), "expires_at": now + PAIRING_TTL, "ttl_seconds": PAIRING_TTL}
+
+
+def code_hash_for(code_id: str) -> Optional[str]:
+    """The stored hash of the code a device names by security.code_id: a pairing code, an invitation or a computer's
+    pairing code (app.store.screens) still waiting.
+    There are only ever a few of each, so each is worked out rather than kept."""
+    now = time.time()
+    with read() as conn:
+        hashes = [r["code_hash"] for r in conn.execute("SELECT code_hash FROM pairing_codes WHERE expires_at > ?", (now,))]
+        hashes += [r["code_hash"] for r in conn.execute("SELECT code_hash FROM invites WHERE expires_at > ?", (now,))]
+    from app.store import screens
+    hashes += screens.waiting_code_hashes()
+    for code_hash in hashes:
+        if hmac.compare_digest(security.code_id(code_hash), code_id):
+            return code_hash
+    return None
 
 
 def claim(code: str, device_name: str, platform: Optional[str] = None) -> Optional[dict[str, Any]]:

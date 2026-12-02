@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 from typing import Annotated, Any, Iterable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -11,9 +12,11 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, field_validator
 
 from app.api.deps import check_access, phone_origin, request_origin, resolve_profile, visible_profile_ids
-from app.core import auth, config, context, settings
+from app.core import auth, config, context, security, settings, tls
+from app.core.tries import Tries
 from app.core.uploads import UPLOAD_ENCODINGS
 from app.services import healthkit_import, network
+from app.services.qr import pairing_qr
 from app.store import accounts, activity, biometrics, connections, devices, sleep, training
 
 router = APIRouter(tags=["biometrics"])
@@ -488,7 +491,10 @@ def pairing_info(request: Request) -> dict:
             "app_shell": 1,
             # Which server this is, and that a paired phone can ask it to prove it (POST /api/devices/prove) before
             # sending its token: another server at the same address can't.
-            "server_id": settings.server_id(), "device_proof": 1}
+            "server_id": settings.server_id(), "device_proof": 1,
+            # A device that typed its code (rather than scanning one that carries this server's key) can have the server
+            # prove its key with the code: POST /api/devices/pair/hello.
+            "pair_hello": 1}
 
 
 class PairingCodeRequest(BaseModel):
@@ -501,38 +507,62 @@ def pairing_code(req: PairingCodeRequest, request: Request) -> dict:
     prof = resolve_profile(req.profile_id, "manage")
     principal = context.principal()
     code = devices.create_pairing_code(prof["id"], principal.account_id if principal else None)
-    return {**code, "server_url": phone_origin(request), "profile": prof}
+    server_url, key = phone_origin(request), tls.pin()
+    # Scanned (or opened on the phone), the link carries the server's key, so the phone knows the server from the start.
+    link = "syntropyhealth://pair?" + urlencode({"server": server_url, "code": code["code"], "key": key})
+    return {**code, "server_url": server_url, "key": key, "link": link, "qr": pairing_qr(link), "profile": prof}
 
 
 class PairRequest(BaseModel):
-    code: str = Field(..., max_length=20)
+    code: str = Field(..., max_length=24)
     device_name: str = Field("iPhone", max_length=80)
     platform: Optional[str] = Field("ios", max_length=20)
 
 
-_pair_failures: dict[str, list[float]] = {}
-_all_pair_failures: list[float] = []
-# Per address, and across all addresses: a code can only be guessed, and one that's refused only has to be tried again.
-PAIR_WINDOW, PAIR_MAX_FAILURES, PAIR_MAX_FAILURES_ALL = 900, 10, 200
+# Wrong tries from one address before it's told to wait (app.core.tries says why there's no limit across addresses).
+PAIR_WINDOW, PAIR_MAX_FAILURES = 900, 10
+_pair_tries = Tries(PAIR_MAX_FAILURES, PAIR_WINDOW)
+_hello_tries = Tries(PAIR_MAX_FAILURES, PAIR_WINDOW)
+TOO_MANY = "Too many attempts. Wait a few minutes and try again."
 
 
 @router.post("/api/devices/pair")
 def pair(req: PairRequest, request: Request) -> dict:
     ip = network.client_address(request) or "forwarded"     # see auth._tries_from
-    now = time.time()
-    recent = [t for t in _pair_failures.get(ip, []) if now - t < PAIR_WINDOW]
-    _all_pair_failures[:] = [t for t in _all_pair_failures if now - t < PAIR_WINDOW]
-    if len(recent) >= PAIR_MAX_FAILURES or len(_all_pair_failures) >= PAIR_MAX_FAILURES_ALL:
-        raise HTTPException(429, "Too many attempts. Wait a few minutes and try again.")
+    if not _pair_tries.admit(ip):
+        raise HTTPException(429, TOO_MANY)
     result = devices.claim(req.code, req.device_name, req.platform)
     if not result:
-        if len(_pair_failures) > 10000:
-            _pair_failures.clear()
-        _pair_failures[ip] = recent + [now]
-        _all_pair_failures.append(now)
         raise HTTPException(400, "That pairing code is invalid or has expired.")
-    _pair_failures.pop(ip, None)
-    return {**result, "server_url": request_origin(request), "server_id": settings.server_id()}
+    _pair_tries.forgive(ip)
+    return {**result, "server_url": request_origin(request), "server_id": settings.server_id(), "key": tls.pin()}
+
+
+class HelloRequest(BaseModel):
+    code_id: str = Field(..., min_length=32, max_length=32, pattern=r"^[0-9a-f]+$")
+    nonce: str = Field(..., min_length=16, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+@router.post("/api/devices/pair/hello")
+def pair_hello(req: HelloRequest, request: Request) -> dict:
+    """Before a device sends a code it typed, the server proves it's the one that made the code: over the connection the
+    device has just made, whose key the device has seen but can't yet trust.
+
+    The device names its code by ``code_id`` (security.code_id of hash_token(code), the code as normalize_pairing_code
+    leaves it) and sends a fresh nonce. The answer is security.pairing_proof(that hash, nonce, this server's key pin).
+    The device makes the same with the key it saw: equal means this server made the code and holds that key; a server in
+    between has another key, and without the code can't make the answer for it. Only then does the device send the code
+    (POST /api/devices/pair, or an invitation's) and pin the key. Asks for nothing secret, and an address asking about
+    codes that don't exist is made to wait, as for pairing itself."""
+    ip = network.client_address(request) or "forwarded"
+    if not _hello_tries.admit(ip):
+        raise HTTPException(429, TOO_MANY)
+    code_hash = devices.code_hash_for(req.code_id)
+    if code_hash is None:
+        raise HTTPException(404, "That code isn't waiting on this server. Codes last ten minutes: make a new one.")
+    _hello_tries.forgive(ip)
+    key = tls.pin()
+    return {"key": key, "proof": security.pairing_proof(code_hash, req.nonce, key), "server_id": settings.server_id()}
 
 
 class ProveRequest(BaseModel):
@@ -540,8 +570,8 @@ class ProveRequest(BaseModel):
     nonce: str = Field(..., min_length=16, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
 
 
-_prove_failures: dict[str, list[float]] = {}
 PROVE_WINDOW, PROVE_MAX_FAILURES = 900, 10
+_prove_tries = Tries(PROVE_MAX_FAILURES, PROVE_WINDOW)
 
 
 @router.post("/api/devices/prove")
@@ -550,16 +580,12 @@ def prove(req: ProveRequest, request: Request) -> dict:
     nonce signed with the hash of that token, which only this server keeps. Asks for no token itself. Phones this
     server doesn't know get a 404, and an address asking about many of them is made to wait, as for pairing codes."""
     ip = network.client_address(request) or "forwarded"
-    now = time.time()
-    recent = [t for t in _prove_failures.get(ip, []) if now - t < PROVE_WINDOW]
-    if len(recent) >= PROVE_MAX_FAILURES:
-        raise HTTPException(429, "Too many attempts. Wait a few minutes and try again.")
+    if not _prove_tries.admit(ip):
+        raise HTTPException(429, TOO_MANY)
     signed = devices.proof(req.device_id, req.nonce)
     if signed is None:
-        if len(_prove_failures) > 10000:
-            _prove_failures.clear()
-        _prove_failures[ip] = recent + [now]
         raise HTTPException(404, "This phone isn't paired with this server.")
+    _prove_tries.forgive(ip)
     return {"server_id": settings.server_id(), "proof": signed}
 
 
@@ -570,12 +596,14 @@ def web_session(request: Request, principal: auth.Principal = Depends(auth.requi
     ends it."""
     if principal.kind != "device":
         raise HTTPException(403, "Only a paired device can open an app session.")
-    if not auth.auth_required():
-        return {"cookie": None}
+    from app.services import door
+    if not auth.auth_required() and not door.came_through(request):
+        return {"cookie": None}     # this computer, with no password: everyone here is signed in already
     # Signed in as whoever paired it: the person's own phone opens everything they can see; a phone someone paired
     # for a person they look after opens only that person (see auth._account_principal). Never as the person it sends
-    # for, unless they paired it themselves: whoever holds it would hold their account.
-    account = accounts.get(principal.account_id)
+    # for, unless they paired it themselves: whoever holds it would hold their account. Through the network door the
+    # session is also what lets the web view in, so it's made even while no password is required (developing).
+    account = accounts.get(principal.account_id) or (None if auth.auth_required() else accounts.first_owner())
     if not account:
         raise HTTPException(403, "Pair this phone again to open Syntropy Health in the app.")
     token = auth.create_session(request, account["id"], device_id=principal.device_id)

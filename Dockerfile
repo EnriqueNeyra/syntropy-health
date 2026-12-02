@@ -16,7 +16,9 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     SYNTROPY_DATA_DIR=/data \
-    SYNTROPY_INSTALL=docker
+    SYNTROPY_INSTALL=docker \
+    SYNTROPY_LISTEN_HOST=0.0.0.0 \
+    SYNTROPY_NETWORK_PORT=8443
 
 RUN groupadd -g 10001 syntropy && useradd -u 10001 -g syntropy -m -s /usr/sbin/nologin syntropy \
     && mkdir -p /data && chown syntropy:syntropy /data
@@ -40,7 +42,9 @@ COPY scripts/docker-syntropy-health.sh /usr/local/bin/syntropy-health
 # user (or "syntropy" for a fresh volume) before the server starts.
 ENTRYPOINT ["docker-entrypoint.sh"]
 VOLUME ["/data"]
-EXPOSE 8000
+# 8000: this computer, plain HTTP: publish it to 127.0.0.1 only (docker-compose.yml does). 8443: the network door,
+# HTTPS for paired phones and computers (app/services/door.py).
+EXPOSE 8000 8443
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"

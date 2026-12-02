@@ -21,10 +21,13 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 
 from app.api import agents, assistant, backups, biometrics, connections, data, desktop, directory, insights, labs, profiles, records, settings, system
+from app.api import screens
 from app.core import auth, config, data_fixes, db, encryption, keystore, maintenance, security, settings as instance_settings
-from app.core import private_files
+from app.core import private_files, tls
 from app.core.uploads import DecompressUploads
 from app.services import backups as backups_service, imports, network, renormalize, scheduler, updates, wearable_fixes  # noqa: F401 - renormalize and wearable_fixes register data fixes
+from app.services import door as door_module
+from app.services.door import door
 from app.store import biometrics as biometric_store, profiles as profile_store, sample_counts, search
 from app.simulator import server as simulator
 from app.core.sqlite import sqlite3
@@ -91,10 +94,11 @@ def _start_up() -> None:
     search.at_start_up()
     imports.sweep_uploads()
     scheduler.prune()
-    if not instance_settings.get("setup.completed") or auth.password_missing():
-        code = auth.setup_code()
-        log.warning("Setting up from another network? Your one-time setup code is %s-%s. On this computer or your home "
-                    "network, you don't need it.", code[:4], code[4:])
+    if not instance_settings.get("setup.completed") or auth.password_missing():      # auth.setup_pending, read as cheaply
+        log.warning("Your one-time setup code is %s. To set up from another computer, pair it with this code (in the Mac "
+                    "or Windows app: Join your household's Syntropy Health; or in a browser at this server's https "
+                    "address), then choose a password. On this computer, you don't need it.",
+                    security.format_code(auth.setup_code()))
 
 
 def _finish_deletes() -> None:
@@ -174,7 +178,8 @@ def _begin_work(app: FastAPI) -> None:
     if config.scheduler_enabled():
         scheduler.start()
         updates.start()
-    network.start_announcing()
+    # Only now can other devices be let in: the data is usable, and the network door's key is kept with it.
+    app.state.door_opening = asyncio.get_running_loop().create_task(door.start(app))
 
 
 @asynccontextmanager
@@ -201,7 +206,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
     if not getattr(app.state, "working", False):
         return
-    network.stop_announcing()
+    opening = getattr(app.state, "door_opening", None)
+    if opening is not None and opening.get_loop() is asyncio.get_running_loop():
+        await asyncio.gather(opening, return_exceptions=True)
+    await door.stop()
     await asyncio.to_thread(imports.stop_running)
     await scheduler.stop()
     await updates.stop()
@@ -237,6 +245,22 @@ def create_app() -> FastAPI:
         return await call_next(request)
 
     @app.middleware("http")
+    async def plain_http_stays_on_this_computer(request: Request, call_next):
+        # Other devices come in through the network door, encrypted and paired. Where the plain port can be reached from
+        # elsewhere at all (Docker, uvicorn started on every address), it answers this computer and nothing else.
+        if door_module.came_through(request) or network.plain_http_allowed(request):
+            return await call_next(request)
+        said = ("This address answers only on the computer Syntropy Health runs on. Other devices pair with it and connect "
+                "over HTTPS (port 8443 unless it says otherwise). If this is a reverse proxy of your own, set "
+                "FORWARDED_ALLOW_IPS to its address.")
+        if request.url.path.startswith("/api/") or request.url.path in ("/mcp", "/health"):
+            return JSONResponse({"detail": said}, status_code=403, headers={"Cache-Control": "no-store"})
+        return HTMLResponse(f"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{config.APP_NAME}</title></head>"
+                            f"<body style=\"font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:12vh auto;padding:0 16px\">"
+                            f"<h1 style=\"font-size:1.25rem\">Not from here</h1><p>{html.escape(said)}</p></body></html>",
+                            status_code=403, headers={"Cache-Control": "no-store"})
+
+    @app.middleware("http")
     async def security_headers(request: Request, call_next):
         response: Response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -260,7 +284,8 @@ def create_app() -> FastAPI:
 
     app.add_middleware(DecompressUploads)
 
-    for module in (system, profiles, directory, settings, connections, records, biometrics, insights, data, backups, labs, assistant, agents, desktop):
+    for module in (system, profiles, directory, settings, connections, records, biometrics, insights, data, backups, labs, assistant, agents, desktop,
+                   screens):
         app.include_router(module.router)
     app.include_router(agents.mcp_router)
     app.include_router(profiles.accounts_router)
@@ -338,6 +363,10 @@ def create_app() -> FastAPI:
             return JSONResponse({"detail": known[1]}, status_code=known[0], headers={"Cache-Control": "no-store"})
         return JSONResponse({"detail": "Something went wrong on the server. Try again; if it keeps happening, the server "
                                        "log has the details."}, status_code=500, headers={"Cache-Control": "no-store"})
+
+    @app.exception_handler(tls.Unreadable)
+    async def door_key_unreadable(request: Request, exc: tls.Unreadable) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=503, headers={"Cache-Control": "no-store"})
 
     @app.exception_handler(404)
     async def not_found(request: Request, exc) -> Response:

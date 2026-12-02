@@ -1,7 +1,24 @@
-"""Reaching this server from other devices: addresses, the syntropyhealth.local name, and the desktop apps' switch."""
+"""Reaching this server from other devices: addresses, the syntropyhealth.local name, and the desktop apps' switch, which
+opens and shuts the network door (app.services.door; tests/test_door.py covers the door itself)."""
+
+import pytest
 
 from app.services import network
 from tests.conftest import CSRF
+
+
+@pytest.fixture
+def door_switch(monkeypatch):
+    """The desktop app's switch, as the server sees it: the door opens on 8443 and shuts, nothing more."""
+    calls = []
+
+    def switch(on):
+        calls.append(on)
+        network.set_door("0.0.0.0" if on else None, 8443 if on else None)
+
+    monkeypatch.setattr(network, "_controller", switch)
+    yield calls
+    network.set_door(None, None)
 
 
 def test_servers_report_where_they_listen_but_cant_be_switched(client):
@@ -12,26 +29,31 @@ def test_servers_report_where_they_listen_but_cant_be_switched(client):
     assert r.status_code == 409 and "where it's started" in r.json()["detail"]
 
 
-def test_desktop_switch_asks_for_a_password_first(raw_client, monkeypatch):
+def test_desktop_switch_asks_for_a_password_first(raw_client, door_switch):
     raw_client.post("/api/setup", json={"profile_name": "Alex"}, headers=CSRF)     # no password
-    calls = []
-    monkeypatch.setattr(network, "_controller", calls.append)
     r = raw_client.put("/api/system/network", json={"enabled": True}, headers=CSRF)
-    assert r.status_code == 400 and "password" in r.json()["detail"] and calls == []
+    assert r.status_code == 400 and "password" in r.json()["detail"] and door_switch == []
     r = raw_client.put("/api/system/network", json={"enabled": True, "without_password": True}, headers=CSRF)
-    assert r.json() == {"ok": True, "restarting": True} and calls == [True]
+    assert r.json() == {"ok": True, "restarting": False, "on_network": True} and door_switch == [True]
     events = raw_client.get("/api/audit").json()["events"]
     assert any(e["action"] == "network.enabled" for e in events)
 
 
-def test_desktop_switch_with_a_password(client, monkeypatch):
-    calls = []
-    monkeypatch.setattr(network, "_controller", calls.append)
-    assert client.put("/api/system/network", json={"enabled": True}).json()["restarting"] is True
-    monkeypatch.setenv("SYNTROPY_LISTEN_HOST", "0.0.0.0")
-    assert client.put("/api/system/network", json={"enabled": True}).json()["restarting"] is False   # already on
-    assert client.put("/api/system/network", json={"enabled": False}).json()["restarting"] is True
-    assert calls == [True, False]
+def test_desktop_switch_with_a_password(client, door_switch):
+    assert client.put("/api/system/network", json={"enabled": True}).json()["on_network"] is True
+    assert client.put("/api/system/network", json={"enabled": True}).json()["on_network"] is True     # already open
+    assert client.put("/api/system/network", json={"enabled": False}).json()["on_network"] is False
+    assert door_switch == [True, False]
+
+
+def test_a_door_that_cant_open_is_said(client, monkeypatch):
+    def taken(_on):
+        raise OSError("ports 8443 to 8499 are taken by other programs")
+
+    monkeypatch.setattr(network, "_controller", taken)
+    r = client.put("/api/system/network", json={"enabled": True})
+    assert r.status_code == 409 and "taken by other programs" in r.json()["detail"]
+    assert client.get("/api/system/network").json()["on_network"] is False
 
 
 def test_switch_needs_sign_in(raw_client, monkeypatch):
@@ -42,18 +64,19 @@ def test_switch_needs_sign_in(raw_client, monkeypatch):
     assert raw_client.get("/api/system/network").status_code == 401
 
 
-def test_addresses_shown_when_listening_on_the_network(client, monkeypatch):
-    monkeypatch.setenv("SYNTROPY_LISTEN_HOST", "0.0.0.0")
+def test_addresses_shown_while_the_door_is_open(client, monkeypatch, door_switch):
     monkeypatch.setenv("SYNTROPY_LISTEN_PORT", "8000")
     monkeypatch.setattr(network, "home_addresses", lambda: ["192.168.1.20"])
     monkeypatch.setattr(network, "tailscale_addresses", lambda: ["100.101.102.103"])
     monkeypatch.setattr(network, "tailscale_name", lambda: "mini.tail1234.ts.net")
     monkeypatch.setattr(network.advertiser, "name", "syntropyhealth.local")
+    network.set_door("0.0.0.0", 8443)
     net = client.get("/api/system/network").json()
     assert [a["url"] for a in net["addresses"]] == [
-        "http://syntropyhealth.local:8000", "http://192.168.1.20:8000",
-        "http://mini.tail1234.ts.net:8000", "http://100.101.102.103:8000"]
+        "https://syntropyhealth.local:8443", "https://192.168.1.20:8443",
+        "https://mini.tail1234.ts.net:8443", "https://100.101.102.103:8443"]
     assert net["local_name"] == "syntropyhealth.local" and net["tailscale"] is True
+    assert net["local_url"] == "http://localhost:8000" and net["network_port"] == 8443
 
 
 def test_home_addresses_leave_out_tailscale_vpns_and_virtual_machines(monkeypatch):
@@ -65,15 +88,14 @@ def test_home_addresses_leave_out_tailscale_vpns_and_virtual_machines(monkeypatc
     assert network.tailscale_addresses() == ["100.101.102.103"]
 
 
-def test_announcing_is_skipped_unless_listening_on_the_network(monkeypatch):
-    started = []
+def test_the_door_is_announced_while_it_is_open(monkeypatch):
+    started, stopped = [], []
     monkeypatch.setattr(network.advertiser, "start", started.append)
-    monkeypatch.setenv("SYNTROPY_LISTEN_PORT", "8000")
-    monkeypatch.setenv("SYNTROPY_LISTEN_HOST", "127.0.0.1")
-    network.start_announcing()
-    monkeypatch.setenv("SYNTROPY_LISTEN_HOST", "0.0.0.0")
-    network.start_announcing()
-    assert started == [8000]
+    monkeypatch.setattr(network.advertiser, "stop", lambda: stopped.append(True))
+    network.start_announcing()                  # shut: nothing to announce
+    network.set_door("0.0.0.0", 8443)
+    network.set_door(None, None)
+    assert started == [8443] and stopped == [True]
 
 
 def test_onboarding_follows_setup(raw_client):

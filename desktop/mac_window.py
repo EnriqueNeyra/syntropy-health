@@ -39,6 +39,7 @@ from typing import Any, Callable, Optional
 
 import AppKit
 import Foundation
+import mac_trust
 import objc
 import sites
 import WebKit
@@ -106,6 +107,10 @@ class _MenuTarget(NSObject):
             action()
 
     def validateMenuItem_(self, item):
+        # Asked as a menu opens: items that don't apply now are left out (Open in Browser, while joined to a server).
+        hide = getattr(self, "hide_when", {}).get(str(item.representedObject()))
+        if hide is not None:
+            item.setHidden_(bool(hide()))
         return True
 
     def quitAsked_withReply_(self, _event, _reply):
@@ -196,7 +201,11 @@ class _Download(NSObject):
 
 
 class _PageDelegate(BrowserView.BrowserDelegate):
-    """pywebview's WebKit delegate, with four differences."""
+    """pywebview's WebKit delegate, with five differences."""
+
+    def webView_didReceiveAuthenticationChallenge_completionHandler_(self, _webview, challenge, handler):
+        # The joined server's door is trusted for its pinned key alone; everything else as the system decides.
+        mac_trust.answer(challenge, handler, _current.pinned_server if _current else None)
 
     def webView_decidePolicyForNavigationAction_decisionHandler_(self, webview, action, handler):
         # Another site opens in the sign-in sheet, and the window stays where it is.
@@ -260,7 +269,8 @@ class MacWindow:
                  location: Optional[sites.Location] = None,
                  on_load_failed: Optional[Callable[[str, int, str], None]] = None,
                  on_download: Optional[Callable[[bool, str, str], None]] = None,
-                 on_away_changed: Optional[Callable[[], None]] = None):
+                 on_away_changed: Optional[Callable[[], None]] = None,
+                 pinned: Optional[Callable[[], Optional[sites.PinnedServer]]] = None):
         self.window = window                   # the pywebview Window
         self.background = background
         self.prefs = prefs
@@ -279,6 +289,7 @@ class MacWindow:
         self.on_load_failed = on_load_failed                # given the address, the error's code and its description
         self.on_download = on_download
         self.on_away_changed = on_away_changed
+        self.pinned = pinned                                # the joined server and its key, when there is one
         self.person_acted_at = 0.0
         if background:              # opened at login: only the menu bar item, from the start (this is the main thread)
             _set_in_dock(False)
@@ -295,6 +306,10 @@ class MacWindow:
 
     def person_acted(self) -> bool:
         return time.monotonic() - self.person_acted_at < CLICK_COUNTS_FOR
+
+    def pinned_server(self) -> Optional[sites.PinnedServer]:
+        """The joined server and the key it must show (mac_trust.py), or None."""
+        return self.pinned() if self.pinned else None
 
     def _note_person(self, event: Any) -> Any:
         self.person_acted_at = time.monotonic()
@@ -431,7 +446,8 @@ class MacWindow:
         if self.sheet:
             self.sheet.load(action.request())
         else:
-            self.sheet = SignInSheet(self.ns_window, self.webview, self._home, self.person_acted, self._sign_in_ended)
+            self.sheet = SignInSheet(self.ns_window, self.webview, self._home, self.person_acted, self._sign_in_ended,
+                                     self.pinned_server)
             self.sheet.open(action.request())
         return True
 
@@ -591,6 +607,8 @@ class MacWindow:
         for _, route in SECTIONS:
             actions[f"go-{route}"] = (lambda r=route: self.go(f"#/{r}"))
         self.menu_target = _MenuTarget.alloc().initWithActions_(actions)
+        # Only the app's window is paired with a joined server: a browser would be turned away at its door.
+        self.menu_target.hide_when = {"browser": lambda: bool(self.dock_menu_state().get("joined"))}
 
         def item(title: str, action: Optional[str] = None, key: str = "", mods: int = AppKit.NSEventModifierFlagCommand,
                  selector: Optional[str] = None) -> Any:
@@ -712,6 +730,48 @@ class MacWindow:
             store.removeDataOfTypes_modifiedSince_completionHandler_(
                 WebKit.WKWebsiteDataStore.allWebsiteDataTypes(), AppKit.NSDate.distantPast(), done.set)
             AppKit.NSUserDefaults.standardUserDefaults().removePersistentDomainForName_(bundle_id)
+
+        AppHelper.callAfter(remove)
+        done.wait(10)
+
+    def forget_site_data(self, url: str) -> None:
+        """Leaving a joined server: what the window kept for that server's host (its cookies, storage and cache) goes,
+        and nothing of any other host's. (Cookies belong to a host, whatever its port.) Call from another thread: waits
+        until WebKit is done."""
+        here = sites.origin(url)
+        if here is None or self.webview is None:
+            return
+        host = here[1]
+        done = threading.Event()
+
+        def remove() -> None:
+            store = self.webview.configuration().websiteDataStore()
+            kinds = WebKit.WKWebsiteDataStore.allWebsiteDataTypes()
+
+            def cookies_next() -> None:
+                cookie_store = store.httpCookieStore()
+
+                def got(cookies: Any) -> None:
+                    mine = [c for c in (cookies or []) if str(c.domain()).lower().lstrip(".") == host]
+                    left = [len(mine)]
+                    if not mine:
+                        return done.set()
+
+                    def one_gone() -> None:
+                        left[0] -= 1
+                        if not left[0]:
+                            done.set()
+
+                    for cookie in mine:
+                        cookie_store.deleteCookie_completionHandler_(cookie, one_gone)
+
+                cookie_store.getAllCookies_(got)
+
+            def fetched(records: Any) -> None:
+                mine = [r for r in (records or []) if str(r.displayName()).lower() in (host, host.rstrip("."))]
+                store.removeDataOfTypes_forDataRecords_completionHandler_(kinds, mine, cookies_next)
+
+            store.fetchDataRecordsOfTypes_completionHandler_(kinds, fetched)
 
         AppHelper.callAfter(remove)
         done.wait(10)

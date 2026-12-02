@@ -11,7 +11,10 @@ services:
     container_name: syntropy-health
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      # This computer: plain HTTP, so only from here. Open http://localhost:8000.
+      - "127.0.0.1:8000:8000"
+      # Phones and other computers, paired with a code: HTTPS through the network door, and nothing for anyone unpaired.
+      - "8443:8443"
     extra_hosts:
       - "host.docker.internal:host-gateway"   # lets the assistant reach Ollama or LM Studio on this machine (Linux)
     volumes:
@@ -50,6 +53,12 @@ services:
       # Set to 0 to leave a database unencrypted, if the disk is already encrypted and you want to read it with other tools.
       - SYNTROPY_DATABASE_ENCRYPTION
       - SYNTROPY_ALLOWED_HOSTS
+      # The address phones and other computers use to reach this machine, such as 192.168.1.10 or nas.local: the
+      # container can't see it. Pairing hands it out, on port 8443.
+      - SYNTROPY_NETWORK_ADDRESS
+      # Port 8000 (plain HTTP) answers only this machine. Other addresses or networks that may use it, comma-separated:
+      # rarely needed. A reverse proxy is named in FORWARDED_ALLOW_IPS instead.
+      - SYNTROPY_PLAIN_HTTP_FROM
       - SYNTROPY_ALLOW_NO_PASSWORD
       - SYNTROPY_UPDATE_CHECK
       - SYNTROPY_SCHEDULER

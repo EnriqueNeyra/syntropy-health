@@ -34,8 +34,6 @@ def test_a_new_address_for_every_guess_gets_no_more_guesses(client, monkeypatch)
 
 
 def test_pairing_codes_and_phones_are_guessed_no_faster_that_way(client, monkeypatch):
-    monkeypatch.setattr(biometrics, "_pair_failures", {})
-    monkeypatch.setattr(biometrics, "_prove_failures", {})
     lan = _behind_any_proxy(client.app, monkeypatch)
     codes = [lan.post("/api/devices/pair", json={"code": "ABCD-EFGH"}, headers=_spoofed(i)).status_code
              for i in range(biometrics.PAIR_MAX_FAILURES + 1)]

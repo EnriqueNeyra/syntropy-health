@@ -59,11 +59,12 @@ WEARABLES: dict[str, dict[str, str]] = {
                "default_client_id": ""},
 }
 
-SECRET_KEYS = {"auth.password_hash"}
+SECRET_KEYS = {"auth.password_hash", "tls.key"}
 
 
 def _is_secret(key: str) -> bool:
-    """Encrypted at rest: the password hash, OAuth client secrets and AI provider API keys."""
+    """Encrypted at rest: the password hash, the network door's private key (app.core.tls), OAuth client secrets and AI
+    provider API keys."""
     return key in SECRET_KEYS or key.endswith(".client_secret") or key.startswith("ai.key.")
 
 DEFAULTS: dict[str, Any] = {
@@ -87,6 +88,11 @@ def _raw_get(key: str) -> Optional[str]:
     with read() as conn:
         row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
     return row["value"] if row else None
+
+
+def stored(key: str) -> bool:
+    """Whether anything is kept under ``key``, readable or not (a secret whose key was lost reads as nothing)."""
+    return _raw_get(key) is not None
 
 
 def get(key: str, default: Any = None) -> Any:

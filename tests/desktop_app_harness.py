@@ -22,6 +22,10 @@ from PyObjCTools import AppHelper  # noqa: E402
 
 app = syntropy_desktop.DesktopApp(background=scenario == "damaged-at-login")
 
+if scenario == "join":
+    from app.services import network
+    network.discover = lambda seconds=2.5: []       # the test's server is given by its address; nothing else is looked for
+
 if scenario == "slow":
     from app import main as server_main
     start_up = server_main._start_up
@@ -144,6 +148,8 @@ def script():
         results["health_after"] = answers()
     elif scenario == "normal":
         results["own_home"] = app.home_url
+    elif scenario == "join":
+        join()
     elif scenario == "quit":
         # Cmd-Q while the server takes a while to stop: the app stays responsive, then really ends.
         stop = app.server.stop
@@ -162,6 +168,55 @@ def script():
     out.write_text(json.dumps(results, default=str))
     time.sleep(0.5)
     os._exit(0)
+
+
+def run_js(code):
+    on_main(lambda: app.mac.webview.evaluateJavaScript_completionHandler_(code, None))
+
+
+def join():
+    """As a person would: Join your household, the server's address, then its code."""
+    url, code = os.environ["HARNESS_JOIN_URL"], os.environ["HARNESS_JOIN_CODE"]
+    own = app.server.url
+    wait_for(lambda: "Join your household" in page_text(), 30)
+    results["choice"] = page_text()
+    click("Join your household")
+    wait_for(lambda: "Or enter its address" in page_text(), 10)
+    run_js(f"document.querySelector('#ob-url').value = {json.dumps(url)}; document.querySelector('#ob-address').requestSubmit();")
+    wait_for(lambda: "Pair with" in page_text(), 20)
+    results["code_page"] = page_text()
+    picture("join-code")
+    asked = results.setdefault("asked", [])
+    # The app's own dialog, "Join … at …?": the person says yes.
+    app.window.create_confirmation_dialog = lambda title, text: asked.append([title, text]) or True
+    run_js("document.querySelector('#ob-code').value = 'AAAA-BBBB-CCCC'; document.querySelector('#ob-pair').requestSubmit();")
+    wait_for(lambda: "isn't waiting" in page_text(), 20)
+    picture("join-wrong-code")
+    results["wrong_code"] = {"text": page_text(), "joined": app.joined}
+    run_js(f"document.querySelector('#ob-code').value = {json.dumps(code)}; document.querySelector('#ob-pair').requestSubmit();")
+    wait_for(lambda: (snapshot()["url"] or "").startswith(url) and "Welcome" in page_text(), 40)
+    time.sleep(1)
+    picture("joined")
+    results["joined"] = {**snapshot(), "home": app.home_url, "joined": app.joined, "own_server": answers_at(own),
+                         "token_kept": (app.pairing.token() or "").startswith("sh_screen_"), "pin": app.pairing.pin,
+                         "prefs": json.loads((app.data / "desktop.json").read_text()),
+                         "own_page_says": app.menu_state()}
+    # The server's key changes (reinstalled, or another device at its address): opening it again says so.
+    held = app.pairing.held()
+    app.pairing.save(held["url"], held["name"], "a-different-key", held["server_id"], held["token"])
+    app.open_joined()
+    wait_for(lambda: "paired with" in page_text(), 20)
+    time.sleep(1.2)
+    picture("joined-key-changed")
+    results["changed"] = {**snapshot(), "buttons": page_buttons()}
+
+
+def answers_at(base):
+    try:
+        with urllib.request.urlopen(f"{base.replace('localhost', '127.0.0.1')}/health", timeout=3) as r:
+            return json.loads(r.read()).get("status")
+    except OSError as exc:
+        return getattr(exc, "code", "no answer")
 
 
 def page_buttons():

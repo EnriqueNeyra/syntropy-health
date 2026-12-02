@@ -17,10 +17,11 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from app import directory
-from app.core import auth, config, context, data_fixes, maintenance, security, settings
+from app.api.deps import request_origin
+from app.core import auth, config, context, data_fixes, maintenance, security, settings, tls
 from app.core.db import audit, db, read, rows_to_dicts
 from app.services import ai_agents, backup_schedule, network, scheduler, updates
-from app.store import accounts, agents, profiles
+from app.store import accounts, agents, devices, profiles
 
 router = APIRouter(tags=["system"])
 
@@ -37,6 +38,12 @@ def health(request: Request, response: Response) -> dict:
     if state["detail"]:
         response.status_code = 503
         out["detail"] = state["detail"] if network.from_this_computer(request) else maintenance.FROM_ELSEWHERE
+    # For `syntropy-health info`: where paired devices connect, if anywhere. Only to this computer asking by its own name:
+    # a page elsewhere that has a name pointed here mustn't be able to read the setup code out of a browser.
+    if network.from_this_computer(request) and network.named_this_computer(request.headers.get("host")):
+        out["network_port"] = network.door_port()
+        if auth.setup_pending():                  # and what sets it up from another computer (it's in the log too)
+            out["setup_code"] = security.format_code(auth.setup_code())
     return out
 
 
@@ -323,8 +330,8 @@ class NetworkRequest(BaseModel):
 
 @router.put("/api/system/network")
 def set_network(req: NetworkRequest, request: Request, principal: auth.Principal = Depends(auth.require_owner)) -> dict:
-    """The Mac and Windows apps: listen on the home network and Tailscale too, or only on this computer. The server
-    restarts on the new address a moment after this answers."""
+    """The Mac and Windows apps: open the network door, so paired phones and computers can connect (over HTTPS, see
+    app.services.door), or shut it. Nothing restarts: this computer's own connection carries on as it was."""
     if not network.managed():
         raise HTTPException(409, "This server's network access is set where it's started (for example "
                                  "`syntropy-health serve --host 127.0.0.1`), not here.")
@@ -335,10 +342,12 @@ def set_network(req: NetworkRequest, request: Request, principal: auth.Principal
         raise HTTPException(400, "Set a password first, so other people on your network can't open your records.")
     with db() as conn:
         audit(conn, "user", "network.enabled" if req.enabled else "network.disabled", {"password": password})
-    changing = req.enabled != network.on_network()
-    if changing:
-        network.set_on_network(req.enabled)
-    return {"ok": True, "restarting": changing}
+    if req.enabled != network.on_network():
+        try:
+            network.set_on_network(req.enabled)
+        except OSError as exc:
+            raise HTTPException(409, f"Other devices can't connect yet: {exc}.") from exc
+    return {"ok": True, "restarting": False, "on_network": network.on_network()}
 
 
 # ---------------------------------------------------------------------------
@@ -424,7 +433,7 @@ def check_invite(req: InviteCode, request: Request) -> dict:
     """Whom an invitation is for, before choosing a password. Counts toward the guessing limits like a sign-in."""
     if request.headers.get(auth.CSRF_HEADER, "").lower() != auth.CSRF_VALUE:
         raise HTTPException(403, "Missing X-Requested-With: syntropy header.")
-    auth.check_attempts(request, "invite")
+    auth.check_attempts(request, "invite", everywhere=False)
     invite = accounts.peek_invite(req.code)
     if not invite:
         auth.note_failure(request, "invite")
@@ -437,6 +446,10 @@ class JoinRequest(BaseModel):
     password: str = Field(..., max_length=256)
     accept_terms: bool = False
     name: Optional[str] = Field(None, max_length=80)        # when someone else here already signs in with theirs
+    # From a phone app: pair this phone as the person's own, in the same step. Through the network door a password's
+    # session is no way in (app.services.door), so a phone couldn't ask for a pairing code with it afterwards.
+    device_name: Optional[str] = Field(None, max_length=80)
+    platform: Optional[str] = Field(None, max_length=20)
 
 
 @router.post("/api/invites/accept")
@@ -448,7 +461,7 @@ def accept_invite(req: JoinRequest, request: Request, response: Response) -> dic
     auth.validate_password(req.password)
     if not req.accept_terms:
         raise HTTPException(400, "Agree to the terms to continue.")
-    auth.check_attempts(request, "invite")
+    auth.check_attempts(request, "invite", everywhere=False)
     name = (req.name or "").strip() or None
     if name and accounts.name_taken(name):
         raise HTTPException(409, f"Someone here already signs in as {name}. Choose a different name.")
@@ -458,8 +471,16 @@ def accept_invite(req: JoinRequest, request: Request, response: Response) -> dic
         raise HTTPException(404, "That invitation code isn't valid. Codes last a week and work once; ask for a new one.")
     _accept_terms(account["id"])
     accounts.touch_login(account["id"])
-    auth.set_session_cookie(response, auth.create_session(request, account["id"]), request)
-    return {"ok": True, "account": {"id": account["id"], "name": account["name"]}}
+    if not req.device_name:     # a phone pairs below instead: a password's session would only linger unused
+        auth.set_session_cookie(response, auth.create_session(request, account["id"]), request)
+    joined: dict = {"ok": True, "account": {"id": account["id"], "name": account["name"]}}
+    if req.device_name:
+        code = devices.create_pairing_code(account["profile_id"], account["id"])
+        paired = devices.claim(code["code"], req.device_name, req.platform)
+        if paired:
+            joined["device"] = {**paired, "server_url": request_origin(request), "server_id": settings.server_id(),
+                                "key": tls.pin()}
+    return joined
 
 
 @router.get("/api/auth/recovery")

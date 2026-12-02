@@ -109,7 +109,13 @@ _setup_code: dict[str, str] = {}
 def setup_code() -> str:
     """One for each run of the server, kept only in memory and shown only in its log: whoever can read that can already
     do anything to this server."""
-    return _setup_code.setdefault("code", security.pairing_code())
+    return _setup_code.setdefault("code", security.long_code())
+
+
+def setup_pending() -> bool:
+    """No password chosen yet: whoever chooses one claims the server. Until then, the setup code also pairs a computer or
+    browser through the network door (app.store.screens.claim), to set up a server that has no screen of its own."""
+    return not is_setup_complete() or password_missing()
 
 
 def setup_code_matches(code: Optional[str]) -> bool:
@@ -218,17 +224,19 @@ def _tries_from(request: Request) -> str:
     return network.client_address(request) or "forwarded"
 
 
-def check_attempts(request: Request, what: str) -> None:
+def check_attempts(request: Request, what: str, *, everywhere: bool = True) -> None:
     """Guessing limits: tries from this address at ``what`` (an account, or "invite"), and from every address at once.
     They're counted before the answer is known (note_failure), so sending many at once doesn't get more tries than
-    sending them one by one."""
+    sending them one by one. ``everywhere=False`` leaves out the limit across addresses, for what's too long to guess
+    (an invitation's 80 bits): there it would only let one device keep the invited person out."""
     now = time.time()
     window = _failed_logins[f"{_tries_from(request)}|{what}"]
     anywhere = _failed_logins[f"{_ANYWHERE}|{what}"]
     for q in (window, anywhere, _all_failures):
         while q and now - q[0] > LOGIN_WINDOW:
             q.popleft()
-    if len(window) >= LOGIN_MAX_FAILURES or (len(anywhere) >= LOGIN_MAX_FAILURES_ANYWHERE and not network.from_this_computer(request)):
+    if len(window) >= LOGIN_MAX_FAILURES or (everywhere and len(anywhere) >= LOGIN_MAX_FAILURES_ANYWHERE
+                                             and not network.from_this_computer(request)):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again in a few minutes.")
     if len(_all_failures) >= LOGIN_SLOW_AFTER:
         time.sleep(LOGIN_SLOW_S)
@@ -486,6 +494,13 @@ def get_device(device_id: str) -> Optional[dict]:
     with read() as conn:
         row = conn.execute("SELECT * FROM devices WHERE id = ? AND revoked_at IS NULL", (device_id,)).fetchone()
     return dict(row) if row else None
+
+
+def device_session(token: Optional[str]) -> bool:
+    """Whether a session cookie is the one a paired phone's web view signed in with (POST /api/devices/web-session), its
+    phone still paired. The network door lets those in (app.services.door); a password's session alone isn't enough."""
+    session = _session(token)
+    return bool(session and session["device_id"] and get_device(session["device_id"]))
 
 
 DEVICE_SEEN_EVERY_S = 60

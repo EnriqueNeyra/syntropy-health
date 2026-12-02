@@ -46,6 +46,7 @@ dependencies = [
     "pyobjc-framework-Vision>=13.0; sys_platform == 'darwin'",      # reads photos and scans with the OCR built into macOS
     "zeroconf>=0.136",      # announces syntropyhealth.local on the home network
     "tzdata>=2024.1",       # time zones where the system has none (Windows, slim containers)
+    "segno>=1.6",           # draws the QR code a phone scans to pair (pure Python, no dependencies)
 ]
 
 [project.optional-dependencies]

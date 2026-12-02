@@ -8,6 +8,9 @@ Which site the app's window is showing, and what a page may do to the app. The s
   it's what lets them ask the app for something (try again, restore a backup) without a web origin to check.
 - The window never starts another program by itself. A link leaves the window only as http, https or mailto, in the
   default browser or mail app, and only when a person clicked it.
+- A household server this computer joined is reached at its network door, HTTPS with a key nothing vouches for. The web
+  view takes that address only with the key this computer paired with (PinnedServer), and nothing else changes: every
+  other site gets the system's own certificate checks.
 """
 
 from __future__ import annotations
@@ -32,14 +35,29 @@ def is_own_page_token(value: Any) -> bool:
     return isinstance(value, str) and hmac.compare_digest(value.encode(), OWN_PAGE_TOKEN.encode())
 
 
+def canonical_host(host: Any) -> Optional[str]:
+    """A host as the web view's address has it (app.services.joining.canonical_host): 0xC0.0xA8.1.20 is 192.168.1.20."""
+    from app.services.joining import canonical_host as canonical
+    return canonical(str(host or ""))
+
+
+def url_host(host: str) -> str:
+    """A canonical host as it's written in an address: IPv6 in brackets."""
+    return f"[{host}]" if ":" in host else host
+
+
 def origin(url: Optional[str]) -> Optional[Origin]:
-    """An http or https address's origin; None for anything else, or an address that can't be read."""
+    """An http or https address's origin, its host in canonical form; None for anything else, or an address that can't
+    be read."""
     try:
         parts = urllib.parse.urlsplit(url or "")
         scheme = parts.scheme.lower()
         if scheme not in ("http", "https") or not parts.hostname:
             return None
-        return scheme, parts.hostname.lower(), parts.port or {"http": 80, "https": 443}[scheme]
+        host = canonical_host(parts.hostname)
+        if host is None:
+            return None
+        return scheme, host, parts.port or {"http": 80, "https": 443}[scheme]
     except ValueError:
         return None
 
@@ -86,6 +104,66 @@ class Location:
             return not self.own_page or url.lower().startswith("blob:")
         self.own_page = False
         return here not in home_origins(self.home_url())
+
+
+# ---------------------------------------------------------------------------
+# The joined server's key
+# ---------------------------------------------------------------------------
+
+class PinnedServer:
+    """The household server this computer joined: its door's address, and the key it showed when this computer paired
+    (app.core.tls.pin_of). The window's web view (mac_trust.py on a Mac, windows_window.py on Windows) accepts a
+    connection to that address only when the server shows that key, and says so when it doesn't (``on_refused``)."""
+
+    def __init__(self, url: str, pin: str, on_refused: Optional[Callable[[], None]] = None):
+        self.url = url
+        self.origin = origin(url)
+        self.pin = pin
+        self.on_refused = on_refused
+
+    def covers(self, scheme: Any, host: Any, port: Any) -> bool:
+        """Whether a connection to this place is to the joined server's door. Hosts are compared in canonical form, so
+        any spelling of the address the web view might be given is the same place. Never raises."""
+        try:
+            scheme = str(scheme or "").lower()
+            place = (scheme, canonical_host(host), int(port or 0) or {"http": 80, "https": 443}.get(scheme, 0))
+        except Exception:  # noqa: BLE001 - not this place, then; the caller decides what that means
+            return False
+        return self.origin is not None and self.origin[0] == "https" and place[1] is not None and place == self.origin
+
+    def covers_url(self, url: Optional[str]) -> bool:
+        try:
+            here = origin(url)
+        except Exception:  # noqa: BLE001
+            return False
+        return here is not None and self.covers(*here)
+
+    def matches_der(self, der: Optional[bytes]) -> bool:
+        if not der:
+            return False
+        try:
+            from app.services.joining import pin_of_der
+            seen = pin_of_der(bytes(der))
+        except Exception:  # noqa: BLE001 - a certificate that can't be read is no match
+            return False
+        return hmac.compare_digest(seen.encode(), self.pin.encode())
+
+    def matches_pem(self, pem: Optional[str]) -> bool:
+        try:
+            from cryptography import x509
+            from cryptography.hazmat.primitives import serialization
+            der = x509.load_pem_x509_certificate(str(pem or "").encode()).public_bytes(serialization.Encoding.DER)
+        except Exception:  # noqa: BLE001
+            return False
+        return self.matches_der(der)
+
+    def refused(self) -> None:
+        log.warning("The joined server's address showed another key than the one this computer paired with: refused")
+        if self.on_refused:
+            try:
+                self.on_refused()
+            except Exception:  # noqa: BLE001 - the refusal itself stands whatever happens to the message
+                log.exception("Couldn't say that the server's key changed")
 
 
 # ---------------------------------------------------------------------------

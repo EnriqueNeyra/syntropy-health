@@ -123,7 +123,16 @@ def _keychain_args() -> list[str]:
     return [chosen] if chosen else []
 
 
+def named_keychain_missing() -> bool:
+    """SYNTROPY_KEYCHAIN_FILE names a keychain file that isn't there. The ``security`` tool, given such a path, doesn't
+    always fail: an item it was told to add there can land in the login keychain instead. So nothing is asked of it."""
+    chosen = config.env("SYNTROPY_KEYCHAIN_FILE")
+    return bool(chosen) and not (os.path.isabs(chosen) and os.path.isfile(chosen))
+
+
 def _keychain_tool(args: list[str]) -> subprocess.CompletedProcess:
+    if named_keychain_missing():
+        raise Unreachable("The keychain file named by SYNTROPY_KEYCHAIN_FILE isn't there.")
     try:
         return subprocess.run([SECURITY_TOOL, *args, *_keychain_args()], capture_output=True, text=True, errors="replace",
                               timeout=_KEYCHAIN_WAIT_S, stdin=subprocess.DEVNULL)
@@ -176,6 +185,8 @@ def _keychain_items() -> list[dict[str, str]]:
 
 def _keychain_write(account: str, key: bytes) -> None:
     """Through the tool's standard input, since anything on a command line can be seen by every program on the computer."""
+    if named_keychain_missing():
+        raise CantSave("The keychain file named by SYNTROPY_KEYCHAIN_FILE isn't there.")
     value = base64.urlsafe_b64encode(key).decode()
     keychain = " ".join(f'"{k}"' for k in _keychain_args())
     folder = _folder_tag()
@@ -210,7 +221,7 @@ def _keychain_delete_all(match: list[str]) -> None:
 # DPAPI
 # ---------------------------------------------------------------------------
 
-def _dpapi(data: bytes, protect: bool) -> bytes:
+def _dpapi(data: bytes, protect: bool, description: str = "Syntropy Health encryption key") -> bytes:
     """No dependency: crypt32 is part of every Windows. The description names the app for anyone looking."""
     import ctypes
     from ctypes import wintypes
@@ -224,8 +235,7 @@ def _dpapi(data: bytes, protect: bool) -> bytes:
     outgoing = Blob()
     ui_forbidden = 0x01     # CRYPTPROTECT_UI_FORBIDDEN: a service has nobody to answer a dialog
     call = crypt32.CryptProtectData if protect else crypt32.CryptUnprotectData
-    description = "Syntropy Health encryption key" if protect else None
-    if not call(ctypes.byref(incoming), description, None, None, None, ui_forbidden, ctypes.byref(outgoing)):
+    if not call(ctypes.byref(incoming), description if protect else None, None, None, None, ui_forbidden, ctypes.byref(outgoing)):
         raise OSError(ctypes.get_last_error() or kernel32.GetLastError(), "DPAPI refused")
     try:
         return ctypes.string_at(outgoing.pbData, outgoing.cbData)
