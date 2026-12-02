@@ -96,6 +96,7 @@ def guard_edge(edge_class: Any, module: Any, on_source: Callable[[str], None],
                 # Before pywebview's own handler, which starts loading the first page.
                 keys.available = _subscribe(core, "ServerCertificateErrorDetected", check_certificate)
                 keys.available = _subscribe(core, "NavigationCompleted", check_used_certificate) and keys.available
+                keys.available = keys.available and record_certificates(core)
                 if not keys.available:
                     log.warning("This WebView2 runtime can't hold a joined server to its key; update WebView2 to open one")
                     _subscribe(core, "NavigationStarting", refuse_joined)
@@ -187,6 +188,23 @@ def devtools(core: Any, method: str, params: str, done: Callable[[Optional[str]]
         threading.Thread(target=done, args=(text,), daemon=True).start()
 
     core.CallDevToolsProtocolMethodAsync(method, params).ContinueWith(Action[Task[String]](finished))
+
+
+def record_certificates(core: Any) -> bool:
+    """Has WebView2 note the certificate each response came over, which is what Network.getCertificate answers from: it
+    knows nothing about a page that loaded before this (seen on Windows, GitHub's windows-latest, 2026-12-01: the pinned
+    key's own page was read back as having no certificate, and left). Asked once, before the first page: the setting
+    stays with the view across pages. The buffer sizes are how much of each response's body is kept beside it: none."""
+    def answered(text: Optional[str]) -> None:
+        if text is None:
+            log.warning("WebView2 won't note which certificate a page came over, so a joined server's pages will be left")
+
+    try:
+        devtools(core, "Network.enable", json.dumps({"maxTotalBufferSize": 0, "maxResourceBufferSize": 0}), answered)
+        return True
+    except Exception:  # noqa: BLE001 - without it no page of a joined server can be checked
+        log.exception("Couldn't ask WebView2 to note which certificate a page came over")
+        return False
 
 
 def used_certificate_matches(site: sites.PinnedServer, answer: Optional[str]) -> bool:

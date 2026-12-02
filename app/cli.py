@@ -1256,6 +1256,11 @@ def main(argv: Optional[list[str]] = None) -> None:
 
     from app.core import keystore, security
 
+    # Windows gives output that isn't going to a console its old code page (cp1252), which has no arrow: a line like
+    # "Settings → Security" then raised instead of printing, and took `info` and a server started with --host with it.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+
     try:
         _command(argv)
     except StartupProblem as exc:

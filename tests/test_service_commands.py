@@ -524,6 +524,24 @@ def test_info_does_not_report_a_stale_port_on_windows(monkeypatch, isolated_data
     assert cli._running_port() is None
 
 
+def test_info_prints_when_windows_gives_its_output_an_old_code_page(monkeypatch, isolated_data):
+    # Seen in CI on Windows, 2026-12-01: output that isn't a console is cp1252, which has no arrow, and `info` raised
+    # at "Sources → Phones & watches" instead of printing the addresses.
+    from app.services import network
+    out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(cli, "_running_port", lambda: None)
+    monkeypatch.setattr(cli, "_local_health", lambda port: {"network_port": 8443})
+    monkeypatch.setattr(cli, "_answers", lambda addr, port: True)
+    monkeypatch.setattr(cli, "_service_state", lambda: "running")
+    monkeypatch.setattr(network, "advertised_addresses", lambda: ["192.168.1.20"])
+    monkeypatch.setattr(network, "tailscale_addresses", lambda: [])
+    cli.main(["info"])
+    out.flush()
+    text = out.buffer.getvalue().decode("cp1252")
+    assert "Sources ? Phones & watches" in text and "https://192.168.1.20:8443" in text
+
+
 # ---------------------------------------------------------------------------
 # update: the install itself
 # ---------------------------------------------------------------------------

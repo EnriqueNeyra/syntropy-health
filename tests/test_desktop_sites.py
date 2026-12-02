@@ -261,10 +261,26 @@ ACTIONS = SimpleNamespace(AlwaysAllow="AlwaysAllow", Cancel="Cancel", Default="D
 
 
 @pytest.fixture
-def pinned_edge():
+def devtools_answers(monkeypatch):
+    """WebView2's DevTools protocol, as the post-load check asks it: what was asked, and the answer given."""
+    got = SimpleNamespace(asked=[], answer=None, order=None)
+
+    def ask(core, method, params, done):
+        got.asked.append((method, json.loads(params)))
+        if got.order is not None:
+            got.order.append(method)
+        done(got.answer)
+
+    monkeypatch.setattr(windows_window, "devtools", ask)
+    return got
+
+
+@pytest.fixture
+def pinned_edge(devtools_answers):
     """guard_edge with a joined server, and WebView2's certificate event as its handler gets it."""
     got = SimpleNamespace(refused=[], ready_order=[], keys=windows_window.KeyChecks())
     pinned = sites.PinnedServer(JOINED, RIGHT[1], lambda: got.refused.append(True))
+    devtools_answers.order = got.ready_order
     module = SimpleNamespace(js_bridge_call=None, CoreWebView2ServerCertificateErrorAction=ACTIONS)
     cls = type("Edge", (FakeEdge,), {"on_webview_ready": lambda self, sender, args: got.ready_order.append("pywebview")})
 
@@ -280,6 +296,7 @@ def pinned_edge():
     cls().on_webview_ready(SimpleNamespace(CoreWebView2=core), SimpleNamespace(IsSuccess=True))
     got.core = core
     got.check = core.ServerCertificateErrorDetected.handlers[0]
+    got.asked_when_ready, devtools_answers.asked[:], devtools_answers.order = list(devtools_answers.asked), [], None
 
     def ask(url, pem):
         args = SimpleNamespace(RequestUri=url, ServerCertificate=SimpleNamespace(ToPemEncoding=lambda: pem), Action=ACTIONS.Default)
@@ -291,7 +308,7 @@ def pinned_edge():
 
 
 def test_windows_lets_the_joined_server_through_with_its_key(pinned_edge):
-    assert pinned_edge.ready_order == ["certificates", "pywebview"]      # before the first page starts loading
+    assert pinned_edge.ready_order == ["certificates", "Network.enable", "pywebview"]      # before the first page starts loading
     assert pinned_edge.ask(f"{JOINED}/", RIGHT[0]) == "AlwaysAllow"
     assert pinned_edge.ask(f"{JOINED}/static/js/app.js?v=1", RIGHT[0]) == "AlwaysAllow"
     assert pinned_edge.refused == []
@@ -366,19 +383,6 @@ def _der_b64(pem: str) -> str:
     return base64.b64encode(x509.load_pem_x509_certificate(pem.encode()).public_bytes(serialization.Encoding.DER)).decode()
 
 
-@pytest.fixture
-def devtools_answers(monkeypatch):
-    """WebView2's DevTools protocol, as the post-load check asks it: what was asked, and the answer given."""
-    got = SimpleNamespace(asked=[], answer=None)
-
-    def ask(core, method, params, done):
-        got.asked.append((method, json.loads(params)))
-        done(got.answer)
-
-    monkeypatch.setattr(windows_window, "devtools", ask)
-    return got
-
-
 def _loaded(pinned_edge, url, success=True):
     pinned_edge.core.NavigationCompleted.handlers[0](SimpleNamespace(Source=url), SimpleNamespace(IsSuccess=success))
 
@@ -410,6 +414,29 @@ def test_windows_reads_back_only_the_joined_servers_pages(pinned_edge, devtools_
 def test_windows_with_both_checks_can_open_a_joined_server(pinned_edge):
     assert pinned_edge.keys.ready.is_set() and pinned_edge.keys.available is True
     assert pinned_edge.core.NavigationStarting.handlers == []
+
+
+def test_windows_notes_certificates_before_the_first_page(pinned_edge):
+    # Network.getCertificate answers only from what was noted while a page loaded, and keeps none of the page itself.
+    assert pinned_edge.asked_when_ready == [("Network.enable", {"maxTotalBufferSize": 0, "maxResourceBufferSize": 0})]
+    assert pinned_edge.ready_order.index("Network.enable") < pinned_edge.ready_order.index("pywebview")
+
+
+def test_windows_that_cant_note_certificates_wont_go_to_the_joined_server(monkeypatch):
+    def broken(core, method, params, done):
+        raise RuntimeError("no DevTools protocol")
+
+    monkeypatch.setattr(windows_window, "devtools", broken)
+    keys, site = windows_window.KeyChecks(), sites.PinnedServer(JOINED, RIGHT[1])
+    cls = type("Edge", (FakeEdge,), {})
+    windows_window.guard_edge(cls, SimpleNamespace(CoreWebView2ServerCertificateErrorAction=ACTIONS), lambda url: None,
+                              lambda m: None, pinned=lambda: site, keys=keys)
+    core = SimpleNamespace(ServerCertificateErrorDetected=Event(), NavigationCompleted=Event(), NavigationStarting=Event())
+    cls().on_webview_ready(SimpleNamespace(CoreWebView2=core), SimpleNamespace(IsSuccess=True))
+    assert keys.available is False
+    going = SimpleNamespace(Uri=f"{JOINED}/", Cancel=False)
+    core.NavigationStarting.handlers[0](None, going)
+    assert going.Cancel is True
 
 
 def test_windows_too_old_to_check_keys_wont_go_to_the_joined_server():

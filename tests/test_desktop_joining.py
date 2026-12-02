@@ -138,6 +138,7 @@ class Impostor:
 
     def _serve(self) -> None:
         upstream_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        upstream_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         upstream_ctx.check_hostname, upstream_ctx.verify_mode = False, ssl.CERT_NONE
         while True:
             try:

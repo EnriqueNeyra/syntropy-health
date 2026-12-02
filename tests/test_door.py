@@ -254,6 +254,7 @@ def real_door(client, monkeypatch):
 def _pinned_get(port: int, path: str, pin: str) -> tuple[int, bytes]:
     """As the phone apps do: trust nothing but the key, by its SHA-256, whatever the name."""
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
     with socket.create_connection(("127.0.0.1", port), timeout=5) as raw, ctx.wrap_socket(raw) as conn:
         cert = x509.load_der_x509_certificate(conn.getpeercert(binary_form=True))
@@ -289,7 +290,9 @@ def test_the_door_doesnt_speak_plain_http_or_pass_ordinary_certificate_checks(re
     assert not answer.startswith(b"HTTP/")
     with pytest.raises(ssl.SSLCertVerificationError):
         with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
-            ssl.create_default_context().wrap_socket(raw, server_hostname="syntropyhealth.local")
+            usual = ssl.create_default_context()
+            usual.minimum_version = ssl.TLSVersion.TLSv1_2
+            usual.wrap_socket(raw, server_hostname="syntropyhealth.local")
 
 
 def test_the_door_shuts(real_door):
@@ -373,6 +376,7 @@ def test_without_a_password_a_phones_web_view_still_gets_through(raw_client):
 
 def _tls(port: int) -> ssl.SSLSocket:
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
     return ctx.wrap_socket(socket.create_connection(("127.0.0.1", port), timeout=5))
 
