@@ -3,6 +3,13 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **"Upload a lab report" on Trends opens the dialog.** The button was shown beside the lab results but did nothing
+  when clicked; the one on Records worked.
+- **The bell in the Android app opens your alerts.** It opened Overview in the sheet instead, so alerts couldn't be read
+  there and stayed marked as new. Fixed for the Android app already installed, and in the app's next version.
+
 ## 1.8.0
 
 ### Only paired devices reach your server

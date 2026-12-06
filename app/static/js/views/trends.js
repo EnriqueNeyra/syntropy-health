@@ -621,6 +621,7 @@ export async function render({ el, parts, params, state, navigate }) {
     "retry-detail": () => drawDetail(),
     "left-out": () => openReadings(profile, { metric: selected.metric, label: selected.title, leftOut: true }, redraw),
     "left-out-all": seeLeftOut,
+    "add-report": addReport,
     readings: () => openReadings(profile, { metric: selected.metric, label: selected.title }, redraw),
     topic: ({ topic: t }) => {
       if (t === topic) { showDetail = false; layout(); return; }

@@ -16,6 +16,13 @@ SETTINGS = [("desktop", False), ("phone", False), ("desktop", True), ("phone", T
 AXE = os.environ.get("AXE_CORE_JS", "")
 
 
+def _no_dead_controls(page) -> None:
+    """A control that names an action nothing on the page handles is shown, and does nothing when clicked."""
+    dead = page.evaluate("""async () => (await import('/static/js/ui.js')).unhandledActions().map((el) =>
+        el.dataset.action + ': ' + (el.getAttribute('aria-label') || el.innerText || el.id || el.localName).trim().slice(0, 60))""")
+    assert dead == [], f"Nothing handles these controls at {page.url}: {dead}"
+
+
 def _no_overflow(page) -> None:
     wide = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
     assert wide <= 1, f"The page scrolls sideways by {wide}px at {page.url}"
@@ -31,6 +38,7 @@ def test_every_section_draws_without_errors(browser, server, width, dark):
         assert page.locator("#view").inner_text().strip(), hash_
         assert not re.search(r"\b(undefined|NaN|\[object Object\])\b", page.locator("#view").inner_text()), hash_
         _no_overflow(page)
+        _no_dead_controls(page)
     assert s.errors == []
     s.close()
 
@@ -71,7 +79,9 @@ def test_a_person_with_no_data_gets_clean_pages(browser, fresh_server):
     seed(fresh_server, simulated=False).close()
     s = Session(browser, fresh_server, width="phone")
     for hash_ in ROUTES:
-        assert s.open(hash_).locator(".page-error").count() == 0, hash_
+        page = s.open(hash_)
+        assert page.locator(".page-error").count() == 0, hash_
+        _no_dead_controls(page)
     assert s.errors == []
     s.close()
 
