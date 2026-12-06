@@ -194,8 +194,8 @@ def test_shell_characters_never_reach_an_agents_command_line(client):
 
 def test_a_bad_model_already_saved_is_refused_at_run_time(client, monkeypatch):
     settings.set("ai.provider", "agent")
-    settings.set("ai.agent", "gemini")
-    settings.set("ai.agent_model.gemini", "--yolo")
+    settings.set("ai.agent", "antigravity")
+    settings.set("ai.agent_model.antigravity", "--yolo")
     client.post("/api/ai/acknowledge")
     monkeypatch.setattr(ai_agents, "find_binary", lambda name: "/bin/echo")
     events = _chat(client)

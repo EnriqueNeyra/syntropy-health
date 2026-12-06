@@ -1523,16 +1523,27 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .ai-conn-logo, .ai-tile-logo, .ai-connect-logo { flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--surface-2);
   border: 1px solid var(--border); color: var(--text); }
 .ai-conn-logo { width: 36px; height: 36px; }
-.ai-add { margin-top: 4px; }
-.ai-section-head { margin: 6px 0 12px; }
-.ai-section-head h3 { font-size: 15px; }
-.ai-section-head p { font-size: 13px; color: var(--text-3); margin-top: 2px; }
-.ai-add-group + .ai-add-group { margin-top: 16px; }
-.ai-add-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px; font-weight: 650; color: var(--text-2); flex-wrap: wrap; }
-.ai-add-head > svg { width: 15px; height: 15px; color: var(--text-3); }
-.ai-add-head > span { font-weight: 500; color: var(--text-3); }
-.ai-add-head > span::before { content: "·"; margin-right: 8px; }
-.ai-add-head .link-btn { margin-left: auto; }
+/* Two parts that go opposite ways: the AI that answers in Ask, and other AI apps reading the records. */
+.ai-part + .ai-part { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--border); }
+.ai-section-head h3 { font-size: 16px; }
+.ai-section-head p { font-size: 13px; color: var(--text-3); margin-top: 3px; max-width: 640px; }
+.ai-note { display: flex; align-items: flex-start; gap: 8px; padding: 0 4px; }
+.ai-note svg { width: 14px; height: 14px; flex: none; margin-top: 2px; color: var(--text-4); }
+/* "Add an AI": the three kinds, each with what choosing it means. */
+.ai-kind + .ai-kind { margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--border); }
+.ai-kind-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.ai-kind-head b { font-size: 14.5px; }
+.ai-kind-head p { font-size: 13px; color: var(--text-3); margin-top: 2px; max-width: 60ch; }
+.ai-kind-head .link-btn { flex: none; margin-top: 2px; }
+.ai-kind-icon { flex: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--surface-2);
+  color: var(--text-2); }
+.ai-kind-icon svg { width: 16px; height: 16px; }
+.ai-kind-icon.good { color: var(--good); background: color-mix(in srgb, var(--good) 12%, transparent); }
+@media (max-width: 640px) {
+  .ai-kind-head { flex-wrap: wrap; }
+  .ai-kind-head > .grow { flex-basis: calc(100% - 44px); }
+  .ai-kind-head .link-btn { margin: -4px 0 0 44px; }
+}
 .ai-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 8px; }
 .ai-tile { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border);
   background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; min-width: 0;
@@ -1544,6 +1555,10 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .ai-tile-title { display: block; font-weight: 650; font-size: 14px; }
 .ai-tile-sub { display: block; font-size: 12.5px; color: var(--text-3); }
 .ai-tile .badge svg { width: 12px; height: 12px; }
+.ai-tiles.compact { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+.ai-tiles.compact .ai-tile { padding: 9px 11px; gap: 10px; }
+.ai-tiles.compact .ai-tile-logo { width: 32px; height: 32px; border-radius: 8px; }
+.ai-tiles.compact .ai-tile-logo .ai-logo { width: 18px; height: 18px; }
 .ai-connect-modal .modal-head { border-bottom: 0; padding-bottom: 0; }
 .ai-connect-head { display: flex; align-items: center; gap: 14px; margin: -6px 0 18px; }
 .ai-connect-head h2 { font-size: 18px; }

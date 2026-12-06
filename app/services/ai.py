@@ -5,7 +5,7 @@ Three ways to run it (Settings → AI), and the choice decides where data goes:
 - a local model (Ollama, LM Studio, llama.cpp, ...) on this computer or another on the home network: nothing leaves it;
 - the person's own API key with Anthropic, OpenAI, Google Gemini, OpenRouter, xAI, Mistral, Groq, DeepSeek, Together,
   Fireworks, Cerebras or any other OpenAI-compatible service;
-- an agent installed on this computer (Claude Code, Codex CLI, Gemini CLI), on the person's existing plan
+- an agent installed on this computer (Claude Code, Codex CLI, Antigravity CLI), on the person's existing plan
   (``ai_agents``).
 
 Any number of these can be connected at once; one is the default, and Ask's model menu switches between them.
@@ -242,7 +242,7 @@ def config(include_key: bool = False, chat: bool = False) -> dict[str, Any]:
         model = (choice.get("model") if choice else settings.get(f"ai.agent_model.{agent_id}")) or ""
         key, name = _vendor("agent", agent_id)
         return {**base, "provider": "agent", "kind": "agent", "label": spec["label"], "model": model or "default model",
-                "agent_model": model, "vendor": spec["vendor"], "plan": spec["plan"], "configured": True, "tools": True,
+                "agent_model": model, "model_name": ai_agents.model_name(agent_id, model), "vendor": spec["vendor"], "plan": spec["plan"], "configured": True, "tools": True,
                 "sends_elsewhere": True, "vendor_key": key, "vendor_name": name, "cloud_ack": cloud_acknowledged(key),
                 "summary_ack": True}
     if provider not in PROVIDERS:
@@ -292,7 +292,7 @@ def save_config(provider: str, model: Optional[str] = None, api_key: Optional[st
         make_default = True
     if provider == "agent":
         if agent not in ai_agents.AGENTS:
-            raise AIError("Choose Claude Code, Codex CLI or Gemini CLI.")
+            raise AIError("Choose Claude Code, Codex CLI or Antigravity CLI.")
         if not make_default:
             if model is not None:
                 settings.set(f"ai.agent_model.{agent}", model.strip() or None)
@@ -354,8 +354,7 @@ def _check_model_name(provider: str, model: Optional[str]) -> None:
 def _member_models(provider: str, agent: Optional[str]) -> set[str]:
     """The models someone who isn't the owner can pick: what Ask's menu offers them. Probing a server isn't needed here."""
     if provider == "agent":
-        spec = ai_agents.AGENTS.get(agent or "") or {}
-        return {*spec.get("models", []), settings.get(f"ai.agent_model.{agent}") or ""}
+        return {"", *(m["id"] for m in ai_agents.models(agent or "")), settings.get(f"ai.agent_model.{agent}") or ""}
     local = _local_found.get(settings.get("ai.base_url.local") or "") if provider == "local" else None
     return {settings.get(f"ai.model.{provider}") or "", PROVIDERS[provider]["default_model"],
             *(settings.get(f"ai.recent.{provider}") or []), *(m["id"] for m in cached_models(provider)),
@@ -537,6 +536,7 @@ def is_set_up(provider: str, agent: Optional[str] = None) -> bool:
 # the menu shows it anyway while it's looked up again in the background.
 MENU_FRESH_S = 60
 AGENTS_FRESH_S = 600
+MENU_SHORT = 6
 _local_found: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _background: set[asyncio.Task] = set()
 
@@ -613,13 +613,16 @@ async def choices() -> dict[str, Any]:
     for agent in agents.get("agents", []):
         if not agent["installed"] or agent["signed_in"] is False:
             continue
-        spec = ai_agents.AGENTS[agent["id"]]
         saved = settings.get(f"ai.agent_model.{agent['id']}") or ""
-        models = list(dict.fromkeys(["", *([saved] if saved else []), *spec.get("models", [])]))
+        names = {m["id"]: m["name"] for m in agent.get("models", [])}
+        models = list(dict.fromkeys(["", *([saved] if saved else []), *names]))
+        # A short list shows whole; of a long one (Antigravity CLI lists twenty), the tool's default and the saved one.
+        short = len(models) <= MENU_SHORT
         groups.append({"id": f"agent:{agent['id']}", "kind": "agent", "agent": agent["id"], "label": agent["label"],
                        "vendor": agent["vendor"], "plan": agent["plan"], **_group_vendor("agent", agent["id"], None),
                        "options": [{"provider": "agent", "agent": agent["id"], "model": m,
-                                    "name": m[:1].upper() + m[1:] if m else "Default model", "pinned": True} for m in models]})
+                                    "name": names.get(m) or (m[:1].upper() + m[1:] if m else "Default model"),
+                                    "pinned": short or m in ("", saved)} for m in models]})
     current = None
     if cfg.get("configured"):
         current = ({"provider": "agent", "agent": cfg["agent_id"], "model": cfg["agent_model"] or ""}
@@ -1702,7 +1705,7 @@ _agent_runs = [0]
 def _byline(cfg: dict[str, Any]) -> str:
     """Which AI this was, in the words people see: "Claude Sonnet 5.5 · Anthropic (Claude)", "Sonnet · Claude Code"."""
     if cfg["provider"] == "agent":
-        name = cfg["agent_model"][:1].upper() + cfg["agent_model"][1:] if cfg.get("agent_model") else "Default model"
+        name = cfg.get("model_name") or ai_agents.model_name(cfg.get("agent_id") or "", cfg.get("agent_model"))
     else:
         name = cfg.get("model_name") or cfg.get("model")
     return f"{name} · {cfg['label']}"

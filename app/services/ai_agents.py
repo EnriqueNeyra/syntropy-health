@@ -12,12 +12,12 @@ from __future__ import annotations
 
 import asyncio
 import functools
-import hashlib
 import json
 import logging
 import os
 import re
 import shutil
+import sqlite3      # the standard one, for Antigravity CLI's own index: never the app's database
 import subprocess
 import sys
 import tempfile
@@ -25,6 +25,8 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
+from urllib.parse import urlsplit
+from urllib.request import url2pathname
 
 from app import mcp_server
 from app.core import context
@@ -40,7 +42,7 @@ AGENTS: dict[str, dict[str, Any]] = {
     "claude": {
         "label": "Claude Code", "vendor": "Anthropic", "binary": "claude", "plan": "Claude",
         # Offered in Ask's model menu (the tool's own aliases, which follow its latest models); any --model value works.
-        "models": ["sonnet", "opus", "haiku"],
+        "models": ["fable", "opus", "sonnet", "haiku"],
         "install": "Install it from claude.com/claude-code.",
         # The Claude app's own Claude Code keeps its own sign-in, so someone using that daily can still find this one signed out.
         "sign_in": "Run claude auth login in a terminal and sign in, then come back. Being signed in to the Claude app "
@@ -57,15 +59,18 @@ AGENTS: dict[str, dict[str, Any]] = {
         "terms": "Questions fall under OpenAI's consumer terms and your ChatGPT data controls (for example, whether "
                  "chats may be used to train models), not API terms.",
     },
-    "gemini": {
-        "label": "Gemini CLI", "vendor": "Google", "binary": "gemini", "plan": "Google", "optional": True,
-        "install": "Install it from geminicli.com.",
-        "sign_in": "Run gemini in a terminal and sign in, then come back.",
-        "usage": "Counts toward your Gemini CLI quota. Google recommends an AI Studio API key for apps like this; "
-                 "that's the main Google option under Your own key.",
-        "terms": "Questions fall under Google's terms for Gemini CLI and your Google account's data settings, not "
-                 "API terms. If you keep your own instructions for Gemini CLI (~/.gemini/GEMINI.md), current versions "
-                 "send them with every question too: Ask can't leave them out.",
+    # Google's command-line agent since it retired Gemini CLI for personal plans (June 2026). Its models are whatever
+    # "agy models" lists for the account, Google's own and others'.
+    "antigravity": {
+        "label": "Antigravity CLI", "vendor": "Google", "binary": "agy", "plan": "Google AI",
+        "install": "Install it from antigravity.google/download.",
+        "sign_in": "Run agy in a terminal and sign in with Google, then come back.",
+        "usage": "Counts toward your Google AI plan's Antigravity usage, like using Antigravity CLI yourself.",
+        "terms": "Questions fall under Google's terms for Antigravity and your Google account's data settings, not API "
+                 "terms. If you keep your own instructions for it (~/.gemini/GEMINI.md or AGENTS.md), it sends them "
+                 "with every question too: Ask can't leave them out. Models from other makers in its list (Claude, for "
+                 "one) are reached through Google. Antigravity CLI saves every conversation on this computer; Ask "
+                 "removes its own from there after each answer.",
     },
 }
 
@@ -174,6 +179,27 @@ def _signed_in(agent_id: str, binary: str) -> Optional[bool]:
     return None
 
 
+def _named(models: list[str]) -> list[dict[str, str]]:
+    return [{"id": m, "name": m[:1].upper() + m[1:]} for m in models]
+
+
+NOT_SIGNED_IN = ("authentication required", "not authenticated", "not signed in", "not logged in", "sign in", "log in")
+
+
+def _antigravity_models(binary: str) -> tuple[list[dict[str, str]], Optional[bool]]:
+    """What "agy models" lists for this account, a name and its label on each line, and whether that says it's signed in:
+    a list means yes, being told to sign in means no, and anything else (no network, an old version) says nothing."""
+    code, out = _run_quick([*_command(binary), "models"], binary)
+    models = []
+    for line in out.splitlines():
+        name, _, label = line.strip().partition("\t")
+        if label.strip() and valid_model(name):
+            models.append({"id": name, "name": label.strip()})
+    if models:
+        return models, True
+    return [], False if any(s in out.lower() for s in NOT_SIGNED_IN) else None
+
+
 _detected: tuple[float, list[dict[str, Any]]] = (0.0, [])
 # Looking starts each tool two or three times. One look at a time, and one asked for is skipped if the last was this recent.
 _detecting = threading.Lock()
@@ -186,6 +212,19 @@ def last_detected() -> Optional[tuple[float, dict[str, Any]]]:
     if in_docker() or not _detected[0]:
         return None
     return _detected[0], {"available": True, "agents": _detected[1]}
+
+
+def models(agent_id: str) -> list[dict[str, str]]:
+    """An agent's models as last found here (for Antigravity CLI, what the account lists), without looking again."""
+    found = next((a["models"] for a in _detected[1] if a["id"] == agent_id), None)
+    return found if found is not None else _named(AGENTS.get(agent_id, {}).get("models", []))
+
+
+def model_name(agent_id: str, model: Optional[str]) -> str:
+    """A model in the words people see: its label where the tool gives one, "Default model" for the tool's own choice."""
+    if not model:
+        return "Default model"
+    return next((m["name"] for m in models(agent_id) if m["id"] == model), model[:1].upper() + model[1:])
 
 
 def available(agent_id: str) -> bool:
@@ -217,14 +256,17 @@ def _look() -> list[dict[str, Any]]:
     agents = []
     for agent_id, spec in AGENTS.items():
         binary = find_binary(spec["binary"])
-        entry = {"id": agent_id, **{k: spec[k] for k in ("label", "vendor", "plan", "install", "sign_in", "usage", "terms")}, "models": spec.get("models", []),
-                 "optional": bool(spec.get("optional")), "installed": bool(binary), "path": binary, "version": None,
+        entry = {"id": agent_id, **{k: spec[k] for k in ("label", "vendor", "plan", "install", "sign_in", "usage", "terms")},
+                 "models": _named(spec.get("models", [])), "installed": bool(binary), "path": binary, "version": None,
                  "signed_in": None}
         if binary:
             code, out = _run_quick([*_command(binary), "--version"], binary)
             match = re.search(r"\d+\.\d+(?:\.\d+)?", out)
             entry["version"] = match.group(0) if code == 0 and match else None
-            entry["signed_in"] = _signed_in(agent_id, binary)
+            if agent_id == "antigravity":
+                entry["models"], entry["signed_in"] = _antigravity_models(binary)
+            else:
+                entry["signed_in"] = _signed_in(agent_id, binary)
         agents.append(entry)
     _detected = (time.time(), agents)
     return agents
@@ -306,118 +348,156 @@ def _codex(binary: str, work: Path, mcp: dict[str, Any], model: Optional[str]) -
     return [*args, "-"]                          # the prompt comes on stdin
 
 
-NO_CONTEXT_FILE = "SYNTROPY-NO-CONTEXT.md"
+WORK_PREFIX = "syntropy-agent-"
+ANTIGRAVITY_TOOL = f"mcp_{SERVER}_"       # how Antigravity CLI names an MCP server's tools it's told to load at the start
 
 
-def _gemini(binary: str, work: Path, mcp: dict[str, Any], model: Optional[str]) -> list[str]:
+def _not_starting(prefix: str) -> str:
+    """A pattern for every name that doesn't start with ``prefix``. Antigravity CLI's patterns have no way to say "not"."""
+    return "^(?:" + "|".join(f"{re.escape(prefix[:i])}(?:[^{re.escape(prefix[i])}].*)?" for i in range(len(prefix))) + ")$"
+
+
+def _antigravity(binary: str, work: Path, mcp: dict[str, Any], model: Optional[str]) -> list[str]:
     help_text = _help(binary)
-    (work / ".gemini").mkdir()
-    # A context file that doesn't exist, for the person's own GEMINI.md instructions. Versions that replace the name with
-    # this one leave them out; 0.66 adds it beside GEMINI.md and reads that anyway, so the terms say so.
-    (work / ".gemini/settings.json").write_text(json.dumps({"mcpServers": {SERVER: {**mcp, "trust": True}},
-                                                            "context": {"fileName": NO_CONTEXT_FILE}}))
-    # Everything is refused except Syntropy's tools.
-    (work / "policy.toml").write_text(f'[[rule]]\ntoolName = "*"\ndecision = "deny"\npriority = 1\n\n'
-                                      f'[[rule]]\nmcpName = "{SERVER}"\ndecision = "allow"\npriority = 900\n')
-    args = [*_command(binary), "-p", " ", "--output-format", "stream-json", "--allowed-mcp-server-names", SERVER]
-    if "--skip-trust" in help_text:
-        args.append("--skip-trust")
-    if "--extensions" in help_text:
-        args += ["--extensions", "none"]         # nor the context files, servers and hooks of the person's extensions
-    # The policy is what limits it to Syntropy's read-only tools, so it doesn't run without one.
-    if "--policy" not in help_text:
-        raise AgentError("This version of Gemini CLI can't be limited to read-only lookups, so Ask won't run it. Update "
-                         f"Gemini CLI and try again. {AGENTS['gemini']['install']}")
-    args += ["--policy", str(work / "policy.toml")]
+    # The question comes on standard input and the limits in a settings file for this run only: without both it doesn't run.
+    if "--input-format" not in help_text or "--settings" not in help_text:
+        raise AgentError("This version of Antigravity CLI can't be limited to read-only lookups, so Ask won't run it. "
+                         "Update it (agy update) and try again.")
+    (work / ".agents").mkdir()
+    # Syntropy's tools are loaded by name at the start. Left to load when wanted, they'd go through the one tool that calls
+    # any MCP server, the person's others included.
+    (work / ".agents/mcp_config.json").write_text(json.dumps({"mcpServers": {SERVER: {
+        **mcp, "tools": {name: {"eager": True} for name in mcp_server.TOOLS}}}}))
+    # Its permission rules cover its shell, files and web pages, but not its web search, images, helpers or schedules.
+    # A hook is asked before every tool: this one refuses each that isn't one of Syntropy's.
+    (work / "refused.json").write_text(json.dumps({"decision": "deny", "reason": f"Only the {SERVER} tools can be used here."}))
+    show = "type" if sys.platform == "win32" else "cat"
+    (work / ".agents/hooks.json").write_text(json.dumps({"syntropy-only": {"PreToolUse": [{
+        "matcher": _not_starting(ANTIGRAVITY_TOOL),
+        "hooks": [{"type": "command", "command": f'{show} "{work / "refused.json"}"', "timeout": 10}]}]}}))
+    (work / "settings.json").write_text(json.dumps({"agentMode": "", "permissions": {
+        "allow": [f"mcp({SERVER}/*)"],
+        "deny": ["read_file(*)", "write_file(*)", "command(*)", "read_url(*)", "execute_url(*)"]}}))
+    args = [*_command(binary), "--input-format", "stream-json", "--output-format", "stream-json", "-p=",
+            "--settings", str(work / "settings.json"), "--print-timeout", f"{RUN_TIMEOUT_S}s"]
     if model:
         args += ["--model", model]
     return args
 
 
-# Gemini CLI has no switch to stop it keeping a transcript of each session (for 30 days, by default). It keeps them in
-# a folder of its own for each working folder: ~/.gemini/tmp/<name>/chats, beside that session's logs, with a history
-# folder in ~/.gemini/history/<name>. A ".project_root" file in each names the working folder, and ~/.gemini/projects.json
-# lists the names. Before version 0.2x the name was the working folder's SHA-256 and there was no ".project_root".
-WORK_PREFIX = "syntropy-agent-"
+# Antigravity CLI has no switch to stop it saving a conversation. It keeps each one under ~/.gemini/antigravity-cli: the
+# conversation in conversations/<id>.db, its transcript (with what was looked up) in brain/<id>, and its title and first
+# words in an index (conversation_summaries.db), a summaries file and two lists in cache/.
+CONVERSATION_ID = re.compile(r"^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
 
 
-def _gemini_dirs() -> list[Path]:
-    """Where Gemini CLI keeps what it writes: in ~/.gemini (or under GEMINI_CLI_HOME), or ~/.cache/.gemini when it runs
-    in the Mac's sandbox."""
-    home = Path(os.environ.get("GEMINI_CLI_HOME") or Path.home())
-    return [home / ".gemini", home / ".cache" / ".gemini"]
+def _antigravity_dir() -> Path:
+    return Path.home() / ".gemini" / "antigravity-cli"
 
 
 def _same_path(path: str) -> str:
-    """A path as Gemini CLI compares them (it lowercases them on Windows)."""
     return os.path.normcase(os.path.abspath(path))
 
 
 def _was_ours(project: str) -> bool:
-    """Whether Gemini CLI's folder was made for one of Syntropy's working folders that's been removed: the folder of a
-    question that has finished, here or before, and never one that's still being answered."""
+    """Whether a folder was one of Syntropy's working folders that's been removed: the folder of a question that has
+    finished, here or before, and never one that's still being answered."""
     temp = {_same_path(tempfile.gettempdir()), _same_path(os.path.realpath(tempfile.gettempdir()))}
     path = _same_path(project)
     return (os.path.dirname(path) in temp and os.path.basename(path).startswith(WORK_PREFIX)
             and not os.path.exists(path))
 
 
-def _forget_gemini_runs(work: Path) -> None:
-    """Removes what Gemini CLI kept of this question and of any earlier one asked here: transcripts, logs and history,
-    and their entries in its list of folders."""
-    hashed = {hashlib.sha256(str(p).encode()).hexdigest() for p in (work, os.path.realpath(work))}
-    for base in _gemini_dirs():
-        for sub in ("tmp", "history"):
-            try:
-                folders = [f for f in (base / sub).iterdir() if f.is_dir()]
-            except OSError:
-                continue
-            for folder in folders:
-                try:
-                    project = (folder / ".project_root").read_text(encoding="utf-8").strip()
-                except OSError:
-                    project = None
-                if (project and _was_ours(project)) or (project is None and folder.name in hashed):
-                    shutil.rmtree(folder, ignore_errors=True)
-        _unlist(base / "projects.json")
-
-
-def _unlist(registry: Path) -> None:
-    """Takes Syntropy's finished folders out of Gemini CLI's list, under the same lock Gemini CLI takes (a folder named
-    after the file). If Gemini CLI holds it for longer than a moment, they stay listed: a name, nothing of the question."""
-    if not registry.exists():
-        return
-    lock = registry.with_name(registry.name + ".lock")
-    for _ in range(40):
-        try:
-            lock.mkdir()
-            break
-        except FileExistsError:
-            time.sleep(0.05)
-        except OSError:
-            return
-    else:
-        return
+def _rewrite(path: Path, change: Any, binary: bool = False) -> None:
+    """Replaces a file of Antigravity CLI's with ``change(its contents)``, whole, unless that's None or it can't be read."""
     try:
-        data = json.loads(registry.read_text(encoding="utf-8"))
-        projects = data["projects"]
-        keep = {path: name for path, name in projects.items() if not _was_ours(path)}
-        if len(keep) < len(projects):
-            fresh = registry.with_name(f"{registry.name}.{os.getpid()}.syntropy.tmp")
-            fresh.write_text(json.dumps({**data, "projects": keep}, indent=2), encoding="utf-8")
-            os.replace(fresh, registry)
+        fresh = change(path.read_bytes() if binary else json.loads(path.read_text(encoding="utf-8")))
+        if fresh is None:
+            return
+        temp = path.with_name(f"{path.name}.{os.getpid()}.syntropy.tmp")
+        with open(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as out:
+            out.write(fresh if binary else json.dumps(fresh, indent=2).encode())
+        os.replace(temp, path)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         pass
-    finally:
+
+
+def _without_entries(data: bytes, ids: set[str]) -> Optional[bytes]:
+    """Antigravity CLI's summaries file without these conversations. It's a run of entries, each a 0x0A byte, its length,
+    then its fields, the conversation's id first. None when nothing changes, or it isn't that."""
+    out, at, changed = bytearray(), 0, False
+    while at < len(data):
+        start = at
+        if data[at] != 0x0A:
+            return None
+        at += 1
+        length = shift = 0
+        while True:
+            if at >= len(data) or shift > 28:
+                return None
+            byte = data[at]
+            at += 1
+            length |= (byte & 0x7F) << shift
+            shift += 7
+            if not byte & 0x80:
+                break
+        at += length
+        if at > len(data):
+            return None
+        if any(data[start:at].find(b"\n$" + i.encode(), 0, 60) != -1 for i in ids):
+            changed = True
+        else:
+            out += data[start:at]
+    return bytes(out) if changed else None
+
+
+def _forget_antigravity_runs(conversation: Optional[str]) -> None:
+    """Removes what Antigravity CLI saved of this question and of any earlier one asked here, and nothing of the person's
+    own conversations with it: only this conversation, and those whose only folder was one of Syntropy's."""
+    base = _antigravity_dir()
+    if not base.is_dir():
+        return
+    ids = {conversation} if conversation and CONVERSATION_ID.match(conversation) else set()
+    index = None
+    if (base / "conversation_summaries.db").exists():
         try:
-            lock.rmdir()
-        except OSError:
+            index = sqlite3.connect(base / "conversation_summaries.db", timeout=2)
+            index.execute("PRAGMA secure_delete = ON")       # what's deleted is overwritten, not left in the file
+            for found, folders in index.execute("SELECT conversation_id, workspace_uris FROM conversation_summaries "
+                                                "WHERE workspace_uris LIKE ?", (f"%{WORK_PREFIX}%",)):
+                paths = [url2pathname(urlsplit(uri).path) for uri in json.loads(folders or "[]")]
+                if paths and all(_was_ours(p) for p in paths) and CONVERSATION_ID.match(found or ""):
+                    ids.add(found)
+        except (sqlite3.Error, ValueError, TypeError):
             pass
+    if ids:
+        for found in ids:
+            shutil.rmtree(base / "brain" / found, ignore_errors=True)
+            for name in (f"conversations/{found}.db", f"conversations/{found}.db-wal", f"conversations/{found}.db-shm",
+                         f"presence/{found}.lock"):
+                (base / name).unlink(missing_ok=True)
+        for table in ("conversation_summaries", "conversations_fts", "conversation_parents"):
+            try:
+                if index is not None:
+                    index.executemany(f"DELETE FROM {table} WHERE conversation_id = ?", [(i,) for i in ids])
+                    index.commit()
+            except sqlite3.Error:      # a table this version doesn't have, or one this Python can't write
+                pass
+        _rewrite(base / "jetbox_summaries_proto.pb", lambda data: _without_entries(data, ids), binary=True)
+        _rewrite(base / "cache/conversation_metadata.json", lambda data: (
+            {**data, "conversations": {k: v for k, v in data["conversations"].items() if k not in ids}}
+            if ids & set(data["conversations"]) else None))
+    # The last conversation in each folder: Syntropy's folders are gone, so their lines go, whichever conversation they name.
+    _rewrite(base / "cache/last_conversations.json", lambda data: (
+        {k: v for k, v in data.items() if not (v in ids or _was_ours(k))}
+        if any(v in ids or _was_ours(k) for k, v in data.items()) else None))
+    if index is not None:
+        index.close()
 
 
 def _stop(proc: subprocess.Popen) -> None:
-    """Stops the tool and what it started. Gemini CLI answers in a copy of itself that it starts: asked to stop, it passes
-    that on, and on Windows, where it can't be asked, the whole tree is ended."""
+    """Stops the tool and what it started (the MCP server, and whatever else the tool runs to answer). Asked to stop, a tool
+    passes that on; on Windows, where it can't be asked, the whole tree is ended."""
     if proc.poll() is not None:
         return
     if sys.platform == "win32":
@@ -435,15 +515,15 @@ def _stop(proc: subprocess.Popen) -> None:
             pass
 
 
-def _finish(agent_id: str, proc: subprocess.Popen, work: Path) -> None:
+def _finish(agent_id: str, proc: subprocess.Popen, work: Path, conversation: Optional[str] = None) -> None:
     """After a question, answered or not: the tool is stopped, then nothing it was given or wrote is left behind."""
     _stop(proc)
     shutil.rmtree(work, ignore_errors=True)
-    if agent_id == "gemini":
+    if agent_id == "antigravity":
         try:
-            _forget_gemini_runs(work)
+            _forget_antigravity_runs(conversation)
         except Exception:  # noqa: BLE001 - the answer stands; the log says what was left
-            log.warning("Couldn't remove what Gemini CLI kept of a question", exc_info=True)
+            log.warning("Couldn't remove what Antigravity CLI kept of a question", exc_info=True)
 
 
 def _short_tool(name: str) -> str:
@@ -496,20 +576,36 @@ def _parse(agent_id: str, event: dict[str, Any], state: dict[str, Any]) -> list[
             state["error"] = str((event.get("error") or {}).get("message") or "The turn failed.")
         elif kind == "error":
             state.setdefault("notices", []).append(str(event.get("message") or ""))
-    elif agent_id == "gemini":
-        if kind == "tool_use":
-            out.append({"type": "tool", "name": _short_tool(str(event.get("tool_name", ""))), "args": event.get("parameters") or {}})
-        elif kind == "message" and event.get("role") == "assistant":
-            text = str(event.get("content") or "")
-            if not event.get("delta") and state.get("answer"):
-                out.append({"type": "reset"})
-            state["answer"] = (state.get("answer", "") if event.get("delta") else "") + text
-            if text:
-                out.append({"type": "delta", "text": text})
-        elif kind == "result" and event.get("status") not in (None, "success"):
-            state["error"] = str((event.get("error") or {}).get("message") or event.get("status"))
-        elif kind == "error":
-            state["error"] = str(event.get("message") or "Gemini CLI reported an error.")
+    elif agent_id == "antigravity":
+        kind = event.get("event")
+        if kind == "init":
+            state["conversation"] = str(event.get("conversation_id") or "")
+        elif kind == "step_update":
+            step = event.get("step_update") or {}
+            name = str(step.get("tool_name") or (step.get("tool_info") or {}).get("name") or "")
+            if step.get("step_type") == "agent_response":
+                # Each message after a lookup starts over: only the last one is the answer.
+                if step.get("step_index") != state.get("step"):
+                    if state.get("answer"):
+                        out.append({"type": "reset"})
+                    state["step"], state["answer"] = step.get("step_index"), ""
+                text = str(step.get("text_delta") or "")
+                if text:
+                    state["answer"] += text
+                    out.append({"type": "delta", "text": text})
+            elif name.startswith(ANTIGRAVITY_TOOL):
+                if step.get("state") == "ACTIVE":
+                    out.append({"type": "tool", "name": name[len(ANTIGRAVITY_TOOL):],
+                                "args": (step.get("tool_info") or {}).get("parameters") or {}})
+            elif name and step.get("state") == "DONE":
+                # The hook refuses every other tool before it runs. One that ran anyway means it wasn't in force.
+                state["broke_out"] = name
+        elif kind == "result":
+            result = event.get("result") or {}
+            if result.get("status") != "SUCCESS":
+                state["error"] = str(result.get("error") or result.get("status") or "Antigravity CLI reported an error.")
+            elif not state.get("answer"):
+                state["answer"] = str(result.get("response") or "")
     return out
 
 
@@ -536,7 +632,9 @@ def _start(agent_id: str, profile_id: str, system: str, turns: list[dict[str, An
         elif agent_id == "codex":
             args = _codex(binary, work, mcp, model)
         else:
-            args = _gemini(binary, work, mcp, model)
+            args = _antigravity(binary, work, mcp, model)
+            # One message, as a line of JSON: the instructions name the person, so they don't go on the command line.
+            prompt = json.dumps({"event": "user", "message": {"role": "user", "content": prompt}}) + "\n"
     except (AgentError, OSError):
         shutil.rmtree(work, ignore_errors=True)
         raise
@@ -623,6 +721,9 @@ async def run(agent_id: str, profile_id: str, system: str, turns: list[dict[str,
                 continue
             for out in _parse(agent_id, event, state):
                 yield out
+            if state.get("broke_out"):
+                raise AgentError(f"{spec['label']} used one of its own tools ({state['broke_out']}), which Ask doesn't "
+                                 "allow, so it was stopped. Update it and try again, or choose another AI for Ask.")
         await asyncio.get_running_loop().run_in_executor(None, proc.wait)
         if state.get("answer") and not state.get("error"):
             yield {"type": "answer", "text": state["answer"].strip()}
@@ -632,4 +733,4 @@ async def run(agent_id: str, profile_id: str, system: str, turns: list[dict[str,
                          f"{spec['label']} stopped without an answer{f': {detail[:400]}' if detail else '.'}")
     finally:
         # In a thread, which finishes even if this is stopped again while it waits.
-        await asyncio.to_thread(_finish, agent_id, proc, work)
+        await asyncio.to_thread(_finish, agent_id, proc, work, state.get("conversation"))

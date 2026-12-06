@@ -7,6 +7,17 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 - **"Upload a lab report" on Trends opens the dialog.** The button was shown beside the lab results but did nothing
   when clicked; the one on Records worked.
+- **Settings → AI is laid out in two parts.** "Ask" shows the AI that answers your questions and the ones connected,
+  and one "Add an AI" button opens the three ways to add another, each saying what it costs and where your questions go:
+  a model on your own computer, an AI plan you already have, or your own API key. "Other AI apps" (Claude Desktop, Cursor
+  and others reading your records) is its own part below, no longer mixed in with them.
+- **Antigravity CLI replaces Gemini CLI**, which Google retired for personal plans. Ask runs it limited to the read-only
+  lookups of your records (its own web search, shell, files and helpers are refused), offers the models your account
+  lists, and removes each question from Antigravity's saved conversations after the answer. If Gemini CLI was your
+  default, choose an AI again.
+- **Claude Code's model list includes Fable**, and the model menu shows an AI app's models by their own names.
+- **The pairing QR code is no longer cut off.** With a long pairing link the code was drawn larger than its box, so its
+  right and bottom edges were missing and a phone couldn't scan it.
 - **The bell in the Android app opens your alerts.** It opened Overview in the sheet instead, so alerts couldn't be read
   there and stayed marked as new. Fixed for the Android app already installed, and in the app's next version.
 

@@ -57,8 +57,8 @@ function snippets(url, token, local) {
       `claude mcp add --scope user --transport http syntropy-health ${url} --header "Authorization: Bearer ${t}"`, true],
     ["Codex CLI", "Run in a terminal, then start codex. Keep the token in SYNTROPY_TOKEN (for example in your shell profile).",
       `export SYNTROPY_TOKEN="${t}"\ncodex mcp add syntropy-health --url ${url} --bearer-token-env-var SYNTROPY_TOKEN`, true],
-    ["Gemini CLI", "Run in a terminal. Remove it later with: gemini mcp remove syntropy-health",
-      `gemini mcp add --scope user --transport http syntropy-health ${url} --header "Authorization: Bearer ${t}"`, true],
+    ["Antigravity CLI", "Run in a terminal. Remove it later with: agy mcp remove syntropy-health",
+      `agy mcp add --header "Authorization: Bearer ${t}" syntropy-health ${url}`, true],
     ["Cursor", "Add to ~/.cursor/mcp.json (every project) or .cursor/mcp.json in one project:",
       json({ mcpServers: { "syntropy-health": httpServer } }), true],
     ["VS Code", "Add to .vscode/mcp.json in a project, or run MCP: Open User Configuration for every project:",
@@ -105,27 +105,24 @@ export async function renderAiTab(body, { state, redraw }) {
     return html`<p class="small muted" style="margin-top:8px" id="ai-window">${cfg.model} has room for about ${context.tokens.toLocaleString()} tokens at a time, so long lookups are cut down and some can't run, and answers can miss things.
       ${context.server === "ollama" ? "To give it more, set OLLAMA_CONTEXT_LENGTH=16384 before starting Ollama, or use the context length slider in Ollama's settings. A larger window uses more memory." : "To give it more, load the model with a larger context length in its server's settings. A larger window uses more memory."}</p>`;
   };
-  // ------------------------------------------------------------------ the default
+  // ------------------------------------------------------------------ what Ask answers with
   const defaultCard = () => {
-    if (!cfg.configured && connectedRows().length) {
-      // Found on this computer (an AI app already signed in) but not chosen for Ask yet.
-      return html`<section class="card ai-default off"><span class="ai-default-logo">${icon("sparkles")}</span>
-        <div class="grow"><div class="ai-default-title">Choose an AI for Ask</div>
-          <div class="small muted">${owner ? "Make one of the AIs below the default to start using Ask. Nothing is sent anywhere until you do."
-            : "The server's owner hasn't chosen an AI for Ask yet."}</div></div></section>`;
-    }
     if (!cfg.configured) {
+      // Either nothing is connected, or an AI app already signed in here was found and hasn't been chosen yet.
+      const found = connectedRows().length > 0;
       return html`<section class="card ai-default off"><span class="ai-default-logo">${icon("sparkles")}</span>
-        <div class="grow"><div class="ai-default-title">No AI connected yet</div>
-          <div class="small muted">${owner ? "Connect one below to start using Ask. Nothing is sent anywhere until you do."
-            : "The server's owner hasn't connected an AI for Ask yet."}</div></div></section>`;
+        <div class="grow"><div class="ai-default-title">${found ? "Choose an AI for Ask" : "Ask needs an AI"}</div>
+          <div class="small muted">${!owner ? "The server's owner hasn't connected an AI for Ask yet."
+            : found ? "Make one of the AIs below the default to start using Ask. Nothing is sent anywhere until you do."
+              : "Add one to ask about your records in plain words. Nothing is sent anywhere until you do."}</div></div>
+        ${owner && !found ? html`<button class="btn btn-primary" data-action="add-ai">${icon("plus")} Add an AI</button>` : ""}</section>`;
     }
     const id = logoId({ provider: cfg.provider, agent: cfg.agent_id, label: cfg.label });
-    const model = cfg.kind === "agent" ? (cfg.agent_model ? cfg.agent_model[0].toUpperCase() + cfg.agent_model.slice(1) : "Default model") : cfg.model_name || cfg.model;
+    const model = cfg.model_name || cfg.model;
     return html`<section class="card ai-default">
       <span class="ai-default-logo">${logo(id, cfg.label, "", cfg.kind === "local" ? "monitor" : "globe")}</span>
       <div class="grow" style="min-width:0">
-        <div class="eyebrow">${owner ? "Default for Ask" : "Your questions in Ask"}</div>
+        <div class="eyebrow">${owner ? "Ask answers with" : "Ask answers your questions with"}</div>
         <button class="ai-default-pick" id="default-pick" aria-haspopup="dialog" aria-expanded="false">
           <span class="truncate">${model}</span><span class="muted truncate">${cfg.label}</span>${icon("chevronDown")}</button>
         <div class="ai-where ${cfg.kind === "local" && cfg.address?.private ? "private" : ""}">${whereText(cfg)}</div>
@@ -142,23 +139,25 @@ export async function renderAiTab(body, { state, redraw }) {
     for (const p of cfg.providers) {
       if (!p.connected) continue;
       const meta = p.id === "local" ? `${p.base_url.replace(/^https?:\/\//, "").replace(/\/v1$/, "")}${p.saved_model ? ` · ${p.saved_model}` : ""}`
-        : [p.models ? plural(p.models, "model") : null, p.id === "custom" ? p.base_url.replace(/^https?:\/\//, "") : null, "Key saved"].filter(Boolean).join(" · ");
+        : ["Your API key", p.models ? plural(p.models, "model") : null, p.id === "custom" ? p.base_url.replace(/^https?:\/\//, "") : null].filter(Boolean).join(" · ");
       rows.push({ id: p.id, logo: logoId({ provider: p.id, label: p.label }), label: p.id === "custom" || p.id === "local" ? p.label : NAME[p.id] || p.label,
         meta, kind: p.id === "local" ? "local" : "key", private: p.private === true, isDefault: isDefault(p.id) });
     }
     for (const a of agents.agents || []) {
       if (!a.installed || a.signed_in === false) continue;
       rows.push({ id: `agent:${a.id}`, agent: a.id, logo: logoId({ provider: "agent", agent: a.id }), label: a.label, kind: "agent",
-        meta: `${a.signed_in ? "Signed in" : "Installed"} on this computer · ${a.plan} plan`, isDefault: isDefault(null, a.id) });
+        meta: `Your ${a.plan} plan · ${a.signed_in ? "signed in" : "installed"} on this computer`, isDefault: isDefault(null, a.id) });
     }
     return rows;
   };
 
   const connectedCard = () => {
     const rows = connectedRows();
-    if (!rows.length) return "";
-    return html`<section class="card set-card"><header><h3>Connected</h3>
-        <p>Ask can use any of these. Switch between them from its model menu; the default is what a new chat starts with.</p></header>
+    if (!rows.length) return agents.looking ? html`<p class="small muted ai-note">Looking for AI apps on this computer…</p>` : "";
+    return html`<section class="card set-card"><header class="row between wrap" style="gap:10px 12px;align-items:flex-start">
+        <div style="flex:1;min-width:200px"><h3>Connected</h3>
+          <p>Ask can use any of these: switch from its model menu. A new chat starts with the default.</p></div>
+        <button class="btn btn-sm btn-primary" data-action="add-ai" style="flex:none">${icon("plus")} Add an AI</button></header>
       <div class="list" style="border-top:1px solid var(--border)">${rows.map((r) => html`<div class="list-item ai-conn">
         <span class="ai-conn-logo">${logo(r.logo, r.label, "", r.kind === "local" ? "monitor" : "globe")}</span>
         <div class="grow" style="min-width:0"><div class="row" style="gap:8px"><b class="truncate">${r.label}</b>
@@ -171,49 +170,56 @@ export async function renderAiTab(body, { state, redraw }) {
       </div>`)}</div></section>`;
   };
 
-  // ------------------------------------------------------------------ connecting more
+  // ------------------------------------------------------------------ adding one: three kinds, and what each means
   const tile = (action, id, logoKey, title, sub, badge = "") => html`<button class="ai-tile" data-action="${action}" data-id="${id}">
     <span class="ai-tile-logo">${logo(logoKey, title, "", action === "connect-local" ? "monitor" : "globe")}</span>
     <span class="grow" style="min-width:0"><span class="ai-tile-title truncate">${title}</span><span class="ai-tile-sub truncate">${sub}</span></span>
     ${badge}</button>`;
+  const done = html`<span class="badge good" title="Ready to use">${icon("check")}</span>`;
 
-  const addCard = () => {
+  const kinds = () => {
     const servers = detected?.servers || [];
     const localTiles = [
       ...servers.map((s) => tile("connect-local", s.base_url, logoId({ provider: "local", label: s.name }), s.name,
         s.models.length ? `${plural(s.models.length, "model")} on this computer` : "Running, no models yet",
-        s.base_url === providers.local.base_url && providers.local.connected ? html`<span class="badge good">${icon("check")}</span>` : html`<span class="badge good">Found</span>`)),
+        s.base_url === providers.local.base_url && providers.local.connected ? done : html`<span class="badge good">Found</span>`)),
       tile("connect-local", "", servers.length ? "" : "ollama", servers.length ? "Another server" : "Ollama, LM Studio…",
         servers.length ? "On your network, or needs a key" : scanning ? "Looking on this computer…" : "None running here yet"),
     ];
     const agentTiles = (agents.agents || []).map((a) => tile("connect-agent", a.id, logoId({ provider: "agent", agent: a.id }), a.label,
-      `${a.vendor} · your ${a.plan} plan`,
-      !a.installed ? html`<span class="badge">Not installed</span>` : a.signed_in === false ? html`<span class="badge warn">Sign in</span>`
-        : html`<span class="badge good">${icon("check")}</span>`));
+      `${a.plan} plan`,
+      !a.installed ? html`<span class="badge">Not installed</span>` : a.signed_in === false ? html`<span class="badge warn">Sign in</span>` : done));
     const keyTiles = [...HOSTED, "custom"].map((id) => tile("connect-key", id, id === "custom" ? logoId({ provider: "custom", label: providers.custom.label }) : id,
-      id === "custom" && providers.custom.connected ? providers.custom.label : NAME[id], BLURB[id],
-      providers[id].connected ? html`<span class="badge good">${icon("check")}</span>` : ""));
-    return html`<section class="ai-add">
-      <div class="ai-section-head"><h3>Connect an AI</h3><p>Each says where your questions and records go. Connect as many as you like.</p></div>
-      <div class="ai-add-group"><div class="ai-add-head">${icon("shieldCheck")} On your computer <span>Nothing leaves your network</span>
-          <button class="link-btn small" data-action="scan" ${scanning ? "disabled" : ""}>${scanning ? "Looking…" : "Scan again"}</button></div>
+      id === "custom" && providers.custom.connected ? providers.custom.label : NAME[id], BLURB[id], providers[id].connected ? done : ""));
+    return html`
+      <div class="ai-kind"><div class="ai-kind-head"><span class="ai-kind-icon good">${icon("shieldCheck")}</span>
+          <div class="grow"><b>A model on your own computer</b>
+            <p>The private choice: nothing leaves your network. Needs Ollama or LM Studio and a computer with memory to spare.</p></div>
+          <button class="link-btn small" data-action="scan" ${scanning ? "disabled" : ""}>${scanning ? "Looking…" : "Look again"}</button></div>
         <div class="ai-tiles">${localTiles}</div></div>
-      ${agents.available ? html`<div class="ai-add-group"><div class="ai-add-head">${icon("code")} AI apps you're signed in to <span>Uses your existing plan</span>
-          <button class="link-btn small" data-action="agents-refresh" ${agents.looking ? "disabled" : ""}>${agents.looking ? "Looking…" : "Check again"}</button></div>
+      ${agents.available ? html`<div class="ai-kind"><div class="ai-kind-head"><span class="ai-kind-icon">${icon("user")}</span>
+          <div class="grow"><b>An AI plan you already have</b>
+            <p>No extra cost: Ask runs the AI app you're signed in to on this computer. Questions and the records it looks up go to its maker.</p></div>
+          <button class="link-btn small" data-action="agents-refresh" ${agents.looking ? "disabled" : ""}>${agents.looking ? "Looking…" : "Look again"}</button></div>
         ${agents.looking ? html`<p class="small muted" style="margin:0">Looking for them on this computer…</p>` : html`<div class="ai-tiles">${agentTiles}</div>`}</div>` : ""}
-      <div class="ai-add-group"><div class="ai-add-head">${icon("key")} With your own API key <span>Billed to your account</span></div>
-        <div class="ai-tiles">${keyTiles}</div></div>
-    </section>`;
+      <div class="ai-kind"><div class="ai-kind-head"><span class="ai-kind-icon">${icon("key")}</span>
+          <div class="grow"><b>Your own API key</b>
+            <p>You pay the provider for what you use. Questions and the records it looks up go to that provider.</p></div></div>
+        <div class="ai-tiles compact">${keyTiles}</div></div>`;
+  };
+
+  let chooser = null;           // the "Add an AI" dialog while it's open
+  const addAi = () => {
+    chooser = modal({ title: "Add an AI for Ask", wide: true, body: html`<div class="ai-kinds">${kinds()}</div>`, onClose: () => { stop(); chooser = null; } });
+    // Choosing one closes this and opens that AI's own dialog.
+    const pick = (open) => ({ id }) => { chooser?.close(); open(id); };
+    const stop = onAction(chooser.el, { scan, "agents-refresh": lookAgain, "connect-key": pick(opened.key), "connect-local": pick(opened.local),
+      "connect-agent": pick(opened.agent) });
   };
 
   // ------------------------------------------------------------------ other AI apps (MCP)
   const appsCard = () => html`<section class="card set-card">
-    <header class="row between wrap" style="gap:12px;align-items:flex-start">
-      <div style="flex:1;min-width:240px"><h3>Other AI apps</h3>
-        <p>Claude Desktop, Cursor, VS Code and other apps that support MCP can read your records with the same read-only tools as
-          Ask. Every lookup is recorded in the access log.</p></div>
-      <button class="btn btn-sm btn-primary" data-action="connect-app">${icon("plus")} Connect an app</button></header>
-    ${tokens.length ? html`<div class="list" style="border-top:1px solid var(--border)">${tokens.map((t) => html`<div class="list-item">
+    ${tokens.length ? html`<div class="list">${tokens.map((t) => html`<div class="list-item">
         <span class="ai-token-icon">${icon("key")}</span>
         <div class="grow" style="min-width:0"><b>${t.name}</b><div class="meta">${t.profile_name ? `Only ${t.profile_name}` : "Everyone you can see, and people added later"} ·
           ${t.last_call ? html`last looked up ${t.last_call.replaceAll("_", " ")} ${fmtAgo(t.last_call_at)}`
@@ -221,23 +227,40 @@ export async function renderAiTab(body, { state, redraw }) {
           ${t.expires_at ? (t.expires_at * 1000 < Date.now() ? ` · expired ${fmtDate(t.expires_at)}` : ` · works until ${fmtDate(t.expires_at)}`) : ""}</div></div>
         <button class="btn btn-sm btn-ghost" data-action="check-tokens" title="See the latest lookup" aria-label="See ${t.name}'s latest lookup">${icon("sync")}</button>
         <button class="btn btn-sm btn-ghost btn-danger" data-action="revoke" data-id="${t.id}" data-name="${t.name}">Revoke</button></div>`)}</div>`
-      : html`<p class="small muted" style="padding:0 18px 16px">No apps connected yet.</p>`}
+      : html`<p class="small muted" style="padding:16px 18px">No apps connected yet.</p>`}
   </section>`;
 
   // Each person's own agreements to AIs outside their network, and taking one back.
-  const agreementsCard = () => html`<section class="card set-card"><header><h3>Your records and online AI</h3>
-      <p>${cfg.cloud_acks.length ? "These can see your questions and the records Ask looks up. The people you share with can ask about you with them too. If you take one back, nothing more is sent to it for you until you agree again. What it has already received stays under its own terms."
-        : "Before Ask sends your questions and records to an AI outside your network, it asks you, once for each one. Until you agree, others you share with can only ask about you with a local model."}</p></header>
-    ${cfg.cloud_acks.length ? html`<div class="list" style="border-top:1px solid var(--border)">${cfg.cloud_acks.map((a) => html`<div class="list-item">
-      <div class="grow" style="min-width:0"><b class="truncate">${a.name}</b>${a.at ? html`<div class="meta">Agreed ${fmtDate(a.at)}${a.summary ? ", including a summary of the record" : ""}</div>` : ""}</div>
-      <button class="btn btn-sm btn-ghost btn-danger" data-action="withdraw-ai" data-id="${a.vendor}" data-name="${a.name}">Take back</button></div>`)}</div>` : ""}
-    ${owner ? "" : html`<div class="set-foot small muted">The server's owner chooses which AIs are connected. Your choice in Ask's model menu is only for your own questions.</div>`}</section>`;
+  const agreementsCard = () => {
+    if (!cfg.cloud_acks.length) {
+      return html`<p class="small muted ai-note">${icon("shieldCheck")}<span>Before Ask sends your questions and records to an AI outside your network, it asks you, once for each one.
+        ${owner ? "" : "The server's owner chooses which AIs are connected; your choice in Ask's model menu is only for your own questions."}</span></p>`;
+    }
+    return html`<section class="card set-card"><header><h3>Online AIs you've agreed to</h3>
+        <p>These can see your questions and the records Ask looks up, and the people you share with can ask about you with them too. Take one
+          back and nothing more is sent to it for you until you agree again. What it has already received stays under its own terms.</p></header>
+      <div class="list" style="border-top:1px solid var(--border)">${cfg.cloud_acks.map((a) => html`<div class="list-item">
+        <div class="grow" style="min-width:0"><b class="truncate">${a.name}</b>${a.at ? html`<div class="meta">Agreed ${fmtDate(a.at)}${a.summary ? ", including a summary of the record" : ""}</div>` : ""}</div>
+        <button class="btn btn-sm btn-ghost btn-danger" data-action="withdraw-ai" data-id="${a.vendor}" data-name="${a.name}">Take back</button></div>`)}</div>
+      ${owner ? "" : html`<div class="set-foot small muted">The server's owner chooses which AIs are connected. Your choice in Ask's model menu is only for your own questions.</div>`}</section>`;
+  };
 
-  const draw = () => mount(body, html`<div class="stack ai-settings">
-    ${defaultCard()}
-    ${owner ? html`${connectedCard()}${addCard()}` : ""}
-    ${agreementsCard()}
-    ${appsCard()}</div>`);
+  // Two things live here, and they go opposite ways: the AI that answers in Ask, and other AI apps reading the records.
+  const draw = () => {
+    mount(body, html`<div class="ai-settings">
+      <section class="ai-part stack"><div class="ai-section-head"><h3>Ask</h3>
+          <p>The AI that answers when you ask about your records. It reads them with read-only tools and can never change them.</p></div>
+        ${defaultCard()}
+        ${owner ? connectedCard() : ""}
+        ${agreementsCard()}</section>
+      <section class="ai-part stack"><div class="ai-section-head row between wrap" style="gap:12px;align-items:flex-start">
+          <div style="flex:1;min-width:240px"><h3>Other AI apps</h3>
+            <p>Claude Desktop, Cursor, VS Code and other apps that support MCP can read your records too, with the same read-only tools as Ask.
+              Each gets its own access, which you can revoke, and every lookup is recorded in the access log.</p></div>
+          <button class="btn btn-sm" data-action="connect-app">${icon("plus")} Connect an app</button></div>
+        ${appsCard()}</section></div>`);
+    if (chooser) mount(chooser.el.querySelector(".ai-kinds"), kinds());
+  };
   draw();
 
   const scan = async () => {
@@ -245,6 +268,12 @@ export async function renderAiTab(body, { state, redraw }) {
     draw();
     try { detected = await get("/api/ai/local/detect", null, { fresh: true }); } catch { detected = { servers: [] }; }
     scanning = false;
+    draw();
+  };
+  const lookAgain = async () => {
+    agents = { ...agents, looking: true };
+    draw();
+    try { agents = await get("/api/ai/agents", { refresh: true }, { fresh: true }); } catch { agents = { agents: [], available: false }; }
     draw();
   };
   if (owner) {
@@ -268,7 +297,7 @@ export async function renderAiTab(body, { state, redraw }) {
   const opened = { key: (id) => connectKey({ id, cfg, providers, consent, done: redraw }),
     local: (address) => connectLocal({ address, cfg, detected, consent, done: redraw }),
     agent: (id) => connectAgent({ agent: agents.agents.find((a) => a.id === id), cfg, consent, done: redraw,
-      refresh: async () => { agents = await get("/api/ai/agents", { refresh: true }, { fresh: true }); draw(); return agents.agents.find((a) => a.id === id); } }) };
+      refresh: async () => { await lookAgain(); return agents.agents.find((a) => a.id === id); } }) };
 
   body.addEventListener("click", (e) => {
     const pickBtn = e.target.closest("#default-pick");
@@ -277,17 +306,13 @@ export async function renderAiTab(body, { state, redraw }) {
   });
 
   return onAction(body, {
-    scan,
-    "connect-key": ({ id }) => opened.key(id),
-    "connect-local": ({ id }) => opened.local(id),
-    "connect-agent": ({ id }) => opened.agent(id),
+    "add-ai": addAi,
     manage: ({ id }) => (id.startsWith("agent:") ? opened.agent(id.slice(6)) : id === "local" ? opened.local(providers.local.base_url) : opened.key(id)),
     "make-default": ({ id }) => {
       if (id.startsWith("agent:")) return choose({ provider: "agent", agent: id.slice(6), model: null }, agents.agents.find((a) => a.id === id.slice(6))?.label);
       const p = providers[id];
       return choose({ provider: id, model: p.saved_model || p.default_model }, id === "local" || id === "custom" ? p.label : NAME[id]);
     },
-    "agents-refresh": async () => { agents = await get("/api/ai/agents", { refresh: true }, { fresh: true }); draw(); },
     "test-ai": async (_, btn) => {
       btn.disabled = true;
       btn.textContent = "Testing…";
@@ -538,7 +563,7 @@ function connectLocal({ address, cfg, detected, consent, done }) {
   });
 }
 
-/** An AI app already on this computer (Claude Code, Codex CLI, Gemini CLI), on the person's own plan. */
+/** An AI app already on this computer (Claude Code, Codex CLI, Antigravity CLI), on the person's own plan. */
 function connectAgent({ agent, cfg, consent, done, refresh }) {
   const isDefault = cfg.configured && cfg.provider === "agent" && cfg.agent_id === agent.id;
   const { m, form, connectBtn } = connectModal({
@@ -549,7 +574,10 @@ function connectAgent({ agent, cfg, consent, done, refresh }) {
   const draw = () => {
     const ready = a.installed && a.signed_in !== false;
     const current = isDefault ? cfg.agent_model || "" : "";
-    const models = ["", ...(a.models || [])];
+    // The tool's own default, its models by name, and one saved from before that it no longer lists.
+    const listed = a.models || [];
+    const models = [{ id: "", name: `${a.label}'s default` }, ...listed,
+      ...(current && !listed.some((x) => x.id === current) ? [{ id: current, name: current }] : [])];
     mount(form, html`
       <div class="ai-agent-status">${!a.installed ? html`<span class="badge">Not installed</span>` : a.signed_in === false ? html`<span class="badge warn">Not signed in</span>`
           : html`<span class="badge good">${icon("check")} ${a.signed_in ? "Signed in" : "Installed"}</span>`}
@@ -557,7 +585,7 @@ function connectAgent({ agent, cfg, consent, done, refresh }) {
       ${!ready ? html`<div class="ai-empty">${!a.installed ? a.install : a.sign_in}
           <div style="margin-top:8px"><button class="btn btn-sm" data-refresh>${icon("sync")} Check again</button></div></div>`
         : html`<div class="field"><label class="label" for="agent-model">Model</label>
-            <select class="input" id="agent-model">${models.map((x) => html`<option value="${x}" ${x === current ? "selected" : ""}>${x ? x[0].toUpperCase() + x.slice(1) : `${a.label}'s default`}</option>`)}</select>
+            <select class="input" id="agent-model">${models.map((x) => html`<option value="${x.id}" ${x.id === current ? "selected" : ""}>${x.name}</option>`)}</select>
             <div class="hint">${a.usage}</div></div>
           ${defaultToggle(cfg, isDefault)}`}
       <details class="ai-terms"><summary>Terms and privacy</summary><p class="small muted">${a.terms}</p></details>`);
@@ -580,7 +608,7 @@ function connectAgent({ agent, cfg, consent, done, refresh }) {
   });
 }
 
-const APP_LOGO = { "Claude Desktop": "claude", "Claude Code": "claudecode", "Codex CLI": "codex", "Gemini CLI": "geminicli",
+const APP_LOGO = { "Claude Desktop": "claude", "Claude Code": "claudecode", "Codex CLI": "codex", "Antigravity CLI": "antigravity",
   Cursor: "cursor", Windsurf: "windsurf", "LM Studio": "lmstudio", Goose: "goose", "Claude Desktop, another computer": "claude",
   ChatGPT: "openai" };
 

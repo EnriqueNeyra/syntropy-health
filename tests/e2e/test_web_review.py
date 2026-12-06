@@ -243,6 +243,47 @@ def test_the_health_system_search_says_what_it_found_without_moving_focus(browse
     s.close()
 
 
+def test_settings_ai_keeps_ask_and_other_apps_apart_and_adds_an_ai_from_one_dialog(browser, fresh_server):
+    seed(fresh_server, simulated=False).close()
+    s = Session(browser, fresh_server)
+    page = s.open("#/settings/ai")
+    # Two parts: the AI that answers in Ask, and other AI apps reading the records.
+    assert page.locator(".ai-part h3").first.inner_text() == "Ask"
+    assert page.locator(".ai-part").nth(1).locator("h3").first.inner_text() == "Other AI apps"
+    assert page.locator(".ai-part").nth(1).locator("[data-action=connect-app]").count() == 1
+    # Nothing to scroll past: the ways to add an AI are behind one button, each saying what choosing it means.
+    assert page.locator(".ai-tile").count() == 0
+    page.locator("[data-action=add-ai]").first.click()
+    kinds = page.locator(".modal .ai-kind")
+    assert [k.locator("b").first.inner_text() for k in kinds.all()][0] == "A model on your own computer"
+    assert "Your own API key" in kinds.last.inner_text() and "You pay the provider" in kinds.last.inner_text()
+    assert "nothing leaves your network" in kinds.first.inner_text()
+    # Choosing one closes the list and opens that AI's own dialog.
+    page.locator(".modal [data-action=connect-key][data-id=anthropic]").click()
+    page.wait_for_selector(".ai-connect-modal #ai-key")
+    page.wait_for_selector(".modal .ai-kind", state="detached")
+    assert page.locator(".ai-connect-head h2").inner_text() == "Connect Anthropic"
+    assert not s.errors, s.errors
+    s.close()
+
+
+def test_the_pairing_qr_code_fits_its_box(browser, fresh_server):
+    seed(fresh_server, simulated=False).close()
+    s = Session(browser, fresh_server)
+    page = s.open("#/settings/ai")
+    # The code a phone scans, drawn the way the pairing dialog draws it: all of it inside the box, however long the link.
+    qr = page.evaluate("""async () => (await (await fetch('/api/devices/pairing-code', {method: 'POST', headers:
+        {'Content-Type': 'application/json', 'X-Requested-With': 'syntropy'}, body: '{}'})).json()).qr""")
+    box = page.evaluate("""(qr) => { const d = document.createElement('div'); d.className = 'pair-qr'; d.innerHTML = qr;
+        document.body.appendChild(d); const b = d.getBoundingClientRect();
+        const drawn = [...d.querySelectorAll('svg path')].map((p) => p.getBoundingClientRect());
+        return {side: b.width, tall: b.height, right: Math.max(...drawn.map((r) => r.right)) - b.left,
+                bottom: Math.max(...drawn.map((r) => r.bottom)) - b.top}; }""", qr)
+    assert 0 < box["side"] <= 240 and abs(box["tall"] - box["side"]) < 1, box
+    assert box["right"] <= box["side"] + 0.5 and box["bottom"] <= box["tall"] + 0.5, box       # nothing drawn past the box's edges
+    s.close()
+
+
 def _token_dialog(page):
     page.click("[data-action=connect-app]")
     page.locator(".ai-app", has_text="Cursor").click()

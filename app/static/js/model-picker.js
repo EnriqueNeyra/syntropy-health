@@ -77,7 +77,7 @@ export function openModelPicker(anchor, { onPick, manageHref = "#/settings/ai", 
           const on = sameChoice(o, data.current);
           return html`<button class="model-option ${on ? "current" : ""}" role="option" aria-selected="${on}" data-i="${i}" id="mo-${i}">
             <span class="grow" style="min-width:0"><span class="model-name truncate">${o.name}</span>
-              ${o.name !== o.model && o.model ? html`<span class="model-id truncate">${o.model}</span>` : ""}</span>
+              ${o.model && o.name.toLowerCase() !== o.model.toLowerCase() ? html`<span class="model-id truncate">${o.model}</span>` : ""}</span>
             ${o.tools === false ? html`<span class="model-tag" title="Can't look things up: answers from a summary of your data">Summary</span>` : ""}
             ${on ? icon("check") : ""}</button>`;
         })}
