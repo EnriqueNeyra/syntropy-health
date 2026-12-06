@@ -55,8 +55,20 @@ export function mount(el, content) {
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
+// Every onAction in force, so the tests can ask whether each control on a page has something behind it.
+const actionRoots = new Set();
+
+/** The controls on the page that name an action nothing handles: shown, and dead when clicked. */
+export function unhandledActions() {
+  return $$("[data-action]").filter((el) =>
+    ![...actionRoots].some(({ root, handlers }) => root.contains(el) && handlers[el.dataset.action]));
+}
+
 /** Delegated click handling: <button data-action="name" data-id="..."> */
 export function onAction(root, handlers) {
+  for (const old of actionRoots) if (!old.root.isConnected) actionRoots.delete(old);     // pages drawn over without saying so
+  const entry = { root, handlers };
+  actionRoots.add(entry);
   const listener = async (ev) => {
     const target = ev.target.closest("[data-action]");
     if (!target || !root.contains(target)) return;
@@ -74,7 +86,10 @@ export function onAction(root, handlers) {
   markControls(root);
   const watcher = new MutationObserver(() => markControls(root));
   watcher.observe(root, { childList: true, subtree: true });
-  return () => { watcher.disconnect(); root.removeEventListener("click", listener); root.removeEventListener("keydown", keys); };
+  return () => {
+    actionRoots.delete(entry);
+    watcher.disconnect(); root.removeEventListener("click", listener); root.removeEventListener("keydown", keys);
+  };
 }
 
 const NATIVE = "button, a[href], input, select, textarea, summary, label";

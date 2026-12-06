@@ -167,3 +167,16 @@ def test_a_screen_left_behind_doesnt_fade_through_the_other_appearance_in_an_app
     page.wait_for_timeout(100)
     assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "dark"
     assert page.evaluate("window.__faded") is None
+
+
+@pytest.mark.parametrize("asked", ["#/_alerts", "#/alerts"])
+def test_the_apps_bell_opens_the_alerts_and_not_overview(browser, server, asked):
+    """The first Android app asks for `#/alerts`, which isn't a page: its bell showed Overview in the sheet."""
+    s = Session(browser, server, width="phone", user_agent=UA + " SyntropyAndroid/1")
+    s.ctx.add_init_script(STAND_IN)
+    page = s.open(asked)
+    page.wait_for_selector("#view.alerts-page")
+    assert page.evaluate("location.hash") == "#/_alerts"
+    assert _sent(page, "page")[-1]["route"] == "_alerts"
+    assert s.errors == []
+    s.close()

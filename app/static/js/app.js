@@ -583,6 +583,8 @@ async function route(opts) {
   if (name === "journal" && parts[0] === "journal") return redirect("#/journal");
   // A screen the iPhone app keeps ready (booted, signed in) to show the next section instantly.
   if (nativeNav && name === IDLE) { mount($("#view"), ""); return; }
+  // The first Android app (1.0) asks for its alerts sheet by this name, and got Overview in the sheet instead.
+  if (nativeNav && name === "alerts") return redirect(`#/${ALERTS}`);
   // The app's alerts sheet: the list alone (the sheet has the title and the Done button).
   if (nativeNav && name === ALERTS) {
     ++renderSeq;

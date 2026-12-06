@@ -184,10 +184,13 @@ def test_a_file_that_cant_be_read_says_why_in_place(browser, fresh_server):
 def test_the_way_in_is_on_records_and_trends_and_the_android_app_isnt_offered_a_dead_box(browser, fresh_server):
     c = seed(fresh_server, simulated=False)
     s = Session(browser, fresh_server)
-    page = s.open("#/records/labs")
-    assert page.locator("[data-action=add-report]").is_visible()
-    page = s.open("#/trends/labs")
-    assert page.locator("#tr-add-report").is_visible()
+    # Each way in opens the dialog ready for a report: a button that's shown and does nothing is no way in.
+    for address, button in (("#/records/labs", "[data-action=add-report]"), ("#/trends/labs", "#tr-add-report")):
+        page = s.open(address)
+        page.locator(button).click()
+        page.wait_for_selector(".modal.lab-modal #lab-file", state="attached")
+        page.locator(".modal.lab-modal [data-cancel]").click()
+        page.wait_for_selector(".modal.lab-modal", state="detached")
     page = s.open("#/sources")
     assert page.locator("[data-drop=lab]").is_visible() and page.locator("#imp-lab").count() == 1
     assert s.errors == []
