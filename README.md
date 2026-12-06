@@ -159,7 +159,7 @@ Ask answers questions from your own records with read-only lookups that it shows
 In **Settings → AI**, choose who answers:
 
 - **A model on your own hardware**, like Ollama, LM Studio or vLLM, on this computer or another at home. Nothing leaves your network.
-- **An AI agent you already use**: Claude Code, Codex or Gemini CLI, signed in on the same computer.
+- **An AI plan you already have**: Claude Code, Codex CLI or Antigravity CLI, signed in on the same computer.
 - **Your own API key** from Anthropic, OpenAI, Google, OpenRouter or any OpenAI-compatible service.
 - **Any app that supports MCP**, like Claude Desktop, Cursor or VS Code, through the built-in
   [Model Context Protocol](https://modelcontextprotocol.io) server.

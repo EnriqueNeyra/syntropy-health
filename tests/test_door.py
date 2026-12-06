@@ -138,6 +138,9 @@ def test_pairing_codes_are_twelve_characters_with_the_servers_key(client):
     assert made["key"] == tls.pin()
     assert made["link"].startswith("syntropyhealth://pair?") and f"key={made['key']}" in made["link"]
     assert made["qr"].startswith("<svg") and "Pairing code" in made["qr"]
+    # It's drawn to fit the box the page gives it. With a size of its own, a long link's code was cut off at the edge.
+    head = made["qr"][:made["qr"].index(">")]
+    assert "viewBox=" in head and "width=" not in head and "height=" not in head
 
 
 def test_a_typed_code_proves_the_server_before_it_is_sent(client):

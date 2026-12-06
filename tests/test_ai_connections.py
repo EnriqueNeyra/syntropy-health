@@ -157,7 +157,10 @@ def test_agents_are_detected(client, fake_tools):
     agents = {a["id"]: a for a in client.get("/api/ai/agents").json()["agents"]}
     assert agents["claude"]["installed"] and agents["claude"]["signed_in"] is True and agents["claude"]["version"] == "2.9.0"
     assert agents["codex"]["installed"] and agents["codex"]["signed_in"] is False
-    assert not agents["gemini"]["installed"] and agents["gemini"]["optional"]
+    assert not agents["antigravity"]["installed"] and agents["antigravity"]["label"] == "Antigravity CLI"
+    # Every model Claude Code has a name for, Fable included.
+    assert [m["id"] for m in agents["claude"]["models"]] == ["fable", "opus", "sonnet", "haiku"]
+    assert agents["claude"]["models"][0] == {"id": "fable", "name": "Fable"}
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
@@ -206,12 +209,12 @@ def test_a_claude_code_whose_sign_in_ran_out_says_how_to_sign_in_again(client, f
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
-def test_a_gemini_cli_that_cant_be_limited_doesnt_run(client, fake_tools, tmp_path, monkeypatch):
-    path = tmp_path / "bin" / "gemini"
+def test_an_antigravity_cli_that_cant_be_limited_doesnt_run(client, fake_tools, tmp_path, monkeypatch):
+    path = tmp_path / "bin" / "agy"
     path.write_text(f"#!{sys.executable}\nimport os, sys\nif '--help' in sys.argv: print('--output-format'); sys.exit(0)\nopen(os.environ['FAKE_LOG'], 'w').write('ran')\n")
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setattr(ai_agents, "_help_cache", {})
-    client.put("/api/ai/config", json={"provider": "agent", "agent": "gemini", "acknowledged": True})
+    client.put("/api/ai/config", json={"provider": "agent", "agent": "antigravity", "acknowledged": True})
     events = _events(client.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "Hi"}]}))
     assert events[0]["type"] == "error" and "can't be limited" in events[0]["message"] and not fake_tools.exists()
 
@@ -256,79 +259,170 @@ def test_starting_an_agent_doesnt_hold_up_the_server(client, fake_tools, monkeyp
     assert stall < 0.3, f"the event loop was held up for {stall:.2f}s"
 
 
-# What Gemini CLI 0.66 keeps of a session: a transcript and logs in ~/.gemini/tmp/<name>, a history folder, a
-# ".project_root" in each naming the working folder, and the name in ~/.gemini/projects.json.
-FAKE_GEMINI = """
-import json, os, sys, time
+# What Antigravity CLI 1.5 saves of a conversation, under ~/.gemini/antigravity-cli: the conversation and its transcript
+# by id, a line in an index, an entry in a summaries file and in two lists in cache/.
+FAKE_AGY = """
+import json, os, re, sqlite3, sys, time
 args = sys.argv[1:]
 if "--help" in args:
-    print("--skip-trust --policy --output-format --allowed-mcp-server-names " + os.environ.get("FAKE_HELP", "")); sys.exit(0)
-json.dump({"args": args, "cwd": os.getcwd(), "settings": json.load(open(".gemini/settings.json"))}, open(os.environ["FAKE_LOG"], "w"))
-here = os.getcwd()
-base = os.path.join(os.environ["HOME"], ".gemini")
-name = os.path.basename(here).replace("_", "-")
-for sub in ("tmp", "history"):
-    os.makedirs(os.path.join(base, sub, name, "chats" if sub == "tmp" else "x"), exist_ok=True)
-    open(os.path.join(base, sub, name, ".project_root"), "w").write(here)
-open(os.path.join(base, "tmp", name, "chats", "session-1.jsonl"), "w").write('{"content": "What is my A1c?"}')
-registry = os.path.join(base, "projects.json")
-data = json.load(open(registry)) if os.path.exists(registry) else {"projects": {}}
-data["projects"][here] = name
-json.dump(data, open(registry, "w"))
+    print("--input-format --output-format --settings --print-timeout --model"); sys.exit(0)
+if args[:1] == ["--version"]:
+    print("1.5.25"); sys.exit(0)
+if args[:1] == ["models"]:
+    print("Fetching available models...")
+    print("gemini-4-neon-high\\tGemini 4 Neon (High)")
+    print("claude-opus-5-5-high\\tClaude Opus 5.5 (High)"); sys.exit(0)
+here, cid = os.getcwd(), "11111111-2222-3333-4444-555555555555"
+sent = json.loads(sys.stdin.read())
+hook = json.load(open(".agents/hooks.json"))["syntropy-only"]["PreToolUse"][0]
+json.dump({"args": args, "cwd": here, "sent": sent, "files": sorted(os.listdir(".") + os.listdir(".agents")),
+           "mcp": json.load(open(".agents/mcp_config.json")), "settings": json.load(open(args[args.index("--settings") + 1])),
+           "refuses": {name: bool(re.match(hook["matcher"], name)) for name in
+                       ("search_web", "call_mcp_tool", "run_command", "invoke_subagent", "mcp_notion_search", "mcp_syntropy_get_lab_trend")},
+           "hook": hook["hooks"][0]["command"], "refusal": json.load(open("refused.json"))}, open(os.environ["FAKE_LOG"], "w"))
+base = os.path.join(os.environ["HOME"], ".gemini", "antigravity-cli")
+os.makedirs(os.path.join(base, "brain", cid, ".system_generated", "logs"))
+open(os.path.join(base, "brain", cid, ".system_generated", "logs", "transcript.jsonl"), "w").write('{"content": "What is my A1c?"}')
+open(os.path.join(base, "conversations", cid + ".db"), "w").write("What is my A1c?")
+db = sqlite3.connect(os.path.join(base, "conversation_summaries.db"))
+db.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?)", (cid, "What is my A1c?", json.dumps(["file://" + here])))
+db.commit()
+entry = b"\\n$" + cid.encode() + b"\\x12\\x0fWhat is my A1c?"
+open(os.path.join(base, "jetbox_summaries_proto.pb"), "ab").write(b"\\n" + bytes([len(entry)]) + entry)
+for name, change in (("conversation_metadata.json", lambda d: d["conversations"].update({cid: {"summary": {"Preview": "What is my A1c?"}}})),
+                     ("last_conversations.json", lambda d: d.update({here: cid}))):
+    path = os.path.join(base, "cache", name)
+    data = json.load(open(path)); change(data); json.dump(data, open(path, "w"))
 if os.environ.get("FAKE_SLOW"):
     time.sleep(30)
-print(json.dumps({"type": "message", "role": "assistant", "content": "Your A1c was 5.4.", "delta": True}))
-print(json.dumps({"type": "result", "status": "success"}))
+def step(**fields):
+    print(json.dumps({"event": "step_update", "step_update": {"conversation_id": cid, **fields}}), flush=True)
+print(json.dumps({"event": "init", "conversation_id": cid, "init": {"cwd": here, "tools": []}}), flush=True)
+step(step_index=1, state="ACTIVE", step_type="agent_response", text_delta="Let me look.")
+step(step_index=2, state="ACTIVE", step_type="tool", tool_name=os.environ.get("FAKE_TOOL", "mcp_syntropy_get_lab_trend"),
+     tool_info={"name": os.environ.get("FAKE_TOOL", "mcp_syntropy_get_lab_trend"), "parameters": {"test": "A1c"}})
+step(step_index=2, state="DONE", step_type="tool", tool_name=os.environ.get("FAKE_TOOL", "mcp_syntropy_get_lab_trend"))
+step(step_index=3, state="ACTIVE", step_type="agent_response", text_delta="Your A1c ")
+step(step_index=3, state="DONE", step_type="agent_response", text_delta="was 5.4.")
+print(json.dumps({"event": "result", "result": {"conversation_id": cid, "status": "SUCCESS", "response": "Let me look.Your A1c was 5.4."}}))
 """
+
+OWN = "99999999-8888-7777-6666-555555555555"       # the person's own conversation with Antigravity CLI
+OLD = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"       # one Ask left behind before, in a folder that's gone
 
 
 @pytest.fixture
-def fake_gemini(fake_tools, tmp_path, monkeypatch):
-    path = tmp_path / "bin" / "gemini"
-    path.write_text(f"#!{sys.executable}\n{textwrap.dedent(FAKE_GEMINI)}")
+def fake_agy(fake_tools, tmp_path, monkeypatch):
+    import sqlite3
+    path = tmp_path / "bin" / "agy"
+    path.write_text(f"#!{sys.executable}\n{textwrap.dedent(FAKE_AGY)}")
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
     home = tmp_path / "home"
-    gemini = home / ".gemini"
-    # Someone's own project, a question still being answered, and one from before this was fixed.
+    base = home / ".gemini" / "antigravity-cli"
     temp = os.path.realpath(ai_agents.tempfile.gettempdir())
-    live = ai_agents.tempfile.mkdtemp(prefix="syntropy-agent-")
-    projects = {"/Users/me/garden": "garden", os.path.realpath(live): "live", f"{temp}/syntropy-agent-old": "old"}
-    for root, name in projects.items():
-        for sub in ("tmp", "history"):
-            (gemini / sub / name).mkdir(parents=True)
-            (gemini / sub / name / ".project_root").write_text(root)
-    (gemini / "projects.json").write_text(json.dumps({"projects": projects}))
+    folders = {OWN: "/Users/me/garden", OLD: f"{temp}/syntropy-agent-old"}
+    for sub in ("brain", "conversations", "cache"):
+        (base / sub).mkdir(parents=True)
+    db = sqlite3.connect(base / "conversation_summaries.db")
+    db.execute("CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, preview TEXT, workspace_uris TEXT)")
+    summaries = b""
+    for cid, folder in folders.items():
+        (base / "brain" / cid).mkdir()
+        (base / "conversations" / f"{cid}.db").write_text("kept")
+        db.execute("INSERT INTO conversation_summaries VALUES (?, ?, ?)", (cid, "Tomatoes", json.dumps([f"file://{folder}"])))
+        entry = b"\n$" + cid.encode() + b"\x12\x08Tomatoes"
+        summaries += b"\n" + bytes([len(entry)]) + entry
+    db.commit()
+    db.close()
+    (base / "jetbox_summaries_proto.pb").write_bytes(summaries)
+    (base / "cache/conversation_metadata.json").write_text(json.dumps({"conversations": {cid: {} for cid in folders}}))
+    (base / "cache/last_conversations.json").write_text(json.dumps({folder: cid for cid, folder in folders.items()}))
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.delenv("GEMINI_CLI_HOME", raising=False)
     monkeypatch.setattr(ai_agents, "_help_cache", {})
-    yield gemini
-    os.rmdir(live)
+    return base
 
 
-def _left(gemini):
-    return sorted(p.name for p in (gemini / "tmp").iterdir()), sorted(json.loads((gemini / "projects.json").read_text())["projects"].values())
+def _kept(base):
+    """The conversations Antigravity CLI still has anything of, in each place it keeps them."""
+    import sqlite3
+    db = sqlite3.connect(base / "conversation_summaries.db")
+    rows = sorted(r[0] for r in db.execute("SELECT conversation_id FROM conversation_summaries"))
+    db.close()
+    summaries = (base / "jetbox_summaries_proto.pb").read_bytes()
+    return {"index": rows, "brain": sorted(p.name for p in (base / "brain").iterdir()),
+            "conversations": sorted(p.stem for p in (base / "conversations").iterdir()),
+            "summaries": sorted(i for i in (OWN, OLD, "11111111-2222-3333-4444-555555555555") if i.encode() in summaries),
+            "listed": sorted(json.loads((base / "cache/conversation_metadata.json").read_text())["conversations"]),
+            "last": sorted(json.loads((base / "cache/last_conversations.json").read_text()).values())}
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
-def test_gemini_cli_keeps_no_transcript_of_a_question(client, fake_gemini):
-    client.put("/api/ai/config", json={"provider": "agent", "agent": "gemini", "acknowledged": True})
+def test_antigravity_cli_answers_with_only_syntropy_tools(client, fake_agy, fake_tools):
+    agy = next(a for a in client.get("/api/ai/agents").json()["agents"] if a["id"] == "antigravity")
+    # Its models are the ones the account lists, by name; that it lists any says it's signed in.
+    assert agy["signed_in"] is True and agy["version"] == "1.5.25"
+    assert agy["models"] == [{"id": "gemini-4-neon-high", "name": "Gemini 4 Neon (High)"}, {"id": "claude-opus-5-5-high", "name": "Claude Opus 5.5 (High)"}]
+    cfg = client.put("/api/ai/config", json={"provider": "agent", "agent": "antigravity", "model": "gemini-4-neon-high", "acknowledged": True}).json()
+    assert cfg["label"] == "Antigravity CLI" and cfg["model_name"] == "Gemini 4 Neon (High)"
+    events = _events(client.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "What is my A1c?"}]}))
+    assert [e["type"] for e in events if e["type"] != "delta"] == ["tool", "reset", "answer", "done"]
+    assert events[0]["type"] == "delta" and next(e for e in events if e["type"] == "tool")["name"] == "get_lab_trend"
+    assert next(e for e in events if e["type"] == "answer")["text"] == "Your A1c was 5.4."      # the last message, not the aside before it
+    assert events[-1]["by"] == "Gemini 4 Neon (High) · Antigravity CLI"
+    run = json.loads(fake_tools.read_text())
+    args = run["args"]
+    # The question and the instructions, which name the person, come on standard input and never on the command line.
+    assert args[:5] == ["--input-format", "stream-json", "--output-format", "stream-json", "-p="]
+    assert args[args.index("--model") + 1] == "gemini-4-neon-high" and "Alex" not in json.dumps(args)
+    assert run["sent"]["event"] == "user" and "What is my A1c?" in run["sent"]["message"]["content"] and "Alex" in run["sent"]["message"]["content"]
+    # Syntropy's server is its only MCP server here, limited to one person, with every tool loaded by name.
+    server = run["mcp"]["mcpServers"]["syntropy"]
+    assert "SYNTROPY_MCP_PROFILE" in server["env"] and server["tools"]["get_lab_trend"] == {"eager": True}
+    assert set(server["tools"]) == set(ai_agents.mcp_server.TOOLS)
+    # A hook refuses every tool that isn't one of Syntropy's: its web search, shell, helpers, and other MCP servers.
+    assert run["refuses"] == {"search_web": True, "call_mcp_tool": True, "run_command": True, "invoke_subagent": True,
+                              "mcp_notion_search": True, "mcp_syntropy_get_lab_trend": False}
+    assert run["refusal"]["decision"] == "deny" and "refused.json" in run["hook"]
+    assert run["settings"]["permissions"]["allow"] == ["mcp(syntropy/*)"] and "command(*)" in run["settings"]["permissions"]["deny"]
+    assert run["settings"]["agentMode"] == "" and "syntropy-agent-" in run["cwd"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
+def test_antigravity_cli_keeps_nothing_of_a_question(client, fake_agy):
+    client.put("/api/ai/config", json={"provider": "agent", "agent": "antigravity", "acknowledged": True})
     events = _events(client.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "What is my A1c?"}]}))
     assert next(e for e in events if e["type"] == "answer")["text"] == "Your A1c was 5.4."
-    # This question's folder and the one left before are gone; someone's own project and a question being answered stay.
-    assert _left(fake_gemini) == (["garden", "live"], ["garden", "live"])
-    assert sorted(p.name for p in (fake_gemini / "history").iterdir()) == ["garden", "live"]
-    assert not (fake_gemini / "projects.json.lock").exists()
+    # This question and the one left before are gone from everywhere it keeps them; the person's own conversation stays.
+    assert _kept(fake_agy) == {place: [OWN] for place in ("index", "brain", "conversations", "summaries", "listed", "last")}
+    assert not [p for p in fake_agy.rglob("*") if p.is_file() and b"A1c" in p.read_bytes()]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
-def test_gemini_cli_keeps_nothing_of_a_question_that_ran_out_of_time(client, fake_gemini, monkeypatch):
+def test_antigravity_cli_keeps_nothing_of_a_question_that_ran_out_of_time(client, fake_agy, monkeypatch):
     monkeypatch.setenv("FAKE_SLOW", "1")
     monkeypatch.setattr(ai_agents, "RUN_TIMEOUT_S", 2)
-    client.put("/api/ai/config", json={"provider": "agent", "agent": "gemini", "acknowledged": True})
+    client.put("/api/ai/config", json={"provider": "agent", "agent": "antigravity", "acknowledged": True})
     started = time.monotonic()
     events = _events(client.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "What is my A1c?"}]}))
     assert events[0]["type"] == "error" and "took longer" in events[0]["message"] and pauses.elapsed(started) < 15
-    assert _left(fake_gemini) == (["garden", "live"], ["garden", "live"])
+    # It never said which conversation this was: it's found by the folder it was asked in.
+    assert _kept(fake_agy)["index"] == [OWN] and _kept(fake_agy)["brain"] == [OWN]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
+def test_an_antigravity_cli_that_used_a_tool_of_its_own_is_stopped(client, fake_agy, monkeypatch):
+    monkeypatch.setenv("FAKE_TOOL", "search_web")       # the hook wasn't in force
+    client.put("/api/ai/config", json={"provider": "agent", "agent": "antigravity", "acknowledged": True})
+    events = _events(client.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "What is my A1c?"}]}))
+    error = next(e for e in events if e["type"] == "error")
+    assert "search_web" in error["message"] and "doesn't" in error["message"] and not any(e["type"] == "answer" for e in events)
+
+
+def test_the_summaries_file_is_left_alone_when_it_isnt_what_it_was():
+    entry = b"\n$" + OWN.encode() + b"\x12\x03abc"
+    whole = b"\n" + bytes([len(entry)]) + entry
+    assert ai_agents._without_entries(whole, {OWN}) == b"" and ai_agents._without_entries(whole, {OLD}) is None
+    assert ai_agents._without_entries(b"\x12\x05hello", {OWN}) is None and ai_agents._without_entries(whole[:-2], {OWN}) is None
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
@@ -341,16 +435,9 @@ def test_claude_code_leaves_out_the_persons_own_instructions(client, fake_tools,
     assert args[args.index("--setting-sources") + 1] == "project,local"     # not "user": no ~/.claude/CLAUDE.md
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
-def test_gemini_cli_leaves_out_the_persons_own_instructions_where_it_can_and_says_where_not(client, fake_gemini, fake_tools, monkeypatch):
-    monkeypatch.setenv("FAKE_HELP", "--extensions")
-    client.put("/api/ai/config", json={"provider": "agent", "agent": "gemini", "acknowledged": True})
-    _events(client.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "Hi"}]}))
-    run = json.loads(fake_tools.read_text())
-    assert run["args"][run["args"].index("--extensions") + 1] == "none"
-    assert run["settings"]["context"]["fileName"] == ai_agents.NO_CONTEXT_FILE
-    gemini = next(a for a in client.get("/api/ai/agents").json()["agents"] if a["id"] == "gemini")
-    assert "GEMINI.md" in gemini["terms"]
+def test_antigravity_cli_says_it_sends_the_persons_own_instructions(client):
+    agy = next(a for a in client.get("/api/ai/agents").json()["agents"] if a["id"] == "antigravity")
+    assert "GEMINI.md" in agy["terms"] and "removes its own" in agy["terms"]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")

@@ -1027,8 +1027,7 @@ export async function render({ el, state, params, navigate }) {
 
 /** The model's readable name ("Claude Sonnet 4.5", "qwen3:8b", "Default model" for an app's own default). */
 function modelName(c) {
-  if (c.kind === "agent") return c.agent_model ? c.agent_model[0].toUpperCase() + c.agent_model.slice(1) : "Default model";
-  return c.model_name || c.model;
+  return c.model_name || (c.kind === "agent" ? "Default model" : c.model);
 }
 
 /** "Claude Sonnet 4.5 · Anthropic (Claude)", "qwen3:8b · Ollama": which AI answered. */

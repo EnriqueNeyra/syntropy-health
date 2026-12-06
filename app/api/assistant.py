@@ -153,7 +153,7 @@ async def local_context() -> dict:
 
 @router.get("/api/ai/agents")
 async def list_agents(refresh: bool = False) -> dict:
-    """Claude Code, Codex CLI and Gemini CLI: installed here or not, and signed in or not. Looking again (``refresh``)
+    """Claude Code, Codex CLI and Antigravity CLI: installed here or not, and signed in or not. Looking again (``refresh``)
     starts each of them, so it's for owners, who set them up; anyone else gets what was found last."""
     principal = context.principal()
     owner = principal is None or principal.owner
