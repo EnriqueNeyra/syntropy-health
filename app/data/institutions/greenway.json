@@ -790,13 +790,6 @@
 "fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.441.400435"
 },
 {
-"id": "greenway-auburn-family-medicine-llc",
-"name": "Auburn Family Medicine, LLC",
-"location": "Auburn, AL",
-"platform": "greenway",
-"fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.441.759"
-},
-{
 "id": "greenway-auburn-gastroenterology-llc",
 "name": "Auburn Gastroenterology, LLC",
 "location": "Auburn, AL",
@@ -5341,13 +5334,6 @@
 "fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.441.521003"
 },
 {
-"id": "greenway-mcquaid-matthew-dpm",
-"name": "McQuaid, Matthew DPM",
-"location": "Lake Port, CA",
-"platform": "greenway",
-"fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.140.73419"
-},
-{
 "id": "greenway-meadowcrest-family-physicians",
 "name": "Meadowcrest Family Physicians",
 "location": "Crystal River, FL",
@@ -5528,13 +5514,6 @@
 "location": "Irvington, NY",
 "platform": "greenway",
 "fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.140.71515"
-},
-{
-"id": "greenway-meyer-pediatrics",
-"name": "Meyer Pediatrics",
-"location": "Sarasota, FL",
-"platform": "greenway",
-"fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.441.400385"
 },
 {
 "id": "greenway-michael-m-gutierrez-m-d-p-a",
@@ -6306,13 +6285,6 @@
 "fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.441.136644"
 },
 {
-"id": "greenway-northside-family-physicians-oh",
-"name": "Northside Family Physicians, OH",
-"location": "Springfield, OH",
-"platform": "greenway",
-"fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.441.1332"
-},
-{
 "id": "greenway-northwest-hills-pediatrics-p-c",
 "name": "Northwest Hills Pediatrics, P.C.",
 "location": "Torrington, CT",
@@ -6339,6 +6311,12 @@
 "location": "Fulton, MI",
 "platform": "greenway",
 "fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.140.72895"
+},
+{
+"id": "greenway-novare-prod1",
+"name": "Novare Prod1",
+"platform": "greenway",
+"fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.140.95555"
 },
 {
 "id": "greenway-oak-park-river-forest-infant-wellfare-society",
@@ -8332,13 +8310,6 @@
 "location": "Dothan, AL",
 "platform": "greenway",
 "fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.441.1720"
-},
-{
-"id": "greenway-southern-head-and-neck-surgery",
-"name": "Southern Head and Neck Surgery",
-"location": "Alexander City, AL",
-"platform": "greenway",
-"fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.441.146"
 },
 {
 "id": "greenway-southern-illinois-ob-gyn-associates",

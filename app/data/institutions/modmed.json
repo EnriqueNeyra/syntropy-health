@@ -7141,13 +7141,6 @@
 "fhir_base_url": "https://bnceyecaregroup.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
-"id": "modmed-bob-l-pansick-md-faao-pa",
-"name": "Bob L Pansick, MD, FAAO, PA",
-"location": "Dallas, TX",
-"platform": "modmed",
-"fhir_base_url": "https://pansick.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
 "id": "modmed-bob-yip-od-and-associates-pa",
 "name": "Bob Yip OD and Associates PA",
 "location": "Orlando, FL",
@@ -12229,13 +12222,6 @@
 "fhir_base_url": "https://sunbus.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
-"id": "modmed-colorado-pain-care-llc",
-"name": "Colorado Pain Care, LLC",
-"location": "Lakewood, CO",
-"platform": "modmed",
-"fhir_base_url": "https://coloradopaincare.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
 "id": "modmed-colorado-plains-medical-center",
 "name": "Colorado Plains Medical Center",
 "location": "Fort Morgan, CO",
@@ -16698,7 +16684,7 @@
 {
 "id": "modmed-detroit-dermatology",
 "name": "Detroit Dermatology",
-"location": "Royal Oak, MI",
+"location": "Huntington Woods, MI",
 "platform": "modmed",
 "fhir_base_url": "https://detroitderm.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -26104,6 +26090,13 @@
 "fhir_base_url": "https://gssderm.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
+"id": "modmed-georgina-medina-agramonte-md",
+"name": "Georgina Medina Agramonte, MD",
+"location": "San Juan, PR",
+"platform": "modmed",
+"fhir_base_url": "https://medinaeye.mmi.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
 "id": "modmed-gerard-f-rainer-dpm",
 "name": "Gerard F. Rainer DPM",
 "location": "Greenville, SC",
@@ -30030,7 +30023,7 @@
 {
 "id": "modmed-irbf-inc",
 "name": "IRBF, Inc.",
-"location": "North Ft. Myers, FL",
+"location": "Fort Myers, FL",
 "platform": "modmed",
 "fhir_base_url": "https://drhabuda.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -36650,13 +36643,6 @@
 "location": "Minneapolis, MN",
 "platform": "modmed",
 "fhir_base_url": "https://marketstderm.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
-"id": "modmed-markitta-barnett-and-associates",
-"name": "Markitta Barnett and Associates",
-"location": "San Antonio, TX",
-"platform": "modmed",
-"fhir_base_url": "https://markittabarnettod.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
 "id": "modmed-marlboro-podiatry-center-llc",
@@ -45229,6 +45215,13 @@
 "fhir_base_url": "https://panorama.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
+"id": "modmed-bob-l-pansick-md-faao-pa",
+"name": "Pansick Ophthalmology Associates",
+"location": "Dallas, TX",
+"platform": "modmed",
+"fhir_base_url": "https://pansick.mmi.prod.fhir.ema-api.com/fhir/r4/"
+},
+{
 "id": "modmed-panzer-dermatology-cosmetic-surgery",
 "name": "Panzer Dermatology & Cosmetic Surgery",
 "location": "Newark, DE",
@@ -45817,7 +45810,7 @@
 {
 "id": "modmed-pdp-of-texas-pllc",
 "name": "PDP of Texas, PLLC",
-"location": "Plano, TX",
+"location": "Irving, TX",
 "platform": "modmed",
 "fhir_base_url": "https://pdptx.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -51805,7 +51798,7 @@
 {
 "id": "modmed-samuel-f-boles-m-d-p-c-dba-anne-arundel-eye-center",
 "name": "SAMUEL F. BOLES, M.D., P.C. dba Anne Arundel Eye Center",
-"location": "Phoenix, AZ",
+"location": "Detroit, MI",
 "platform": "modmed",
 "fhir_base_url": "https://aaec.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -52242,7 +52235,7 @@
 {
 "id": "modmed-sauer-plastic-surgery-pc-dba-birmingham-hand-plastic-surgery",
 "name": "Sauer Plastic Surgery PC dba Birmingham Hand & Plastic Surgery",
-"location": "Birmingham, AL",
+"location": "Bessemer, AL",
 "platform": "modmed",
 "fhir_base_url": "https://bhaps.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -56485,13 +56478,6 @@
 "location": "Wakefield, RI",
 "platform": "modmed",
 "fhir_base_url": "https://eyedoctorsk.ef.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
-"id": "modmed-steven-m-weissman-md-f-a-a-d",
-"name": "Steven M. Weissman, MD, F.A.A.D.",
-"location": "Brooklyn, NY",
-"platform": "modmed",
-"fhir_base_url": "https://weissman.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
 "id": "modmed-steven-mehl-d-p-m-p-c",
@@ -61233,7 +61219,7 @@
 },
 {
 "id": "modmed-vacaville-optometric-vision-ce",
-"name": "Vacaville Optometric Vision CE",
+"name": "Vacaville Optometric Vision Ce",
 "location": "Vacaville, CA",
 "platform": "modmed",
 "fhir_base_url": "https://vacavilleoptometricvisionce.ef.prod.fhir.ema-api.com/fhir/r4/"
@@ -64228,7 +64214,7 @@
 {
 "id": "modmed-women-s-care-gynecology-fertility-and-menopause",
 "name": "Women's Care Gynecology, Fertility, and Menopause",
-"location": "Miami, FL",
+"location": "Aventura, FL",
 "platform": "modmed",
 "fhir_base_url": "https://womenscare.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
