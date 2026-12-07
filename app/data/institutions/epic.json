@@ -1517,9 +1517,9 @@
 "places": [
 "Boulder CO",
 "Longmont CO",
+"Erie CO",
 "Lafayette CO",
 "Superior CO",
-"Erie CO",
 "Broomfield CO",
 "Louisville CO"
 ]
@@ -2703,12 +2703,12 @@
 "places": [
 "Kansas City MO",
 "Overland Park KS",
+"Joplin MO",
 "Springfield MO",
 "Riverside MO",
 "Bolivar MO",
 "Wichita KS",
-"Branson MO",
-"Great Bend KS"
+"Branson MO"
 ]
 },
 {
@@ -4498,9 +4498,9 @@
 "Los Gatos CA",
 "Sunnyvale CA",
 "Campbell CA",
+"Palo Alto CA",
 "Salinas CA",
-"Morgan Hill CA",
-"Oakland CA"
+"Morgan Hill CA"
 ]
 },
 {
@@ -4887,19 +4887,19 @@
 {
 "id": "epic-cigna-medical-group",
 "name": "Evernorth Care Group",
-"location": "AZ, NC, TX, CA",
+"location": "AZ, MD, NC, TX and more",
 "platform": "epic",
 "fhir_base_url": "https://epicarr.healthcare.cigna.com/FHIR-PRD/api/FHIR/R4",
 "network": "Cigna Corporate Services, LLC",
 "places": [
 "Phoenix AZ",
 "Peoria AZ",
-"Mesa AZ",
-"Goodyear AZ",
 "Scottsdale AZ",
+"Mesa AZ",
+"Rockville MD",
+"Goodyear AZ",
 "Greensboro NC",
-"Dallas TX",
-"San Diego CA"
+"Dallas TX"
 ]
 },
 {
@@ -5394,6 +5394,24 @@
 ]
 },
 {
+"id": "epic-freeman-health",
+"name": "Freeman Health",
+"location": "MO, KS, OK",
+"platform": "epic",
+"fhir_base_url": "https://epicproxy.et1491.epichosted.com/APIProxyPRD/api/FHIR/R4",
+"network": "Freeman-Oak Hill Health System d/b/a Freeman Health System",
+"places": [
+"Joplin MO",
+"Pittsburg KS",
+"Neosho MO",
+"Carthage MO",
+"Lamar MO",
+"Carl Junction MO",
+"Fort Scott KS",
+"Jopin MO"
+]
+},
+{
 "id": "epic-freeman-regional-health-services",
 "name": "Freeman Regional Health Services",
 "platform": "epic",
@@ -5592,7 +5610,7 @@
 "name": "GoHealth Urgent Care",
 "location": "PA, WV, DE, MD and more",
 "platform": "epic",
-"fhir_base_url": "https://epicproxy.et1462.epichosted.com/FHIRProxyPRD/api/FHIR/R4",
+"fhir_base_url": "https://epicproxy.et1462.epichosted.com/FHIRProxyPRD/GOHEALTHUC/api/FHIR/R4",
 "network": "Access Clinical Partners, LLC",
 "places": [
 "Pittsburgh PA",
@@ -10073,6 +10091,13 @@
 ]
 },
 {
+"id": "epic-north-lake-rheumatology",
+"name": "North Lake Rheumatology",
+"platform": "epic",
+"fhir_base_url": "https://epicproxy.et1270.epichosted.com/apiproxyprd/api/FHIR/R4",
+"network": "King County Public Hospital District No. 2 d/b/a EvergreenHealth"
+},
+{
 "id": "epic-north-lakes",
 "name": "North Lakes",
 "location": "Iron River, WI",
@@ -10167,6 +10192,24 @@
 "network": "Franciscan Missionaries of Our Lady Health System, Inc.",
 "places": [
 "Baton Rouge LA"
+]
+},
+{
+"id": "epic-northbay-health",
+"name": "NorthBay Health",
+"location": "CA",
+"platform": "epic",
+"fhir_base_url": "https://epicproxy.et1510.epichosted.com/APIProxyPRD/api/FHIR/R4",
+"network": "NorthBay Healthcare Corporation",
+"places": [
+"Fairfield CA",
+"Vacaville CA",
+"Napa CA",
+"Vallejo CA",
+"Winters CA",
+"American Canyon CA",
+"Rio Vista CA",
+"Dixon CA"
 ]
 },
 {
@@ -11695,8 +11738,8 @@
 "network": "Premise Health Holding Corp.",
 "places": [
 "New York NY",
-"Atlanta GA",
 "San Antonio TX",
+"Atlanta GA",
 "Charlotte NC",
 "Las Vegas NV",
 "Brentwood TN",
@@ -12156,7 +12199,7 @@
 "name": "Rady Children's",
 "location": "CA",
 "platform": "epic",
-"fhir_base_url": "https://epcppxl1.rchsd.org/fhirprd/api/FHIR/R4",
+"fhir_base_url": "https://epicproxy.et0637.epichosted.com/APIProxyPRD/api/FHIR/R4",
 "network": "Rady Children’s Health (f/k/a Rady Children’s Hospital – San Diego)",
 "places": [
 "San Diego CA",
@@ -13302,10 +13345,10 @@
 "Greenwood SC",
 "Laurens SC",
 "Abbeville SC",
-"Edgefield SC",
 "Saluda SC",
-"Newberry SC",
+"Edgefield SC",
 "Clinton SC",
+"Newberry SC",
 "Mc Cormick SC"
 ]
 },
@@ -14209,11 +14252,17 @@
 "name": "St. Jude",
 "location": "Memphis, TN",
 "platform": "epic",
-"fhir_base_url": "https://rp.stjude.org/oauth2-prd/api/FHIR/R4",
+"fhir_base_url": "https://epicproxy.et1234.epichosted.com/APIPROXYPRD/api/FHIR/R4",
 "network": "St. Jude Children's Research Hospital, Inc.",
 "places": [
 "Memphis TN"
 ]
+},
+{
+"id": "epic-st-jude-children-s-research-hospital-2",
+"name": "St. Jude Children's Research Hospital",
+"platform": "epic",
+"fhir_base_url": "https://rp.stjude.org/oauth2-prd/api/FHIR/R4/"
 },
 {
 "id": "epic-st-luke-s",
@@ -14472,9 +14521,9 @@
 "Wadsworth OH",
 "Uniontown OH",
 "Hudson OH",
+"Tallmadge OH",
 "Fairlawn OH",
-"Rootstown OH",
-"Cuyahoga Falls OH"
+"Rootstown OH"
 ]
 },
 {
@@ -15604,8 +15653,8 @@
 "San Rafael CA",
 "Los Gatos CA",
 "Oakland CA",
-"San Mateo CA",
 "Berkeley CA",
+"San Mateo CA",
 "Larkspur CA"
 ],
 "former_ids": [
@@ -15707,10 +15756,10 @@
 "Amarillo TX",
 "Wolforth TX",
 "Slaton TX",
+"Wolfforth TX",
 "Seminole TX",
 "Abilene TX",
-"Lamesa TX",
-"Idalou TX"
+"Lamesa TX"
 ]
 },
 {
