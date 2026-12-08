@@ -6,7 +6,6 @@ from __future__ import annotations
 import io
 import json
 
-import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -120,14 +119,16 @@ def test_a_scanned_pdf_is_read_here_too(client):
     assert saved["text_read"] is True and "GLUCOSE" in rec["narrative"].upper() and rec["files"][0]["state"] == "text"
 
 
-def test_a_heic_from_a_phone_is_kept(client):
-    pytest.importorskip("pi_heif")
-    import pi_heif
-
-    buf = io.BytesIO()
-    pi_heif.from_pillow(Image.new("RGB", (640, 480), (40, 40, 40))).save(buf, format="HEIF")
-    saved = add(client, data=buf.getvalue(), name="IMG_2001.HEIC", content_type="application/octet-stream")
+def test_a_heic_from_a_phone_is_kept(client, monkeypatch):
+    """A browser sends a phone's HEIC with no type of its own. It's known by how it starts, opened by the decoder lab reports
+    use, and kept as the HEIC it is. The decoder is stood in for: the one the tests have (pi-heif) reads a HEIC but can't make
+    one, and what it does with a real photo is test_lab_report's."""
+    opened = []
+    monkeypatch.setattr(lab_report, "_heic_to_jpeg", lambda data: opened.append(data) or blank_photo())
+    heic = b"\0\0\0\x18ftypheic" + b"\0" * 200
+    saved = add(client, data=heic, name="IMG_2001.HEIC", content_type="application/octet-stream")
     assert saved.status_code == 200, saved.text
+    assert opened and set(opened) == {heic}
     assert client.get(f"/api/records/{saved.json()['record_id']}").json()["files"][0]["content_type"] == "image/heic"
 
 
