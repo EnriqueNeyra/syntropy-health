@@ -1,5 +1,6 @@
 import { get, post } from "../api.js";
 import { setToolbar } from "../app.js";
+import { openDocumentEntry } from "./document-entry.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import { openRecord } from "./record-detail.js";
 import { recordValue } from "../units.js";
@@ -73,7 +74,8 @@ export async function render({ el, parts, params, state, navigate }) {
       <div class="row wrap"><div class="search" style="min-width:240px">${icon("search")}<input class="input" id="rec-q" placeholder="Search records, codes, notes…" aria-label="Search records" value="${q}"></div>
         ${appBar ? "" : html`<a class="btn" href="#/report" title="A summary to print or save as PDF">${icon("printer")} Visit summary</a>
         <button class="btn btn-primary" data-action="add-labs">${icon("plus")} Add lab results</button>`}
-        <button class="btn" data-action="add-own">${icon("plus")} Add a medication or allergy</button></div></div>
+        <button class="btn" data-action="add-own">${icon("plus")} Add a medication or allergy</button>
+        <button class="btn" data-action="add-document" title="A PDF, photo or scan from a dentist, an eye doctor or anyone without a portal">${icon("upload")} Add a document</button></div></div>
     ${added ? html`<div class="banner info" id="rec-added"><div class="grow"><b>Added ${added} result${added === "1" ? "" : "s"}</b> collected ${since === until ? fmtDate(since) : `${fmtDate(since)} to ${fmtDate(until)}`}.
         Here's what went in. Trends and your Overview have them too.</div>
         ${report ? html`<button class="btn btn-sm" data-action="open" data-id="${report}">${icon("records")} Open the original</button>` : ""}
@@ -172,9 +174,17 @@ export async function render({ el, parts, params, state, navigate }) {
     if ($("#rec-cats", el)) drawCats();
   };
 
+  /** A document just added: the list has it, and it opens, so it's seen where it went. */
+  const showAdded = (id) => { load(); recount(); openRecord(id, () => { drawFilters(); load(); recount(); }); };
+
   drawCats();
   drawFilters();
   await load();
+  // Arriving from adding a document on another page: it opens here. The address then forgets it, so a reload doesn't open it again.
+  if (params.get("open")) {
+    history.replaceState(null, "", `#/records${category ? "/" + category : ""}`);
+    openRecord(params.get("open"), () => { drawFilters(); load(); recount(); });
+  }
   const search = debounce(() => { q = $("#rec-q", el).value.trim(); load(); }, 250);
   $("#rec-q", el).addEventListener("input", search);
 
@@ -191,6 +201,7 @@ export async function render({ el, parts, params, state, navigate }) {
     "add-labs": () => openLabEntry(profile, (address) => navigate(address)),
     "add-report": () => openLabEntry(profile, (address) => navigate(address), { report: true }),
     "add-own": () => openSelfReported(profile, () => { load(); recount(); }),
+    "add-document": () => openDocumentEntry(profile, (res) => { showAdded(res.record_id); }),
     more: () => { offset += PAGE; return load(true); },
   });
 }

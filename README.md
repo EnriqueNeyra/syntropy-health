@@ -85,6 +85,7 @@ Syntropy Health is in beta. It organizes your records; it doesn't diagnose anyth
 | **eClinicalWorks** practices (healow) | Patient-portal sign-in, read-only | No: a one-time import. Sign in again to update |
 | **Record files** from any portal: FHIR, C-CDA or CCD (`.xml`), XDM zips, Apple Health Records exports | Import the file under **Sources** | One import per file |
 | **Lab reports**, as a PDF or a photo of the paper | Read on your own computer (OCR), built into the Mac and Windows apps and the Docker image | One import per report |
+| **Any other document**, as a PDF, photo or scan: a dentist's or eye doctor's records, X-rays, letters | Kept as it is under **Records → Add a document**, and read on your own computer so search finds what it says | One import per document |
 | **Apple Health**: iPhone, Apple Watch and the apps that write to it, like Garmin, Withings, Strava and Dexcom | The [iPhone app](https://apps.apple.com/us/app/syntropy-health-export-sync/id6817550646), or an export file | Yes, in the background with the iPhone app |
 | **Oura** and **WHOOP** | Sign in once | Yes |
 | **Fitbit** and **Pixel Watch** (Google Health) | Your own Google Cloud app, in **Settings → Wearables**. For technical users | Yes, with a new sign-in about weekly while the Google project is in testing |

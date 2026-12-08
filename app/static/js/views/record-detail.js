@@ -125,7 +125,7 @@ function recordBody(r, text) {
         <p class="hint">Syntropy merges the same fact reported by several institutions, and the orders of one medication, into one entry.</p></div>` : ""}
       ${r.from_report ? html`<div class="small">Read from: <button class="btn btn-sm btn-ghost" data-open-result="${r.from_report.id}">${r.from_report.title}</button></div>` : ""}
       ${filesBlock(r)}
-      ${r.editable ? html`<div class="row"><span class="small muted grow">You entered this.</span>
+      ${r.editable ? html`<div class="row"><span class="small muted grow">${r.category === "notes" ? "You added this." : "You entered this."}</span>
         <button class="btn btn-sm btn-ghost btn-danger" data-delete>${icon("trash")} Delete</button></div>` : correctionBlock(r)}
       <details><summary class="small muted" style="cursor:pointer">Original record data (FHIR)</summary>
         <pre class="raw">${JSON.stringify(r.raw, null, 2)}</pre></details>
@@ -204,6 +204,7 @@ function wire(el, r, text, { leave, done }) {
   el.querySelector("[data-delete]")?.addEventListener("click", async () => {
     const asked = r.category === "reports"
       ? ["Delete report", `Delete ${r.title} and its original file? The results read from it stay, and each can be deleted on its own.`]
+      : r.category === "notes" ? ["Delete document", `Delete ${r.title} and its file?`]
       : ["Delete result", `Delete ${r.title} from ${fmtDate(r.effective_at)}?`];
     if (!(await confirmDialog(asked[0], asked[1], { confirmLabel: "Delete", danger: true }))) return;
     try { await del(`/api/labs/${encodeURIComponent(r.id)}`); } catch (err) { toast(err.message, "bad"); return; }
