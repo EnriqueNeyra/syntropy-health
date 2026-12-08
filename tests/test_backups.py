@@ -21,7 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import cli
-from app.core import config, db, security, settings
+from app.core import config, db, maintenance, security, settings
 from app.services import backup_file, backups
 from app.store import connections
 from tests.conftest import BASE, CSRF, LOCAL_CLIENT, PASSPHRASE, connect_institution
@@ -63,6 +63,12 @@ def accounts_can_sign_in() -> bool:
 
 
 def _move_to(monkeypatch, folder: Path) -> None:
+    """Another computer, as far as one process can be: a new data folder, with nothing remembered from the first.
+    The first server's maintenance stops before the move. Its thread keeps the path of the file it looks after but finds the
+    key and its settings through the environment, so a tick after the move (every 5 s: a test on a machine that stood still
+    reaches one) read the old file with the new folder's key, called it damaged, and saved that in a database it made in
+    the new folder, which a restore then found in use by another program."""
+    maintenance.stop()
     monkeypatch.setenv("SYNTROPY_DATA_DIR", str(folder))
     db.reset_migration_cache()
     security.forget_key()
