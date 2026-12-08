@@ -507,6 +507,74 @@ def test_the_verification_notices_changed_values_and_a_copy_with_no_encryption(t
     source.close()
 
 
+def _refreshed_statistics(path: Path) -> list[tuple]:
+    """Statistics as they are once the app has run for a while: gathered for every table, then again for one of them, which
+    takes that table's rows out of sqlite_stat1 and puts them back at the end. From then on its row ids aren't 1 to N."""
+    conn = sqlite3.connect(str(path), isolation_level=None)
+    try:
+        conn.execute("ANALYZE")
+        first = conn.execute("SELECT tbl FROM sqlite_stat1 ORDER BY rowid LIMIT 1").fetchone()[0]
+        conn.execute(f'ANALYZE "{first}"')
+        ids = [r[0] for r in conn.execute("SELECT rowid FROM sqlite_stat1 ORDER BY rowid")]
+        assert len(ids) > 1 and ids != list(range(1, len(ids) + 1))
+        return sorted(conn.execute("SELECT * FROM sqlite_stat1").fetchall())
+    finally:
+        conn.close()
+
+
+def test_a_database_whose_statistics_have_been_refreshed_is_encrypted(tmp_path):
+    """SQLCipher's export numbers the rows of SQLite's own tables from 1 again. Comparing those numbers left a database the
+    app had been running on (2 GB of someone's records) unencrypted, failing the same way once a day."""
+    path = config.db_path()
+    _plaintext_database(path)
+    before = _refreshed_statistics(path)
+    with _start():
+        assert encryption.status()["why_not"] is None
+        assert db.is_encrypted(path)
+        with db.read() as conn:
+            assert sorted(tuple(r) for r in conn.execute("SELECT * FROM sqlite_stat1")) == before
+            assert conn.execute("SELECT narrative FROM clinical_records").fetchone()[0] == f"{MARKER} notes"
+
+
+def test_the_verification_reads_sqlites_own_tables_by_value_and_everyone_elses_by_id_too(tmp_path):
+    source_path = tmp_path / "source.db"
+    source = sqlite3.connect(str(source_path), isolation_level=None)
+    for name in ("first", "second", "third"):
+        source.execute(f"CREATE TABLE {name} (id INTEGER PRIMARY KEY AUTOINCREMENT, value TEXT)")
+        source.execute(f"CREATE INDEX {name}_value ON {name} (value)")
+        source.executemany(f"INSERT INTO {name} (value) VALUES (?)", [(f"{name} {i % 7}",) for i in range(200)])
+    source.execute("DROP TABLE first")      # leaves sqlite_sequence starting at row 2
+    source.execute("ANALYZE")
+    earliest = source.execute("SELECT tbl FROM sqlite_stat1 ORDER BY rowid LIMIT 1").fetchone()[0]
+    source.execute(f"ANALYZE {earliest}")   # and sqlite_stat1 and sqlite_stat4 with their rows moved
+    for own in ("sqlite_sequence", "sqlite_stat1", "sqlite_stat4"):
+        ids = [r[0] for r in source.execute(f"SELECT rowid FROM {own} ORDER BY rowid")]
+        assert ids and ids != list(range(1, len(ids) + 1)), own
+    key = security.database_key(os.urandom(32))
+    copy = tmp_path / "copy.db"
+    encryption._export(source, copy, key, version=0)
+    encryption._verify(source, copy, key, 0)
+
+    # What they hold is still compared.
+    for change in ("UPDATE sqlite_stat1 SET stat = '1 1' WHERE idx = 'third_value'", "UPDATE sqlite_sequence SET seq = seq + 1 WHERE name = 'third'"):
+        encryption._export(source, copy, key, version=0)
+        wrong = sqlite3.connect(str(copy), isolation_level=None)
+        db.use_key(wrong, key)
+        wrong.execute(change)
+        wrong.close()
+        with pytest.raises(encryption._DidntMatch, match="sqlite_(stat1|sequence) has different rows"):
+            encryption._verify(source, copy, key, 0)
+
+    # A table of the app's that came out renumbered is still a copy that doesn't match.
+    source.execute("CREATE TABLE bare (value TEXT)")
+    source.executemany("INSERT INTO bare (value) VALUES (?)", [("one",), ("two",), ("three",)])
+    source.execute("DELETE FROM bare WHERE value = 'one'")
+    encryption._export(source, copy, key, version=0)
+    with pytest.raises(encryption._DidntMatch, match="bare has different rows"):
+        encryption._verify(source, copy, key, 0)
+    source.close()
+
+
 def test_rows_keep_their_ids_in_the_encrypted_copy(tmp_path):
     """The search index points at records by these. SQLCipher's export renumbers a table with neither a primary key of its own
     nor an index, so none of ours may be one."""

@@ -243,15 +243,24 @@ def _export_once(source: sqlite3.Connection, target: Path, key: Optional[str], *
 
 
 def _tables(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    """Every table holding rows of its own, including the search index's internal ones."""
+    """Every table holding rows of its own, including the search index's internal ones. ``sqlites_own`` are the ones SQLite
+    keeps for itself (sqlite_stat1 and sqlite_stat4 for the query planner, sqlite_sequence for AUTOINCREMENT): only it may
+    use a name starting ``sqlite_``."""
     rows = conn.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND rootpage > 0").fetchall()
-    return [{"name": r[0], "rowid": "WITHOUT ROWID" not in (r[1] or "").upper()} for r in rows]
+    return [{"name": r[0], "rowid": "WITHOUT ROWID" not in (r[1] or "").upper(), "sqlites_own": r[0].lower().startswith("sqlite_")}
+            for r in rows]
 
 
 def _sample_rows(conn: sqlite3.Connection, table: dict[str, Any]) -> list[tuple]:
     """The same rows from each side: evenly spaced through the table, so a copy that went wrong partway shows up. This reads
-    values back through the cipher, and the page checks and row counts cover the rest of the file."""
+    values back through the cipher, and the page checks and row counts cover the rest of the file.
+    SQLite's own tables have neither a key nor an index, so SQLCipher's export numbers their rows from 1 again, and the
+    original's stop being 1 to N the first time statistics are refreshed (``PRAGMA optimize`` in maintenance) or a table
+    with AUTOINCREMENT is dropped. Nothing refers to those numbers, so for these it's every row's values, in any order.
+    They're small: a row or a few dozen for each index or table. Every other table's row ids still have to match."""
     name = table["name"].replace('"', '""')
+    if table["sqlites_own"]:
+        return sorted((tuple(r) for r in conn.execute(f'SELECT * FROM "{name}"')), key=repr)
     if not table["rowid"]:
         return [tuple(r) for r in conn.execute(f'SELECT * FROM "{name}" LIMIT {_SAMPLE_ROWS}')]
     low, high = conn.execute(f'SELECT MIN(rowid), MAX(rowid) FROM "{name}"').fetchone()

@@ -24,6 +24,10 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **Claude Code's model list includes Fable**, and the model menu shows an AI app's models by their own names.
 - **The pairing QR code is no longer cut off.** With a long pairing link the code was drawn larger than its box, so its
   right and bottom edges were missing and a phone couldn't scan it.
+- **A database that has been in use for a while gets encrypted.** Checking the encrypted copy compared row numbers in
+  SQLite's own bookkeeping tables, which stop matching once the app has refreshed its statistics, so encrypting an
+  existing database failed at every start and left it as it was. Those tables are now compared by what they hold;
+  your own tables' rows still have to match exactly.
 - **The bell in the Android app opens your alerts.** It opened Overview in the sheet instead, so alerts couldn't be read
   there and stayed marked as new. Fixed for the Android app already installed, and in the app's next version.
 
