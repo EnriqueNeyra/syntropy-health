@@ -214,10 +214,64 @@ def plain_database(monkeypatch):
     monkeypatch.setenv("SYNTROPY_DATABASE_ENCRYPTION", "0")
 
 
-@pytest.fixture
-def raw_client():
+# A server's first start makes its key, runs every migration and every one-time fix on an empty database: a fifth of a
+# second, which over a few thousand tests was most of the suite's time. So the folder such a start leaves is made once,
+# and a test that starts a server in an empty folder under the same settings gets a copy: a server that has started
+# once before and nobody has set up. A test that sets anything else first, or puts a file there, starts from nothing as
+# before, and so does one that asks for `first_start`.
+_started_once: dict[str, Any] = {}
+
+
+def _settings() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if k.startswith("SYNTROPY_") and k != "SYNTROPY_DATA_DIR"}
+
+
+def _start_and_stop() -> None:
     from app.core import data_fixes
     from app.main import create_app
+    with TestClient(create_app(), base_url=BASE, client=LOCAL_CLIENT):
+        if data_fixes._thread:
+            data_fixes._thread.join(30)
+    _background_finished()
+
+
+def _forget_the_last_server() -> None:
+    from app.core import db, security
+    from app.store import sample_counts
+    db.reset_migration_cache()
+    security.forget_key()
+    sample_counts.forget()
+
+
+@pytest.fixture
+def first_start():
+    """This test's server starts in an empty folder: for a test about what a first start does. Name it before `client`."""
+    _started_once["skip"] = True
+    yield
+    _started_once.pop("skip", None)
+
+
+def _as_started_once(folder: Any, tmp_path_factory: Any, monkeypatch: Any) -> None:
+    import shutil
+    if _started_once.get("skip") or os.environ.get("SYNTROPY_DATA_DIR") != str(folder) or any(folder.iterdir()):
+        return
+    if "folder" not in _started_once:
+        made = tmp_path_factory.mktemp("started-once")
+        with monkeypatch.context() as during:
+            during.setenv("SYNTROPY_DATA_DIR", str(made))
+            _forget_the_last_server()
+            _start_and_stop()
+            _forget_the_last_server()
+        _started_once.update(folder=made, settings=_settings())
+    if _started_once["settings"] == _settings():
+        shutil.copytree(_started_once["folder"], folder, dirs_exist_ok=True)
+
+
+@pytest.fixture
+def raw_client(tmp_path, tmp_path_factory, monkeypatch):
+    from app.core import data_fixes
+    from app.main import create_app
+    _as_started_once(tmp_path, tmp_path_factory, monkeypatch)
     with TestClient(create_app(), base_url=BASE, client=LOCAL_CLIENT) as c:
         # Fixes run in the background at start-up. Left running, working out daily rollups again can remove a row a test has
         # just written.

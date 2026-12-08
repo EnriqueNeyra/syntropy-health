@@ -16,13 +16,18 @@ on:
 permissions:
   contents: read
 
-concurrency:      # a newer push to the same pull request replaces the run in progress
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+# A newer push to the same pull request replaces the run in progress. Each commit on main gets a run of its own: in one
+# group they waited for each other, and a third commit cancelled the second's run before it started.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Every job has a time limit a few times what it takes: GitHub's own is six hours, which is how long a job that hangs
+# would hold up its pull request.
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +56,7 @@ jobs:
     # What releases install, from uv.lock. A finding fails this until the lock moves past it: Dependabot's security
     # update, or by hand with uv lock --upgrade-package NAME.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,11 +70,17 @@ jobs:
   app:
     # The oldest Python pyproject.toml allows and the newest, which people installing with pip or uv often have. Tested
     # with the versions in uv.lock, which are what ships; supply-chain.yml tries the newest ones weekly.
+    # Coverage is measured once, on the newest: there it costs little (Python's own monitoring), where on 3.12 tracing
+    # every line made that job half as long again.
     strategy:
       fail-fast: false
       matrix:
         python: ["3.12", "3.14"]
+        include:
+          - python: "3.14"
+            coverage: --cov --cov-report=
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,11 +93,11 @@ jobs:
           version: "0.11.15"      # the same in the Dockerfile and the installers
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr
       - run: uv sync --frozen --python "${{ matrix.python }}" --group dev
-      - run: uv run --frozen --no-sync python -m pytest -q tests --cov --cov-report=
+      - run: uv run --frozen --no-sync python -m pytest -q -n auto tests ${{ matrix.coverage }}      # a process for each core
       # Everything on the run's summary page, and a floor under what real data depends on: not a target for the whole
       # app, which would reward tests that check little.
       - name: Coverage
-        if: matrix.python == '3.12'
+        if: matrix.coverage
         run: |
           uv run --frozen --no-sync coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
           uv run --frozen --no-sync coverage report --skip-covered --fail-under=80 --include="app/core/auth.py,app/core/db.py,app/core/data_fixes.py,app/core/maintenance.py,app/core/security.py,app/api/deps.py,app/store/records.py,app/store/biometrics.py,app/services/insights.py,app/services/scheduler.py"
@@ -97,6 +109,7 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -108,10 +121,11 @@ jobs:
         with:
           version: "0.11.15"      # the same in the Dockerfile and the installers
       - run: uv sync --frozen --python 3.12 --group dev
-      - run: uv run --frozen --no-sync python -m pytest -q tests
+      - run: uv run --frozen --no-sync python -m pytest -q -n auto tests
 
   web-and-relay:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -153,6 +167,7 @@ jobs:
   linux-install:
     # The home-server installer, on a real systemd machine: install, serve, back up, update, uninstall.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -229,6 +244,7 @@ jobs:
     # scripts/install.sh --server on a Mac: uv, the syntropy-health command, a server that answers, uninstall.
     # (The launchd service needs a logged-in session, which CI runners don't have.)
     runs-on: macos-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -253,6 +269,7 @@ jobs:
   windows-install:
     # scripts/install.ps1 -Server on Windows: uv, the command, the sign-in task, a server that answers, uninstall.
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

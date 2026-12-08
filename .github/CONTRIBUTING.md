@@ -58,7 +58,7 @@ See [How it works](https://health.syntropylabs.io/docs/) for how it fits togethe
 ## Before you open a pull request
 
 ```bash
-./run.sh test                      # the whole suite, offline
+./run.sh test                      # the whole suite, offline, a few minutes (a process for each core)
 ./run.sh lint                      # ruff
 cd cloudflare-worker && npm test   # if you changed the relay worker
 ```
@@ -86,6 +86,7 @@ Add an entry under **Unreleased** in [CHANGELOG.md](../CHANGELOG.md).
 | Release | a `v*` tag on a commit on main; by hand | builds and checks the Mac and Windows apps; a tag also runs CI and publishes the release. By hand (Actions → Release → Run workflow), it builds them without releasing anything |
 | Tag release | a change to `APP_VERSION` merged into main | tags that version, which starts Release |
 | Relay | changes to `cloudflare-worker/` on main | deploys the OAuth relay to Cloudflare once its tests pass |
+| Runner retry | a CI or AI tools run that failed | when the only jobs that didn't pass are ones GitHub never gave a runner (it happens to macOS jobs when its runners are short), runs those again, at most twice. A job that ran and failed is left for a person to read |
 | CodeQL | pushes to main, pull requests, weekly | security scanning (public repository only) |
 | CLA | pull requests | checks that whoever opened it, and everyone with commits in it, has signed the CLA (the maintainer and bots need not, in pull requests they opened) |
 

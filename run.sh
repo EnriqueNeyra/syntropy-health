@@ -26,7 +26,7 @@ venv() {    # the app from this checkout, plus any groups from pyproject.toml gi
 case "${1:-local}" in
   docker)      docker compose up --build -d && echo "[+] Running at http://localhost:${PORT} (logs: docker compose logs -f)";;
   down)        docker compose down;;
-  test)        venv --group dev && .venv/bin/python -m pytest -q tests;;
+  test)        venv --group dev && .venv/bin/python -m pytest -q -n auto tests "${@:2}";;      # a process for each core
   lint)        venv --group dev && .venv/bin/ruff check app tests desktop scripts;;
   mcp)         venv >/dev/null && exec .venv/bin/python -m app.mcp_server;;
   directory)   venv >/dev/null && exec .venv/bin/python scripts/refresh_directory.py "${@:2}";;
