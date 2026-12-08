@@ -1807,6 +1807,13 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .onboard-note { display: flex; gap: 8px; align-items: flex-start; margin-top: 16px; color: var(--text-3); font-size: 12.5px; }
 .onboard-note svg { width: 15px; height: 15px; flex: none; margin-top: 2px; color: var(--good); }
 
+/* ---------- A document kept as it is: the file chosen, above its name and date ---------- */
+.doc-drop { padding: 28px 20px; }
+.doc-chosen { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.doc-chosen > svg { width: 20px; height: 20px; flex: none; color: var(--text-3); }
+.doc-chosen .grow { min-width: 0; }
+.doc-chosen label { position: relative; flex: none; cursor: pointer; }
+
 /* ---------- Lab results: typed in, or checked beside the report they were read from ---------- */
 /* One size from the moment it opens, whichever tab is showing and whatever has loaded, so nothing moves under the pointer. */
 .modal.lab-modal { max-width: 1240px; height: min(880px, calc(100dvh - 32px)); }
@@ -1822,8 +1829,8 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .lab-review { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 18px; }
 .lab-drop-area { margin: auto; width: min(600px, 100%); padding: 24px 18px; display: flex; flex-direction: column; gap: 12px; }
 .lab-drop { padding: 36px 24px; background: var(--surface); }
-.lab-camera { position: relative; justify-content: center; }
-.lab-camera input, .lab-pages-head label input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.lab-camera, .doc-camera { position: relative; justify-content: center; }
+.lab-camera input, .doc-camera input, .doc-chosen label input, .lab-pages-head label input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 .lab-reading { display: flex; flex-direction: column; gap: 10px; text-align: center; }
 .lab-pages-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .lab-pages-head label { position: relative; cursor: pointer; }

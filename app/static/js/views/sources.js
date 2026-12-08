@@ -5,6 +5,7 @@ import {
 } from "../ui.js";
 import { embedded, nativeNav, setToolbar } from "../app.js";
 import { networkStatus, renderNetworkPanel } from "../network.js";
+import { openDocumentEntry } from "./document-entry.js";
 import { cannotPickFiles, openLabEntry, REPORT_FILES } from "./lab-entry.js";
 import { clearPrintedLetter, openRecordsRequest } from "./records-request.js";
 import { leaveForSignIn } from "../sign-in.js";
@@ -77,7 +78,7 @@ function origin(c) {
   if (c.kind === "device") {
     return { "healthkit-export": "HealthKit export", android: "Syntropy Android app" }[c.metadata?.platform] || "Syntropy iPhone app";
   }
-  return c.provider === "manual" ? "Lab results you entered" : fmtDate(c.created_at);
+  return c.provider === "manual" ? "Results and documents you added yourself" : fmtDate(c.created_at);
 }
 
 /**
@@ -455,7 +456,7 @@ async function openPairing(profile) {
 function importZones() {
   // The Android app has nothing behind a file box yet, and one that does nothing when tapped looks broken.
   if (cannotPickFiles()) {
-    return html`<div class="src-drops" id="import-card"><div class="banner info small"><div class="grow">The Android app can't open files yet. To add a lab report or a
+    return html`<div class="src-drops" id="import-card"><div class="banner info small"><div class="grow">The Android app can't open files yet. To add a lab report, a document or a
       record file, open <b>${location.origin}</b> in your phone's browser or on a computer, and sign in.</div></div></div><div id="imp-status" class="src-drop-status" role="status"></div>`;
   }
   // The iPhone app sends Apple Health itself, so an export file is only offered elsewhere.
@@ -469,6 +470,9 @@ function importZones() {
       <label class="drop-zone" data-drop="fhir">
         ${icon("records")}<div><b>A record file from your patient portal</b><div class="small muted">A health summary you downloaded from a portal or app. Technically: C-CDA, CCD or XDM (.xml or .zip), or a FHIR file (.json or .ndjson).</div></div>
         <input type="file" id="imp-fhir" accept=".xml,.zip,.json,.ndjson,application/json"></label>
+      <label class="drop-zone" data-drop="document">
+        ${icon("note")}<div><b>Any other document</b><div class="small muted">A PDF, photo or scan from a dentist, an eye doctor or anyone without a portal: records, X-rays, letters. Kept as it is, and read on your server so search finds what it says.</div></div>
+        <input type="file" id="imp-document" accept="${REPORT_FILES}"></label>
     </div>
     <div id="imp-status" class="src-drop-status" role="status"></div>`;
 }
@@ -626,7 +630,7 @@ export async function render({ el, params, state, navigate }) {
             ${simulated || !state.status?.developer_mode ? "" : html`<button class="btn btn-sm btn-ghost" data-action="wearable" data-provider="${provider}" data-mode="simulated">Try simulated data</button>`}`)}`;
         })}</div>`)}
 
-      ${group("Files", "One-off imports of a lab report, an Apple Health export or a record file from a portal. Drop a file on a box, or click to choose one.", "",
+      ${group("Files", "One-off imports of a lab report, an Apple Health export, a record file from a portal or any other document. Drop a file on a box, or click to choose one.", "",
         html`${importZones()}${files.length ? html`<div class="src-rows">${files.map((c) => sourceRow(c))}</div>` : ""}`)}
     `);
     showRemoving();
@@ -728,6 +732,7 @@ export async function render({ el, params, state, navigate }) {
   };
 
   const importLabReport = (file) => openLabEntry(profile, (address) => navigate(address), { file });
+  const importDocument = (file) => openDocumentEntry(profile, (res) => navigate(`#/records/notes?open=${encodeURIComponent(res.record_id)}`), { file });
 
   const wireUploads = () => {
     if (importNote) mount($("#imp-status", el), importNote);
@@ -735,6 +740,7 @@ export async function render({ el, params, state, navigate }) {
     $("#imp-apple", el)?.addEventListener("change", (e) => { const file = e.target.files[0]; e.target.value = ""; if (file) importApple(file); });
     $("#imp-fhir", el)?.addEventListener("change", (e) => { const file = e.target.files[0]; e.target.value = ""; if (file) importFhir(file); });
     $("#imp-lab", el)?.addEventListener("change", (e) => { const file = e.target.files[0]; e.target.value = ""; if (file) importLabReport(file); });
+    $("#imp-document", el)?.addEventListener("change", (e) => { const file = e.target.files[0]; e.target.value = ""; if (file) importDocument(file); });
     // Drag a file onto a box.
     for (const zone of el.querySelectorAll("[data-drop]")) {
       zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("over"); });
@@ -744,6 +750,7 @@ export async function render({ el, params, state, navigate }) {
         zone.classList.remove("over");
         const file = e.dataTransfer.files[0];
         if (file && zone.dataset.drop === "lab") importLabReport(file);
+        else if (file && zone.dataset.drop === "document") importDocument(file);
         else if (file) (zone.dataset.drop === "apple" ? importApple : importFhir)(file);
       });
     }

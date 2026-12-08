@@ -145,6 +145,14 @@ def save(profile_id: str, connection_id: str, resource_type: str, resource_id: s
     return text, state
 
 
+def set_text(connection_id: str, resource_type: str, resource_id: str, data: bytes, text: str) -> None:
+    """The text of a kept scan or photo, read by OCR after save() found none in it. The file then says it has text, and isn't
+    read again when it's saved again."""
+    with db() as conn:
+        conn.execute("UPDATE record_files SET text = ?, state = ? WHERE connection_id = ? AND resource_type = ? AND resource_id = ? AND sha256 = ?",
+                     (text[:MAX_TEXT], HAS_TEXT, connection_id, resource_type, resource_id, hashlib.sha256(data).hexdigest()))
+
+
 def note_too_large(profile_id: str, connection_id: str, resource_type: str, resource_id: str, name: Optional[str], content_type: str,
                    size: int, fingerprint: Optional[str]) -> None:
     """Remembered so each sync doesn't download it again to find the same thing, and so the record can say why there's no document."""

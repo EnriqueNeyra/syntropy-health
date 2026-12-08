@@ -385,6 +385,24 @@ def page_previews(data: bytes, content_type: str, filename: str) -> list[dict[st
     return [_preview(p) for p in pictures]
 
 
+def page_text(data: bytes, content_type: str, filename: str) -> str:
+    """What's printed on a file's pages, top to bottom, for a document kept as it is (api/documents.py): so search, Ask and the
+    visit summary find what a scan or a photo says. A picture with next to nothing printed on it (an X-ray) gives no text, and
+    so does a file this computer has no reader for, or one larger than a report: it's kept all the same. A file that isn't a
+    picture at all is an error."""
+    kind = file_type(data, content_type, filename)
+    if not kind:
+        raise ReportError("Upload a PDF or a photo (JPEG, PNG or HEIC).")
+    if kind != "application/pdf" and (len(data) > MAX_BYTES or not ocr_available()):
+        _open_images(data, kind)
+        return ""
+    if len(data) > MAX_BYTES:
+        return ""
+    pages, _, _ = _read_pages(data, content_type, filename)
+    text = "\n\n".join(t for t in ("\n".join(" ".join(line.text.split()) for line in p.lines) for p in pages) if t)
+    return text if sum(c.isalnum() for c in text) >= MIN_TEXT else ""
+
+
 # ---------------------------------------------------------------------------
 # Finding results in the text
 # ---------------------------------------------------------------------------

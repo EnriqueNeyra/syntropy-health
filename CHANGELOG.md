@@ -5,6 +5,12 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Add any document: a dentist's records, an eye exam, X-rays, a letter.** Dentists, eye doctors and many small
+  practices have no portal to connect, so their records had no way in. **Add a document** on Records, or "Any other
+  document" under Sources, keeps a PDF, photo or scan as it is (up to 32 MB), under the name, date, kind and sender you
+  give it. Its text is read on your own computer, so search, Ask and the visit summary find what it says; a scan or
+  photo needs the same reader lab reports use. Nothing is taken out of it as results: a lab report still goes through
+  **Add lab results**, so its values join your trends. Documents you add can be deleted, and their file goes with them.
 - **"Upload a lab report" on Trends opens the dialog.** The button was shown beside the lab results but did nothing
   when clicked; the one on Records worked.
 - **Settings → AI is laid out in two parts.** "Ask" shows the AI that answers your questions and the ones connected,
