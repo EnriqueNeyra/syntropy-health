@@ -5,6 +5,16 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Codex CLI is held to your records more tightly.** Ask already ran it with no shell and no web search. It now also
+  turns off the rest of what Codex gives a model by itself: opening an image file, helper agents, the apps and plugins
+  connected to your ChatGPT account, a browser and the screen. What's left is the read-only lookups of your records.
+- **On Windows, Ask won't run an Antigravity CLI older than 1.5.8.** Before that version Antigravity CLI on Windows
+  skipped the check Ask uses to refuse its own tools (web search, shell, files), without saying so. Ask stopped the
+  answer as soon as one of them finished, but by then it had run. Ask now asks you to update it (`agy update`) instead.
+- **Codex CLI and Antigravity CLI are tested as the real programs on Windows, Mac and Linux.** Each is installed and run
+  by Ask against a stand-in model that reaches for a shell command, a web search and a file before one of your lookups:
+  the first three have to be refused and the last answered, with nothing of the question left behind. It runs weekly
+  with the latest version of each, so a change in either tool shows up there first.
 - **Add any document: a dentist's records, an eye exam, X-rays, a letter.** Dentists, eye doctors and many small
   practices have no portal to connect, so their records had no way in. **Add a document** on Records, or "Any other
   document" under Sources, keeps a PDF, photo or scan as it is (up to 32 MB), under the name, date, kind and sender you
