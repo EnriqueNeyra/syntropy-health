@@ -82,6 +82,7 @@ Add an entry under **Unreleased** in [CHANGELOG.md](../CHANGELOG.md).
 | Docker image refresh | weekly | rebuilds the latest release's code on today's base image and `uv.lock`, once its own tests pass with them, and moves `:latest` and `:1.2`, unless a newer release came out meanwhile. `:1.2.3` stays as released |
 | Directory refresh | weekly | rebuilds the health-system directory from each vendor's published list and checks every sign-in, then opens a pull request that merges by itself unless a person should look. Opening it needs the `DIRECTORY_TOKEN` repository secret |
 | Supply chain | weekly | audits `uv.lock`, scans the published image, and tries the suite on the newest dependencies; anything wrong opens one issue |
+| AI tools | weekly, and pull requests that change how the tools are run | installs the latest Codex CLI and Antigravity CLI on Windows, Mac and Linux and has Ask run them against a stand-in model on the runner (no account, nothing sent out): each tool's own shell, web search and files have to be refused and Syntropy's lookups answered. Not part of "CI passed" |
 | Release | a `v*` tag on a commit on main; by hand | builds and checks the Mac and Windows apps; a tag also runs CI and publishes the release. By hand (Actions → Release → Run workflow), it builds them without releasing anything |
 | Tag release | a change to `APP_VERSION` merged into main | tags that version, which starts Release |
 | Relay | changes to `cloudflare-worker/` on main | deploys the OAuth relay to Cloudflare once its tests pass |
