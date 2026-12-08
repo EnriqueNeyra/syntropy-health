@@ -3,7 +3,7 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
-## Unreleased
+## 1.8.1
 
 - **Codex CLI is held to your records more tightly.** Ask already ran it with no shell and no web search. It now also
   turns off the rest of what Codex gives a model by itself: opening an image file, helper agents, the apps and plugins
