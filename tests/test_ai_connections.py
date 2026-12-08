@@ -219,6 +219,14 @@ def test_an_antigravity_cli_that_cant_be_limited_doesnt_run(client, fake_tools, 
     assert events[0]["type"] == "error" and "can't be limited" in events[0]["message"] and not fake_tools.exists()
 
 
+def test_an_antigravity_cli_that_skips_the_hook_on_windows_doesnt_run():
+    """Before 1.5.8, on Windows, a hook command with quotes in it was skipped and its tools went ahead."""
+    assert not ai_agents._runs_quoted_hooks("1.5.7", "win32") and not ai_agents._runs_quoted_hooks("agy 1.4.30\n", "win32")
+    assert not ai_agents._runs_quoted_hooks("", "win32")            # a version it won't give is one that isn't known to
+    assert ai_agents._runs_quoted_hooks("1.5.8", "win32") and ai_agents._runs_quoted_hooks("1.10.0", "win32")
+    assert ai_agents._runs_quoted_hooks("1.5.7", "darwin") and ai_agents._runs_quoted_hooks("", "linux")
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
 def test_codex_runs_read_only_and_explains_sign_in(client, fake_tools):
     client.put("/api/ai/config", json={"provider": "agent", "agent": "codex", "model": "gpt-5-codex", "acknowledged": True})
@@ -229,6 +237,8 @@ def test_codex_runs_read_only_and_explains_sign_in(client, fake_tools):
     overrides = [args[i + 1] for i, a in enumerate(args) if a == "-c"]
     assert "features.shell_tool=false" in overrides and 'web_search="disabled"' in overrides
     assert 'mcp_servers.syntropy.default_tools_approval_mode="approve"' in overrides
+    # Codex's other own tools are off too: an image file, helper agents, the account's connected apps, a browser.
+    assert {"features.view_image=false", "features.multi_agent=false", "features.apps=false", "features.browser_use=false"} <= set(overrides)
     assert any(o.startswith("mcp_servers.syntropy.env={") and "SYNTROPY_MCP_PROFILE" in o for o in overrides)
     assert "--ignore-user-config" in args and args[args.index("--model") + 1] == "gpt-5-codex"
 

@@ -100,7 +100,7 @@ def _search_dirs() -> list[str]:
     extra += sorted((home / ".nvm/versions/node").glob("*/bin"), reverse=True)
     if sys.platform == "win32":
         appdata, local = os.environ.get("APPDATA", ""), os.environ.get("LOCALAPPDATA", "")
-        extra += [Path(appdata) / "npm", Path(local) / "Programs/claude", home / ".local/bin",
+        extra += [Path(appdata) / "npm", Path(local) / "Programs/claude", home / ".local/bin", Path(local) / "agy/bin",
                   Path(local) / "Microsoft/WinGet/Links", Path(os.environ.get("ProgramFiles", "")) / "nodejs"]
     out: list[str] = []
     for d in [*dirs, *map(str, extra)]:
@@ -329,13 +329,21 @@ def _toml(value: Any) -> str:
     return json.dumps(value)        # a JSON string is a valid TOML basic string
 
 
+CODEX_OWN_TOOLS = ("view_image", "multi_agent", "goals", "image_generation", "apps", "plugins", "remote_plugin", "browser_use",
+                   "browser_use_external", "in_app_browser", "computer_use", "hooks", "tool_suggest", "sleep_tool",
+                   "skill_mcp_dependency_install")
+
+
 def _codex(binary: str, work: Path, mcp: dict[str, Any], model: Optional[str]) -> list[str]:
     help_text = _help(binary, "exec")
     over = {f"mcp_servers.{SERVER}.command": mcp["command"], f"mcp_servers.{SERVER}.args": mcp["args"],
             f"mcp_servers.{SERVER}.env": mcp["env"],
             # exec can't ask for approval, so without this every MCP call is cancelled.
             f"mcp_servers.{SERVER}.default_tools_approval_mode": "approve",
-            "features.shell_tool": False, "web_search": "disabled"}
+            "features.shell_tool": False, "web_search": "disabled",
+            # The rest of what Codex offers a model by itself: reading an image file, helper agents, the account's
+            # connected apps and plugins, a browser, the screen. A name this version doesn't have is passed over.
+            **{f"features.{name}": False for name in CODEX_OWN_TOOLS}}
     args = [*_command(binary), "exec", "--json", "--skip-git-repo-check", "--sandbox", "read-only", "--cd", str(work)]
     for key, value in over.items():
         args += ["-c", f"{key}={'false' if value is False else _toml(value)}"]
@@ -357,10 +365,20 @@ def _not_starting(prefix: str) -> str:
     return "^(?:" + "|".join(f"{re.escape(prefix[:i])}(?:[^{re.escape(prefix[i])}].*)?" for i in range(len(prefix))) + ")$"
 
 
+def _runs_quoted_hooks(version_text: str, platform: str = sys.platform) -> bool:
+    """Whether this Antigravity CLI runs a hook whose command has quotes in it, as the one that refuses its own tools does.
+    On Windows, before 1.5.8, it skipped such a hook without a word and the tools went ahead (its own changelog)."""
+    if platform != "win32":
+        return True
+    found = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", version_text)
+    return bool(found) and tuple(int(n or 0) for n in found.groups()) >= (1, 5, 8)
+
+
 def _antigravity(binary: str, work: Path, mcp: dict[str, Any], model: Optional[str]) -> list[str]:
     help_text = _help(binary)
     # The question comes on standard input and the limits in a settings file for this run only: without both it doesn't run.
-    if "--input-format" not in help_text or "--settings" not in help_text:
+    if ("--input-format" not in help_text or "--settings" not in help_text
+            or not _runs_quoted_hooks(_run_quick([*_command(binary), "--version"], binary)[1])):
         raise AgentError("This version of Antigravity CLI can't be limited to read-only lookups, so Ask won't run it. "
                          "Update it (agy update) and try again.")
     (work / ".agents").mkdir()
