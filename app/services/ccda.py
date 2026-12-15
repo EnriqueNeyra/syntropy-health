@@ -22,7 +22,7 @@ from typing import Any, Optional
 from xml.parsers import expat
 
 from app.connectors import fhir_normalize
-from app.connectors.apple_health import _implausible
+from app.connectors.apple_health import _implausible, find_export
 from app.core.uploads import MAX_INFLATED
 
 MAX_DOCUMENT = MAX_INFLATED
@@ -806,10 +806,10 @@ def _zip_documents(raw: bytes) -> tuple[list[tuple[str, bytes]], list[str]]:
         infos = [i for i in archive.infolist() if not i.is_dir()]
         if len(infos) > MAX_ZIP_MEMBERS:
             raise ValueError(TOO_BIG)
+        if find_export(archive):      # Apple Health's. It's large, and so is the summary beside it.
+            raise ValueError(NOT_SUMMARY_ZIP)
         for info in infos:
             leaf = info.filename.replace("\\", "/").rsplit("/", 1)[-1]
-            if leaf.lower() == "export.xml":    # Apple Health's: a large file to open only to say it isn't one of these
-                raise ValueError(NOT_SUMMARY_ZIP)
             if leaf.lower().endswith(".pdf"):
                 others.append(leaf)
             if not leaf.lower().endswith(".xml"):

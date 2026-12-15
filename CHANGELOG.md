@@ -3,6 +3,14 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **Apple Health exports from iPhones in any language import.** The Health app names the file inside its zip in the
+  phone's language (`导出.xml` in Chinese), and only `export.xml` was looked for. A zip with clinical records in it
+  imported those and left the readings out without a word; if a file holds only clinical records, the import now says so.
+- **Phones get this computer's home address while a VPN or proxy is on.** Pairing and `syntropyhealth.local` gave the
+  VPN's own address, which a phone can't reach. With a Tailscale exit node on, `syntropyhealth.local` wasn't announced.
+
 ## 1.8.2
 
 - **Much less text on every page.** Pages no longer open with a sentence saying what the page is, settings no longer

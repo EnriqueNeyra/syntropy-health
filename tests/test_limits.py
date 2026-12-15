@@ -154,6 +154,33 @@ def test_an_export_xml_built_to_expand_is_refused(tmp_path):
     export.close()
 
 
+def test_an_export_in_another_language_built_to_expand_is_refused(tmp_path):
+    path = tmp_path / "x.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z, z.open("apple_health_export/导出.xml", "w") as out:
+        out.write(b"<HealthData>")
+        for _ in range(50):
+            out.write(b" " * 1024 * 1024)
+    export = apple_health.ExportArchive(path)
+    with pytest.raises(apple_health.TooBig):
+        export.xml_opener()
+    export.close()
+
+
+def test_looking_for_the_export_reads_only_the_start_of_a_few_files(tmp_path, monkeypatch):
+    path = _bomb(tmp_path / "x.zip", "a/bomb.xml", size=50 * 1024 * 1024, xml=False)
+    with zipfile.ZipFile(path, "a") as z:
+        for i in range(200):
+            z.writestr(f"a/{i}.xml", "<other/>")
+    opened, sizes = [], []
+    real_open, real_read = zipfile.ZipFile.open, zipfile.ZipExtFile.read
+    monkeypatch.setattr(zipfile.ZipFile, "open", lambda self, *a, **k: opened.append(1) or real_open(self, *a, **k))
+    monkeypatch.setattr(zipfile.ZipExtFile, "read", lambda self, n=-1: sizes.append(n) or real_read(self, n))
+    export = apple_health.ExportArchive(path)
+    assert export.xml_opener() is None
+    export.close()
+    assert len(opened) == apple_health.MAX_XML_LOOKED_AT and set(sizes) == {4096}
+
+
 SMALL = 1024 * 1024
 _RECORD = (b'<Record type="HKQuantityTypeIdentifierHeartRate" sourceName="Watch" unit="count/min" value="60" '
            b'startDate="2026-01-02 08:00:00 +0000" endDate="2026-01-02 08:00:00 +0000"/>')

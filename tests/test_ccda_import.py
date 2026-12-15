@@ -273,9 +273,12 @@ def test_a_zip_with_two_people_in_it_is_refused(client, pid):
     assert not records.list_records(pid, "conditions")["items"]
 
 
-def test_an_apple_health_export_in_the_wrong_box_says_where_it_goes():
+@pytest.mark.parametrize("name", ["export", "导出"])
+def test_an_apple_health_export_in_the_wrong_box_says_where_it_goes(monkeypatch, name):
+    monkeypatch.setattr(ccda, "MAX_DOCUMENT", 5000)      # a real one is far larger than a health summary
     with pytest.raises(ValueError, match="Apple Health box"):
-        ccda.read_upload(_zip(**{"apple_health_export/export.xml": b"<HealthData/>"}), "export.zip")
+        ccda.read_upload(_zip(**{f"apple_health_export/{name}_cda.xml": CCD + b" " * 5000,
+                                 f"apple_health_export/{name}.xml": b"<HealthData>" + b" " * 5000 + b"</HealthData>"}), "export.zip")
 
 
 def test_the_visit_summary_names_who_keeps_the_record_and_sources_keep_the_file_name(client):
