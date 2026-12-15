@@ -15,6 +15,13 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   where, and that Syntropy Health doesn't give medical advice.
 - **Settings → Security shows encryption as two rows**, your records and the key, each with its state and one action,
   in place of a block of text.
+- **A phone reporting deleted readings no longer stops everything else from saving.** Finding each deleted reading went
+  through every reading the person has, 9 seconds apiece with 1.4 million of them, and nothing else could be written
+  until all were done: saves failed with "database is locked" and the app sat at full CPU. It now finds them directly.
+- **Uploads and deletions that reach over years are stored a stretch of days at a time,** so other saves get their turn
+  in between.
+- **When a save gives up waiting for the database, the log says what it was waiting for:** how long, which write had it
+  and for how long, or that it wasn't one of the app's own writes.
 
 ## 1.8.1
 
