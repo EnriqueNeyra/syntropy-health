@@ -269,8 +269,11 @@ def _as_started_once(folder: Any, tmp_path_factory: Any, monkeypatch: Any) -> No
 
 @pytest.fixture
 def raw_client(tmp_path, tmp_path_factory, monkeypatch):
+    from app.api import connections
     from app.core import data_fixes
     from app.main import create_app
+    # A sync is answered when it's done, however slow the machine, and not with "running" while it carries on.
+    monkeypatch.setattr(connections, "SYNC_NOW_WAIT", 600.0)
     _as_started_once(tmp_path, tmp_path_factory, monkeypatch)
     with TestClient(create_app(), base_url=BASE, client=LOCAL_CLIENT) as c:
         # Fixes run in the background at start-up. Left running, working out daily rollups again can remove a row a test has

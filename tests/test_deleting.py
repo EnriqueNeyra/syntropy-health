@@ -72,7 +72,7 @@ def test_single_deletes_clear_the_file_too(client):
 def test_what_an_older_version_freed_is_cleared_once(plain_database, client):
     pid = _person_with_data(client)
     path = config.db_path()
-    db.close_readers()
+    maintenance.stop()      # leaving WAL needs the file to itself, and a slow machine is still here at its next look
     # As an older version left it: freed space not overwritten, and no way to reclaim it in short steps.
     conn = sqlite3.connect(path, isolation_level=None)
     conn.execute("PRAGMA secure_delete = OFF")
