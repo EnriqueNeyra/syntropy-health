@@ -32,8 +32,13 @@ LOCAL_NAME = "syntropyhealth"           # announced as syntropyhealth.local
 SERVICE_TYPE = "_https._tcp.local."     # the network door (app.services.door): HTTPS, for paired devices
 TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
 # Virtual machines, containers and VPN bridges: their addresses mean nothing to a phone on the home network.
-VIRTUAL_PREFIXES = ("docker", "br-", "veth", "vmnet", "vboxnet", "virbr", "bridge", "cni", "flannel", "tailscale",
-                    "zt", "feth", "utun", "wg", "tun", "tap", "lxc", "podman", "vEthernet")
+# A bridge that carries the default route can be the real connection (Hyper-V's external switch is one); a tunnel can't.
+TUNNEL_PREFIXES = ("tailscale", "zt", "feth", "utun", "wg", "tun", "tap", "ipsec", "ppp")
+VIRTUAL_PREFIXES = TUNNEL_PREFIXES + ("docker", "br-", "veth", "vmnet", "vboxnet", "virbr", "bridge", "cni", "flannel",
+                                      "lxc", "podman", "vethernet")
+# Proxy apps (Clash, Surge, sing-box) take an address from here for their tunnel. It's set aside for testing equipment
+# (RFC 2544), so no home network uses it, though Python counts it as private.
+PROXY_NET = ipaddress.ip_network("198.18.0.0/15")
 
 # Set by the Mac and Windows apps: called with True or False to listen on the network or only on this computer.
 _controller: Optional[Callable[[bool], None]] = None
@@ -128,16 +133,14 @@ def set_on_network(enabled: bool) -> None:
 # Addresses
 # ---------------------------------------------------------------------------
 
-def primary_address() -> Optional[str]:
-    """The address of the interface with the default route: the one other devices at home use."""
+def _default_route_address() -> Optional[str]:
+    """The address of the interface with the default route: a VPN's or a proxy's, while one is on."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.connect(("192.0.2.1", 9))      # no packet is sent; this only picks the interface
-            addr = s.getsockname()[0]
+            return s.getsockname()[0]
     except OSError:
         return None
-    ip = ipaddress.ip_address(addr)
-    return None if ip.is_loopback or ip in TAILSCALE_NET else addr
 
 
 def _interfaces() -> list[tuple[str, str]]:
@@ -154,17 +157,35 @@ def _interfaces() -> list[tuple[str, str]]:
     return found
 
 
+def _is_tunnel(name: str) -> bool:
+    # Windows gives an adapter's description: "WireGuard Tunnel", "Meta Tunnel", "TAP-Windows Adapter V9".
+    return name.lower().startswith(TUNNEL_PREFIXES) or "tunnel" in name.lower()
+
+
+def _reachable_at_home(addr: str) -> bool:
+    ip = ipaddress.ip_address(addr)
+    return not (ip.is_loopback or ip.is_link_local or ip in TAILSCALE_NET or ip in PROXY_NET)
+
+
 def home_addresses() -> list[str]:
-    """Home-network addresses, the default route's first; Tailscale and virtual interfaces left out."""
-    primary = primary_address()
-    found = [primary] if primary else []
+    """Home-network addresses, the default route's first; Tailscale, VPNs, proxies and virtual interfaces left out."""
+    found: list[str] = []
+    tunnels = set()
     for name, addr in _interfaces():
-        ip = ipaddress.ip_address(addr)
-        if (addr in found or ip.is_loopback or ip.is_link_local or ip in TAILSCALE_NET or not ip.is_private
-                or name.lower().startswith(tuple(p.lower() for p in VIRTUAL_PREFIXES))):
-            continue
-        found.append(addr)
+        if _is_tunnel(name):
+            tunnels.add(addr)
+        elif (addr not in found and _reachable_at_home(addr) and ipaddress.ip_address(addr).is_private
+                and not name.lower().startswith(VIRTUAL_PREFIXES)):
+            found.append(addr)
+    default = _default_route_address()
+    if default and default not in tunnels and _reachable_at_home(default):
+        found = [default] + [addr for addr in found if addr != default]
     return found
+
+
+def primary_address() -> Optional[str]:
+    """The address other devices at home use."""
+    return next(iter(home_addresses()), None)
 
 
 def in_docker() -> bool:
@@ -567,7 +588,7 @@ def discover(seconds: float = 2.5) -> list[dict[str, Any]]:
     except ImportError:
         return []
     found: dict[str, dict[str, Any]] = {}
-    own = {primary_address(), "127.0.0.1"}
+    own = {*home_addresses(), "127.0.0.1"}
     own_port = door_port()
 
     class Listener(ServiceListener):

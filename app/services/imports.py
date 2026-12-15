@@ -395,7 +395,9 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
             result["clinical"] = sync.import_fhir_resources(profile_id, "Apple Health Records", fhir_resources,
                                                             provider="apple_health_records", reuse=earlier)
         if opener is None and not fhir_resources:
-            raise ValueError("No export.xml or clinical records were found in the upload.")
+            raise ValueError("No Apple Health export or clinical records were found in the upload.")
+        if opener is None:
+            result["warning"] = "Only clinical records were found in this file, with no Apple Health readings."
         if export.skipped:
             result["skipped_files"] = export.skipped[:50]
         _update(job_id, status="completed", finished_at=time.time(), result=result)

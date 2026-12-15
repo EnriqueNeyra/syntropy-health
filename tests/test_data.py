@@ -5,6 +5,8 @@ import json
 import time
 import zipfile
 
+import pytest
+
 from tests.conftest import connect_institution
 
 EXPORT_XML = """<?xml version="1.0" encoding="UTF-8"?>
@@ -51,6 +53,43 @@ def test_apple_health_import(client):
     buf.seek(0)
     r2 = client.post("/api/imports/apple-health", files={"file": ("export.zip", buf.getvalue(), "application/zip")})
     assert _wait(client, r2.json()["job_id"])["result"]["inserted"] == 0
+
+
+# As Apple writes it: the element definitions put the document itself well past the first few KB.
+DOCTYPE = "<!DOCTYPE HealthData [\n<!-- HealthKit Export Version: 14 -->\n<!ELEMENT HealthData (ExportDate,Me,(Record|Workout)*)>\n" \
+          + "<!ATTLIST Record type CDATA #REQUIRED>\n" * 400 + "]>\n"
+
+
+def _import_zip(client, members):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name, body in members.items():
+            zf.writestr(name, body)
+    r = client.post("/api/imports/apple-health", files={"file": ("导出.zip", buf.getvalue(), "application/zip")})
+    return _wait(client, r.json()["job_id"])
+
+
+@pytest.mark.parametrize("xml", [EXPORT_XML, EXPORT_XML.replace("<HealthData", DOCTYPE + "<HealthData", 1)], ids=["plain", "doctype"])
+def test_an_apple_health_export_in_another_language_imports(client, xml):
+    job = _import_zip(client, {
+        "__MACOSX/apple_health_export/._导出.xml": b"\0\5\x16\7",
+        "apple_health_export/导出_cda.xml": '<?xml version="1.0"?><ClinicalDocument xmlns="urn:hl7-org:v3"/>',
+        "apple_health_export/导出.xml": xml,
+        "apple_health_export/clinical-records/Observation-1.json": json.dumps(CLINICAL)})
+    assert job["status"] == "completed", job
+    assert job["result"]["samples"] == 4 and job["result"]["clinical"]["records"] == 1
+    assert "warning" not in job["result"]
+
+
+def test_a_zip_with_only_clinical_records_says_so(client):
+    job = _import_zip(client, {"apple_health_export/clinical-records/Observation-1.json": json.dumps(CLINICAL)})
+    assert job["status"] == "completed" and job["result"]["clinical"]["records"] == 1
+    assert "Only clinical records" in job["result"]["warning"]
+
+
+def test_a_zip_with_nothing_from_apple_health_is_refused(client):
+    job = _import_zip(client, {"a/导出_cda.xml": '<ClinicalDocument xmlns="urn:hl7-org:v3"/>', "a/notes.xml": "<notes/>"})
+    assert job["status"] == "error" and "No Apple Health export" in job["error"]
 
 
 def test_fhir_bundle_import_and_export_roundtrip(client):

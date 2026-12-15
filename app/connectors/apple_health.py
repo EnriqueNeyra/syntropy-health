@@ -18,6 +18,7 @@ import io
 import json
 import re
 import zipfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
@@ -465,6 +466,30 @@ def _implausible(info: zipfile.ZipInfo) -> bool:
     return info.file_size > _RATIO_FROM and info.file_size > max(info.compress_size, 1) * MAX_RATIO
 
 
+# The block of element definitions ahead of the document runs to many KB, so its name has to do: the document itself
+# may start far past what's read here.
+_EXPORT_START = re.compile(rb"<!DOCTYPE\s+HealthData\b|<HealthData[\s/>]")
+MAX_XML_LOOKED_AT = 50
+
+
+def find_export(archive: zipfile.ZipFile) -> Optional[zipfile.ZipInfo]:
+    """The export in a zip the Health app made: export.xml, or whatever an iPhone in another language calls it (导出.xml),
+    told from the other XML beside it by how it starts."""
+    infos = archive.infolist()
+    named = next((i for i in infos if i.filename.endswith("/export.xml") or i.filename == "export.xml"), None)
+    if named:
+        return named
+    others = [i for i in infos if i.filename.lower().endswith(".xml") and not i.filename.startswith("__MACOSX/")]
+    for info in others[:MAX_XML_LOOKED_AT]:
+        try:
+            with archive.open(info) as member:
+                if _EXPORT_START.search(member.read(4096)):
+                    return info
+        except (zipfile.BadZipFile, RuntimeError, NotImplementedError, zlib.error, OSError, EOFError):
+            continue      # damaged or locked with a password
+    return None
+
+
 class ExportArchive:
     """An Apple Health upload (the export's zip, or its export.xml alone), open while it's imported. Close it before
     deleting the file: Windows won't delete one that's still open."""
@@ -490,7 +515,7 @@ class ExportArchive:
             if not head.startswith(b"<"):
                 raise ValueError("This isn't an Apple Health export. It should be the export.zip the Health app makes, or the export.xml inside it.")
             return lambda: private_files.open_read(self.path)  # type: ignore[return-value]
-        info = next((i for i in self.zip.infolist() if i.filename.endswith("/export.xml") or i.filename == "export.xml"), None)
+        info = find_export(self.zip)
         if not info:
             return None
         if info.file_size > MAX_XML or _implausible(info):

@@ -80,12 +80,55 @@ def test_addresses_shown_while_the_door_is_open(client, monkeypatch, door_switch
 
 
 def test_home_addresses_leave_out_tailscale_vpns_and_virtual_machines(monkeypatch):
-    monkeypatch.setattr(network, "primary_address", lambda: "192.168.1.20")
+    monkeypatch.setattr(network, "_default_route_address", lambda: "192.168.1.20")
     monkeypatch.setattr(network, "_interfaces", lambda: [
         ("lo0", "127.0.0.1"), ("en0", "192.168.1.20"), ("utun7", "100.101.102.103"), ("feth1214", "10.147.18.33"),
         ("docker0", "172.17.0.1"), ("en1", "10.0.0.8"), ("en5", "169.254.10.2")])
     assert network.home_addresses() == ["192.168.1.20", "10.0.0.8"]
     assert network.tailscale_addresses() == ["100.101.102.103"]
+
+
+@pytest.mark.parametrize("default, interfaces, expected", [
+    ("198.18.0.1", [("en0", "192.168.1.20"), ("utun4", "198.18.0.1")], ["192.168.1.20"]),
+    ("10.8.0.2", [("utun4", "10.8.0.2"), ("en0", "192.168.1.20")], ["192.168.1.20"]),
+    ("10.8.0.2", [("ipsec0", "10.8.0.2"), ("en0", "192.168.1.20")], ["192.168.1.20"]),
+    ("198.18.0.1", [("Meta Tunnel", "198.18.0.1"), ("Intel(R) Wi-Fi 6", "192.168.1.20")], ["192.168.1.20"]),
+    ("10.5.0.2", [("NordLynx Tunnel", "10.5.0.2"), ("Intel(R) Wi-Fi 6", "192.168.1.20")], ["192.168.1.20"]),
+    ("192.168.1.20", [("Proxy", "198.18.0.1"), ("en0", "192.168.1.20")], ["192.168.1.20"]),
+    ("100.100.1.2", [("utun4", "100.100.1.2"), ("en0", "192.168.1.20")], ["192.168.1.20"]),
+    ("10.0.0.8", [("en0", "192.168.1.20"), ("en1", "10.0.0.8")], ["10.0.0.8", "192.168.1.20"]),
+    ("192.168.1.20", [("vEthernet (External)", "192.168.1.20"), ("docker0", "172.17.0.1")], ["192.168.1.20"]),
+    ("203.0.114.7", [("eth0", "203.0.114.7")], ["203.0.114.7"]),
+    ("192.168.1.20", [], ["192.168.1.20"]),
+    ("198.18.0.1", [], []),
+    (None, [("en0", "192.168.1.20")], ["192.168.1.20"]),
+], ids=["mac-proxy", "mac-vpn", "mac-ikev2", "windows-proxy", "windows-vpn", "proxy-not-default", "tailscale-exit-node", "two-networks",
+        "hyper-v-switch", "public-address", "interfaces-unknown", "interfaces-unknown-proxy", "no-default-route"])
+def test_a_vpn_or_proxy_never_stands_in_for_the_home_address(monkeypatch, default, interfaces, expected):
+    monkeypatch.setattr(network, "_default_route_address", lambda: default)
+    monkeypatch.setattr(network, "_interfaces", lambda: interfaces)
+    assert network.home_addresses() == expected
+    assert network.primary_address() == (expected[0] if expected else None)
+
+
+def test_with_a_vpn_on_the_name_and_the_pairing_address_are_the_home_one(monkeypatch):
+    monkeypatch.setattr(network, "_default_route_address", lambda: "198.18.0.1")
+    monkeypatch.setattr(network, "_interfaces", lambda: [("utun4", "198.18.0.1"), ("en0", "192.168.1.20")])
+    monkeypatch.setattr(network, "in_docker", lambda: False)
+    monkeypatch.setitem(network._door, "port", 8443)
+    assert network.phone_url() == "https://192.168.1.20:8443"
+    announced = []
+    advertiser = network.Advertiser()
+
+    def register(addr, port):
+        announced.append((addr, port))
+        advertiser._stop.set()
+
+    advertiser.zc = object()
+    monkeypatch.setattr(advertiser, "_unregister", lambda: None)
+    monkeypatch.setattr(advertiser, "_register", register)
+    advertiser._run(8443)
+    assert announced == [("192.168.1.20", 8443)]
 
 
 def test_the_door_is_announced_while_it_is_open(monkeypatch):
