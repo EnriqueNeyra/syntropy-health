@@ -3,7 +3,7 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
-## Unreleased
+## 1.8.2
 
 - **Much less text on every page.** Pages no longer open with a sentence saying what the page is, settings no longer
   explain themselves in a paragraph under each row, and dialogs say what they do in a line or two. More than half of the
