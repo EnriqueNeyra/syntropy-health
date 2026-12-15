@@ -1117,27 +1117,25 @@ def test_the_whole_question_up_to_the_stated_limit_is_sent(client, vendor):
 
 # ------------------------------------------------------------------ a review of 1.7.1
 
-def longest_stall(make):
-    """Runs ``make()``'s coroutine beside a 10 ms ticker: (its result, the longest the event loop was held up)."""
-    async def main():
-        gaps, stop = [], asyncio.Event()
+class LoopTurns:
+    """Stands in for slow work, to show the server goes on meanwhile. Calling it waits until the event loop has run something
+    else, which it can't while it's doing that work itself or waiting for it. Nothing is timed: a limit on how long the
+    loop was held up failed on slow CI machines."""
 
-        async def ticker():
-            last = time.monotonic()
-            while not stop.is_set():
-                await asyncio.sleep(0.01)
-                now = time.monotonic()
-                gaps.append(now - last)
-                last = now
-        task = asyncio.create_task(ticker())
-        await asyncio.sleep(0.03)
-        try:
-            result = await make()
-        finally:
-            stop.set()
-            await task          # the tick held up last is counted too
-        return result, max(gaps)
-    return asyncio.run(main())
+    def __init__(self):
+        self.loop = None
+        self.turned = []      # for each call, whether the loop ran meanwhile
+
+    def __call__(self):
+        ran = threading.Event()
+        self.loop.call_soon_threadsafe(ran.set)
+        self.turned.append(ran.wait(15))
+
+    def run(self, make):
+        async def main():
+            self.loop = asyncio.get_running_loop()
+            return await make()
+        return asyncio.run(main())
 
 
 def _reads_reports_with(monkeypatch, read):
@@ -1155,10 +1153,11 @@ def _reads_reports_with(monkeypatch, read):
 
 
 def test_reading_a_reports_text_doesnt_hold_up_the_server(monkeypatch):
-    sent = _reads_reports_with(monkeypatch, lambda data: (time.sleep(0.6), "Ferritin 48 ng/mL")[1])
-    out, stall = longest_stall(lambda: ai.extract_lab_results(b"%PDF-1.4", "application/pdf", "r.pdf", None))
+    loop = LoopTurns()
+    sent = _reads_reports_with(monkeypatch, lambda data: (loop(), "Ferritin 48 ng/mL")[1])
+    out = loop.run(lambda: ai.extract_lab_results(b"%PDF-1.4", "application/pdf", "r.pdf", None))
+    assert loop.turned == [True], "the event loop was held up"
     assert out["read_as"] == "text" and "Ferritin" in sent[0]["text"]
-    assert stall < 0.3, f"the event loop was held up for {stall:.2f}s"
 
 
 def test_a_report_whose_text_takes_too_long_is_sent_as_the_file(monkeypatch):
