@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -13,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core import config, db, maintenance, settings
+from app.store import biometrics, profiles
 from tests.conftest import BASE, LOCAL_CLIENT
 from tests import pauses
 
@@ -176,6 +178,65 @@ def test_writers_during_checkpoints_never_fail(monkeypatch):
     finally:
         maintenance.stop()
     assert not errors
+
+
+def _give_up_while(monkeypatch, caplog, hold) -> str:
+    """What the log says when a write gives up while ``hold(taken, done)`` runs on a thread of its own."""
+    db.ensure_migrated()
+    monkeypatch.setattr(db, "BUSY_TIMEOUT_MS", 200)
+    taken, done = threading.Event(), threading.Event()
+    holder = threading.Thread(target=hold, args=(taken, done), name="the-holder")
+    holder.start()
+    try:
+        assert taken.wait(30)
+        with caplog.at_level("WARNING", logger="syntropy.db"), pytest.raises(sqlite3.OperationalError, match="locked"):
+            with db.db():
+                pass
+    finally:
+        done.set()
+        holder.join()
+    said = [r.getMessage() for r in caplog.records if "Gave up writing" in r.getMessage()]
+    assert len(said) == 1
+    return said[0]
+
+
+def test_a_write_that_gives_up_says_who_had_the_lock(monkeypatch, caplog):
+    def hold(taken, done):
+        with db.db():
+            taken.set()
+            done.wait(30)
+    said = _give_up_while(monkeypatch, caplog, hold)
+    assert re.search(r"after waiting \d+\.\d s .*: the-holder has held it for \d+\.\d s\. It's at ", said), said
+    assert not db._writing      # and nobody has it afterwards
+
+    caplog.clear()
+    with db.db() as conn:       # the timeout only bounds the wait: a write still goes through once the lock is free
+        conn.execute("UPDATE app_settings SET updated_at = updated_at")
+    assert not caplog.records
+
+
+def test_a_write_that_gives_up_says_what_the_holder_was_doing(monkeypatch, caplog):
+    """The functions, so a worker thread's name isn't all there is to go on, and nothing of the readings."""
+    def hold(taken, done):
+        monkeypatch.setattr(biometrics, "_rollup", lambda *a, **k: (taken.set(), done.wait(30)))
+        biometrics.insert_samples(profiles.default_profile()["id"], None, [
+            {"id": "a-reading", "metric_type": "heart_rate", "value": 61.5, "unit": "count/min", "source_name": "My watch",
+             "start_date": "2026-01-02T08:00:00Z"}])
+    said = _give_up_while(monkeypatch, caplog, hold)
+    assert re.search(r"It's at app\.store\.biometrics:\d+ step < app\.store\.biometrics:\d+ insert_samples$", said), said
+    assert "a-reading" not in said and "61.5" not in said and "My watch" not in said
+
+
+def test_a_write_that_gives_up_says_when_the_holder_is_not_ours(monkeypatch, caplog):
+    def hold(taken, done):
+        conn = db.open_connection(config.db_path())
+        conn.execute("BEGIN IMMEDIATE")
+        taken.set()
+        done.wait(30)
+        conn.execute("ROLLBACK")
+        conn.close()
+    said = _give_up_while(monkeypatch, caplog, hold)
+    assert "no write through db() holds it now: a checkpoint, maintenance or another process may" in said
 
 
 def test_the_server_stops_cleanly_with_no_log_left(raw_client):

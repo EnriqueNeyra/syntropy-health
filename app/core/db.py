@@ -20,6 +20,7 @@ import os
 import math
 import re
 import shutil
+import sys
 import threading
 import time
 import uuid
@@ -49,6 +50,7 @@ RELEASES_URL = "https://github.com/EnriqueNeyra/syntropy-health/releases"
 # Past this the log is truncated (app.core.maintenance), and it's what SQLite cuts it back to after any reset.
 WAL_LIMIT = 64 * 1024 * 1024
 _BIG_WRITE = 1000       # rows changed by one transaction
+BUSY_TIMEOUT_MS = 15000     # how long a write waits for another to finish
 SQLITE_MAGIC = b"SQLite format 3\0"
 CIPHER_COMPATIBILITY = 4    # SQLCipher's page format: AES-256-CBC, HMAC-SHA512, 4096-byte pages
 CIPHER_PAGE = 4096
@@ -153,7 +155,7 @@ def open_copy(path: Path, keys: Optional[Iterable[str]] = None, **kwargs: Any) -
 def _connect(path: Path, *, check_same_thread: bool = True, create: bool = False) -> sqlite3.Connection:
     conn = open_connection(path, create=create, check_same_thread=check_same_thread)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA busy_timeout = 15000")
+    conn.execute(f"PRAGMA busy_timeout = {int(BUSY_TIMEOUT_MS)}")
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA synchronous = NORMAL")
     conn.execute(f"PRAGMA journal_size_limit = {WAL_LIMIT}")
@@ -276,6 +278,55 @@ def wait_until_idle(seconds: float) -> bool:
     return True
 
 
+# Who has the write lock through db(), by database file. SQLite only says that someone does.
+_writing: dict[str, tuple[threading.Thread, float]] = {}
+_writing_lock = threading.Lock()
+
+
+def _where(thread: threading.Thread) -> str:
+    """What a thread is doing right now: the app's own lines on its stack, innermost first. Names and line numbers only."""
+    frame = sys._current_frames().get(thread.ident or 0)
+    lines = []
+    while frame and len(lines) < 4:
+        module = frame.f_globals.get("__name__", "")
+        if module.startswith("app.") and module != __name__:
+            lines.append(f"{module}:{frame.f_lineno} {frame.f_code.co_name}")
+        frame = frame.f_back
+    return " < ".join(lines) or "somewhere outside the app's own code"
+
+
+def _take_write_lock(conn: sqlite3.Connection, path: Path) -> tuple[threading.Thread, float]:
+    """BEGIN IMMEDIATE, noting who has the lock; _let_go takes the note away. If it gives up, the log says how long it
+    waited and who has the lock: the error alone never led to the cause of one."""
+    started = time.monotonic()
+    before = _writing.get(str(path))
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+    except sqlite3.OperationalError as exc:
+        if is_busy(exc):
+            now = time.monotonic()
+            holder = _writing.get(str(path))
+            if holder:
+                thread, since = holder
+                who = (f"{thread.name} has held it for {now - since:.1f} s"
+                       f"{'' if holder is before else ', and another write had it before that'}. It's at {_where(thread)}")
+            else:
+                who = ("no write through db() holds it now"
+                       f"{', though one did when the wait began' if before else ''}: a checkpoint, maintenance or another process may")
+            log.warning("Gave up writing after waiting %.1f s for the database's write lock: %s", now - started, who)
+        raise
+    note = (threading.current_thread(), time.monotonic())
+    with _writing_lock:
+        _writing[str(path)] = note
+    return note
+
+
+def _let_go(path: Path, note: tuple[threading.Thread, float]) -> None:
+    with _writing_lock:
+        if _writing.get(str(path)) is note:      # else the next writer has the lock already, and has said so
+            _writing.pop(str(path), None)
+
+
 @contextmanager
 def db() -> Iterator[sqlite3.Connection]:
     """Yields a connection wrapped in a transaction (committed on success).
@@ -294,8 +345,9 @@ def db() -> Iterator[sqlite3.Connection]:
     except BaseException:
         _leave()
         raise
+    note = None
     try:
-        conn.execute("BEGIN IMMEDIATE")
+        note = _take_write_lock(conn, path)
         yield conn
         conn.execute("COMMIT")
         big = conn.total_changes >= _BIG_WRITE
@@ -307,6 +359,8 @@ def db() -> Iterator[sqlite3.Connection]:
         raise
     finally:
         conn.close()
+        if note:
+            _let_go(path, note)
         _leave()
     if big:
         # Right after letting go of the lock it has the best chance of a checkpoint: from another thread it kept losing

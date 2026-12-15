@@ -323,6 +323,14 @@ def _prefix_end(prefix: str) -> str:
     return prefix[:-1] + chr(ord(prefix[-1]) + 1)
 
 
+def _family(conn: Any, columns: str, profile_id: str, prefix: str) -> list[Any]:
+    """A person's samples whose id starts with this. The + keeps SQLite off the indexes on profile_id: it prefers an
+    equality to a range, and then reads every row the person has to look at its id. With 1.4 million samples that took
+    9 seconds for each reading deleted on a phone, all of it under the write lock."""
+    return conn.execute(f"SELECT {columns} FROM biometric_samples WHERE id >= ? AND id < ? AND +profile_id = ?",
+                        (prefix, _prefix_end(prefix), profile_id)).fetchall()
+
+
 def _remove_samples(conn: Any, profile_id: str, ids: Iterable[str], prefixes: Iterable[str], affected: set[str],
                     changed: set[str], tz: tzinfo) -> int:
     """Removes readings, noting which days to work out again. A prefix is an id's family: what Oura's one sleep period or
@@ -333,8 +341,7 @@ def _remove_samples(conn: Any, profile_id: str, ids: Iterable[str], prefixes: It
         rows += conn.execute(f"SELECT {_SAMPLE_COLUMNS} FROM biometric_samples WHERE profile_id = ? AND id IN (?, ?)",
                              (profile_id, item, f"{item}@{profile_id}")).fetchall()
     for prefix in prefixes:
-        rows += conn.execute(f"SELECT {_SAMPLE_COLUMNS} FROM biometric_samples WHERE profile_id = ? AND id >= ? AND id < ?",
-                             (profile_id, prefix, _prefix_end(prefix))).fetchall()
+        rows += _family(conn, _SAMPLE_COLUMNS, profile_id, prefix)
     removed = set()
     for row in rows:
         if row["rowid"] in removed:
@@ -421,8 +428,7 @@ def _gone_from_records(conn: Any, profile_id: str, arriving: Iterable[str]) -> l
     gone = []
     for prefix, indexes in sent.items():
         lowest = min(indexes)
-        for (stored_id,) in conn.execute("SELECT id FROM biometric_samples WHERE profile_id = ? AND id >= ? AND id < ?",
-                                         (profile_id, prefix, _prefix_end(prefix))).fetchall():
+        for (stored_id,) in _family(conn, "id", profile_id, prefix):
             m = _HC_MEMBER.fullmatch(stored_id)
             if m and m.group(1) == prefix and int(m.group(2)) > lowest and int(m.group(2)) not in indexes:
                 gone.append(stored_id)
@@ -461,6 +467,12 @@ def _was_removed(readings: dict[tuple[str, str, str, str], list[tuple[float, str
                for value, was in readings.get((s["metric_type"], s["start_date"], s["end_date"], source), ()))
 
 
+# Where one transaction of a long upload stops: this many days to work out again, to begin with (write_in_batches adapts it to
+# how long they take), or this many readings. A day costs reading all there is of it and of the days either side.
+DAYS_PER_WRITE = 60
+READINGS_PER_WRITE = 5000
+
+
 class SourceGone(Exception):
     """The person or source this data belongs to was deleted while it was on its way, so it goes nowhere."""
 
@@ -486,43 +498,73 @@ def insert_samples(
     deleted_ids: Iterable[str] = (),
     deleted_prefixes: Iterable[str] = (),
 ) -> dict[str, Any]:
-    """Stores readings and, in the same transaction, the daily rows they change. A new id is inserted, a known id with a
+    """Stores readings and, in the same transaction, the daily rows they change. What touches more than a couple of months
+    takes several transactions, each complete by itself, so other writes get their turn. A new id is inserted, a known id with a
     changed value (or type: a stage relabelled on the phone) corrects the stored row, and anything else counts under
     ``duplicates``. ``deleted_*`` go first, so a replacement isn't taken for a repeat of what it replaces, and so do the parts of
     a Health Connect record it no longer has (``_gone_from_records``). A row that can't be read is counted under ``rejected``
     rather than failing the batch: senders only move on after a success, so a rejected batch would be retried (and
     rejected) forever."""
     now = time.time()
-    received = inserted = updated = rejected = flagged = removed = 0
+    samples = list(samples)
+    received = len(samples)
+    inserted = updated = rejected = flagged = removed = 0
     moved: list[tuple[Optional[str], int]] = []
     tz = _tz(profile_id)
     orders = source_orders()
-    affected: set[str] = set()
-    changed: set[str] = set()
-    sources_seen: dict[str, tuple[str, Optional[str], bool]] = {}
-    several_devices: set[str] = set()
-    rebuild_all = False
-    samples = list(samples)
-    with db() as conn:
+    days_updated: set[str] = set()
+    rebuild_all = partly_stored = False
+    readings: list[tuple[Any, ...]] = []
+    for raw in samples:
+        try:
+            s = normalize_sample(raw)
+            meta = s.get("metadata") if isinstance(s.get("metadata"), dict) else {}
+            metric, start, end = s["metric_type"], s["start_date"], s["end_date"]
+            day = meta_day(meta, start)
+            offset = reading_offset(s, meta, start)
+            flag = s["flag"] or reading_flag(metric, s["value"], start, end, day)
+            days = set() if flag else _row_days(metric, start, end, day, offset, tz)
+            s["id"]
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            rejected += 1
+            continue
+        readings.append((s, meta, day, offset, flag, days))
+    if len(set().union(*(r[5] for r in readings))) > DAYS_PER_WRITE and _order_is_free(readings):
+        # So each transaction works out a run of neighbouring days. In no order of date, 5,000 readings over six years took
+        # 77 seconds instead of 11.
+        readings.sort(key=lambda r: r[0]["start_date"])
+    removals = [*((i, False) for i in deleted_ids), *((p, True) for p in deleted_prefixes)]
+    batch_id = (batch_meta.get("batch_id") or new_id("batch")) if batch_meta is not None else None
+
+    def step(conn: Any, at: int, most_days: int) -> Optional[int]:
+        """From ``at`` in the removals and then the readings."""
+        nonlocal inserted, updated, flagged, removed, rebuild_all, partly_stored
+        partly_stored = at > 0
+        affected: set[str] = set()
+        changed: set[str] = set()
         check_source(conn, profile_id, connection_id)
         removed_ids, removed_readings = _tombstones(conn, profile_id)
         imports = {r[0] for r in conn.execute("SELECT id FROM connections WHERE profile_id = ? AND kind = 'import'", (profile_id,))}
-        gone = _gone_from_records(conn, profile_id, (raw.get("id") for raw in samples if isinstance(raw, dict)))
-        removed += _remove_samples(conn, profile_id, [*deleted_ids, *gone], deleted_prefixes, affected, changed, tz)
-        for raw in samples:
-            received += 1
-            try:
-                s = normalize_sample(raw)
-                meta = s.get("metadata") if isinstance(s.get("metadata"), dict) else {}
-                metric, start, end = s["metric_type"], s["start_date"], s["end_date"]
-                day = meta_day(meta, start)
-                offset = reading_offset(s, meta, start)
-                flag = s["flag"] or reading_flag(metric, s["value"], start, end, day)
-                days = set() if flag else _row_days(metric, start, end, day, offset, tz)
-                sample_id = s["id"]
-            except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
-                rejected += 1
+        if at == 0:
+            removals.extend((i, False) for i in _gone_from_records(
+                conn, profile_id, (raw.get("id") for raw in samples if isinstance(raw, dict))))
+            # Before any day is worked out, and from the whole upload: it decides which source comes first in a merge.
+            seen = _sources_in(readings, removed_ids, profile_id)
+            if _combined_with(conn, profile_id, _note_sources(conn, profile_id, seen, now)):
+                # A source that turned out to be another kind of device moves in the merge order of the days it was merged into.
+                queue_rebuild(conn, profile_id)
+                rebuild_all = True
+        total = len(removals) + len(readings)
+        stop = min(total, at + READINGS_PER_WRITE)
+        while at < stop and len(affected) < most_days:
+            at += 1
+            if at <= len(removals):
+                item, is_prefix = removals[at - 1]
+                removed += _remove_samples(conn, profile_id, () if is_prefix else [item], [item] if is_prefix else (),
+                                           affected, changed, tz)
                 continue
+            s, meta, day, offset, flag, days = readings[at - 1 - len(removals)]
+            metric, start, end, sample_id = s["metric_type"], s["start_date"], s["end_date"], s["id"]
             # Removed under the id the person saw, which is the id@person form when someone else holds the plain one.
             if sample_id in removed_ids or f"{sample_id}@{profile_id}" in removed_ids:
                 continue
@@ -538,14 +580,6 @@ def insert_samples(
             replaces = bool(s.get("replaces"))
             if flag:
                 flagged += 1
-            if not flag:
-                # A cloud connector knows what it's connected to, whatever device a reading passed through.
-                seen = (s.get("device_kind") or device_kind(source, s.get("device_name"), meta), s.get("device_name"),
-                        bool(s.get("device_kind") or meta.get("device_type") or _kind_from_words(s.get("device_name"))))
-                before = sources_seen.get(source)
-                if before and before[2] and seen[2] and before[0] != seen[0]:
-                    several_devices.add(source)
-                sources_seen[source] = seen
             if row:
                 same = (row["metric_type"] == metric and abs(row["value"] - s["value"]) < 1e-9 and row["start_date"] == start
                         and row["end_date"] == end and row["flag"] == flag and (offset is None or offset == row["tz_offset_min"])
@@ -588,9 +622,7 @@ def insert_samples(
             if not flag:
                 changed.add(metric)
                 affected |= days
-        batch_id = None
-        if batch_meta is not None:
-            batch_id = batch_meta.get("batch_id") or new_id("batch")
+        if at >= total and batch_meta is not None:
             conn.execute(
                 """INSERT OR IGNORE INTO sync_batches(batch_id, profile_id, device_id, device_name, os_version,
                        app_version, sync_trigger, sample_count, inserted, synced_at)
@@ -599,16 +631,17 @@ def insert_samples(
                  batch_meta.get("os_version"), batch_meta.get("app_version"), batch_meta.get("sync_trigger") or "manual",
                  received, inserted, now),
             )
-        # An app recording on several devices (Samsung Health on a watch and a phone) says a different device for each
-        # reading. Which one came last in an upload says nothing about the app, so it keeps the kind it has.
-        for source in several_devices:
-            sources_seen[source] = (*sources_seen[source][:2], False)
-        if _combined_with(conn, profile_id, _note_sources(conn, profile_id, sources_seen, now)):
-            # A source that turned out to be another kind of device moves in the merge order of the days it was merged into.
-            queue_rebuild(conn, profile_id)
-            rebuild_all = True
         if affected:
             _rollup(conn, profile_id, sorted(affected), changed, tz, orders)
+            days_updated.update(affected)
+        return at if at < total else None
+
+    try:
+        write_in_batches(step, cursor=0, size=DAYS_PER_WRITE)
+    except BaseException:
+        if partly_stored:
+            sample_counts.forget()
+        raise
     if rebuild_all:
         resume_rebuilds()
     sample_counts.added(profile_id, connection_id, inserted - removed)
@@ -618,8 +651,36 @@ def insert_samples(
     return {
         "success": True, "batch_id": batch_id, "received": received, "inserted": inserted, "updated": updated,
         "unchanged": received - inserted - updated - rejected, "duplicates": received - inserted - updated - rejected,
-        "rejected": rejected, "flagged": flagged, "removed": removed, "server_total_samples": total, "days_updated": len(affected),
+        "rejected": rejected, "flagged": flagged, "removed": removed, "server_total_samples": total, "days_updated": len(days_updated),
     }
+
+
+def _order_is_free(readings: list[tuple[Any, ...]]) -> bool:
+    """Whether an upload means the same in any order: nothing in it stands in for something else in it."""
+    return (len({r[0]["id"] for r in readings}) == len(readings)
+            and not any(r[0].get("replaces") or r[0].get("one_per_day") for r in readings))
+
+
+def _sources_in(readings: list[tuple[Any, ...]], removed_ids: set[str], profile_id: str) -> dict[str, tuple[str, Optional[str], bool]]:
+    """What each source in an upload is, for _note_sources: {source: (kind, device name, whether a reading said so)}."""
+    found: dict[str, tuple[str, Optional[str], bool]] = {}
+    several_devices: set[str] = set()
+    for s, meta, _, _, flag, _ in readings:
+        if flag or s["id"] in removed_ids or f"{s['id']}@{profile_id}" in removed_ids:
+            continue
+        source = s.get("source_name") or "Unknown"
+        # A cloud connector knows what it's connected to, whatever device a reading passed through.
+        seen = (s.get("device_kind") or device_kind(source, s.get("device_name"), meta), s.get("device_name"),
+                bool(s.get("device_kind") or meta.get("device_type") or _kind_from_words(s.get("device_name"))))
+        before = found.get(source)
+        if before and before[2] and seen[2] and before[0] != seen[0]:
+            several_devices.add(source)
+        found[source] = seen
+    # An app recording on several devices (Samsung Health on a watch and a phone) says a different device for each
+    # reading. Which one came last in an upload says nothing about the app, so it keeps the kind it has.
+    for source in several_devices:
+        found[source] = (*found[source][:2], False)
+    return found
 
 
 def _note_sources(conn: Any, profile_id: str, seen: dict[str, tuple[str, Optional[str], bool]], now: float) -> set[str]:
@@ -671,24 +732,51 @@ def delete_sample(profile_id: str, sample_id: str) -> bool:
     return True
 
 
+def _hc_record(item_id: str) -> str:
+    return item_id if item_id.startswith("hc-") else f"hc-{item_id}"
+
+
+def _by_date(profile_id: str, items: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Many deletions in the order of what they delete, so each transaction works out a run of neighbouring days rather than
+    days all over the years. What isn't stored goes first."""
+    dates: dict[str, str] = {}
+    with read() as conn:
+        for item_id, kind in items:
+            if kind == "sample":
+                row = conn.execute("SELECT start_date FROM biometric_samples WHERE id IN (?, ?)",
+                                   (item_id, f"{item_id}@{profile_id}")).fetchone()
+                parts = [row] if row else _family(conn, "start_date", profile_id, f"{_hc_record(item_id)}-")
+                if parts:
+                    dates[item_id] = parts[0][0]
+    return sorted(items, key=lambda i: dates.get(i[0], ""))
+
+
 def delete_from_phone(profile_id: str, items: Iterable[dict[str, Any]]) -> int:
     """What a phone says was deleted there, for this person only. Health Connect turns one record into suffixed samples
     (hc-id-0, hc-id-1), so the record's id takes them all. A sample first stored from an export.xml has a hash for an id
     and can't be matched from here; that row stays until the person removes it."""
     tz = _tz(profile_id)
     orders = source_orders()
-    affected: set[str] = set()
-    changed: set[str] = set()
     total = 0
+    partly_done = False
     now = time.time()
-    with db() as conn:
-        for item in items:
-            item_id, kind = item.get("id"), item.get("kind") or "sample"
-            if not isinstance(item_id, str) or not item_id:
-                continue
+    found = [(i["id"], i.get("kind") or "sample") for i in items if isinstance(i.get("id"), str) and i["id"]]
+    if not found:
+        return 0
+    if len(found) > DAYS_PER_WRITE:
+        found = _by_date(profile_id, found)
+
+    def step(conn: Any, at: int, most_days: int) -> Optional[int]:
+        nonlocal total, partly_done
+        partly_done = at > 0
+        affected: set[str] = set()
+        changed: set[str] = set()
+        stop = min(len(found), at + READINGS_PER_WRITE)
+        while at < stop and len(affected) < most_days:
+            item_id, kind = found[at]
+            at += 1
             if kind == "sample":
-                record = item_id if item_id.startswith("hc-") else f"hc-{item_id}"
-                total += _remove_samples(conn, profile_id, [item_id, record], [f"{record}-"], affected, changed, tz)
+                total += _remove_samples(conn, profile_id, [item_id, _hc_record(item_id)], [f"{_hc_record(item_id)}-"], affected, changed, tz)
                 conn.execute("INSERT OR REPLACE INTO sample_tombstones(profile_id, sample_id, deleted_at) VALUES (?, ?, ?)",
                              (profile_id, item_id, now))
             elif kind in ("workout", "event"):
@@ -697,6 +785,14 @@ def delete_from_phone(profile_id: str, items: Iterable[dict[str, Any]]) -> int:
                                       (profile_id, item_id, f"hc-{item_id}", f"{item_id}@{profile_id}")).rowcount
         if affected:
             _rollup(conn, profile_id, sorted(affected), changed, tz, orders)
+        return at if at < len(found) else None
+
+    try:
+        write_in_batches(step, cursor=0, size=DAYS_PER_WRITE)
+    except BaseException:
+        if partly_done:
+            sample_counts.forget()
+        raise
     if total:
         sample_counts.forget()
     return total
