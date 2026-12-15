@@ -212,3 +212,65 @@ def test_a_session_that_ran_out_keeps_the_note_and_says_why(browser, fresh_serve
     assert page.locator("#jr-quick-note").input_value() == "Written before the session ended"
     assert page.locator(".jr-moods [aria-checked=true]").count() == 1
     s.close()
+
+
+def test_an_explanation_behind_an_i_opens_by_click_and_by_keyboard(session):
+    page = session.open("#/settings/security")
+    tip = page.locator(".info-tip[aria-label='About Password']")
+    assert page.locator("#info-pop").count() == 0
+    tip.click()
+    pop = page.locator("#info-pop")
+    assert pop.get_attribute("role") == "tooltip" and len(pop.inner_text()) > 20
+    assert tip.get_attribute("aria-describedby") == "info-pop" and tip.get_attribute("aria-expanded") == "true"
+    box, view = pop.bounding_box(), page.viewport_size
+    assert box["x"] >= 0 and box["x"] + box["width"] <= view["width"]
+    tip.click()
+    page.wait_for_selector("#info-pop", state="detached")
+    page.keyboard.press("Tab")
+    tip.focus()
+    page.wait_for_selector("#info-pop")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#info-pop", state="detached")
+    assert page.url.endswith("#/settings/security")
+
+
+def test_escape_on_an_explanation_leaves_its_dialog_open(session):
+    page = session.open("#/settings/people")
+    page.locator("[data-action=edit-profile]").first.click()
+    page.wait_for_selector(".modal .info-tip")
+    page.locator(".modal .info-tip").first.click()
+    page.wait_for_selector("#info-pop")
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#info-pop", state="detached")
+    assert page.locator(".modal").count() == 1
+
+
+def test_an_i_inside_a_label_does_not_press_the_label(browser, fresh_server):
+    s = Session(browser, fresh_server, sign_in=False)
+    try:
+        page = s.page
+        page.goto(fresh_server.url)
+        page.fill("#ob-name input", "Alex")
+        page.keyboard.press("Enter")
+        page.wait_for_selector("label .info-tip")
+        box = page.locator("label:has(.info-tip) input[type=checkbox]")
+        assert not box.is_checked()
+        page.locator("label .info-tip").click()
+        page.wait_for_selector("#info-pop")
+        assert not box.is_checked()
+    finally:
+        s.close()
+
+
+def test_an_info_banner_is_as_wide_as_its_box(session):
+    page = session.open("#/overview")
+    width = page.evaluate("""() => {
+      const b = document.createElement('div');
+      b.className = 'banner info';
+      b.innerHTML = '<div class="grow">Found on this computer.</div>';
+      document.getElementById('view').prepend(b);
+      const w = b.getBoundingClientRect().width;
+      b.remove();
+      return w;
+    }""")
+    assert width > 300

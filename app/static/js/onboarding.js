@@ -1,7 +1,7 @@
 // First run: welcome and name, a password, then (once the record exists) other devices, bringing in data and AI.
 import { get, post } from "./api.js";
 import { networkStatus, renderNetworkPanel } from "./network.js";
-import { $, EASE_OUT, busy, html, icon, mount, onAction, prefersStill, toast, wordmark } from "./ui.js";
+import { $, EASE_OUT, busy, html, icon, info, mount, onAction, prefersStill, toast, wordmark } from "./ui.js";
 import { termsCheckbox } from "./consent.js";
 import { restoreSteps } from "./backup.js";
 
@@ -40,19 +40,15 @@ export function renderSetup(status, onDone) {
   const choose = () => {
     screen(null, html`
       <h1>Welcome to Syntropy Health</h1>
-      <p class="muted onboard-lede">Your household keeps its health records on one computer, the server. Each person signs in as
-        themselves, from any computer or phone.</p>
+      <p class="muted onboard-lede">Health records for your household, kept on one computer at home.</p>
       <div id="ob-found"></div>
       <div class="onboard-tiles">
         <button class="onboard-tile" type="button" data-action="join"><span class="ev-icon">${icon("users")}</span>
-          <span class="grow"><b>Join your household's Syntropy Health</b><span class="small muted">It already runs on another computer
-            at home. Sign in there as yourself.</span></span>${icon("chevronRight")}</button>
+          <span class="grow"><b>Join your household's Syntropy Health</b><span class="small muted">It already runs on another computer at home.</span></span>${icon("chevronRight")}</button>
         <button class="onboard-tile" type="button" data-action="host"><span class="ev-icon">${icon("monitor")}</span>
-          <span class="grow"><b>Set it up on ${here}</b><span class="small muted">${here === "this PC" ? "This PC" : "This Mac"} becomes the
-            server: it keeps everyone's records and should stay on for your phone to sync.</span></span>${icon("chevronRight")}</button>
+          <span class="grow"><b>Set it up on ${here}</b><span class="small muted">${here === "this PC" ? "This PC" : "This Mac"} keeps everyone's records, and should stay on.</span></span>${icon("chevronRight")}</button>
         <button class="onboard-tile" type="button" data-action="restore"><span class="ev-icon">${icon("upload")}</span>
-          <span class="grow"><b>Restore from a backup</b><span class="small muted">Bring back everything from a backup file you made
-            with Syntropy Health.</span></span>${icon("chevronRight")}</button>
+          <span class="grow"><b>Restore from a backup</b><span class="small muted">From a file made with Syntropy Health.</span></span>${icon("chevronRight")}</button>
       </div>`);
     onAction($(".onboard-card"), { join, host: welcome, restore: () => restore(choose) });
     looking.then((found) => {
@@ -66,13 +62,12 @@ export function renderSetup(status, onDone) {
   const join = async () => {
     screen(null, html`
       <h1>Join your household</h1>
-      <p class="muted onboard-lede">Choose the computer Syntropy Health runs on. You'll pair ${here} with it using a code, then sign in
-        there with your own password, or the invitation you were given.</p>
+      <p class="muted onboard-lede">Choose the computer Syntropy Health runs on. You'll pair with a code, then sign in.</p>
       <div id="ob-servers" class="stack">${servers ? "" : html`<p class="small muted">Looking on your network…</p>`}</div>
       <form id="ob-address" class="field" style="margin-top:14px"><label class="label" for="ob-url">Or enter its address</label>
         <div class="row" style="gap:8px"><input class="input grow" id="ob-url" placeholder="192.168.1.20 or https://192.168.1.20:8443" autocapitalize="off" spellcheck="false">
           <button class="btn" type="submit">Connect</button></div>
-        <div class="hint">On that computer: Settings → Security shows its addresses. Tailscale addresses work too.</div></form>
+        <div class="hint">It's shown on that computer, in Settings → Security.</div></form>
       <div class="onboard-foot"><button class="btn" data-action="back">Back</button></div>`);
     onAction($(".onboard-card"), {
       back: choose,
@@ -88,8 +83,7 @@ export function renderSetup(status, onDone) {
     if (!list) return;
     mount(list, found.length ? html`<div class="onboard-tiles">${found.map((f, i) => html`<button class="onboard-tile" type="button" data-action="pick" data-i="${i}">
         <span class="ev-icon">${icon("monitor")}</span><span class="grow"><b>${f.name}</b><span class="small muted">${f.url}</span></span>${icon("chevronRight")}</button>`)}</div>`
-      : html`<p class="small muted">No Syntropy Health server found on this network. It may not let other devices connect yet (on that
-          computer: Settings → Security), or ${here} may be on another network: enter its address below.</p>`);
+      : html`<p class="small muted">None found on this network. Enter its address below, or check Settings → Security on that computer.</p>`);
   };
 
   const connect = async (server) => {
@@ -108,8 +102,7 @@ export function renderSetup(status, onDone) {
         <div class="field"><label class="label" for="ob-code">Code</label>
           <input class="input mono" id="ob-code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="24"
             placeholder="ABCD-EFGH-JKLM" required>
-          <div class="hint">That code is 12 characters. Setting up a new server? Type its 16-character setup code instead: it's
-            in the server's log, or run <code>syntropy-health info</code> on it. You'll then choose the password there.</div></div>
+          <div class="hint">Setting up a new server? Use its 16-character setup code, from its log or <code>syntropy-health info</code>.</div></div>
         <div class="onboard-foot"><button class="btn" type="button" data-action="back">Back</button><span class="grow"></span>
           <button class="btn btn-primary" type="submit">Pair</button></div>
       </form>`);
@@ -138,7 +131,7 @@ export function renderSetup(status, onDone) {
   const restore = (back) => {
     screen(null, html`
       <h1>Restore from a backup</h1>
-      <p class="muted onboard-lede">Everything comes back as it was when the backup was made: records, people, passwords and saved sign-ins.</p>
+      <p class="muted onboard-lede">Everything comes back as it was: records, people, passwords and saved sign-ins.</p>
       <div id="ob-restore"></div>`);
     restoreSteps($("#ob-restore"), { onCancel: back, onRestored: () => { history.replaceState(null, "", "#/"); location.reload(); } });
   };
@@ -146,12 +139,11 @@ export function renderSetup(status, onDone) {
   const welcome = () => {
     screen(1, html`
       <h1>Welcome</h1>
-      <p class="muted onboard-lede">Syntropy Health brings your health records, wearables and lab results together, in a private database
-        on this computer.</p>
+      <p class="muted onboard-lede">Your health records, wearables and lab results in one place.</p>
       <ul class="check-list onboard-points">
-        <li>Your data stays here. Nothing is sent anywhere unless you connect it.</li>
-        <li>Sync your iPhone or Android phone, your watch, Oura, WHOOP and patient portals like MyChart.</li>
-        <li>Ask questions about it with an AI you choose, including one that runs on this computer.</li></ul>
+        <li>Your data stays on this computer.</li>
+        <li>Connect patient portals, your phone and your wearables.</li>
+        <li>Ask about it with an AI you choose.</li></ul>
       <form id="ob-name">
         <div class="field"><label class="label" for="s-name">Your first name</label>
           <input class="input" id="s-name" required maxlength="80" placeholder="e.g. Alex" autocomplete="given-name" value="${draft.name}" autofocus></div>
@@ -176,8 +168,7 @@ export function renderSetup(status, onDone) {
   const password = () => {
     screen(2, html`
       <h1>Protect your records</h1>
-      <p class="muted onboard-lede">Your records are private, so Syntropy Health asks for this password whenever it's opened, on this
-        computer or another device. Your phone gets its own sign-in when you pair it.</p>
+      <p class="muted onboard-lede">You'll sign in with this password on every device.</p>
       <form id="setup-form">
         <div class="field"><label class="label" for="s-pass">Password</label>
           <input class="input" id="s-pass" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters">
@@ -221,14 +212,13 @@ export function renderSetup(status, onDone) {
 }
 
 
-const RECOVERY_HINT = "Keep it in your password manager. Syntropy Labs can't recover it, but someone at the computer this server runs on can set a new one.";
+const RECOVERY_HINT = "Keep it in your password manager. Syntropy Labs can't recover it.";
 
 /** Setting up from somewhere other than this computer or the home network takes the code the server printed to its log. */
 function setupCodeField(id) {
-  return html`<div class="field"><label class="label" for="${id}">Setup code</label>
+  return html`<div class="field"><label class="label" for="${id}">Setup code${info("You're not on this server's computer or its home network, so it asks for proof it's yours.", "the setup code")}</label>
     <input class="input mono" id="${id}" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required placeholder="ABCD-EFGH">
-    <div class="hint">You're not on this server's computer or its home network, so it asks for proof it's yours. The code is in the server's log, printed when it started
-      (for Docker: <code>docker logs syntropy-health</code>).</div></div>`;
+    <div class="hint">It's in the server's log (for Docker: <code>docker logs syntropy-health</code>).</div></div>`;
 }
 
 
@@ -239,8 +229,7 @@ export function renderPasswordGate(status, onDone) {
     <div class="auth-wrap" role="main"><div class="card auth-card onboard-card">
       <div class="onboard-top"><div class="brand">${wordmark()}</div></div>
       <h1>Add a password</h1>
-      <p class="muted onboard-lede">Syntropy Health now asks for a password, because it holds your health records. Everything else
-        stays as it is.</p>
+      <p class="muted onboard-lede">Syntropy Health now asks for a password. Everything else stays as it is.</p>
       <form id="gate-form">
         <div class="field"><label class="label" for="g-pass">Password</label>
           <input class="input" id="g-pass" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required>
@@ -299,8 +288,7 @@ export function renderOnboarding(status, onDone) {
   const devices = async () => {
     screen(3, html`
       <h1>Your other devices</h1>
-      <p class="muted onboard-lede">Syntropy Health runs on this computer. Your phone syncs to it, and so can other devices once you pair
-        them. Nothing else on your network gets an answer.</p>
+      <p class="muted onboard-lede">Your phone and other computers can connect to this one once you pair them.</p>
       <div id="ob-net">${html`<div class="skeleton" style="height:72px"></div>`}</div>
       <div class="onboard-foot"><span class="grow"></span><button class="btn btn-primary" data-action="next">Continue</button></div>`);
     onAction($(".onboard-card"), { next: data });
@@ -316,13 +304,12 @@ export function renderOnboarding(status, onDone) {
   const data = () => {
     screen(owner ? 4 : null, html`
       <h1>${owner ? "Bring in your data" : `Welcome, ${status.account?.name || ""}`}</h1>
-      <p class="muted onboard-lede">${owner ? "Start with whatever you have." : "Your health data is yours here: nobody sees it in the app unless you share it. Start with whatever you have."}
-        You can add the rest any time from Sources.</p>
+      <p class="muted onboard-lede">${owner ? "Start with whatever you have. You can add more any time in Sources." : "Nobody sees your data unless you share it. Start with whatever you have."}</p>
       <div class="onboard-tiles">
-        ${tile("ehr", "records", "Doctors and hospitals", "MyChart and other patient portals: visits, labs, medications")}
-        ${tile("iphone", "phone", "Your phone and watch", "Heart, sleep, workouts and more from Apple Health or Health Connect, with the Syntropy Health app")}
-        ${tile("wearables", "watch", "Oura, WHOOP or Google Health", "Sign in once; new days sync on their own")}
-        ${tile("import", "upload", "Files", "An Apple Health export, a portal health summary, a FHIR file or a lab report PDF")}
+        ${tile("ehr", "records", "Doctors and hospitals", "MyChart and other patient portals")}
+        ${tile("iphone", "phone", "Your phone and watch", "Apple Health or Health Connect, through the phone app")}
+        ${tile("wearables", "watch", "Oura, WHOOP or Google Health", "Sign in once and they keep syncing")}
+        ${tile("import", "upload", "Files", "A lab report, a portal download or an Apple Health export")}
       </div>
       <div class="onboard-foot">${owner ? html`<button class="btn" data-action="back">Back</button>` : ""}<span class="grow"></span>
         <button class="btn" data-action="next">Skip for now</button></div>`);
@@ -338,8 +325,7 @@ export function renderOnboarding(status, onDone) {
   const ai = async () => {
     screen(5, html`
       <h1>Ask about your health</h1>
-      <p class="muted onboard-lede">Optional. Ask questions like “How has my sleep changed this month?” using an AI you choose. A model on this
-        computer keeps every question here; an online AI sees what it looks up to answer.</p>
+      <p class="muted onboard-lede">Optional. Ask things like “How has my sleep changed this month?” with an AI you choose.</p>
       <div id="ob-ai" class="stack small muted">Looking for AI on this computer…</div>
       <div class="onboard-foot"><button class="btn" data-action="back">Back</button><span class="grow"></span>
         <button class="btn" data-action="setup-ai">Set up AI</button>
@@ -357,9 +343,8 @@ export function renderOnboarding(status, onDone) {
     ];
     const box = $("#ob-ai");
     if (box) mount(box, found.length
-      ? html`<div class="banner info">${icon("check")}<div class="grow">Found on this computer: ${found.join(", ")}. Choose one in <b>Set up AI</b>.</div></div>`
-      : html`<p>Nothing found on this computer yet. You can install a local model such as Ollama, use an API key, or connect Claude Code
-          or Codex later in Settings → AI.</p>`);
+      ? html`<div class="banner info">${icon("check")}<div class="grow">Found on this computer: ${found.join(", ")}.</div></div>`
+      : html`<p>None found on this computer. You can add one later in Settings → AI.</p>`);
   };
 
   if (owner) devices(); else data();

@@ -138,7 +138,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
     const already = rows.filter((r) => r.skip).length;
     mount(review, html`<div class="stack">
       ${readAs ? html`<div class="banner warn small"><div class="grow">${readAs === "text" ? "Check each row against the page before saving."
-          : "Reading a photo or scan makes mistakes. Compare each row with the page before saving."}
+          : "Photos and scans are read with mistakes. Check each row against the page before saving."}
           ${hard ? ` ${hard === 1 ? "1 row was" : `${hard} rows were`} hard to read and ${hard === 1 ? "is" : "are"} marked.` : ""}</div></div>` : ""}
       ${notes.map((n) => html`<div class="banner info small"><div class="grow">${n}</div></div>`)}
       <div class="grid grid-2 lab-when">
@@ -158,8 +158,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
           <td class="lab-cell-remove"><button class="btn btn-ghost btn-icon btn-sm" data-remove="${i}" aria-label="Remove row">${icon("x")}</button></td></tr>`)}</tbody>
       </table></div>
       <div><button class="btn btn-sm" data-add>${icon("plus")} Add another test</button></div>
-      <p class="hint">A result like "&lt;0.5" is kept as a limit, and one like "Negative" as text. Ranges are optional and can be typed the way
-        labs print them ("&lt;200" or "3.5-5.0"); with them, out-of-range results are flagged on your Overview.</p>
+      <p class="hint">Ranges are optional, typed the way labs print them: "&lt;200" or "3.5-5.0".</p>
     </div>`);
     review.scrollTop = keep;
     const count = rows.filter((r) => !r.skip && r.test && String(r.value ?? "").trim()).length;
@@ -171,14 +170,13 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
   const dropBox = () => {
     const touch = matchMedia("(pointer: coarse)").matches;
     if (cannotPickFiles()) {
-      return html`<div class="lab-drop-area"><div class="banner info"><div class="grow">The Android app can't open files yet. To add a report, open
-        <b>${location.origin}</b> in your phone's browser or on a computer, and sign in. You can type results in here.</div></div></div>`;
+      return html`<div class="lab-drop-area"><div class="banner info"><div class="grow">The Android app can't open files yet. Type results in here, or open <b>${location.origin}</b> in a browser.</div></div></div>`;
     }
     return html`<div class="lab-drop-area">
       ${failure ? html`<div class="banner bad small" role="alert">${failureSays()}</div>` : ""}
       <label class="drop-zone lab-drop" data-lab-drop>
         ${icon("upload")}<div><b>${touch ? "Choose a lab report" : "Drop a lab report here, or click to choose one"}</b>
-          <div class="small muted">A PDF from your lab's website, or a photo or scan of a paper report. Up to 15 MB.</div></div>
+          <div class="small muted">PDF, photo or scan, up to 15 MB.</div></div>
         <input type="file" id="lab-file" accept="${REPORT_FILES}" aria-label="Choose a lab report"></label>
       ${touch ? html`<label class="btn lab-camera">${icon("image")} Take a photo of a report
         <input type="file" id="lab-camera" accept="image/*" capture="environment" aria-label="Take a photo of a report"></label>` : ""}
@@ -188,11 +186,10 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
   // The parts of the drop box that depend on what loads behind the dialog, so they can fill in on their own.
   const failureSays = () => html`<div class="grow">${failure}</div>
     ${file && ai.configured ? html`<button class="btn btn-sm" data-read="ai">${icon("sparkles")} Read with ${ai.label}</button>` : ""}`;
-  const dropHint = () => html`Read privately: your Syntropy server reads the file and it goes nowhere else. Nothing is saved until you've checked it.
-    ${reader.ocr ? "" : html`Photos and scans need a reader on the computer running Syntropy Health, such as a free program called Tesseract.
-      ${reader.install} PDFs from lab websites work without it.`}
-    ${ai.configured ? html`${ai.label} (${ai.model}) is usually better with blurry or crooked photos. You can choose that after it's read; it sends the file to ${ai.label} with your key.`
-      : html`For hard-to-read photos you can also <a href="#/settings/ai">add your own AI key</a>.`}`;
+  const dropHint = () => html`Read on your own server. Nothing is saved until you've checked it.
+    ${reader.ocr ? "" : html`Photos and scans need a reader such as Tesseract. ${reader.install}`}
+    ${ai.configured ? html`${ai.label} is usually better with blurry photos: you can choose it after the first read.`
+      : html`For hard-to-read photos, <a href="#/settings/ai">add an AI</a>.`}`;
 
   const drawSource = () => {
     if (reading) {
@@ -269,8 +266,8 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
       if (!out.results.length) {
         rows = [{}, {}, {}];
         readAs = null;
-        notes = [...notes, how === "local" && ai.configured ? `No results were found in this file. You can type them in here while looking at the page, or read it with ${ai.label}.`
-          : "No results were found in this file. You can type them in here while looking at the page, or try a sharper photo taken straight on, in good light."];
+        notes = [...notes, how === "local" && ai.configured ? `No results were found in this file. Type them in, or read it with ${ai.label}.`
+          : "No results were found in this file. Type them in, or try a sharper photo."];
       } else {
         rows = out.results.map((r) => ({ test: r.test, value: r.value ?? r.value_text ?? "", unit: r.unit, ref_low: r.ref_low, ref_high: r.ref_high, ref_text: r.ref_text,
           loinc: r.loinc, flag: r.flag, date: r.date, matched: r.matched_test || "", unsure: r.unsure || [], where: r.where || null }));

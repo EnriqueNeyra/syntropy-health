@@ -58,7 +58,7 @@ function growingUp(profile, status) {
   const when = fmtDate(turns.getTime() / 1000);
   return { id: `adult:${profile.id}:${age}`, level: "info", icon: "users",
            title: Date.now() < turns.getTime() ? `${profile.name} turns ${age} on ${when}` : `${profile.name} turned ${age} on ${when}`,
-           text: "An adult usually keeps their own health record. You can invite them to sign in themselves, and it becomes theirs alone.",
+           text: "You can invite them to sign in and keep their own record.",
            href: "#/settings/people", action: "Open People" };
 }
 
@@ -97,7 +97,7 @@ function collect({ profile, summary, connections, status }) {
       }
     } else if (c.status === "needs_reauth") {
       out.push({ id: `conn:${c.id}:reauth`, level: "warn", icon: "sources", title: `Reconnect ${c.display_name}`,
-                 text: c.credentials_unreadable ? "Its saved sign-in can't be read, because the encryption key changed. Put the original key back, or sign in again."
+                 text: c.credentials_unreadable ? "Its saved sign-in can't be read: the encryption key changed. Put the key back, or sign in again."
                    : "Access expired, so new records aren't coming in.", href: "#/sources", action: "Reconnect" });
     } else if (c.status === "error") {
       out.push({ id: `conn:${c.id}:error:${c.last_sync_at || ""}`, level: "bad", icon: "sync", title: `${c.display_name} couldn't sync`,
@@ -107,7 +107,7 @@ function collect({ profile, summary, connections, status }) {
       const store = c.metadata?.platform === "android" ? "Health Connect" : "Apple Health";
       out.push({ id: `conn:${c.id}:stale:${Math.floor(c.last_sync_at / 86400)}`, level: "warn", icon: "phone",
                  title: `No ${store} data since ${fmtDate(c.last_sync_at)}`,
-                 text: `${c.display_name} hasn't sent anything in ${Math.floor((Date.now() / 1000 - c.last_sync_at) / 86400)} days. Open the Syntropy Health app on it to catch up.`,
+                 text: `Open the Syntropy Health app on ${c.display_name} to catch up.`,
                  href: "#/sources", action: "Open Sources" });
     } else if (isStale(c)) {
       out.push({ id: `conn:${c.id}:old:${Math.floor(c.last_sync_at / 86400)}`, level: "info", icon: "sources", title: `${c.display_name} last synced ${fmtDate(c.last_sync_at)}`,
@@ -124,7 +124,7 @@ function collect({ profile, summary, connections, status }) {
   }
   if (status?.update) {
     out.push({ id: `update:${status.update.version}`, level: "info", icon: "download", title: `Syntropy Health ${status.update.version} is available`,
-               text: status.update.installs ? "Install it from Settings; the app opens again by itself." : "Settings shows how to update this installation.",
+               text: status.update.installs ? "Install it from Settings." : "Settings shows how to update this installation.",
                href: "#/settings/general/updates", action: "Update" });
   }
   // Old results stay on the Overview, marked as old, but a decade-old cholesterol isn't news. The list has critical ones first.
@@ -213,7 +213,7 @@ export function renderPanel(el) {
     <div class="popover-head"><b>Alerts</b><span class="small muted">${alerts.length ? plural(alerts.length, "item") : ""}</span></div>
     <div class="popover-body">
       ${alerts.length ? "" : html`<div class="empty small"><span class="alert-icon good" style="margin:0 auto 8px">${icon("check")}</span>
-        <b>You're all caught up.</b><p>Sources that need attention and new out-of-range results will show up here.</p></div>`}
+        <b>You're all caught up.</b></div>`}
       ${other.map(item)}
       ${labs.length ? html`<div class="popover-label">Out-of-range results</div>${labs.map(item)}` : ""}
     </div>`);

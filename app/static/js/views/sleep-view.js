@@ -92,7 +92,7 @@ export async function drawSleep(detail, ctx, seq, current) {
       <div class="stage-bar" role="img" aria-label="Average share of each sleep stage">${stages.filter((s) => st.stages[s.key] > 0).map((s) =>
         html`<span style="flex:${st.stages[s.key]};background:${s.color}" title="${s.name} ${hoursText(st.stages[s.key])}"></span>`)}</div>
       ${stageTable(st.stages, st.asleep_h, true)}
-      <p class="tiny faint" style="margin:8px 0 0">Adults typically spend about 13–23% of sleep in deep sleep and 20–25% in REM. Wearables estimate stages from movement and heart rate, so treat them as a guide.</p>
+      <p class="tiny faint" style="margin:8px 0 0">Typical for adults: 13–23% deep, 20–25% REM. Stages are your wearable's estimate.</p>
     </div>` : ""}`);
 
   const stops = [];
@@ -127,10 +127,10 @@ function stageTable(stages, asleep, typical = false) {
 }
 
 function consistency(st) {
-  if (st.bedtime_spread_min == null) return "A few more nights are needed to see how regular your schedule is.";
+  if (st.bedtime_spread_min == null) return "Needs a few more nights.";
   const s = Math.max(st.bedtime_spread_min, st.wake_spread_min ?? 0);
-  if (s <= 30) return "A steady schedule: you go to bed and get up at much the same time each day.";
-  if (s <= 60) return "Fairly regular: your bedtime and wake time vary by up to about an hour.";
-  return "Your schedule shifts by more than an hour from night to night.";
+  if (s <= 30) return "Steady: bed and wake times vary by half an hour or less.";
+  if (s <= 60) return "Fairly regular: bed and wake times vary by up to an hour.";
+  return "Varies by more than an hour from night to night.";
 }
 

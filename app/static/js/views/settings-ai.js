@@ -2,7 +2,7 @@
 // in to here), which one is the default, connecting more, and access for other AI apps (MCP). Any number can be
 // connected; Ask's model menu switches between all of them.
 import { del, get, post, put } from "../api.js";
-import { $, confirmDialog, fmtAgo, fmtDate, html, icon, modal, mount, onAction, plural, toast } from "../ui.js";
+import { $, confirmDialog, fmtAgo, fmtDate, html, icon, info, modal, mount, onAction, plural, toast } from "../ui.js";
 import { confirmAiProvider, vendorKey } from "../consent.js";
 import { logo, logoId } from "../ai-logos.js";
 import { openModelPicker } from "../model-picker.js";
@@ -31,13 +31,13 @@ function toolsBadge(tools) {
 
 /** Where an AI sends what Ask gives it, in a sentence. */
 function whereText(c) {
-  if (c.kind === "agent") return html`${icon("globe")}<span>Questions and the records it looks up go to ${c.vendor}, on your ${c.plan} plan.</span>`;
+  if (c.kind === "agent") return html`${icon("globe")}<span>Questions and the records it looks up go to ${c.vendor}.</span>`;
   if (c.kind === "local") {
-    return c.address?.private ? html`${icon("shieldCheck")}<span>Runs on your own hardware. Nothing leaves your network.</span>`
+    return c.address?.private ? html`${icon("shieldCheck")}<span>Nothing leaves your network.</span>`
       : html`${icon("globe")}<span>Runs on a server you chose, at ${c.base_url}.</span>`;
   }
-  if (c.tools === false) return html`${icon("globe")}<span>This model can't look things up, so questions and a summary of the record go to ${c.label}, billed to your account.</span>`;
-  return html`${icon("globe")}<span>Questions and only the records it looks up go to ${c.label}, billed to your account.</span>`;
+  if (c.tools === false) return html`${icon("globe")}<span>Questions and a summary of the record go to ${c.label}.</span>`;
+  return html`${icon("globe")}<span>Questions and the records it looks up go to ${c.label}.</span>`;
 }
 
 // Setup for the MCP apps we've tested. The first runs Syntropy Health's MCP server directly on this computer; the rest
@@ -46,34 +46,29 @@ function snippets(url, token, local) {
   const t = token || TOKEN_PLACEHOLDER;
   const insecure = url.startsWith("http://") && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(url);
   const remoteArgs = ["-y", "mcp-remote", url, "--header", "Authorization:${SYNTROPY_AUTH}", ...(insecure ? ["--allow-http"] : [])];
-  const desktopHow = "In Claude, open Settings → Developer → Edit Config. Add this to claude_desktop_config.json (keep anything "
-    + "already in it), save, then quit and reopen Claude.";
+  const desktopHow = "In Claude: Settings → Developer → Edit Config. Add this to claude_desktop_config.json, then restart Claude.";
   const json = (v) => JSON.stringify(v, null, 2);
   const httpServer = { url, headers: { Authorization: `Bearer ${t}` } };
   return [
-    ...(local ? [["Claude Desktop", `${desktopHow} This runs on the computer with Syntropy Health and needs no token, so it can't be `
-      + "revoked from here: to stop it, take it back out of that file.", json({ mcpServers: { "syntropy-health": local } }), false]] : []),
-    ["Claude Code", "Run in a terminal. It's then available in every project; remove it with: claude mcp remove syntropy-health",
+    ...(local ? [["Claude Desktop", `${desktopHow} It needs no token, so to stop it, remove it from that file.`, json({ mcpServers: { "syntropy-health": local } }), false]] : []),
+    ["Claude Code", "Run in a terminal. To remove it: claude mcp remove syntropy-health",
       `claude mcp add --scope user --transport http syntropy-health ${url} --header "Authorization: Bearer ${t}"`, true],
-    ["Codex CLI", "Run in a terminal, then start codex. Keep the token in SYNTROPY_TOKEN (for example in your shell profile).",
+    ["Codex CLI", "Run in a terminal, then start codex.",
       `export SYNTROPY_TOKEN="${t}"\ncodex mcp add syntropy-health --url ${url} --bearer-token-env-var SYNTROPY_TOKEN`, true],
-    ["Antigravity CLI", "Run in a terminal. Remove it later with: agy mcp remove syntropy-health",
+    ["Antigravity CLI", "Run in a terminal. To remove it: agy mcp remove syntropy-health",
       `agy mcp add --header "Authorization: Bearer ${t}" syntropy-health ${url}`, true],
-    ["Cursor", "Add to ~/.cursor/mcp.json (every project) or .cursor/mcp.json in one project:",
+    ["Cursor", "Add to ~/.cursor/mcp.json:",
       json({ mcpServers: { "syntropy-health": httpServer } }), true],
-    ["VS Code", "Add to .vscode/mcp.json in a project, or run MCP: Open User Configuration for every project:",
+    ["VS Code", "Add to .vscode/mcp.json, or run MCP: Open User Configuration:",
       json({ servers: { "syntropy-health": { type: "http", ...httpServer } } }), true],
     ["Windsurf", "Add to ~/.codeium/windsurf/mcp_config.json, then refresh MCP servers in Cascade:",
       json({ mcpServers: { "syntropy-health": { serverUrl: url, headers: httpServer.headers } } }), true],
-    ["LM Studio", "In LM Studio, open the Program tab → Install → Edit mcp.json and add this. Pairs well with a local model: "
-      + "nothing leaves your network.", json({ mcpServers: { "syntropy-health": httpServer } }), true],
+    ["LM Studio", "In LM Studio: Program → Install → Edit mcp.json.", json({ mcpServers: { "syntropy-health": httpServer } }), true],
     ["Goose", "Add under extensions: in ~/.config/goose/config.yaml:",
       `extensions:\n  syntropy-health:\n    type: streamable_http\n    name: syntropy-health\n    uri: ${url}\n    headers:\n      Authorization: Bearer ${t}\n    enabled: true\n    timeout: 300`, true],
     ["Claude Desktop, another computer", `${desktopHow} Needs Node.js on that computer.`,
       json({ mcpServers: { "syntropy-health": { command: "npx", args: remoteArgs, env: { SYNTROPY_AUTH: `Bearer ${t}` } } } }), true],
-    ["ChatGPT", "ChatGPT only connects to apps on a public HTTPS address that sign in with OAuth, and Syntropy Health's "
-      + "tokens aren't supported there yet. To use your ChatGPT plan today, install Codex CLI and connect it under "
-      + "AI apps you're signed in to.", "", false],
+    ["ChatGPT", "ChatGPT only connects to public HTTPS apps that sign in with OAuth, which isn't supported yet. To use your ChatGPT plan, add Codex CLI as an AI for Ask.", "", false],
   ];
 }
 
@@ -102,8 +97,8 @@ export async function renderAiTab(body, { state, redraw }) {
   let context = null;
   const windowNote = () => {
     if (!context?.tokens || context.tokens >= SMALL_WINDOW) return "";
-    return html`<p class="small muted" style="margin-top:8px" id="ai-window">${cfg.model} has room for about ${context.tokens.toLocaleString()} tokens at a time, so long lookups are cut down and some can't run, and answers can miss things.
-      ${context.server === "ollama" ? "To give it more, set OLLAMA_CONTEXT_LENGTH=16384 before starting Ollama, or use the context length slider in Ollama's settings. A larger window uses more memory." : "To give it more, load the model with a larger context length in its server's settings. A larger window uses more memory."}</p>`;
+    return html`<p class="small muted" style="margin-top:8px" id="ai-window">${cfg.model} has room for about ${context.tokens.toLocaleString()} tokens, so answers can miss things.
+      ${context.server === "ollama" ? "For more, set OLLAMA_CONTEXT_LENGTH=16384 before starting Ollama." : "For more, load it with a larger context length."}</p>`;
   };
   // ------------------------------------------------------------------ what Ask answers with
   const defaultCard = () => {
@@ -112,9 +107,8 @@ export async function renderAiTab(body, { state, redraw }) {
       const found = connectedRows().length > 0;
       return html`<section class="card ai-default off"><span class="ai-default-logo">${icon("sparkles")}</span>
         <div class="grow"><div class="ai-default-title">${found ? "Choose an AI for Ask" : "Ask needs an AI"}</div>
-          <div class="small muted">${!owner ? "The server's owner hasn't connected an AI for Ask yet."
-            : found ? "Make one of the AIs below the default to start using Ask. Nothing is sent anywhere until you do."
-              : "Add one to ask about your records in plain words. Nothing is sent anywhere until you do."}</div></div>
+          <div class="small muted">${!owner ? "The server's owner hasn't connected one yet."
+            : found ? "Make one below the default." : "Nothing is sent anywhere until you add one."}</div></div>
         ${owner && !found ? html`<button class="btn btn-primary" data-action="add-ai">${icon("plus")} Add an AI</button>` : ""}</section>`;
     }
     const id = logoId({ provider: cfg.provider, agent: cfg.agent_id, label: cfg.label });
@@ -155,8 +149,7 @@ export async function renderAiTab(body, { state, redraw }) {
     const rows = connectedRows();
     if (!rows.length) return agents.looking ? html`<p class="small muted ai-note">Looking for AI apps on this computer…</p>` : "";
     return html`<section class="card set-card"><header class="row between wrap" style="gap:10px 12px;align-items:flex-start">
-        <div style="flex:1;min-width:200px"><h3>Connected</h3>
-          <p>Ask can use any of these: switch from its model menu. A new chat starts with the default.</p></div>
+        <div style="flex:1;min-width:200px"><h3>Connected${info("Switch between these from Ask's model menu. A new chat starts with the default.", "connected AIs")}</h3></div>
         <button class="btn btn-sm btn-primary" data-action="add-ai" style="flex:none">${icon("plus")} Add an AI</button></header>
       <div class="list" style="border-top:1px solid var(--border)">${rows.map((r) => html`<div class="list-item ai-conn">
         <span class="ai-conn-logo">${logo(r.logo, r.label, "", r.kind === "local" ? "monitor" : "globe")}</span>
@@ -194,17 +187,17 @@ export async function renderAiTab(body, { state, redraw }) {
     return html`
       <div class="ai-kind"><div class="ai-kind-head"><span class="ai-kind-icon good">${icon("shieldCheck")}</span>
           <div class="grow"><b>A model on your own computer</b>
-            <p>The private choice: nothing leaves your network. Needs Ollama or LM Studio and a computer with memory to spare.</p></div>
+            <p>Nothing leaves your network. Needs Ollama or LM Studio.</p></div>
           <button class="link-btn small" data-action="scan" ${scanning ? "disabled" : ""}>${scanning ? "Looking…" : "Look again"}</button></div>
         <div class="ai-tiles">${localTiles}</div></div>
       ${agents.available ? html`<div class="ai-kind"><div class="ai-kind-head"><span class="ai-kind-icon">${icon("user")}</span>
           <div class="grow"><b>An AI plan you already have</b>
-            <p>No extra cost: Ask runs the AI app you're signed in to on this computer. Questions and the records it looks up go to its maker.</p></div>
+            <p>No extra cost. Questions and the records it looks up go to its maker.</p></div>
           <button class="link-btn small" data-action="agents-refresh" ${agents.looking ? "disabled" : ""}>${agents.looking ? "Looking…" : "Look again"}</button></div>
         ${agents.looking ? html`<p class="small muted" style="margin:0">Looking for them on this computer…</p>` : html`<div class="ai-tiles">${agentTiles}</div>`}</div>` : ""}
       <div class="ai-kind"><div class="ai-kind-head"><span class="ai-kind-icon">${icon("key")}</span>
           <div class="grow"><b>Your own API key</b>
-            <p>You pay the provider for what you use. Questions and the records it looks up go to that provider.</p></div></div>
+            <p>Pay for what you use. Questions and the records it looks up go to the provider.</p></div></div>
         <div class="ai-tiles compact">${keyTiles}</div></div>`;
   };
 
@@ -233,30 +226,25 @@ export async function renderAiTab(body, { state, redraw }) {
   // Each person's own agreements to AIs outside their network, and taking one back.
   const agreementsCard = () => {
     if (!cfg.cloud_acks.length) {
-      return html`<p class="small muted ai-note">${icon("shieldCheck")}<span>Before Ask sends your questions and records to an AI outside your network, it asks you, once for each one.
-        ${owner ? "" : "The server's owner chooses which AIs are connected; your choice in Ask's model menu is only for your own questions."}</span></p>`;
+      return html`<p class="small muted ai-note">${icon("shieldCheck")}<span>Ask checks with you before sending anything to an AI outside your network.</span></p>`;
     }
-    return html`<section class="card set-card"><header><h3>Online AIs you've agreed to</h3>
-        <p>These can see your questions and the records Ask looks up, and the people you share with can ask about you with them too. Take one
-          back and nothing more is sent to it for you until you agree again. What it has already received stays under its own terms.</p></header>
+    return html`<section class="card set-card"><header><h3>Online AIs you've agreed to${info("These see your questions and the records Ask looks up, and people you share with can ask about you with them too. What one has already received stays under its own terms.", "online AIs")}</h3></header>
       <div class="list" style="border-top:1px solid var(--border)">${cfg.cloud_acks.map((a) => html`<div class="list-item">
         <div class="grow" style="min-width:0"><b class="truncate">${a.name}</b>${a.at ? html`<div class="meta">Agreed ${fmtDate(a.at)}${a.summary ? ", including a summary of the record" : ""}</div>` : ""}</div>
-        <button class="btn btn-sm btn-ghost btn-danger" data-action="withdraw-ai" data-id="${a.vendor}" data-name="${a.name}">Take back</button></div>`)}</div>
-      ${owner ? "" : html`<div class="set-foot small muted">The server's owner chooses which AIs are connected. Your choice in Ask's model menu is only for your own questions.</div>`}</section>`;
+        <button class="btn btn-sm btn-ghost btn-danger" data-action="withdraw-ai" data-id="${a.vendor}" data-name="${a.name}">Take back</button></div>`)}</div></section>`;
   };
 
   // Two things live here, and they go opposite ways: the AI that answers in Ask, and other AI apps reading the records.
   const draw = () => {
     mount(body, html`<div class="ai-settings">
       <section class="ai-part stack"><div class="ai-section-head"><h3>Ask</h3>
-          <p>The AI that answers when you ask about your records. It reads them with read-only tools and can never change them.</p></div>
+          <p>Answers your questions. It reads your records and can't change them.</p></div>
         ${defaultCard()}
         ${owner ? connectedCard() : ""}
         ${agreementsCard()}</section>
       <section class="ai-part stack"><div class="ai-section-head row between wrap" style="gap:12px;align-items:flex-start">
           <div style="flex:1;min-width:240px"><h3>Other AI apps</h3>
-            <p>Claude Desktop, Cursor, VS Code and other apps that support MCP can read your records too, with the same read-only tools as Ask.
-              Each gets its own access, which you can revoke, and every lookup is recorded in the access log.</p></div>
+            <p>Claude Desktop, Cursor and other MCP apps, each with its own read-only access.</p></div>
           <button class="btn btn-sm" data-action="connect-app">${icon("plus")} Connect an app</button></div>
         ${appsCard()}</section></div>`);
     if (chooser) mount(chooser.el.querySelector(".ai-kinds"), kinds());
@@ -328,7 +316,7 @@ export async function renderAiTab(body, { state, redraw }) {
       btn.textContent = "Test";
     },
     "withdraw-ai": async ({ id, name }) => {
-      if (!(await confirmDialog(`Take back your agreement with ${name}?`, "Nothing more is sent to it for you until you agree again. What it has already received stays under its own terms.", { confirmLabel: "Take back", danger: true }))) return;
+      if (!(await confirmDialog(`Take back your agreement with ${name}?`, "Nothing more is sent to it for you. What it has already received stays under its own terms.", { confirmLabel: "Take back", danger: true }))) return;
       try { await del("/api/ai/acknowledge", { vendor: id }); redraw(); } catch (err) { toast(err.message, "bad"); }
     },
     "connect-app": () => connectApp({ url, local, profiles, state, onToken: (t) => { tokens.unshift(t); draw(); } }),
@@ -362,7 +350,7 @@ function connectModal({ logoKey, title, lead, connected, onDisconnect, fallback 
   m.el.classList.add("ai-connect-modal");
   m.el.querySelector("[data-cancel]").addEventListener("click", () => m.close());
   m.el.querySelector("[data-disconnect]")?.addEventListener("click", async () => {
-    if (!(await confirmDialog(`Disconnect ${title}?`, "Its key or address is removed from this computer. Chats already answered stay.",
+    if (!(await confirmDialog(`Disconnect ${title}?`, "Its key or address is removed. Your chats stay.",
       { confirmLabel: "Disconnect", danger: true }))) return;
     await onDisconnect();
     m.close();
@@ -390,7 +378,7 @@ function connectKey({ id, cfg, providers, consent, done }) {
   const name = custom ? (p.connected ? p.label : "Another service") : NAME[id];
   const { m, form, connectBtn } = connectModal({
     logoKey: custom ? logoId({ provider: "custom", label: p.label }) : id, title: p.connected ? name : `Connect ${name}`,
-    lead: "Billed to your account with the provider. It receives your questions and the records Ask looks up, which it can read but never change.",
+    lead: "Billed by the provider, which receives your questions and the records Ask looks up.",
     connected: p.connected, onDisconnect: async () => { await del(`/api/ai/providers/${id}`); toast(`${name} disconnected`); done(); },
   });
   let models = null;      // null until listed
@@ -405,7 +393,7 @@ function connectKey({ id, cfg, providers, consent, done }) {
             <input class="input" id="custom-label" value="${keep.label ?? (p.label === "Other OpenAI-compatible" ? "" : p.label)}" placeholder="e.g. Azure OpenAI" maxlength="60"></div>
           <div class="field"><label class="label" for="custom-url">Address</label>
             <input class="input" id="custom-url" value="${keep.url ?? (p.base_url || "")}" placeholder="https://api.example.com/v1"></div></div>
-        <p class="hint" style="margin:-6px 0 12px">Where the service's /chat/completions lives. Azure OpenAI: https://YOUR-RESOURCE.openai.azure.com/openai/v1.</p>` : ""}
+        <p class="hint" style="margin:-6px 0 12px">The base URL, such as https://YOUR-RESOURCE.openai.azure.com/openai/v1.</p>` : ""}
       <div class="field"><label class="label" for="ai-key">API key ${p.has_key ? html`<span class="badge good">Saved</span>` : ""}</label>
         <div class="row"><input class="input grow" id="ai-key" type="password" autocomplete="off" value="${keep.key}"
             placeholder="${p.has_key ? (custom ? "Saved, for this address only. Paste a new one to replace it" : "Saved. Paste a new one to replace it") : custom ? "If the service needs one" : "Paste your key"}">
@@ -413,7 +401,7 @@ function connectKey({ id, cfg, providers, consent, done }) {
         <div class="hint">${KEY_URL[id] ? html`Get one at <a href="${KEY_URL[id]}" target="_blank" rel="noopener">${KEY_URL[id].replace(/^https:\/\//, "").split("/")[0]}</a>. ` : ""}Stored encrypted on this computer.</div></div>
       ${models ? models.length ? html`<div class="field"><label class="label" for="ai-model">Model</label>
           ${modelSelect("ai-model", models, keep.model || p.saved_model || suggested)}
-          <div class="hint">Models that can use tools look things up; others answer from a summary. You can switch models in Ask any time.</div></div>
+          </div>
           ${allowHttp ? html`<label class="row small ai-confirm"><input type="checkbox" id="custom-http">
             This address is on the internet and uses plain HTTP. Send my questions and health data to it unencrypted anyway.</label>` : ""}
           ${defaultToggle(cfg, isDefault)}`
@@ -463,11 +451,11 @@ function connectKey({ id, cfg, providers, consent, done }) {
 
 /** After connecting the default: check that it answers, and whether it can use tools. */
 async function afterConnect(label, isDefault) {
-  if (!isDefault) { toast(`${label} connected. Choose its models from Ask's model menu.`, "good"); return; }
+  if (!isDefault) { toast(`${label} connected`, "good"); return; }
   toast(`${label} connected. Checking the model…`);
   try {
     const r = await post("/api/ai/test");
-    toast(r.tools === false ? `${label} works. ${r.model} can't use tools, so it answers from a summary of your data.`
+    toast(r.tools === false ? `${label} works. ${r.model} answers from a summary of your data.`
       : r.tools ? `${label} works and can look things up (${r.seconds}s).` : `${label} works (${r.seconds}s).`, "good");
   } catch (err) { toast(err.message, "bad"); }
 }
@@ -480,7 +468,7 @@ function connectLocal({ address, cfg, detected, consent, done }) {
   const start = servers.find((s) => s.base_url === address) || (address ? null : servers.find((s) => s.models.length));
   const { m, form, connectBtn } = connectModal({
     logoKey: logoId({ provider: "local", label: start?.name || saved.label }), title: "A model on your computer", fallback: "monitor",
-    lead: "Ollama, LM Studio, Jan, llama.cpp or vLLM, on this computer or another at home. Nothing leaves your network.",
+    lead: "Ollama, LM Studio or another local server. Nothing leaves your network.",
     connected: saved.connected && (!address || address === saved.base_url),
     onDisconnect: async () => { await del("/api/ai/providers/local"); toast("Local model disconnected"); done(); },
   });
@@ -506,13 +494,13 @@ function connectLocal({ address, cfg, detected, consent, done }) {
           <div class="field"><label class="label" for="local-url">Address</label>
             <div class="row"><input class="input grow" id="local-url" value="${keep.url ?? st.address}" placeholder="studio.local:1234">
               <button class="btn btn-sm" type="button" data-check>Connect</button></div>
-            <div class="hint">Its name or address and port. The server must accept connections from other devices.</div></div>
+            </div>
           <div class="field"><label class="label" for="local-key">API key <span class="small muted">(optional)</span></label>
             <input class="input" id="local-key" type="password" autocomplete="off" value="${keep.key}" placeholder="${saved.has_key ? "Saved, for this address only" : "Only if the server needs one"}"></div>
         </div></details>
       ${st.models.length ? html`<div class="field" style="margin-top:12px"><label class="label" for="local-model">Model</label>
           ${modelSelect("local-model", st.models.map((x) => ({ ...x, name: x.id })), st.models.some((x) => x.id === st.model) ? st.model : st.models[0].id)}
-          <div class="hint">Pick one that can use tools (Qwen 3 8B or larger, Llama 3.1 8B) so Ask can look things up.</div></div>` : ""}
+          <div class="hint">One that can use tools, such as Qwen 3 8B or Llama 3.1 8B, lets Ask look things up.</div></div>` : ""}
       ${st.needsConfirm ? html`<label class="row small ai-confirm"><input type="checkbox" id="local-http">
         This address is on the internet and uses plain HTTP. Send my questions and health data to it unencrypted anyway.</label>` : ""}
       ${st.models.length ? defaultToggle(cfg, isDefault) : ""}
@@ -520,7 +508,7 @@ function connectLocal({ address, cfg, detected, consent, done }) {
     if (keep.def) { const d = $("#make-default", form); if (d) d.checked = true; }
     const lead = $(".ai-connect-head p", m.el);
     if (lead) lead.textContent = st.private === false ? "This address is on the internet. Your questions and the records Ask looks up go to that server."
-      : "Ollama, LM Studio, Jan, llama.cpp or vLLM, on this computer or another at home. Nothing leaves your network.";
+      : "Ollama, LM Studio or another local server. Nothing leaves your network.";
     connectBtn.disabled = !st.models.length;
   };
   const check = async (addr, name) => {
@@ -568,7 +556,7 @@ function connectAgent({ agent, cfg, consent, done, refresh }) {
   const isDefault = cfg.configured && cfg.provider === "agent" && cfg.agent_id === agent.id;
   const { m, form, connectBtn } = connectModal({
     logoKey: logoId({ provider: "agent", agent: agent.id }), title: agent.label,
-    lead: `Use the ${agent.plan} plan you're signed in to. Syntropy Health runs ${agent.label} in an empty folder with read-only access to your records: no shell, no files, no web.`,
+    lead: `Uses your ${agent.plan} plan. It gets read-only access to your records: no shell, no files, no web.`,
   });
   let a = agent;
   const draw = () => {
@@ -603,7 +591,7 @@ function connectAgent({ agent, cfg, consent, done, refresh }) {
       await put("/api/ai/config", { provider: "agent", agent: a.id, model: $("#agent-model", form).value, make_default: makeDefault });
     } catch (err) { toast(err.message, "bad"); return; }
     m.close();
-    toast(makeDefault ? `${a.label} is now the default for Ask. Press Test to try it.` : `${a.label} is ready. Choose it from Ask's model menu.`, "good");
+    toast(makeDefault ? `${a.label} is now the default for Ask` : `${a.label} is ready`, "good");
     done();
   });
 }
@@ -629,8 +617,7 @@ function connectApp({ url, local, profiles, state, onToken }) {
   const draw = () => {
     const list = snippets(url, token?.token, localNow);
     if (app == null) {
-      m.setBody(html`<p class="muted" style="margin-bottom:14px">Which app should read your records? It gets read-only access, and
-          access through a token can be revoked at any time.</p>
+      m.setBody(html`<p class="muted" style="margin-bottom:14px">Which app? It gets read-only access, which you can revoke.</p>
         <div class="ai-app-grid">${list.map(([name], i) => html`<button class="ai-app" data-i="${i}">${logo(APP_LOGO[name] || "", name)}<span>${name}</span></button>`)}</div>`);
       return;
     }
@@ -645,16 +632,14 @@ function connectApp({ url, local, profiles, state, onToken }) {
           <div class="field"><label class="label" for="tok-expires">Works for</label>
             <select class="input" id="tok-expires"><option value="">Until you revoke it</option><option value="30">30 days</option>
               <option value="90">90 days</option><option value="365">A year</option></select></div></div>
-        <div class="row"><button class="btn btn-primary" data-step="create">${icon("key")} Create access</button>
-          <span class="small muted">Creates a token for ${name}, shown once.</span></div>`
-      : html`${token ? html`<div class="banner good"><div class="grow"><b>Access created.</b> The token is filled in below and won't be shown
-          again; copy the setup now.</div></div>` : ""}
+        <div class="row"><button class="btn btn-primary" data-step="create">${icon("key")} Create access</button></div>`
+      : html`${token ? html`<div class="banner good"><div class="grow"><b>Access created.</b> Copy the setup now: the token isn't shown again.</div></div>` : ""}
         <p class="small" style="margin-bottom:8px">${how}</p>
         ${code && !needsToken ? html`<div class="field"><label class="label" for="local-who">Can read</label>
           <select class="input" id="local-who">${profiles.map((p) => html`<option value="${p.id}" ${p.id === localWho ? "selected" : ""}>Only ${p.name}'s records</option>`)}
             <option value="everyone" ${localWho === "everyone" ? "selected" : ""}>Everyone on this computer, including people who have their own sign-in</option></select></div>` : ""}
         ${code ? html`<div class="snippet"><pre>${code}</pre><button class="btn btn-sm" data-copy>${icon("copy")} Copy</button></div>
-          <p class="hint">Then ask it something like "Summarize my latest lab results". Its lookups appear under Other AI apps.</p>` : ""}
+          <p class="hint">Then ask it something like "Summarize my latest lab results".</p>` : ""}
         <div class="field" style="margin-top:14px"><div class="label">Server address</div>
           <div class="row"><code class="grow">${url}</code><button class="btn btn-sm btn-ghost" data-copy-url>${icon("copy")} Copy</button></div></div>`;
     m.setBody(html`<button class="link-btn small" data-back>${icon("chevronLeft")} All apps</button>

@@ -70,19 +70,18 @@ export async function render({ el, parts, params, state, navigate }) {
     { id: "add-labs", title: "Add Lab Results", symbol: "plus", run: () => openLabEntry(profile, (address) => navigate(address)) },
   ]);
   mount(el, html`
-    <div class="page-head"><div><h1>Records</h1><p>Everything from every source, merged and de-duplicated.</p></div>
+    <div class="page-head"><div><h1>Records</h1></div>
       <div class="row wrap"><div class="search" style="min-width:240px">${icon("search")}<input class="input" id="rec-q" placeholder="Search records, codes, notes…" aria-label="Search records" value="${q}"></div>
         ${appBar ? "" : html`<a class="btn" href="#/report" title="A summary to print or save as PDF">${icon("printer")} Visit summary</a>
         <button class="btn btn-primary" data-action="add-labs">${icon("plus")} Add lab results</button>`}
         <button class="btn" data-action="add-own">${icon("plus")} Add a medication or allergy</button>
         <button class="btn" data-action="add-document" title="A PDF, photo or scan from a dentist, an eye doctor or anyone without a portal">${icon("upload")} Add a document</button></div></div>
-    ${added ? html`<div class="banner info" id="rec-added"><div class="grow"><b>Added ${added} result${added === "1" ? "" : "s"}</b> collected ${since === until ? fmtDate(since) : `${fmtDate(since)} to ${fmtDate(until)}`}.
-        Here's what went in. Trends and your Overview have them too.</div>
+    ${added ? html`<div class="banner info" id="rec-added"><div class="grow"><b>Added ${added} result${added === "1" ? "" : "s"}</b> collected ${since === until ? fmtDate(since) : `${fmtDate(since)} to ${fmtDate(until)}`}.</div>
         ${report ? html`<button class="btn btn-sm" data-action="open" data-id="${report}">${icon("records")} Open the original</button>` : ""}
         <a class="btn btn-sm" href="#/trends/labs">See in Trends</a><a class="btn btn-sm" href="#/records/labs">Show all labs</a></div>`
       : connection ? html`<div class="banner info"><div class="grow">Showing records from one source only.</div><a class="btn btn-sm" href="#/records">Show all</a></div>` : ""}
     <div class="row wrap lab-way-in" id="rec-lab-report" ${category === "labs" && !added ? "" : "hidden"}>
-      <span class="small muted grow">Have a report on paper or as a PDF? Syntropy Health can read it for you, privately.</span>
+      <span class="small muted grow">Have a report on paper or as a PDF?</span>
       <button class="btn btn-sm" data-action="add-report" ${cannotPickFiles() ? "hidden" : ""}>${icon("upload")} Upload a lab report</button></div>
     <div class="chips chips-strip" id="rec-cats" style="margin-bottom:10px"></div>
     <div class="row wrap" id="rec-filters" style="gap:8px;margin-bottom:16px"></div>
@@ -128,7 +127,7 @@ export async function render({ el, parts, params, state, navigate }) {
     const list = $("#rec-list", el);
     if (!items.length) {
       mount(list, nonEmpty.length ? emptyState("No matching records", q ? `Nothing matches “${q}”.` : "This category is empty.")
-        : emptyState("No records yet", "Connect a health system or import a file to see your records here.",
+        : emptyState("No records yet", "Connect a health system or import a file.",
           html`<a class="btn btn-primary" href="#/sources?add=ehr">${icon("plus")} Connect a health system</a>`));
       return;
     }
@@ -209,7 +208,7 @@ export async function render({ el, parts, params, state, navigate }) {
 /** A medication, supplement or allergy no source lists. Goes in as the person's own word, and says so wherever it's shown. */
 function openSelfReported(profile, done) {
   const m = modal({ title: "Add a medication or allergy", dirty: () => fieldsChanged(m.el), body: html`<form class="stack" id="own-form">
-    <p class="small muted">For what your record is missing, such as something bought over the counter. It's shown as patient-reported.</p>
+    <p class="small muted">For what your record is missing, such as something bought over the counter.</p>
     <label class="field"><span class="label">What is it</span><select class="input" name="kind">
       <option value="medication">A medication</option><option value="supplement">A supplement</option><option value="allergy">An allergy</option></select></label>
     <label class="field"><span class="label">Name</span><input class="input" name="name" required maxlength="200"></label>

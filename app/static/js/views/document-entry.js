@@ -34,8 +34,7 @@ export async function openDocumentEntry(profile, onSaved, { file: given = null }
     </div>
     <label class="field"><span class="label">Who it's from (optional)</span>
       <input class="input" name="source" maxlength="120" placeholder="e.g. your dentist's office"></label>
-    <p class="hint">Kept as it is on your Syntropy server, and read there, so search and Ask find what it says. It goes nowhere else.
-      For a lab report, use <b>Add lab results</b> instead: its values then join your trends.</p>
+    <p class="hint">For a lab report, use <b>Add lab results</b> instead, so its values join your trends.</p>
     <p class="hint" data-reader-hint hidden></p>
   </form>`);
   const form = $("#doc-form", m.el);
@@ -43,8 +42,7 @@ export async function openDocumentEntry(profile, onSaved, { file: given = null }
 
   const drawSource = () => {
     if (cannotPickFiles()) {
-      mount(source, html`<div class="banner info"><div class="grow">The Android app can't open files yet. To add a document, open
-        <b>${location.origin}</b> in your phone's browser or on a computer, and sign in.</div></div>`);
+      mount(source, html`<div class="banner info"><div class="grow">The Android app can't open files yet. To add one, open <b>${location.origin}</b> in a browser.</div></div>`);
       return;
     }
     const touch = matchMedia("(pointer: coarse)").matches;
@@ -58,7 +56,7 @@ export async function openDocumentEntry(profile, onSaved, { file: given = null }
       ${failure ? html`<div class="banner bad small" role="alert"><div class="grow">${failure}</div></div>` : ""}
       <label class="drop-zone doc-drop" data-doc-drop>
         ${icon("upload")}<div><b>${touch ? "Choose a document" : "Drop a document here, or click to choose one"}</b>
-          <div class="small muted">A PDF, or a photo or scan of a page. Up to ${Math.floor(offered.max_bytes / 1048576)} MB.</div></div>
+          <div class="small muted">PDF, photo or scan, up to ${Math.floor(offered.max_bytes / 1048576)} MB.</div></div>
         <input type="file" id="doc-file" accept="${REPORT_FILES}" aria-label="Choose a document"></label>
       ${touch ? html`<label class="btn doc-camera">${icon("image")} Take a photo of a page
         <input type="file" id="doc-camera" accept="image/*" capture="environment" aria-label="Take a photo of a page"></label>` : ""}</div>`);
@@ -107,7 +105,7 @@ export async function openDocumentEntry(profile, onSaved, { file: given = null }
     try {
       const res = await api("/api/documents", { method: "POST", form: body });
       // Kept either way. Where this computer can't read pictures, that's said: search won't find what the page says.
-      toast(res.install ? "Saved. Its text couldn't be read on this computer, so search finds it by its name only." : "Saved", "good");
+      toast(res.install ? "Saved. Its text couldn't be read here, so search finds it by name only." : "Saved", "good");
       m.close();
       if (onSaved) onSaved(res);
     } catch (err) { toast(err.message, "bad"); button.disabled = false; }
@@ -124,8 +122,7 @@ export async function openDocumentEntry(profile, onSaved, { file: given = null }
     const hint = $("[data-reader-hint]", m.el);
     if (!reader.ocr) {
       hint.hidden = false;
-      mount(hint, html`Photos and scans are kept, but this computer can't read them yet, so search will find them by name only.
-        Reading them needs a reader on the computer running Syntropy Health, such as a free program called Tesseract. ${reader.install}`);
+      mount(hint, html`This computer can't read photos and scans yet, so search finds them by name only. ${reader.install}`);
     }
   }).catch((err) => { m.close(); toast(err.message, "bad"); });
   if (given) { await ready; useFile(given); }

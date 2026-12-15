@@ -3,6 +3,19 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **Much less text on every page.** Pages no longer open with a sentence saying what the page is, settings no longer
+  explain themselves in a paragraph under each row, and dialogs say what they do in a line or two. More than half of the
+  app's longer explanations are gone or shortened: Settings, Sources, AI, backups, onboarding, Ask, Trends, Workouts
+  and the dialogs behind them.
+- **Explanations worth keeping sit behind an "i".** Point at it, tab to it or tap it to read what a setting means
+  (what encryption does and doesn't protect, what a lost key costs, how device priority works). Escape closes it.
+- **Kept as they were, only shorter:** the warning before anything is deleted or replaced, what goes to an AI and
+  where, and that Syntropy Health doesn't give medical advice.
+- **Settings → Security shows encryption as two rows**, your records and the key, each with its state and one action,
+  in place of a block of text.
+
 ## 1.8.1
 
 - **Codex CLI is held to your records more tightly.** Ask already ran it with no shell and no web search. It now also

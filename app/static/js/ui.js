@@ -298,6 +298,7 @@ const P = {
   sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
   grip: '<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>',
   more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/>',
   pin: '<path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2v.8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
   pencil: '<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/>',
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
@@ -634,6 +635,75 @@ export function showActiveChip(strip) {
 
 export function emptyState(title, text, action = "") {
   return html`<div class="empty"><h3>${title}</h3><p>${text}</p>${action}</div>`;
+}
+
+// ---------------------------------------------------------------- info tips
+/**
+ * An "i" beside a label: what's worth knowing once, but not worth reading every time the page is opened. It opens on
+ * hover, on keyboard focus and on a tap. `about` names what it explains, for a screen reader.
+ */
+export function info(text, about = "") {
+  return html`<button type="button" class="info-tip" aria-label="${about ? `About ${about}` : "More information"}">${icon("info")}<span class="info-text" hidden>${text}</span></button>`;
+}
+
+let tip = null;   // { button, el, pinned }: pinned by a click or tap, so it stays until something else is pressed
+let tipTimer = 0;
+function closeTip() {
+  clearTimeout(tipTimer);
+  if (!tip) return;
+  tip.button.removeAttribute("aria-describedby");
+  tip.button.setAttribute("aria-expanded", "false");
+  tip.el.remove();
+  tip = null;
+}
+function openTip(button, pinned = false) {
+  clearTimeout(tipTimer);
+  if (tip?.button === button) { tip.pinned ||= pinned; return; }
+  closeTip();
+  const el = document.createElement("div");
+  el.className = "popover info-pop";
+  el.id = "info-pop";
+  el.setAttribute("role", "tooltip");
+  el.innerHTML = button.querySelector(".info-text")?.innerHTML || "";
+  document.body.appendChild(el);
+  const r = button.getBoundingClientRect();
+  const below = r.bottom + 8 + el.offsetHeight < window.innerHeight - 8 || r.top < el.offsetHeight + 16;
+  el.style.top = `${below ? r.bottom + 8 : r.top - 8 - el.offsetHeight}px`;
+  el.style.left = `${Math.max(8, Math.min(r.left + r.width / 2 - el.offsetWidth / 2, window.innerWidth - el.offsetWidth - 8))}px`;
+  button.setAttribute("aria-describedby", el.id);
+  button.setAttribute("aria-expanded", "true");
+  tip = { button, el, pinned };
+}
+if (typeof document !== "undefined") {
+  const overTip = (t) => t instanceof Element && (t.closest(".info-tip") || t.closest(".info-pop"));
+  document.addEventListener("click", (e) => {
+    const b = e.target instanceof Element && e.target.closest(".info-tip");
+    if (b) {
+      e.preventDefault();   // an "i" inside a label or a link explains it rather than pressing it
+      e.stopPropagation();
+      if (tip?.button === b && tip.pinned) closeTip(); else openTip(b, true);
+    } else if (tip && !tip.el.contains(e.target)) closeTip();
+  }, true);
+  document.addEventListener("mouseover", (e) => {
+    if (!window.matchMedia("(hover: hover)").matches) return;
+    const b = e.target instanceof Element && e.target.closest(".info-tip");
+    if (b) openTip(b);
+    else if (tip && !tip.pinned) {
+      clearTimeout(tipTimer);
+      // A moment to cross the gap to the tip, where a link may be.
+      if (!overTip(e.target)) tipTimer = setTimeout(() => { if (tip && !tip.pinned) closeTip(); }, 160);
+    }
+  });
+  document.addEventListener("focusin", (e) => { if (e.target instanceof Element && e.target.matches(".info-tip:focus-visible")) openTip(e.target); });
+  document.addEventListener("focusout", (e) => { if (tip && !tip.pinned && e.target === tip.button) closeTip(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !tip) return;
+    e.stopPropagation();   // the tip alone, not the dialog it's in
+    closeTip();
+  }, true);
+  document.addEventListener("scroll", (e) => { if (tip && !tip.el.contains(e.target)) closeTip(); }, true);
+  window.addEventListener("resize", closeTip);
+  window.addEventListener("hashchange", closeTip);
 }
 
 /** Runs an async submit once: its button stays disabled and says it's working until the work is done. */

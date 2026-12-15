@@ -1,6 +1,6 @@
 import { api, del, get, post } from "../api.js";
 import {
-  $, EASE_OUT, confirmDialog, debounce, dropdown, emptyState, fmtAgo, fmtDate, fmtDateTime, html, icon, initials, loading, modal, modeBadge, mount,
+  $, EASE_OUT, confirmDialog, debounce, dropdown, emptyState, fmtAgo, fmtDate, fmtDateTime, html, icon, info, initials, loading, modal, modeBadge, mount,
   onAction, plural, prefersStill, raw, toast,
 } from "../ui.js";
 import { embedded, nativeNav, setToolbar } from "../app.js";
@@ -13,9 +13,9 @@ import { leaveForSignIn } from "../sign-in.js";
 const PLATFORM_COLORS = { epic: "#c2410c", cerner: "#b91c1c", athena: "#7c3aed", healow: "#0f766e", trubridge: "#0e7490", greenway: "#15803d", modmed: "#be185d", nextgen: "#4338ca", practicefusion: "#0891b2", medhost: "#9333ea", "smart-health-it": "#0369a1", custom: "#4b5563" };
 const PLATFORM_LABELS = { epic: "Epic MyChart", cerner: "Oracle Health", athena: "athenahealth", healow: "healow", trubridge: "TruBridge", greenway: "Greenway", modmed: "ModMed", nextgen: "NextGen", practicefusion: "Practice Fusion", medhost: "MEDHOST", "smart-health-it": "SMART Health IT", custom: "FHIR server" };
 const WEARABLES = [
-  ["oura", "Oura Ring", "Sleep stages, readiness, HRV, temperature and activity."],
-  ["whoop", "WHOOP", "Recovery, strain, HRV and sleep performance."],
-  ["google", "Google Health", "Fitbit and Pixel Watch: steps, sleep stages, HRV, resting heart rate and workouts."],
+  ["oura", "Oura Ring", "Sleep, readiness, HRV and activity."],
+  ["whoop", "WHOOP", "Recovery, strain, HRV and sleep."],
+  ["google", "Google Health", "Fitbit and Pixel Watch."],
 ];
 const WEARABLE_SHORT = { oura: "Oura", whoop: "WHOOP", google: "Google Health" };
 // The Add menu's icons in the web app (the iPhone app shows its own symbols).
@@ -50,7 +50,7 @@ function statusLine(c, paired) {
   if (c.last_sync_status === "partial") {
     const notes = c.last_run?.stats?.warnings || [];
     const going = notes.length && notes.every((n) => n.includes("still downloading"));
-    const why = c.kind === "wearable" ? "Some kinds of data were refused. They're fetched again until they're allowed." : "Some record types could not be fetched";
+    const why = c.kind === "wearable" ? "Some kinds of data were refused. They're tried again at each sync." : "Some record types could not be fetched";
     return html`<span class="src-status warn" title="${notes.join(" ") || why}"><span class="dot warn"></span> ${going ? "Still downloading" : "Partly synced"}</span>`;
   }
   return html`<span class="src-status good"><span class="dot good"></span> Connected</span>`;
@@ -78,7 +78,7 @@ function origin(c) {
   if (c.kind === "device") {
     return { "healthkit-export": "HealthKit export", android: "Syntropy Android app" }[c.metadata?.platform] || "Syntropy iPhone app";
   }
-  return c.provider === "manual" ? "Results and documents you added yourself" : fmtDate(c.created_at);
+  return c.provider === "manual" ? "" : fmtDate(c.created_at);
 }
 
 /**
@@ -192,49 +192,34 @@ function signInProblem(inst) {
   const portal = inst.portal || "patient portal";
   const date = checkDate(p.checked || p.since);
   const checked = date ? `when we checked on ${date}` : "when we last checked";
-  const when = ` ${checked[0].toUpperCase()}${checked.slice(1)},`;
   const what = {
-    client_unknown: html`<b>${name} ${p.stale ? "hadn't" : "hasn't"} finished setting up Syntropy Health${p.stale ? "" : " yet"}.</b> ${inst.platform_label} has approved the connection, but ${checked},
-      its ${portal} didn't recognize Syntropy Health yet. This usually sorts itself out within days.`,
-    unreachable: html`<b>The connection server for ${name} wasn't responding.</b>${when} it didn't answer${p.stale ? "." : ", so signing in will probably fail."}`,
-    rejected: html`<b>${name} was turning down connections.</b>${when} its ${portal} refused Syntropy Health's sign-in request.`,
-  }[p.status] || html`<b>The sign-in page for ${name} wasn't working.</b>${when} its ${portal} showed an error instead of a sign-in page${p.stale ? "." : html`,
-      so signing in will probably fail until ${name} fixes it.`}`;
-  return html`<div class="banner ${p.stale ? "" : "warn"}">${icon("alert")}<div class="grow"><p>${what}</p>
-    ${p.stale ? html`<p>That was a while ago, so it may have been fixed. It's worth trying.</p>` : ""}
-    ${p.instead.length ? html`<p>Try ${p.instead.map((alt, i) => html`${i ? " or " : ""}<button class="link-btn" data-action="choose" data-id="${alt.id}">${alt.name}</button>`)} instead: it's working.</p>` : ""}
-    <p>You can also import a file downloaded from its ${portal}${p.stale ? "" : ", or try signing in anyway"}.</p></div></div>`;
+    client_unknown: html`<b>${name} ${p.stale ? "hadn't" : "hasn't"} finished setting up Syntropy Health${p.stale ? "" : " yet"}.</b> Its ${portal} didn't recognize it ${checked}. This usually sorts itself out within days.`,
+    unreachable: html`<b>${name}'s connection server wasn't responding</b> ${checked}.`,
+    rejected: html`<b>${name} was turning down connections</b> ${checked}.`,
+  }[p.status] || html`<b>${name}'s sign-in page wasn't working</b> ${checked}.`;
+  return html`<div class="banner ${p.stale ? "" : "warn"}">${icon("alert")}<div class="grow"><p>${what}${p.stale ? " It may have been fixed since, so it's worth trying." : ""}</p>
+    ${p.instead.length ? html`<p>Try ${p.instead.map((alt, i) => html`${i ? " or " : ""}<button class="link-btn" data-action="choose" data-id="${alt.id}">${alt.name}</button>`)} instead: it's working.</p>` : ""}</div></div>`;
 }
 
 function modeExplainer(inst) {
   if (!inst.available && inst.needs_release_build) {
-    return html`<div class="banner warn">${icon("alert")}<div class="grow"><p><b>Not available in this copy.</b> It was built from Syntropy Health's
-      source code, so it can't use Syntropy Labs' registration with ${inst.platform_label}. The apps from
-      <a href="https://health.syntropylabs.io/setup/" target="_blank" rel="noopener">health.syntropylabs.io</a> connect ${inst.name} directly,
-      or you can add your own ${inst.platform_label} client ID in Settings → Developer.</p>
-      <p>You can also download your records from its ${inst.portal || "patient portal"} and import the file.</p></div></div>`;
+    return html`<div class="banner warn">${icon("alert")}<div class="grow"><p><b>Not available in this build.</b> It was made from the source code, so it can't use Syntropy Labs' registration with ${inst.platform_label}. Use the apps from
+      <a href="https://health.syntropylabs.io/setup/" target="_blank" rel="noopener">health.syntropylabs.io</a>, or add your own client ID in Settings → Developer.</p></div></div>`;
   }
   if (!inst.available) {
-    return html`<div class="banner warn">${icon("alert")}<div class="grow"><p><b>Not available yet.</b> Syntropy Health isn't registered with
-      ${inst.platform_label} yet, so ${inst.name} can't be connected directly.</p>
-      <p>You can still bring in your records: download them from its ${inst.portal || "patient portal"} (look for a health summary or
-      "download my record" option) and import the file. A health summary (C-CDA, CCD or XDM) or a FHIR file both work. If it has no portal, ask for them with a records request letter.</p></div></div>`;
+    return html`<div class="banner warn">${icon("alert")}<div class="grow"><p><b>Not available yet.</b> Syntropy Health isn't registered with ${inst.platform_label} yet.
+      You can still import a file downloaded from its ${inst.portal || "patient portal"}, or ask for your records by letter.</p></div></div>`;
   }
   if (inst.mode === "simulated") {
-    return html`<div class="banner warn">${icon("alert")}<div class="grow"><p><b>Simulated sign-in.</b> Developer mode connects ${inst.platform_label} through
-      Syntropy's built-in EHR simulator, so this goes there instead of ${inst.name}'s real ${inst.portal || "portal"}.</p>
-      <p>You'll see a sign-in page with test patients (password <code>syntropy</code>). The full protocol — OAuth consent, PKCE token exchange,
-      FHIR download, normalization — is exactly what runs for a real connection.</p></div></div>`;
+    return html`<div class="banner warn">${icon("alert")}<div class="grow"><p><b>Simulated sign-in.</b> This goes to the built-in simulator, not ${inst.name}'s real ${inst.portal || "portal"}.
+      Sign in as a test patient with the password <code>syntropy</code>.</p></div></div>`;
   }
   if (inst.mode === "sandbox") {
-    return html`<div class="banner info">${icon("shield")}<div class="grow"><p><b>${inst.platform_label} developer sandbox.</b> You'll sign in on ${inst.platform_label}'s
-      sandbox with a test patient. Real patient data isn't available in this mode.</p>
+    return html`<div class="banner info">${icon("shield")}<div class="grow"><p><b>${inst.platform_label} developer sandbox.</b> Test patients only.</p>
       ${inst.sandbox_hint ? html`<p>${inst.sandbox_hint}</p>` : ""}</div></div>`;
   }
-  return html`<div class="banner">${icon("shieldCheck")}<div class="grow"><p>You'll be taken to <b>${inst.name}</b>'s ${inst.portal || "patient portal"} to sign in and approve sharing.
-    Syntropy never sees your password; records download directly to this machine.</p>
-    ${inst.one_time ? html`<p><b>A one-time import.</b> ${inst.portal || inst.platform_label} doesn't let apps like Syntropy Health stay connected, so this
-      brings in your records as they are today. To update them later, choose Update beside it in Sources and sign in again.</p>` : ""}</div></div>`;
+  return html`<div class="banner">${icon("shieldCheck")}<div class="grow"><p>You'll sign in at <b>${inst.name}</b>'s ${inst.portal || "patient portal"} and approve sharing. Syntropy Health never sees your password.</p>
+    ${inst.one_time ? html`<p><b>A one-time import.</b> ${inst.portal || inst.platform_label} doesn't let apps stay connected. To update later, choose Update in Sources and sign in again.</p>` : ""}</div></div>`;
 }
 
 const PAGE = 30;
@@ -247,7 +232,7 @@ function directorySize(featured) {
   if (!total) return "";
   if (connectable >= total) return `${roughly(total)} hospitals and clinics.`;
   if (!connectable) return `${roughly(total)} hospitals and clinics are listed.`;
-  return `${roughly(connectable)} hospitals and clinics you can connect today, and ${roughly(total - connectable)} more listed that aren't available yet.`;
+  return `${roughly(connectable)} hospitals and clinics you can connect today, of ${roughly(total)} listed.`;
 }
 
 const STATE_LABELS = { AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", PR: "Puerto Rico", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming" };
@@ -292,7 +277,7 @@ async function openAddHealthSystem(profileId) {
     mount(resultsEl(), res.total ? html`<div class="small muted" style="margin:4px 0 10px">${label}</div>
       <div class="inst-grid" id="dir-grid">${shown.map(institutionButton)}</div>
       ${res.total > shown.length ? html`<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-action="show-more" data-total="${res.total}">Show more</button></div>` : ""}`
-      : emptyState(`No matches for "${query.q}"`, "Try the name on your bill, the portal you log in to, or your town. If it isn't listed, the choices below still work."));
+      : emptyState(`No matches for "${query.q}"`, "Try the name on your bill, the portal you log in to, or your town."));
     say(res.total ? label : `No matches for "${query.q}".`);
   };
   const facility = () => query.q;
@@ -305,7 +290,7 @@ async function openAddHealthSystem(profileId) {
     <div id="dir-results"></div>
     ${featured.athena?.available ? html`<p class="small muted" style="margin-top:14px">Clinic uses athenahealth? <button class="link-btn" data-action="choose" data-id="athenahealth">Sign in through athenahealth</button></p>` : ""}
     <div class="divider"></div>
-    <p class="small"><b>Not listed, or can't connect yet?</b> You can still get your records.</p>
+    <p class="small"><b>Not listed, or can't connect?</b></p>
     <div class="row wrap"><button class="btn" data-action="records">Write a records request</button>
       <button class="btn" data-action="import">Import a file you downloaded</button></div>
     <p class="tiny faint" style="margin-top:12px">For developers: <button class="link-btn" data-action="custom">connect a server by its address</button> with your own client ID.</p>`);
@@ -387,8 +372,7 @@ function confirmInstitution(m, inst, profileId) {
       <div class="row">${avatar(inst.name, inst.platform)}<div><h2>${inst.name}</h2>
         <div class="small muted">${institutionMeta(inst)}</div></div></div>
       ${inst.available && inst.sign_in_problem ? signInProblem(inst) : modeExplainer(inst)}
-      ${inst.available ? html`<div class="small muted"><b>What gets shared (read-only):</b> demographics, conditions, medications, allergies, lab results, vitals,
-        immunizations, visits, procedures, clinical notes, imaging reports, care team, care plans, devices and insurance.</div>` : ""}
+      ${inst.available ? html`<div class="small muted">Read-only access to your records.${info("Demographics, conditions, medications, allergies, lab results, vitals, immunizations, visits, procedures, clinical notes, imaging reports, care team, care plans, devices and insurance.", "what gets shared")}</div>` : ""}
       <div class="row between wrap"><button class="btn" data-action="back">Back</button>
         ${!inst.available ? html`<div class="row wrap"><button class="btn" data-action="records" data-name="${inst.name}">Write a records request</button>
               <button class="btn btn-primary" data-action="import">Import a record file</button></div>`
@@ -403,8 +387,7 @@ function confirmInstitution(m, inst, profileId) {
 function customServer(m) {
   m.setBody(html`
     <div class="stack">
-      <p class="muted">Connect directly to any SMART on FHIR (R4) patient-access endpoint. You need a client ID registered with that server,
-        with this redirect URI: <code>${location.origin}/callback</code> (or your relay URL from Settings).</p>
+      <p class="muted">Any SMART on FHIR (R4) patient-access endpoint. Register a client ID there with the redirect URI <code>${location.origin}/callback</code>.</p>
       <div><label class="label" for="c-url">FHIR base URL</label><input class="input" id="c-url" placeholder="https://fhir.example.org/r4"></div>
       <div><label class="label" for="c-client">Client ID</label><input class="input" id="c-client"></div>
       <div class="row"><button class="btn" data-action="discover">Test discovery</button><span class="grow"></span>
@@ -432,22 +415,16 @@ async function openPairing(profile) {
     <div class="stack">
       ${blocked ? html`<div class="banner warn">${icon("phone")}<div class="grow"><p><b>Your phone can't reach this computer yet.</b></p>
           <div id="pair-net"></div></div></div>` : ""}
-      <p class="small"><a href="https://health.syntropylabs.io/setup/" target="_blank" rel="noopener">Get the app for iPhone or Android</a> if it isn't on your phone yet.</p>
+      <p class="small">Need the app? <a href="https://health.syntropylabs.io/setup/" target="_blank" rel="noopener">Get it for iPhone or Android</a></p>
       ${blocked ? "" : html`
-        <p class="small" style="margin:0">Scan this with your phone's camera, or in the app: <b>Settings</b> → <b>Connect to my server</b> → <b>Scan code</b>.</p>
+        <p class="small" style="margin:0">Scan with your phone's camera, or in the app: <b>Settings</b> → <b>Connect to my server</b> → <b>Scan code</b>.</p>
         ${qr ? html`<div class="pair-qr" aria-label="Pairing code to scan">${qr}</div>` : ""}
         <p class="small" style="margin:0">Or type the address and the code:</p>
         <div class="addr-row"><span class="addr-kind">Address</span><code class="grow">${res.server_url}</code></div>`}
       <div class="code-box">${res.code}</div>
       ${away && !blocked ? html`<p class="small muted">Away from home: in the app's <b>Settings</b> → <b>Addresses</b> → <b>Away from home</b>, enter <code>${away.url}</code> to sync over Tailscale.</p>` : ""}
       ${embedded || blocked || !window.matchMedia("(pointer: coarse)").matches ? "" : html`<a class="btn" href="${res.link}" style="align-self:center">${icon("phone")} Open in the app</a>`}
-      <p class="small muted" style="text-align:center">Data is saved to <b>${profile.name}</b>. The code expires in 10 minutes and works once.
-        Pairing the same phone again picks up where it left off.</p>
-      <p class="small muted">The phone checks it's talking to this server, by a key only this server holds, before it sends anything.
-        Then the Syntropy Health apps send your phone's health data straight to this server over an encrypted connection, with no
-        cloud in between: Apple Health from the iPhone app (heart, HRV, sleep stages, steps, workouts with routes, symptoms,
-        cycle tracking, ECG and more), and Health Connect from the Android app (Fitbit, Pixel Watch, Samsung Health, Oura and
-        other apps that write to it).</p>
+      <p class="small muted" style="text-align:center">Data is saved to <b>${profile.name}</b>. The code expires in 10 minutes and works once.</p>
     </div>`);
   const panel = m.body.querySelector("#pair-net");
   if (panel && net) renderNetworkPanel(panel, net, { onChange: () => { m.close(); openPairing(profile); } });
@@ -456,22 +433,21 @@ async function openPairing(profile) {
 function importZones() {
   // The Android app has nothing behind a file box yet, and one that does nothing when tapped looks broken.
   if (cannotPickFiles()) {
-    return html`<div class="src-drops" id="import-card"><div class="banner info small"><div class="grow">The Android app can't open files yet. To add a lab report, a document or a
-      record file, open <b>${location.origin}</b> in your phone's browser or on a computer, and sign in.</div></div></div><div id="imp-status" class="src-drop-status" role="status"></div>`;
+    return html`<div class="src-drops" id="import-card"><div class="banner info small"><div class="grow">The Android app can't open files yet. To add one, open <b>${location.origin}</b> in a browser.</div></div></div><div id="imp-status" class="src-drop-status" role="status"></div>`;
   }
   // The iPhone app sends Apple Health itself, so an export file is only offered elsewhere.
   return html`<div class="src-drops" id="import-card">
       <label class="drop-zone" data-drop="lab">
-        ${icon("flask")}<div><b>A lab report</b><div class="small muted">A PDF from your lab's website, or a photo or scan of a paper report. You check every value beside the page before it's saved, and the original stays with the results.</div></div>
+        ${icon("flask")}<div><b>A lab report</b><div class="small muted">A PDF, photo or scan. You check each value before it's saved.</div></div>
         <input type="file" id="imp-lab" accept="${REPORT_FILES}"></label>
       ${embedded ? "" : html`<label class="drop-zone" data-drop="apple">
-        ${icon("upload")}<div><b>Apple Health export</b><div class="small muted">Health app → your photo → Export All Health Data → <code>export.zip</code>. Includes Health Records if present.</div></div>
+        ${icon("upload")}<div><b>Apple Health export</b><div class="small muted">Health app → your photo → Export All Health Data.</div></div>
         <input type="file" id="imp-apple" accept=".zip,.xml"></label>`}
       <label class="drop-zone" data-drop="fhir">
-        ${icon("records")}<div><b>A record file from your patient portal</b><div class="small muted">A health summary you downloaded from a portal or app. Technically: C-CDA, CCD or XDM (.xml or .zip), or a FHIR file (.json or .ndjson).</div></div>
+        ${icon("records")}<div><b>A record file from your patient portal</b><div class="small muted">A health summary (C-CDA, CCD or XDM) or a FHIR file.</div></div>
         <input type="file" id="imp-fhir" accept=".xml,.zip,.json,.ndjson,application/json"></label>
       <label class="drop-zone" data-drop="document">
-        ${icon("note")}<div><b>Any other document</b><div class="small muted">A PDF, photo or scan from a dentist, an eye doctor or anyone without a portal: records, X-rays, letters. Kept as it is, and read on your server so search finds what it says.</div></div>
+        ${icon("note")}<div><b>Any other document</b><div class="small muted">A PDF, photo or scan from anyone without a portal.</div></div>
         <input type="file" id="imp-document" accept="${REPORT_FILES}"></label>
     </div>
     <div id="imp-status" class="src-drop-status" role="status"></div>`;
@@ -526,7 +502,7 @@ async function watchImport(job_id, show, refresh, left) {
  * A section of Sources: one panel with a heading (and its action) over a list of rows. In the iPhone app it's laid out
  * like the phone's own settings: the heading above a grouped list, the action as the list's last row, the hint below.
  */
-function group(title, hint, action, body) {
+function group(title, hint, action, body, tip = "") {
   if (nativeNav) {
     return html`<section class="src-group src-native">
       <h2 class="src-group-title">${title}</h2>
@@ -535,7 +511,7 @@ function group(title, hint, action, body) {
     </section>`;
   }
   return html`<section class="card src-group">
-    <header class="src-group-head"><div><h2>${title}</h2>${hint ? html`<p>${hint}</p>` : ""}</div>${action}</header>
+    <header class="src-group-head"><div><h2>${title}${tip ? info(tip, title) : ""}</h2>${hint ? html`<p>${hint}</p>` : ""}</div>${action}</header>
     ${body}
   </section>`;
 }
@@ -596,7 +572,7 @@ export async function render({ el, params, state, navigate }) {
     // In the iPhone app, Add is the title bar's + menu.
     const appAdd = setToolbar([{ id: "add", title: "Add a Source", symbol: "plus", menu: addMenu() }]);
     mount(el, html`
-      <div class="page-head"><div><h1>Sources</h1><p>Where ${profile.name}'s data comes from. Everything is saved on the computer that runs Syntropy Health.</p></div>
+      <div class="page-head"><div><h1>Sources</h1></div>
         ${appAdd ? "" : html`<button class="btn btn-primary" data-action="add" aria-haspopup="menu" aria-expanded="false">${icon("plus")} Add a source</button>`}</div>
       ${all.length ? html`<div class="src-summary">
         <span><b>${active.length}</b> ${active.length === 1 ? "source" : "sources"} connected</span>
@@ -605,22 +581,22 @@ export async function render({ el, params, state, navigate }) {
       </div>` : ""}
       <div id="src-banner"></div>
 
-      ${group("Medical records", "Your history from hospitals and clinics, through their patient portals.",
+      ${group("Medical records", "",
         html`<button class="btn btn-sm" data-action="add-ehr">${icon("plus")} Connect a health system</button>`,
         ehr.length ? html`<div class="src-rows">${ehr.map((c) => sourceRow(c))}</div>`
-          : html`<div class="src-empty">No health systems connected yet. Search ${dir ? `${dir.total.toLocaleString()} ` : ""}US health systems and practices that offer patient access.</div>`)}
+          : html`<div class="src-empty">No health systems connected yet.</div>`)}
 
-      ${group("Phones & watches", "Apple Health and Health Connect data from the Syntropy phone apps, sent over your own network.",
+      ${group("Phones & watches", "",
         phones.length ? html`<button class="btn btn-sm" data-action="pair">${icon("phone")} Pair phone</button>` : "",
         html`<div class="src-rows">${phones.length ? phones.map((c) => sourceRow(c, devicesFor(c))) : html`
-          ${offerRow("phone", "Syntropy Health iPhone app", "Apple Health from iPhone and Apple Watch: heart, HRV, sleep stages, steps, workouts with routes, symptoms, cycle tracking, ECG and more, synced in the background.", html`
+          ${offerRow("phone", "Syntropy Health iPhone app", "Apple Health, from iPhone and Apple Watch.", html`
             <button class="btn btn-sm offer-go" data-action="pair">${icon("phone")} Pair iPhone</button>
             <a class="btn btn-sm btn-ghost" href="https://apps.apple.com/us/app/syntropy-health-export-sync/id6817550646" target="_blank" rel="noopener" aria-label="Get the iPhone app on the App Store">Get the app</a>`)}
-          ${offerRow("phone", "Syntropy Health Android app", "Health Connect from Fitbit, Pixel Watch, Samsung Health, Oura and other apps: heart, HRV, sleep stages, steps, workouts and more, synced in the background.", html`
+          ${offerRow("phone", "Syntropy Health Android app", "Health Connect: Fitbit, Pixel Watch, Samsung Health and more.", html`
             <button class="btn btn-sm offer-go" data-action="pair">${icon("phone")} Pair Android phone</button>
             <a class="btn btn-sm btn-ghost" href="https://health.syntropylabs.io/setup/#android" target="_blank" rel="noopener" aria-label="About the Android app">Get the app</a>`)}`}</div>`)}
 
-      ${group("Wearables", "Oura, WHOOP and Google Health (Fitbit, Pixel Watch) sync from their cloud every few hours. Signing in to Oura or WHOOP passes through Syntropy Labs' sign-in relay, which completes the sign-in and keeps nothing. Google Health uses your own Google Cloud app.", "",
+      ${group("Wearables", "", "",
         html`<div class="src-rows">${WEARABLES.map(([provider, label, blurb]) => {
           const mine = wear.filter((c) => c.provider === provider);
           const connected = mine.some((c) => c.status !== "disconnected");
@@ -628,9 +604,9 @@ export async function render({ el, params, state, navigate }) {
           return html`${mine.map((c) => sourceRow(c))}${connected ? "" : offerRow("watch", label, blurb, html`
             <button class="btn btn-sm offer-go" data-action="wearable" data-provider="${provider}" data-mode="live">Connect ${label}</button>
             ${simulated || !state.status?.developer_mode ? "" : html`<button class="btn btn-sm btn-ghost" data-action="wearable" data-provider="${provider}" data-mode="simulated">Try simulated data</button>`}`)}`;
-        })}</div>`)}
+        })}</div>`, nativeNav ? "" : "These sync from their own cloud every few hours. Signing in to Oura or WHOOP passes through Syntropy Labs' sign-in relay, which keeps nothing.")}
 
-      ${group("Files", "One-off imports of a lab report, an Apple Health export, a record file from a portal or any other document. Drop a file on a box, or click to choose one.", "",
+      ${group("Files", nativeNav || embedded ? "" : "Drop a file on a box, or click to choose one.", "",
         html`${importZones()}${files.length ? html`<div class="src-rows">${files.map((c) => sourceRow(c))}</div>` : ""}`)}
     `);
     showRemoving();
@@ -787,7 +763,7 @@ export async function render({ el, params, state, navigate }) {
     history: async ({ id }) => {
       try {
         await post(`/api/connections/${id}/fetch-history`);
-        toast("Bringing in older history. It goes a stretch at a time, and this page shows when it's done.");
+        toast("Bringing in older history");
         await refresh(true);
       } catch (err) { toast(err.message, "bad"); }
     },
@@ -834,8 +810,7 @@ export async function render({ el, params, state, navigate }) {
       const m = modal({
         title: `Removed by ${c?.display_name || "this source"}`,
         wide: true,
-        body: html`<div class="stack"><p class="muted">These are out of your record, so summaries, charts and AI no longer see them. They're kept here
-          for ${Math.round(keep_days / 30)} months in case you want one back. A record you put back stays, whatever the source says later.</p>
+        body: html`<div class="stack"><p class="muted">These are out of your record. They're kept here for ${Math.round(keep_days / 30)} months in case you want one back.</p>
           ${items.length ? items.map(row) : html`<p class="muted">Nothing here.</p>`}</div>`,
       });
       m.el.addEventListener("click", async (e) => {
@@ -855,9 +830,8 @@ export async function render({ el, params, state, navigate }) {
       // Already disconnected, with its data kept: what's left is deleting that data.
       const m = modal({
         title: `Remove ${name}?`,
-        body: off ? html`<p>It's already disconnected. Removing it deletes what it brought in from this machine.</p>`
-          : html`<p>${phone ? "Unpairing stops the phone sending data" : "Disconnecting stops syncing"} and keeps what it already brought in;
-          the source stays listed so you can reconnect or delete it later. Removing it also deletes its data from this machine.</p>`,
+        body: off ? html`<p>It's already disconnected. Removing it deletes what it brought in.</p>`
+          : html`<p>${phone ? "Unpairing" : "Disconnecting"} keeps what it already brought in. Removing also deletes its data.</p>`,
         footer: html`${off ? html`<button class="btn" data-cancel>Cancel</button>`
           : html`<button class="btn" data-keep>${phone ? "Unpair, keep data" : "Disconnect, keep data"}</button>`}<button class="btn btn-danger" data-wipe>Remove and delete data</button>`,
       });
@@ -876,14 +850,14 @@ export async function render({ el, params, state, navigate }) {
       m.el.querySelector("[data-wipe]").addEventListener("click", () => run({ delete_data: true }, "Removed with its data"));
     },
     wearable: async ({ provider, mode }) => {
-      if (mode === "simulated" && !(await confirmDialog("Add simulated data?", "This writes 90 days of made-up wearable readings into this person's record, for testing. Overview, Trends and Ask will say that the record includes simulated data until you remove this source with its data.", { confirmLabel: "Add simulated data" }))) return;
+      if (mode === "simulated" && !(await confirmDialog("Add simulated data?", "This adds 90 days of made-up wearable readings, for testing. The record is marked as including simulated data until you remove this source.", { confirmLabel: "Add simulated data" }))) return;
       const res = await post("/api/connections/wearable", { provider, mode, profile_id: profile.id });
       if (res.auth_url) leaveForSignIn(res.auth_url);
-      else { toast("Simulated wearable connected. Generating 90 days of data.", "good"); refresh(); }
+      else { toast("Simulated wearable connected", "good"); refresh(); }
     },
     pair: async () => { await openPairing(profile); },
     unpair: async ({ id, name }) => {
-      if (!(await confirmDialog(`Unpair ${name}?`, "The phone stops sending data until it's paired again. What it already sent is kept.", { confirmLabel: "Unpair", danger: true }))) return;
+      if (!(await confirmDialog(`Unpair ${name}?`, "It stops sending data. What it already sent is kept.", { confirmLabel: "Unpair", danger: true }))) return;
       setRemoving(id, "Unpairing");
       try {
         const devices = (await get("/api/devices", { profile: profile.id }, { fresh: true })).devices.filter((d) => d.connection_id === id);

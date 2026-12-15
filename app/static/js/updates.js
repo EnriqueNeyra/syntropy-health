@@ -6,15 +6,15 @@ import { fmtDateTime, html, icon, mount, toast } from "./ui.js";
 
 const PROGRESS = {
   downloading: "Downloading the update…",
-  waiting: "Downloaded. It installs when you close the window, or now if you choose Install and restart.",
-  installing: "Installing… Syntropy Health opens again in a moment.",
+  waiting: "Downloaded. It installs when you close the window.",
+  installing: "Installing… Syntropy Health reopens in a moment.",
 };
 
 const HOW = {
-  app: "Download the new version of the app and open it to install.",
+  app: "Download the new version and open it.",
   docker: "Run this where your docker-compose.yml is:",
   linux: "Run this on the server:",
-  package: "Run this on the computer running Syntropy Health:",
+  package: "Run this on the server:",
   source: "In your clone of the repository:",
 };
 
@@ -51,16 +51,16 @@ function draw(el, u) {
     action = html`<a class="btn btn-sm btn-primary" href="${u.latest.url}" target="_blank" rel="noopener">${icon("download")} Download</a>`;
   }
   const autoHint = m.kind === "linux"
-    ? "The installer's daily timer installs new versions and restarts the service, overnight."
-    : "New versions download in the background and install while the window is closed; the app then opens again in the background.";
+    ? "Overnight, by the installer's daily timer."
+    : "Installed while the window is closed.";
   mount(el, html`
     <div class="set-row"><div class="set-label"><div class="set-title">${statusLine(u)}</div>
       <div class="set-hint">${checked}${notes}</div></div><div class="set-control">${action}</div></div>
     ${u.progress ? html`<div class="banner upd-note ${u.progress.state === "failed" ? "bad" : "info"}">${icon(u.progress.state === "failed" ? "alert" : "download")}<div class="grow">
       ${u.progress.state === "failed" ? html`Couldn't install the update: ${u.progress.detail}` : PROGRESS[u.progress.state] || u.progress.state}</div></div>` : ""}
     ${u.available && m.command ? html`<div class="upd-how"><p class="small muted">${HOW[m.kind]}</p><pre class="raw upd-cmd">${m.command}</pre></div>` : ""}
-    ${u.check_allowed ? switchRow("upd-check", "Check for updates", "Once a day, asks GitHub whether a new version is out. Nothing about you or your records is sent.", u.check)
-      : html`<p class="small muted upd-how">Checking for updates is turned off where this server is started (SYNTROPY_UPDATE_CHECK).</p>`}
+    ${u.check_allowed ? switchRow("upd-check", "Check for updates", "Once a day, from GitHub. Nothing about you is sent.", u.check)
+      : html`<p class="small muted upd-how">Update checks are off where this server is started (SYNTROPY_UPDATE_CHECK).</p>`}
     ${m.automatic && u.check_allowed ? switchRow("upd-auto", "Install updates automatically", autoHint, u.auto, !u.check) : ""}`);
 
   el.onclick = async (e) => {
