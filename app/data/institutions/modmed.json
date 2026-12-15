@@ -2522,7 +2522,7 @@
 {
 "id": "modmed-alissa-m-irons",
 "name": "ALISSA M IRONS",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://blinknm.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -2648,7 +2648,7 @@
 {
 "id": "modmed-allegheny-pain-management-pc",
 "name": "Allegheny Pain Management PC",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://apm.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -11504,7 +11504,7 @@
 {
 "id": "modmed-clear-vision-solutions-inc",
 "name": "Clear Vision Solutions Inc",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://clearvisionsolutions.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -12789,7 +12789,7 @@
 {
 "id": "modmed-consultants-in-ophthalmology-pc-2",
 "name": "Consultants in Ophthalmology PC",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://consultantsinophthalmologypc.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -18615,7 +18615,7 @@
 {
 "id": "modmed-dr-troy-i-mounts-md",
 "name": "Dr. Troy I. Mounts, MD",
-"location": "West Hills, CA",
+"location": "Sherman Oaks, CA",
 "platform": "modmed",
 "fhir_base_url": "https://mounts.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -18844,7 +18844,7 @@
 {
 "id": "modmed-dudak",
 "name": "Dudak",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://dudak.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -19418,7 +19418,7 @@
 {
 "id": "modmed-easy-eye-care-llc",
 "name": "Easy Eye Care LLC",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://easyeyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -21068,7 +21068,7 @@
 {
 "id": "modmed-evan-m-brinton-od",
 "name": "Evan M. Brinton, OD",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://evanmbrintonod.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -22462,7 +22462,7 @@
 {
 "id": "modmed-eyecare-center-2",
 "name": "Eyecare Center",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://eyecarecenterok.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -22857,7 +22857,7 @@
 {
 "id": "modmed-eyes-studio-ny-2",
 "name": "Eyes Studio NY",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://eyesstudiony.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -23342,7 +23342,7 @@
 {
 "id": "modmed-family-foot-and-ankle-care-p-c",
 "name": "Family Foot and Ankle Care, P.C.",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://drdoran.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -24481,7 +24481,7 @@
 {
 "id": "modmed-foot-specialists-of-tyler-pa-2",
 "name": "Foot Specialists of Tyler PA",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://xxx.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -30139,13 +30139,6 @@
 "fhir_base_url": "https://island-dermatology.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
-"id": "modmed-island-dermatology-and-wellness",
-"name": "Island Dermatology and Wellness",
-"location": "Rockledge, FL",
-"platform": "modmed",
-"fhir_base_url": "https://islandskinwellness.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
 "id": "modmed-island-dermatology-llc",
 "name": "Island Dermatology LLC",
 "location": "Kailua Kona, HI",
@@ -30351,7 +30344,7 @@
 {
 "id": "modmed-jabaley-eye-care",
 "name": "Jabaley Eye Care",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://jabaley.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -30420,7 +30413,7 @@
 {
 "id": "modmed-jacob-a-marder-dnp-pa",
 "name": "Jacob A Marder, DNP PA",
-"location": "West Palm Beach, FL",
+"location": "Wellington, FL",
 "platform": "modmed",
 "fhir_base_url": "https://flaglerderm.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -30560,7 +30553,7 @@
 {
 "id": "modmed-james-eye-care",
 "name": "James Eye Care",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://jameseyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -32437,7 +32430,7 @@
 {
 "id": "modmed-katy-vision-associates-p-a-2",
 "name": "Katy Vision Associates, P.A.",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://katyvisioncenter.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -33239,7 +33232,7 @@
 {
 "id": "modmed-korver-eye-care",
 "name": "Korver Eye Care",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://korvereyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -33734,7 +33727,7 @@
 {
 "id": "modmed-lake-mary-eye-care",
 "name": "Lake Mary Eye Care",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://lakemaryeyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -36472,7 +36465,7 @@
 {
 "id": "modmed-mario-genovese-dpm-pc",
 "name": "Mario Genovese, DPM PC",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://drgenovese.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -42805,7 +42798,7 @@
 {
 "id": "modmed-o-meara-rosado-dpm-pllc",
 "name": "O'Meara Rosado, DPM PLLC",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://epfootandankle.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -43708,7 +43701,7 @@
 {
 "id": "modmed-optical-land-llc",
 "name": "Optical Land LLC",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://slcopticalland.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -43729,7 +43722,7 @@
 {
 "id": "modmed-opticore-optometry-group-pc-2",
 "name": "Opticore Optometry Group, PC",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://opticoreoptometry.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -44297,7 +44290,7 @@
 {
 "id": "modmed-orthoone-llc",
 "name": "OrthoOne, LLC",
-"location": "Jacksonville, FL",
+"location": "Winter Park, FL",
 "platform": "modmed",
 "fhir_base_url": "https://orthoonejacksonville.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -46058,13 +46051,6 @@
 "location": "Huntingdon Valley, PA",
 "platform": "modmed",
 "fhir_base_url": "https://paderm.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
-"id": "modmed-pennsylvania-dermatology-partners-inc",
-"name": "Pennsylvania Dermatology Partners, Inc.",
-"location": "Amity Township, PA",
-"platform": "modmed",
-"fhir_base_url": "https://pennderm.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
 "id": "modmed-pennsylvania-institute-for-plastic-surgery",
@@ -51498,7 +51484,7 @@
 {
 "id": "modmed-ruth-e-bonander-od",
 "name": "Ruth E Bonander OD",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://drruthbonander.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -54441,13 +54427,6 @@
 "fhir_base_url": "https://somersetspine.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
-"id": "modmed-song-dermatology-pllc",
-"name": "Song Dermatology PLLC",
-"location": "Carrollton, TX",
-"platform": "modmed",
-"fhir_base_url": "https://songderm.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
 "id": "modmed-songy-family-eye-care",
 "name": "Songy Family Eye Care",
 "location": "Luling, LA",
@@ -56077,7 +56056,7 @@
 {
 "id": "modmed-stanford-health-at-san-diego",
 "name": "Stanford Health at San Diego",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://stanfordhealthsandiego.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -56091,7 +56070,7 @@
 {
 "id": "modmed-stanford-health-at-san-jose-2",
 "name": "Stanford Health at San Jose",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://stanfordhealthsanjose.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -63185,7 +63164,7 @@
 {
 "id": "modmed-wesley-eye-care",
 "name": "Wesley Eye Care",
-"location": "Lake Katrine, NY",
+"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://wesleyeye.ef.prod.fhir.ema-api.com/fhir/r4/"
 },

@@ -1378,13 +1378,6 @@
 "fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.441.1858"
 },
 {
-"id": "greenway-cardiothoracic-vascular-surgeons",
-"name": "Cardiothoracic Vascular Surgeons",
-"location": "Chicago Ridge, IL",
-"platform": "greenway",
-"fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.441.656256"
-},
-{
 "id": "greenway-cardiovascular-consultants-heart-center",
 "name": "Cardiovascular Consultants Heart Center",
 "location": "Fresno, CA",
@@ -2284,13 +2277,6 @@
 "location": "Hermitage, PA",
 "platform": "greenway",
 "fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.140.60126"
-},
-{
-"id": "greenway-david-b-ensley-md-pc",
-"name": "David B. Ensley MD, PC",
-"location": "Indianapolis, IN",
-"platform": "greenway",
-"fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.441.400212"
 },
 {
 "id": "greenway-david-paul-adams-m-d-p-a",
@@ -6347,13 +6333,6 @@
 "fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.441.1147"
 },
 {
-"id": "greenway-obg-1-of-wcch",
-"name": "OBG-1 of WCCH",
-"location": "Sulphur, LA",
-"platform": "greenway",
-"fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.441.1077"
-},
-{
 "id": "greenway-obgyn-associates",
 "name": "OBGYN Associates",
 "location": "Cedar Rapids, IA",
@@ -8177,13 +8156,6 @@
 "location": "Somerville, NJ",
 "platform": "greenway",
 "fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.140.61261"
-},
-{
-"id": "greenway-sorrell-neurology-services-inc",
-"name": "Sorrell Neurology Services, INC",
-"location": "Springfield, MA",
-"platform": "greenway",
-"fhir_base_url": "https://fhir-api.fhirprod.aws.greenwayhealth.com/fhir/R4/2.16.840.1.113883.3.441.782690"
 },
 {
 "id": "greenway-sos-medical-billing-solutions-llc",

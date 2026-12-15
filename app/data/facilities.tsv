@@ -2811,6 +2811,7 @@ epic-adventist-health	Adventist Health Rideout - 900 Tharp Rd	Yuba City	CA
 epic-adventist-health	Adventist Health Rideout - 945 Shasta St	Yuba City	CA
 epic-adventist-health	Adventist Health Selma	Selma	CA
 epic-adventist-health	Adventist Health Sierra Vista	San Luis Obispo	CA
+epic-adventist-health	Adventist Health Sierra Vista - 2150 Main St	San Luis Obispo	CA
 epic-adventist-health	Adventist Health Sierra Vista - 35 Casa St	San Luis Obispo	CA
 epic-adventist-health	Adventist Health Simi Valley	Simi Valley	CA
 epic-adventist-health	Adventist Health Simi Valley - 1010 Murray Ave	San Luis Obispo	CA
@@ -4819,6 +4820,7 @@ epic-allina-health-system	Cuyuna Regional Med Ctr Breezy Point	Breezy Point	MN
 epic-allina-health-system	Cuyuna Regional Med Ctr Longville	Longville	MN
 epic-allina-health-system	Cuyuna Regional Med Ctr Super One	Crosby	MN
 epic-allina-health-system	Cuyuna Regional Medical Center	Crosby	MN
+epic-allina-health-system	Cuyuna Regional Medical Center Nisswa Clinic	Nisswa	MN
 epic-allina-health-system	Dean Lakes Clinic	Shakopee	MN
 epic-allina-health-system	Eagan Clinic	Eagan	MN
 epic-allina-health-system	Eagan Womens Health Clinic	Eagan	MN
@@ -8901,10 +8903,10 @@ epic-atrius-health	Atrius Health Watertown	Watertown	MA
 epic-atrius-health	Atrius Health Wellesley	Wellesley	MA
 epic-atrius-health	Atrius Health Weymouth - 51 Performance Drive	Weymouth	MA
 epic-atrius-health	Atrius Health Weymouth - 90 Libbey Parkway	Weymouth	MA
+epic-atrius-health	Atrius Health Weymouth MRI	Weymouth	MA
 epic-atrius-health	Dedham Medical Associates	Dedham	MA
 epic-atrius-health	Granite Medical Group	Quincy	MA
 epic-atrius-health	Harvard Vanguard Medical Associates	Newton	MA
-epic-atrius-health	Weymouth MRI	Weymouth	MA
 epic-austin-regional-clinic	ARC - BASTROP	Bastrop	TX
 epic-austin-regional-clinic	ARC - BEE CAVE	Bee Cave	TX
 epic-austin-regional-clinic	ARC - BUDA	Buda	TX
@@ -12263,6 +12265,8 @@ epic-beth-israel-lahey-health	Harvard Medical Faculty Physicians Route 9	Wellesl
 epic-beth-israel-lahey-health	Harvard Medical Faculty Physicians Southbridge	Southbridge	MA
 epic-beth-israel-lahey-health	Harvard Medical Faculty Physicians Watertown	Watertown	MA
 epic-beth-israel-lahey-health	Harvard Medical Faculty Physicians Webster	Webster	MA
+epic-beth-israel-lahey-health	Harvard Medical Faculty Physicians and Dana Farber Cancer Institute at 300 Boylston	Chestnut Hill	MA
+epic-beth-israel-lahey-health	Harvard Medical Faculty Physicians and Dana Farber Cancer Institute at 450 Brookline	Boston	MA
 epic-beth-israel-lahey-health	Harvard Medical Faculty Physicians at Longwood	Brookline	MA
 epic-beth-israel-lahey-health	Henry Frissora M.D. Beverly	Beverly	MA
 epic-beth-israel-lahey-health	Holistic Medicine	Cambridge	MA
@@ -15027,6 +15031,7 @@ epic-catholic-health-long-island-ny	EZRATTY ORUCI AND BRAHMBHATT - MANHASSET	Man
 epic-catholic-health-long-island-ny	East Coast Gastroenterology And Endoscopy	Patchogue	NY
 epic-catholic-health-long-island-ny	Edgar F. Lerias, MD	Deer Park	NY
 epic-catholic-health-long-island-ny	Electrophysiology, Ambulatory Care at Westbury	Westbury	NY
+epic-catholic-health-long-island-ny	Electrophysiology, Amityville	Amityville	NY
 epic-catholic-health-long-island-ny	Emmanuel St. Louis, Md, Pc	Uniondale	NY
 epic-catholic-health-long-island-ny	Endocrine Consultants Of Long Island	Great Neck	NY
 epic-catholic-health-long-island-ny	Endocrinology, Ambulatory Care at Commack	Commack	NY
@@ -15491,6 +15496,7 @@ epic-catholic-health-long-island-ny	The Gianna Center for Women's Health & Ferti
 epic-catholic-health-long-island-ny	The Gianna Center for Women's Health & Fertility, New York City	New York	NY
 epic-catholic-health-long-island-ny	The Gianna Center for Women's Health & Fertility, Rockville Centre	Rockville Centre	NY
 epic-catholic-health-long-island-ny	The Heart Valve Center, Good Samaritan University Hospital	West Islip	NY
+epic-catholic-health-long-island-ny	Thoracic Surgery, Ambulatory Care at East Hills	East Hills	NY
 epic-catholic-health-long-island-ny	Touro Covid Vaccination Site	Bay Shore	NY
 epic-catholic-health-long-island-ny	Urology, Ambulatory & Urgent Care at Centereach	Centereach	NY
 epic-catholic-health-long-island-ny	Urology, Ambulatory Care at Commack	Commack	NY
@@ -21129,6 +21135,7 @@ epic-complete-cardiovascular-care	Our Lady of the Lake Physician Group	Baton Rou
 epic-complete-cardiovascular-care	Our Lady of the Lake Physician Group Ascension	Gonzales	LA
 epic-complete-cardiovascular-care	Our Lady of the Lake Regional Medical Center	Baton Rouge	LA
 epic-complete-cardiovascular-care	Pediatric Cardiology of Louisiana	Baton Rouge	LA
+epic-complete-cardiovascular-care	Pediatric Surgery of Louisiana	Baton Rouge	LA
 epic-complete-cardiovascular-care	Pointe Coupee General Hospital	New Roads	LA
 epic-complete-cardiovascular-care	Southwest Mississippi Regional Medical Center	McComb	MS
 epic-complete-cardiovascular-care	Specialty Hospital Monroe	Monroe	LA
@@ -24799,10 +24806,10 @@ epic-cvs-health-minute-clinic	CVS/Oak Street - IL HERMOSA	Chicago	IL
 epic-cvs-health-minute-clinic	CVS/Oak Street - IL LINCOLN CROSSING	Chicago Heights	IL
 epic-cvs-health-minute-clinic	CVS/Oak Street - IL LITTLE VILLAGE	Chicago	IL
 epic-cvs-health-minute-clinic	CVS/Oak Street - IL MOLINE	Moline	IL
-epic-cvs-health-minute-clinic	CVS/Oak Street - IL PCJ MAIN	Joliet	IL
-epic-cvs-health-minute-clinic	CVS/Oak Street - IL PCJ WEST	Joliet	IL
 epic-cvs-health-minute-clinic	CVS/Oak Street - IL PEORIA	Peoria	IL
 epic-cvs-health-minute-clinic	CVS/Oak Street - IL PORTAGE PARK	Chicago	IL
+epic-cvs-health-minute-clinic	CVS/Oak Street - IL Primary Care Joliet MAIN	Joliet	IL
+epic-cvs-health-minute-clinic	CVS/Oak Street - IL Primary Care Joliet WEST	Joliet	IL
 epic-cvs-health-minute-clinic	CVS/Oak Street - IL ROCKFORD	Rockford	IL
 epic-cvs-health-minute-clinic	CVS/Oak Street - IL ROLLING MEADOWS	Rolling Meadows	IL
 epic-cvs-health-minute-clinic	CVS/Oak Street - IL SKOKIE	Skokie	IL
@@ -28758,195 +28765,196 @@ epic-fairchild-medical-center	Fairchild Rehab North	Yreka	CA
 epic-fairchild-medical-center	Fairchild Scott Valley RHC	Etna	CA
 epic-fairview-health-services	Edina Specialty Surgery Center	Edina	MN
 epic-fairview-health-services	Fairview	Minneapolis	MN
+epic-fairview-health-services	Fairview Acute Rehabilitation Center	Minneapolis	MN
+epic-fairview-health-services	Fairview Andover Clinic	Andover	MN
+epic-fairview-health-services	Fairview Andover Urgent Care	Andover	MN
+epic-fairview-health-services	Fairview Apple Valley Clinic	Apple Valley	MN
+epic-fairview-health-services	Fairview Apple Valley Rehabilitation Clinic	Apple Valley	MN
+epic-fairview-health-services	Fairview Arbor Lakes Rehabilitation Clinic	Maple Grove	MN
+epic-fairview-health-services	Fairview Bass Lake Clinic	Maple Grove	MN
+epic-fairview-health-services	Fairview Beam Specialty Clinic	Maplewood	MN
+epic-fairview-health-services	Fairview Bethesda Clinic	Saint Paul	MN
+epic-fairview-health-services	Fairview Bethesda Hospital	Saint Paul	MN
+epic-fairview-health-services	Fairview Blaine Clinic	Blaine	MN
+epic-fairview-health-services	Fairview Blaine Orthopedic Clinic	Blaine	MN
+epic-fairview-health-services	Fairview Blaine Physical Therapy	Blaine	MN
+epic-fairview-health-services	Fairview Blaine Rehabilitation Clinic	Blaine	MN
+epic-fairview-health-services	Fairview Bloomington Rehabilitation Clinic	Bloomington	MN
+epic-fairview-health-services	Fairview Bloomington Sports and Physical Therapy	Bloomington	MN
+epic-fairview-health-services	Fairview Breast Center - Burnsville	Burnsville	MN
+epic-fairview-health-services	Fairview Brooklyn Park Clinic	Brooklyn Park	MN
+epic-fairview-health-services	Fairview Brooklyn Park Rehabilitation Clinic	Brooklyn Park	MN
+epic-fairview-health-services	Fairview Brooklyn Park Sleep Center	Brooklyn Park	MN
+epic-fairview-health-services	Fairview Brooklyn Park Urgent Care	Brookly Park	MN
+epic-fairview-health-services	Fairview Burnsville Clinic	Burnsville	MN
+epic-fairview-health-services	Fairview Burnsville Orthopedic Clinic	Burnsville	MN
+epic-fairview-health-services	Fairview Burnsville Pediatric Specialty Clinic	Burnsville	MN
+epic-fairview-health-services	Fairview Burnsville Rehabilitation Clinic	Burnsville	MN
+epic-fairview-health-services	Fairview Burnsville Sleep Center	Burnsville	MN
+epic-fairview-health-services	Fairview Burnsville Specialty Rehabilitation Clinic	Burnsville	MN
+epic-fairview-health-services	Fairview Burnsville Sports and Physical Therapy	Burnsville	MN
+epic-fairview-health-services	Fairview Burnsville Urology Clinic	Burnsville	MN
+epic-fairview-health-services	Fairview Center for Bleeding and Clotting Disorders	Minneapolis	MN
+epic-fairview-health-services	Fairview Chaska Pediatric Specialty Clinic	Chaska	MN
+epic-fairview-health-services	Fairview Chisago City Clinic	Chisago City	MN
+epic-fairview-health-services	Fairview Clinic Integrated Primary Care	Minneapolis	MN
+epic-fairview-health-services	Fairview Clinics and Specialty Center Burnsville	Burnsville	MN
+epic-fairview-health-services	Fairview Community Advancement Mobile Clinic	Saint Paul	MN
+epic-fairview-health-services	Fairview Cottage Grove Clinic	Cottage Grove	MN
+epic-fairview-health-services	Fairview Crystal Recovery Services	Crystal	MN
+epic-fairview-health-services	Fairview Discovery Pediatric Specialty Clinic	Minneapolis	MN
+epic-fairview-health-services	Fairview Eagan Clinic	Eagan	MN
+epic-fairview-health-services	Fairview Eagan Rehabilitation Clinic	Eagan	MN
+epic-fairview-health-services	Fairview Eagan Urgent Care	Eagan	MN
+epic-fairview-health-services	Fairview Eden Prairie Clinic	Eden Prairie	MN
+epic-fairview-health-services	Fairview Eden Prairie Rehabilitation Clinic	Eden Prairie	MN
+epic-fairview-health-services	Fairview Eden Prairie Sports and Physical Therapy	Eden Prairie	MN
+epic-fairview-health-services	Fairview Edina Clinic	Edina	MN
+epic-fairview-health-services	Fairview Edina Heart Clinic	Edina	MN
+epic-fairview-health-services	Fairview Edina Mental Health and Addiction Clinic	Edina	MN
+epic-fairview-health-services	Fairview Edina OB/GYN and Midwifery Clinic	Edina	MN
+epic-fairview-health-services	Fairview Edina Rehabilitation Clinic	Edina	MN
+epic-fairview-health-services	Fairview Edina Urgent Care	Edina	MN
+epic-fairview-health-services	Fairview Edina Urology Clinic	Edina	MN
+epic-fairview-health-services	Fairview Edina Weight Management and Surgery Clinic	Edina	MN
+epic-fairview-health-services	Fairview Elk River Clinic	Elk River	MN
+epic-fairview-health-services	Fairview Elk River Hand Therapy	Elk River	MN
+epic-fairview-health-services	Fairview Elk River Rehabilitation Clinic	Elk River	MN
+epic-fairview-health-services	Fairview Elk River Sports and Physical Therapy	Elk River	MN
+epic-fairview-health-services	Fairview Forest Lake Mental Health and Addiction Programs	Forest Lake	MN
+epic-fairview-health-services	Fairview Fridley Clinic	Fridley	MN
+epic-fairview-health-services	Fairview Fridley Heart Clinic	Fridley	MN
+epic-fairview-health-services	Fairview Fridley Sports and Physical Therapy Clinic	Fridley	MN
+epic-fairview-health-services	Fairview Geriatric Services	St Paul	MN
+epic-fairview-health-services	Fairview Golden Valley Rehabilitation Clinic	Golden Valley	MN
+epic-fairview-health-services	Fairview Golden Valley Sports and Physical Therapy	Golden Valley	MN
+epic-fairview-health-services	Fairview Grand Itasca	Grand Rapids	MN
+epic-fairview-health-services	Fairview Grand Itasca Medical Professional Building	Grand Rapids	MN
+epic-fairview-health-services	Fairview Grand Itasca YMCA Clinic	Grand Rapids	MN
+epic-fairview-health-services	Fairview Hand Therapy Blaine	Blaine	MN
+epic-fairview-health-services	Fairview Hand Therapy Fulton	Minneapolis	MN
+epic-fairview-health-services	Fairview Hand Therapy Maple Grove	Maple Grove	MN
 epic-fairview-health-services	Fairview Health Services FCC Forest Lake	Forest Lake	MN
+epic-fairview-health-services	Fairview Heart Care	Saint Paul	MN
+epic-fairview-health-services	Fairview Highland Park Clinic	Saint Paul	MN
+epic-fairview-health-services	Fairview Highland Park Rehabilitation Clinic	Saint Paul	MN
+epic-fairview-health-services	Fairview Highland Park Urgent Care	Saint Paul	MN
 epic-fairview-health-services	Fairview Home Infusion	Minneapolis	MN
 epic-fairview-health-services	Fairview Home Infusion Duluth	Duluth	MN
 epic-fairview-health-services	Fairview Home Infusion Lakeville	Lakeville	MN
 epic-fairview-health-services	Fairview Home Infusion Shoreview	Shoreview	MN
+epic-fairview-health-services	Fairview Hudson Heart Clinic	Hudson	WI
+epic-fairview-health-services	Fairview Hugo Clinic	Hugo	MN
+epic-fairview-health-services	Fairview Hugo Rehabilitation Clinic	Hugo	MN
+epic-fairview-health-services	Fairview Hugo Sports and Physical Therapy	Hugo	MN
+epic-fairview-health-services	Fairview Journey Pediatric Specialty Clinic	Minneapolis	MN
+epic-fairview-health-services	Fairview Kidney Transplant Clinic	Saint Cloud	MN
+epic-fairview-health-services	Fairview Lakes Hospital	Wyoming	MN
+epic-fairview-health-services	Fairview Lakeville Clinic	Lakeville	MN
+epic-fairview-health-services	Fairview Lakeville Rehabilitation Clinic	Lakeville	MN
+epic-fairview-health-services	Fairview Lakeville Urgent Care	Lakeville	MN
+epic-fairview-health-services	Fairview Maple Grove Clinic	Maple Grove	MN
+epic-fairview-health-services	Fairview Maple Grove Clinics and Specialty Center	Minneapolis	MN
 epic-fairview-health-services	Fairview Maple Grove Medical Center	Maple Grove	MN
+epic-fairview-health-services	Fairview Maple Grove Rehabilitation Clinic	Maple Grove	MN
+epic-fairview-health-services	Fairview Maplewood Clinic	Maplewood	MN
+epic-fairview-health-services	Fairview Maplewood Neuroscience and Spine Clinic	Maplewood	MN
+epic-fairview-health-services	Fairview Maplewood Pediatric Rehabilitation Clinic	Maplewood	MN
+epic-fairview-health-services	Fairview Maplewood Rehabilitation Clinic	Maplewood	MN
+epic-fairview-health-services	Fairview Maplewood Urgent Care	Maplewood	MN
+epic-fairview-health-services	Fairview Masonic Children's Hospital	Minneapolis	MN
+epic-fairview-health-services	Fairview Masonic Institute For The Developing Brain Clinic	Minneapolis	MN
+epic-fairview-health-services	Fairview Maternal Fetal Medicine Center Burnsville	Burnsville	MN
+epic-fairview-health-services	Fairview Medical Building	Maplewood	MN
 epic-fairview-health-services	Fairview Medical Weight Loss Clinic - Edina	Edina	MN
+epic-fairview-health-services	Fairview Midway Clinic	Saint Paul	MN
+epic-fairview-health-services	Fairview Minneapolis Childrens Clinic	Minneapolis	MN
+epic-fairview-health-services	Fairview Minneapolis Clinics and Surgery Center At The University of Minnesota	Minneapolis	MN
+epic-fairview-health-services	Fairview Minneapolis Mental Health and Addiction Clinic	Minneapolis	MN
+epic-fairview-health-services	Fairview Minneapolis Pediatric Rehabilitation Clinic	Minneapolis	MN
+epic-fairview-health-services	Fairview Minneapolis Rehabilitation Clinic	Minneapolis	MN
 epic-fairview-health-services	Fairview Minneapolis Sexual and Gender Health Clinic	Minneapolis	MN
+epic-fairview-health-services	Fairview Minneapolis Sleep Center Virtual Clinic	Minneapolis	MN
+epic-fairview-health-services	Fairview Minneapolis University Hospital	Minneapolis	MN
+epic-fairview-health-services	Fairview Minneapolis University Hospital - East Bank Campus	Minneapolis	MN
+epic-fairview-health-services	Fairview Minneapolis University Hospital - Riverside Campus	Minneapolis	MN
+epic-fairview-health-services	Fairview Minneapolis University Hospital - University Campus	Minneapolis	MN
+epic-fairview-health-services	Fairview Minnesota Department of Health	St. Paul	MN
+epic-fairview-health-services	Fairview Minnetonka Pediatric Specialty Clinic	Minnetonka	MN
+epic-fairview-health-services	Fairview Neuroscience and Spine	Maplewood	MN
+epic-fairview-health-services	Fairview New Brighton Clinic	New Brighton	MN
+epic-fairview-health-services	Fairview New Hope Pediatric Rehabilitation Clinic	New Hope	MN
+epic-fairview-health-services	Fairview North Branch Clinic	North Branch	MN
+epic-fairview-health-services	Fairview North Branch Urgent Care	North Branch	MN
+epic-fairview-health-services	Fairview Northland Hospital	Princeton	MN
+epic-fairview-health-services	Fairview Oakdale Clinic	Oakdale	MN
+epic-fairview-health-services	Fairview Oxboro Clinic	Bloomington	MN
+epic-fairview-health-services	Fairview Oxboro Urgent Care	Bloomington	MN
+epic-fairview-health-services	Fairview Pain Clinic Burnsville	Burnsville	MN
 epic-fairview-health-services	Fairview Pain Management Clinic Burnsville	Burnsville	MN
+epic-fairview-health-services	Fairview Pediatric Specialty Clinic - Explorer	Minneapolis	MN
+epic-fairview-health-services	Fairview Pediatric Specialty Clinic Hudson	Hudson	WI
+epic-fairview-health-services	Fairview Phalen Village Clinic	Saint Paul	MN
 epic-fairview-health-services	Fairview Plymouth Clinic	Plymouth	MN
+epic-fairview-health-services	Fairview Plymouth Sports and Physical Therapy	Plymouth	MN
+epic-fairview-health-services	Fairview Princeton Clinic	Princeton	MN
+epic-fairview-health-services	Fairview Prior Lake Clinic	Prior Lake	MN
+epic-fairview-health-services	Fairview Recovery Services Burnsville	Burnsville	MN
+epic-fairview-health-services	Fairview Rehabilitation Midway	Saint Paul	MN
 epic-fairview-health-services	Fairview Residential and Recovery Services for Adolescents	Maplewood	MN
+epic-fairview-health-services	Fairview Rice Street Clinic	Saint Paul	MN
+epic-fairview-health-services	Fairview Ridges Hospital	Burnsville	MN
+epic-fairview-health-services	Fairview River Falls Clinic	River Falls	WI
+epic-fairview-health-services	Fairview River Falls Urgent Care	River Falls	WI
+epic-fairview-health-services	Fairview Riverside Clinic	Minneapolis	MN
+epic-fairview-health-services	Fairview Riverside University Primary Care Clinic	Minneapolis	MN
+epic-fairview-health-services	Fairview Riverside University Transitional Care	Minneapolis	MN
+epic-fairview-health-services	Fairview Rogers Clinic	Rogers	MN
+epic-fairview-health-services	Fairview Roselawn Clinic	Saint Paul	MN
+epic-fairview-health-services	Fairview Rosemount Clinic	Rosemount	MN
+epic-fairview-health-services	Fairview Rosemount Sports and Physical Therapy	Rosemount	MN
+epic-fairview-health-services	Fairview Smileys Clinic	Minneapolis	MN
+epic-fairview-health-services	Fairview Southdale Hospital	Edina	MN
 epic-fairview-health-services	Fairview Specialty Pharmacy	Shoreview	MN
+epic-fairview-health-services	Fairview Specialty Services Burnsville Surgery Clinic	Burnsville	MN
+epic-fairview-health-services	Fairview Specialty Services Edina Surgery and Weight Loss Clinic	Edina	MN
+epic-fairview-health-services	Fairview Specialty Services Minneapolis Pain Clinic	Minneapolis	MN
+epic-fairview-health-services	Fairview Sports and Physical Therapy Fulton	Minneapolis	MN
+epic-fairview-health-services	Fairview St Anthony Rehabilitation Clinic	Minneapolis	MN
+epic-fairview-health-services	Fairview St Anthony Sports and Physical Therapy	St Anthony	MN
+epic-fairview-health-services	Fairview St Cloud Liver Clinic	Saint Cloud	MN
+epic-fairview-health-services	Fairview St Paul Mental Health and Addiction Clinic	Saint Paul	MN
+epic-fairview-health-services	Fairview St. Johns Hospital	Maplewood	MN
+epic-fairview-health-services	Fairview St. Josephs Hospital	St. Paul	MN
+epic-fairview-health-services	Fairview Stillwater Clinic	Stillwater	MN
+epic-fairview-health-services	Fairview Stillwater Rehabilitation Clinic	Stillwater	MN
 epic-fairview-health-services	Fairview Surgical Consultants Breast Care	Edina	MN
-epic-fairview-health-services	Grand Itasca Clinic and Hospital	Grand Rapids	MN
-epic-fairview-health-services	Grand Itasca Professional Building	Grand Rapids	MN
-epic-fairview-health-services	Grand Itasca Ymca Clinic	Grand Rapids	MN
-epic-fairview-health-services	M Health Fairview Acute Rehabilitation Center Minneapolis	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Adolescent Mental Health and Addiction Intensive Outpatient Program - Crystal	Crystal	MN
-epic-fairview-health-services	M Health Fairview Adult Addiction Intensive Outpatient Program - Burnsville	Burnsville	MN
+epic-fairview-health-services	Fairview Tamarack Clinic	Woodbury	MN
+epic-fairview-health-services	Fairview University of Minnesota Medical Center North Building	Minneapolis	MN
+epic-fairview-health-services	Fairview Uptown Clinic	Minneapolis	MN
+epic-fairview-health-services	Fairview Uptown Rehabilitation Clinic	Minneapolis	MN
+epic-fairview-health-services	Fairview Uptown Sports and Physical Therapy	Minneapolis	MN
+epic-fairview-health-services	Fairview Vadnais Heights Clinic	Vadnais Heights	MN
+epic-fairview-health-services	Fairview Woodbury Pediatric Rehabilitation Clinic	Woodbury	MN
+epic-fairview-health-services	Fairview Woodbury Pediatric Specialty Clinic	Woodbury	MN
+epic-fairview-health-services	Fairview Woodbury Rehabilitation Clinic	Woodbury	MN
+epic-fairview-health-services	Fairview Woodbury Specialty Center	Woodbury	MN
+epic-fairview-health-services	Fairview Woodwinds Clinic	Woodbury	MN
+epic-fairview-health-services	Fairview Woodwinds Hospital	Woodbury	MN
+epic-fairview-health-services	Fairview Woodwinds Urgent Care	Woodbury	MN
+epic-fairview-health-services	Fairview Wyoming Orthopedics	Wyoming	MN
+epic-fairview-health-services	Fairview Wyoming Pain Clinic	Wyoming	MN
 epic-fairview-health-services	M Health Fairview Anticoagulation Clinic	Shoreview	MN
-epic-fairview-health-services	M Health Fairview Bethesda Hospital	Saint Paul	MN
-epic-fairview-health-services	M Health Fairview Breast Center - Burnsville	Burnsville	MN
-epic-fairview-health-services	M Health Fairview Center for Bleeding and Clotting Disorders	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Center for Sexual Health	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Center for Women Edina	Edina	MN
-epic-fairview-health-services	M Health Fairview Childrens Clinic	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Clinic Andover	Andover	MN
-epic-fairview-health-services	M Health Fairview Clinic Apple Valley	Apple Valley	MN
-epic-fairview-health-services	M Health Fairview Clinic Bass Lake	Maple Grove	MN
-epic-fairview-health-services	M Health Fairview Clinic Bethesda	Saint Paul	MN
-epic-fairview-health-services	M Health Fairview Clinic Blaine	Blaine	MN
-epic-fairview-health-services	M Health Fairview Clinic Brooklyn Park	Brooklyn Park	MN
-epic-fairview-health-services	M Health Fairview Clinic Burnsville	Burnsville	MN
-epic-fairview-health-services	M Health Fairview Clinic Chisago City	Chisago City	MN
-epic-fairview-health-services	M Health Fairview Clinic Cottage Grove	Cottage Grove	MN
-epic-fairview-health-services	M Health Fairview Clinic Eagan	Eagan	MN
-epic-fairview-health-services	M Health Fairview Clinic Eden Prairie	Eden Prairie	MN
-epic-fairview-health-services	M Health Fairview Clinic Edina	Edina	MN
-epic-fairview-health-services	M Health Fairview Clinic Elk River	Elk River	MN
-epic-fairview-health-services	M Health Fairview Clinic Fridley	Fridley	MN
-epic-fairview-health-services	M Health Fairview Clinic Heart Care	Saint Paul	MN
-epic-fairview-health-services	M Health Fairview Clinic Highland Park	Saint Paul	MN
-epic-fairview-health-services	M Health Fairview Clinic Hugo	Hugo	MN
-epic-fairview-health-services	M Health Fairview Clinic Integrated Primary Care	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Clinic Lakeville	Lakeville	MN
-epic-fairview-health-services	M Health Fairview Clinic Maple Grove	Maple Grove	MN
-epic-fairview-health-services	M Health Fairview Clinic Maplewood	Maplewood	MN
-epic-fairview-health-services	M Health Fairview Clinic Midway	Saint Paul	MN
-epic-fairview-health-services	M Health Fairview Clinic New Brighton	New Brighton	MN
-epic-fairview-health-services	M Health Fairview Clinic North Branch	North Branch	MN
-epic-fairview-health-services	M Health Fairview Clinic Oakdale	Oakdale	MN
-epic-fairview-health-services	M Health Fairview Clinic Oxboro	Bloomington	MN
-epic-fairview-health-services	M Health Fairview Clinic Phalen Village	Saint Paul	MN
-epic-fairview-health-services	M Health Fairview Clinic Princeton	Princeton	MN
-epic-fairview-health-services	M Health Fairview Clinic Prior Lake	Prior Lake	MN
-epic-fairview-health-services	M Health Fairview Clinic Rice Street	Saint Paul	MN
-epic-fairview-health-services	M Health Fairview Clinic River Falls	River Falls	WI
-epic-fairview-health-services	M Health Fairview Clinic Riverside	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Clinic Rogers	Rogers	MN
-epic-fairview-health-services	M Health Fairview Clinic Roselawn	Saint Paul	MN
-epic-fairview-health-services	M Health Fairview Clinic Rosemount	Rosemount	MN
-epic-fairview-health-services	M Health Fairview Clinic Smiley's	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Clinic Stillwater	Stillwater	MN
-epic-fairview-health-services	M Health Fairview Clinic Tamarack	Woodbury	MN
-epic-fairview-health-services	M Health Fairview Clinic Uptown	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Clinic Vadnais Heights	Vadnais Heights	MN
-epic-fairview-health-services	M Health Fairview Clinic Woodwinds	Woodbury	MN
 epic-fairview-health-services	M Health Fairview Clinics and Specialty Center - Fridley	Fridley	MN
-epic-fairview-health-services	M Health Fairview Clinics and Specialty Center Burnsville	Burnsville	MN
 epic-fairview-health-services	M Health Fairview Clinics and Specialty Center Edina	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Clinics and Surgery Center Minneapolis	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Community Advancement Mobile Clinic	Saint Paul	MN
-epic-fairview-health-services	M Health Fairview Counseling Edina	Edina	MN
-epic-fairview-health-services	M Health Fairview Counseling Forest Lake	Forest Lake	MN
-epic-fairview-health-services	M Health Fairview Counseling Minneapolis	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Discovery Pediatric Specialty Clinic	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Geriatric Services	St Paul	MN
-epic-fairview-health-services	M Health Fairview Hand Therapy Blaine	Blaine	MN
-epic-fairview-health-services	M Health Fairview Hand Therapy Elk River	Elk River	MN
-epic-fairview-health-services	M Health Fairview Hand Therapy Fulton	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Hand Therapy Maple Grove	Maple Grove	MN
-epic-fairview-health-services	M Health Fairview Heart Clinic Edina	Edina	MN
-epic-fairview-health-services	M Health Fairview Heart Clinic Fridley	Fridley	MN
-epic-fairview-health-services	M Health Fairview Heart Clinic Hudson	Hudson	WI
-epic-fairview-health-services	M Health Fairview Journey Pediatric Specialty Clinic	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Kidney Transplant Clinic	Saint Cloud	MN
-epic-fairview-health-services	M Health Fairview Lakes Medical Center	Wyoming	MN
-epic-fairview-health-services	M Health Fairview Liver Clinic St Cloud	Saint Cloud	MN
-epic-fairview-health-services	M Health Fairview Maple Grove Surgery Center LLC	Minneapolis	MN
 epic-fairview-health-services	M Health Fairview Maplewood Surgery Center	Maplewood	MN
-epic-fairview-health-services	M Health Fairview Masonic Children's Hospital	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Masonic Institute For the Developing Brain Clinic	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Maternal Fetal Medicine Center Burnsville	Burnsville	MN
-epic-fairview-health-services	M Health Fairview Medical Building	Maplewood	MN
-epic-fairview-health-services	M Health Fairview Mental Health and Addiction Clinic	Saint Paul	MN
 epic-fairview-health-services	M Health Fairview Mental Health and Addiction Services Burnsville	Burnsville	MN
-epic-fairview-health-services	M Health Fairview Minnesota Department of Health	St. Paul	MN
-epic-fairview-health-services	M Health Fairview Neurology Clinic Maplewood	Maplewood	MN
 epic-fairview-health-services	M Health Fairview Neurology Maplewood	Maplewood	MN
-epic-fairview-health-services	M Health Fairview Northland Medical Center	Princeton	MN
-epic-fairview-health-services	M Health Fairview Orthopedic Clinic Blaine	Blaine	MN
-epic-fairview-health-services	M Health Fairview Orthopedic Clinic Burnsville	Burnsville	MN
-epic-fairview-health-services	M Health Fairview Orthopedics	Wyoming	MN
-epic-fairview-health-services	M Health Fairview Pain Clinic Burnsville	Burnsville	MN
-epic-fairview-health-services	M Health Fairview Pain Clinic Lakes	Wyoming	MN
-epic-fairview-health-services	M Health Fairview Pain Clinic Minneapolis	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Pediatric Specialty Clinic - Explorer	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Pediatric Specialty Clinic Burnsville	Burnsville	MN
-epic-fairview-health-services	M Health Fairview Pediatric Specialty Clinic Chaska	Chaska	MN
-epic-fairview-health-services	M Health Fairview Pediatric Specialty Clinic Hudson	Hudson	WI
-epic-fairview-health-services	M Health Fairview Pediatric Specialty Clinic Minnetonka	Minnetonka	MN
-epic-fairview-health-services	M Health Fairview Pediatric Specialty Clinic Woodbury	Woodbury	MN
-epic-fairview-health-services	M Health Fairview Pediatric Therapy Maplewood	Maplewood	MN
-epic-fairview-health-services	M Health Fairview Pediatric Therapy Minneapolis Masonic Childrens Hospital	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Pediatric Therapy New Hope	New Hope	MN
-epic-fairview-health-services	M Health Fairview Pediatric Therapy Woodbury	Woodbury	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation Bloomington	Bloomington	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation Burnsville Specialty Care Center	Burnsville	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation Eagan	Eagan	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation Eden Prairie	Eden Prairie	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation Edina	Edina	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation Elk River	Elk River	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation Golden Valley	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation Highland Park	Saint Paul	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation Hugo	Hugo	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation Maplewood	Maplewood	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation Midway	Saint Paul	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation Services - Burnsville Cobblestone	Burnsville	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation St Anthony	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation Stillwater	Stillwater	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation Uptown	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Rehabilitation Woodwinds	Woodbury	MN
-epic-fairview-health-services	M Health Fairview Ridges Hospital	Burnsville	MN
-epic-fairview-health-services	M Health Fairview Sleep Center Brooklyn Park	Brooklyn Park	MN
-epic-fairview-health-services	M Health Fairview Sleep Center Burnsville	Burnsville	MN
-epic-fairview-health-services	M Health Fairview Sleep Center Virtual Clinic	Minneapolis	MN
 epic-fairview-health-services	M Health Fairview Southdale Endoscopy	Edina	MN
-epic-fairview-health-services	M Health Fairview Southdale Hospital	Edina	MN
-epic-fairview-health-services	M Health Fairview Specialty Clinic Beam	Maplewood	MN
-epic-fairview-health-services	M Health Fairview Specialty Clinic Woodbury	Woodbury	MN
-epic-fairview-health-services	M Health Fairview Spine and Rehabilitation Clinic	Maplewood	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy - Apple Valley	Apple Valley	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy - Bloomington	Bloomington	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy - Brooklyn Park	Brooklyn Park	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy - Burnsville	Burnsville	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy - Eden Prairie	Eden Prairie	MN
 epic-fairview-health-services	M Health Fairview Sports & Physical Therapy - Edina	Edina	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy - Elk River	Elk River	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy - Fridley	Fridley	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy - Lakeville	Lakeville	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy - Minneapolis	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy - Rosemount	Rosemount	MN
 epic-fairview-health-services	M Health Fairview Sports & Physical Therapy - St Paul	St Paul	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy - Uptown	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy Arbor Lakes	Maple Grove	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy Blaine NSC	Blaine	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy Fulton	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy Golden Valley	Golden Valley	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy Hugo	Hugo	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy Maple Grove	Maple Grove	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy Plymouth CC	Plymouth	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy St Anthony	St Anthony	MN
-epic-fairview-health-services	M Health Fairview Sports & Physical Therapy-Blaine	Blaine	MN
-epic-fairview-health-services	M Health Fairview St. John's Hospital	Maplewood	MN
-epic-fairview-health-services	M Health Fairview St. Joseph's Hospital	St. Paul	MN
-epic-fairview-health-services	M Health Fairview Surgical Consultants Burnsville	Burnsville	MN
-epic-fairview-health-services	M Health Fairview Surgical Consultants Edina	Edina	MN
-epic-fairview-health-services	M Health Fairview Transitional Care	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview University of Minnesota Medical Center - East Bank	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview University of Minnesota Medical Center - West Bank	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview University of Minnesota Medical Center North Building	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview University of Minnesota Medical Center Riverside Campus	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview University of Minnesota Medical Center University Campus	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Urgent Care Andover	Andover	MN
-epic-fairview-health-services	M Health Fairview Urgent Care Brooklyn Park	Minneapolis	MN
-epic-fairview-health-services	M Health Fairview Urgent Care Eagan	Eagan	MN
-epic-fairview-health-services	M Health Fairview Urgent Care Edina	Edina	MN
-epic-fairview-health-services	M Health Fairview Urgent Care Highland Park	Saint Paul	MN
-epic-fairview-health-services	M Health Fairview Urgent Care Lakeville	Lakeville	MN
-epic-fairview-health-services	M Health Fairview Urgent Care Maplewood	Maplewood	MN
-epic-fairview-health-services	M Health Fairview Urgent Care North Branch	North Branch	MN
-epic-fairview-health-services	M Health Fairview Urgent Care Oxboro	Bloomington	MN
-epic-fairview-health-services	M Health Fairview Urgent Care River Falls	River Falls	WI
-epic-fairview-health-services	M Health Fairview Urgent Care Woodwinds	Woodbury	MN
-epic-fairview-health-services	M Health Fairview Urology Clinic Burnsville	Burnsville	MN
-epic-fairview-health-services	M Health Fairview Urology Clinic Edina	Edina	MN
 epic-fairview-health-services	M Health Fairview Walk In Clinic Mall of America	Bloomington	MN
-epic-fairview-health-services	M Health Fairview Weight Management Clinic	Edina	MN
-epic-fairview-health-services	M Health Fairview Woodwinds Hospital	Woodbury	MN
+epic-fairview-health-services	M Health Fairview Weight Management Clinic	Minneapolis	MN
 epic-fairview-health-services	M Health Fariview Rehabilitation Maplewood	Maplewood	MN
 epic-fairview-health-services	MN UMP Minnesota Endoscopy Center	St Paul	MN
 epic-fairview-health-services	Surgical Consultants Bloomington Lakes Clinic Xerxes	Bloomington	MN
@@ -28955,11 +28963,11 @@ epic-fairview-health-services	Surgical Consultants Veinsolutions	Edina	MN
 epic-fairview-health-services	UMP Health NP Clinic	Minneapolis	MN
 epic-fairview-health-services	UMP Sioux Falls Heart	Sioux Falls	SD
 epic-fairview-health-services	University of Minnesota Health Clinic and Surgery Center	Minneapolis	MN
-epic-fairview-range	Fairview Mesaba Clinic - Hibbing	Hibbing	MN
-epic-fairview-range	Fairview Mesaba Clinic - MT Iron	Mountain Iron	MN
-epic-fairview-range	Fairview Mesaba Clinic - Nashwauk	Nashwauk	MN
-epic-fairview-range	Fairview Plaza - Hibbing	Hibbing	MN
-epic-fairview-range	Fairview Range Medical Center	Hibbing	MN
+epic-fairview-range	Fairview Range Hibbing Clinic	Hibbing	MN
+epic-fairview-range	Fairview Range Hospital	Hibbing	MN
+epic-fairview-range	Fairview Range Medical Professional Building	Hibbing	MN
+epic-fairview-range	Fairview Range Mountain Iron	Mountain Iron	MN
+epic-fairview-range	Fairview Range Nashwauk	Nashwauk	MN
 epic-fall-creek-internal-medicine		Bend	OR
 epic-family-care-health-centers-of-st-louis	Family Care Health Centers of St. Louis Carondelet	Saint Louis	MO
 epic-family-care-health-centers-of-st-louis	Family Care Health Centers of St. Louis Forest Park Southeast	Saint Louis	MO
@@ -33767,6 +33775,7 @@ epic-hawaii-health-systems-corp	Ka'u Physical Therapy	Pahala	HI
 epic-hawaii-island-community-health-center	Hawai'i Island CHC	Kailua Kona	HI
 epic-hawaii-pacific-health	Aiea Pediatrics	Aiea	HI
 epic-hawaii-pacific-health	Aloha Foot Centers SA	Kailua	HI
+epic-hawaii-pacific-health	Arlene P Kiyohara MD LLC	Honolulu	HI
 epic-hawaii-pacific-health	Bone and Joint Center - Kapi`olani Medical Specialists	Kaneohi	HI
 epic-hawaii-pacific-health	Bryan Mih MD LLC	Honolulu	HI
 epic-hawaii-pacific-health	CHARLIE Y SONIDO MD	Lihue	HI
@@ -33779,6 +33788,7 @@ epic-hawaii-pacific-health	Children's Doctors	Honolulu	HI
 epic-hawaii-pacific-health	Children's Medical Associates	Aiea	HI
 epic-hawaii-pacific-health	Childrens Clinic	Honolulu	HI
 epic-hawaii-pacific-health	Chrysalis Medical Kauai PV	Princeville	HI
+epic-hawaii-pacific-health	Clayton Everline MD Inc	Aiea	HI
 epic-hawaii-pacific-health	Corinne Chan-Nishina MD LLC	Honolulu	HI
 epic-hawaii-pacific-health	DARIN AWAYA MD INC	Honolulu	HI
 epic-hawaii-pacific-health	Darin Awaya MD Inc Mary Savio	Aiea	HI
@@ -33819,6 +33829,7 @@ epic-hawaii-pacific-health	Kaanapali Medical Services Kah	Kahului	HI
 epic-hawaii-pacific-health	Kaanapali Medical Services Wai	Wailea	HI
 epic-hawaii-pacific-health	Kahala Childrens Medical Group	Honolulu	HI
 epic-hawaii-pacific-health	Kahala Pediatrics LLC	Honolulu	HI
+epic-hawaii-pacific-health	Kailua Pediatrics LLC	Kailua	HI
 epic-hawaii-pacific-health	Kapaa Pediatrics LLC	Kapaa	HI
 epic-hawaii-pacific-health	Kapiolani - Hale Pawaa	Honolulu	HI
 epic-hawaii-pacific-health	Kapiolani - Women's Center	Honolulu	HI
@@ -33879,6 +33890,7 @@ epic-hawaii-pacific-health	Peggy M Liao MD	Honolulu	HI
 epic-hawaii-pacific-health	R Craig Netzer MD Inc	Lihue	HI
 epic-hawaii-pacific-health	RANJINI KANDASAMY MD	Aiea	HI
 epic-hawaii-pacific-health	Randall J Nitta MD LLC	Aiea	HI
+epic-hawaii-pacific-health	River Kim LLC	Honolulu	HI
 epic-hawaii-pacific-health	Russell Harada MD Inc	Aiea	HI
 epic-hawaii-pacific-health	Shelley A Loui MD	Honolulu	HI
 epic-hawaii-pacific-health	Spine & Pain Center of Kauai Sonnet	Koloa	HI
@@ -33947,6 +33959,7 @@ epic-hca	HCA Mountain Division	Cottonwood Heights	UT
 epic-hca	HCA Physician Services Granger	West Valley City	UT
 epic-hca	HCA Physician Services Lone Peak	Draper	UT
 epic-hca	HCA Physician Services St. Mark's	Salt Lake City	UT
+epic-hca	Heart Center Timpanogos	Orem	UT
 epic-hca	Jordan Family Health	West Jordan	UT
 epic-hca	Kemmerer	Kemmerer	WY
 epic-hca	Lake View Spine Center	Bountiful	UT
@@ -33976,6 +33989,7 @@ epic-hca	St. Mark's Hospital	Salt Lake City	UT
 epic-hca	St. Mark's Millcreek	Murray	UT
 epic-hca	TAYLORSVILLE PSG	Taylorsville	UT
 epic-hca-south-atlantic	Bariatric & Surgical Specialist	Savannah	GA
+epic-hca-south-atlantic	Broward Surgical Specialists	Davie	FL
 epic-hca-south-atlantic	Cardiovascular Assoc	Savannah	GA
 epic-hca-south-atlantic	Family Medicine Richmond Hill	Richmond Hill	GA
 epic-hca-south-atlantic	Family Medicine Rincon	Rincon	GA
@@ -34136,6 +34150,7 @@ epic-healthpartners	HealthPartners Woodbury Specialty Clinics	Saint Paul	MN
 epic-healthpartners	Hector Clinic	Hector	MN
 epic-healthpartners	Hector Clinic, Olivia Hospital & Clinic	Hector	MN
 epic-healthpartners	Hudson Hospital & Clinics	Hudson	WI
+epic-healthpartners	Hudson Hosptial & Clinics	Hudson	WI
 epic-healthpartners	Hutchinson Health Clinic	Hutchinson	MN
 epic-healthpartners	Hutchinson Health Dassel Clinic	Dassel	MN
 epic-healthpartners	Hutchinson Health Mental Health Clinic	Hutchinson	MN
@@ -37104,6 +37119,7 @@ epic-integris-health	DLO Microbiology Lab	Oklahoma City	OK
 epic-integris-health	Diana O'Connor	Oklahoma City	OK
 epic-integris-health	Diesselhorst Sports and Orthopedics	Oklahoma City	OK
 epic-integris-health	Digestive Disease Specialists - MWC	Midwest City	OK
+epic-integris-health	Digestive Disease Specialists, INC - Yukon RL	Yukon	OK
 epic-integris-health	Digestive Disease Specialists, Inc - North	Oklahoma City	OK
 epic-integris-health	Digestive Disease Specialists, Inc - South	Oklahoma City	OK
 epic-integris-health	Draelos Metabolic Center	Edmond	OK
@@ -37266,6 +37282,7 @@ epic-integris-health	INTEGRIS Endocrinology South	Oklahoma City	OK
 epic-integris-health	INTEGRIS Express Care Miami	Miami	OK
 epic-integris-health	INTEGRIS Facial Plastics and Reconstruction	Edmond	OK
 epic-integris-health	INTEGRIS Fairview Cardiovascular Clinic	Fairview	OK
+epic-integris-health	INTEGRIS Family Care - Baptist Medical Center Portland Avenue Internal Medicine	Oklahoma City	OK
 epic-integris-health	INTEGRIS Family Care - Del City	Del City	OK
 epic-integris-health	INTEGRIS Family Care - Downtown	Oklahoma City	OK
 epic-integris-health	INTEGRIS Family Care - Edmond East	Edmond	OK
@@ -38170,9 +38187,11 @@ epic-intermountain-health	Central Park Clinic – OB-GYN	Denver	CO
 epic-intermountain-health	Central Park Clinic – Occupational Medicine	Denver	CO
 epic-intermountain-health	Central Park Clinic – Physical Therapy	Denver	CO
 epic-intermountain-health	Cherry Creek Clinic – Primary Care	Glendale	CO
+epic-intermountain-health	Children's Health - 6th South	Salt Lake City	UT
 epic-intermountain-health	Collier Hospice Ipu	Wheat Ridge	CO
 epic-intermountain-health	Community Foot & Ankle Clinic	Northglenn	CO
 epic-intermountain-health	Congress Park Clinic – Primary Care	Denver	CO
+epic-intermountain-health	Copper Hills Clinic	West Jordan	UT
 epic-intermountain-health	Copperleaf Clinic – Primary Care	Aurora	CO
 epic-intermountain-health	Cortez Neurology Outreach Clinic	Cortez	CO
 epic-intermountain-health	Cortez Neurosurgery Satellite Clinic	Cortez	CO
@@ -38354,6 +38373,7 @@ epic-intermountain-health	Downtown Glinic – Gastroenterology	Billings	MT
 epic-intermountain-health	Downtown Walk-in Clinic	Billings	MT
 epic-intermountain-health	Durango Neurosurgery Satellite Clinic	Durango	CO
 epic-intermountain-health	Ekalaka Clinic – Family Medicine Outreach	Ekalaka	MT
+epic-intermountain-health	Fairbourne Medical Office	West Valley	UT
 epic-intermountain-health	Family Health West (FHW)	Fruita	CO
 epic-intermountain-health	Firestone Clinic – Neurology	Firestone	CO
 epic-intermountain-health	Forsyth Clinic – Women's Health Outreach	Forsyth	MT
@@ -39659,9 +39679,13 @@ epic-kaiser-permanente-california-southern	Kaiser Permanente Southern California
 epic-kaiser-permanente-california-southern	Kaiser Permanente Southern California - Woodland Hills Medical Center	Woodland Hills	CA
 epic-kaiser-permanente-california-southern	Kaiser Permanente Southern California - Yorba Linda Medical Offices	Yorba Linda	CA
 epic-kaiser-permanente-california-southern	Kaiser Permanente Southern California - Zion Medical Center	San Diego	CA
+epic-kaiser-permanente-colorado		Greenwood Village	CO
 epic-kaiser-permanente-colorado	KP Colorado		
 epic-kaiser-permanente-colorado	Kaiser Permanente - Administrative Offices Waterpark III	Aurora	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente - Central Support Services	Aurora	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Del Monte Medical Office	Reno	NV
+epic-kaiser-permanente-colorado	Kaiser Permanente - Fifth Street Medical Offices	Reno	NV
+epic-kaiser-permanente-colorado	Kaiser Permanente - Ion Medical Office	Sparks	NV
 epic-kaiser-permanente-colorado	Kaiser Permanente - Legacy Highlands Administrative Offices	Denver	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente - Maxim Healthcare Services, Inc.	Colorado Springs	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente - Northern Colorado Administrative Offices	Loveland	CO
@@ -39702,6 +39726,7 @@ epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Southern Colorado	C
 epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Southwest Medical Offices	Littleton	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Westminster Medical Offices	Westminster	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Wheat Ridge Medical Offices	Wheat Ridge	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente Nevada	Sparks	NV
 epic-kaiser-permanente-georgia	Kaiser Permanente Georgia - Alpharetta Medical Center	Alpharetta	GA
 epic-kaiser-permanente-georgia	Kaiser Permanente Georgia - Athens Medical Office	Athens	GA
 epic-kaiser-permanente-georgia	Kaiser Permanente Georgia - Brookwood at Peachtree Medical Office	Atlanta	GA
@@ -40704,6 +40729,7 @@ epic-lakeland-regional-health	LRH Venice Bariatric and Metabolic Clinic	Venice	F
 epic-lakeland-regional-health	LRHS CV Surgery Center	Lakeland	FL
 epic-lakeland-regional-health	LRHS OBGYN North	Lakeland	FL
 epic-lakeland-regional-health	LRHS Obstetrics and Gynecology	Lakeland	FL
+epic-lakeland-regional-health	LRHS Parkview	Lakeland	FL
 epic-lakeland-regional-health	LRHS Parkway	Lakeland	FL
 epic-lakeland-regional-health	LRHS Sleep Lab	Lakeland	FL
 epic-lakeland-regional-health	LRMC Behavioral Health	Lakeland	FL
@@ -41229,6 +41255,7 @@ epic-legacy-health	GoHealth Urgent Care Sherwood	Sherwood	OR
 epic-legacy-health	GoHealth Urgent Care West Linn	West Linn	OR
 epic-legacy-health	Good Shepherd Health Care System Hermiston - Connect	Hermiston	OR
 epic-legacy-health	Good Shepherd Health Care System Pendleton - Connect	Pendleton	OR
+epic-legacy-health	HGS Dialysis	Hermiston	OR
 epic-legacy-health	HGS Gastroenterology	Hermiston	OR
 epic-legacy-health	HGS Occupational Health Boardman	Boardman	OR
 epic-legacy-health	Hope Family Medicine, Inc - Connect	Silverton	OR
@@ -41774,11 +41801,11 @@ epic-licking-memorial-health-system	Licking Memorial West Main Medical Center Bu
 epic-licking-memorial-health-system	Licking Memorial West Main Medical Center Building 5	Newark	OH
 epic-licking-memorial-health-system	Licking Memorial Women's Health	Newark	OH
 epic-licking-memorial-health-system	Shepherd Hill	Newark	OH
-epic-lifecare-alliance	LifeCare Alliance Cancer Screening and Support Center	Columbus	OH
 epic-lifecare-alliance	LifeCare Alliance Cancer Screening and Support Center Delaware	Delaware	OH
 epic-lifecare-alliance	LifeCare Alliance Cancer Screening and Support Center Hilliard	Hilliard	OH
 epic-lifecare-alliance	LifeCare Alliance Cancer Screening and Support Center Linden	Columbus	OH
 epic-lifecare-alliance	LifeCare Alliance Cancer Screening and Support Center Vineyard	Westerville	OH
+epic-lifecare-alliance	LifeCare Alliance Columbus	Columbus	OH
 epic-lifelong-medical	LifeLong Medical Care	Berkeley	CA
 epic-lifescape	LifeScape Autism & Child Development Center	Sioux Falls	SD
 epic-lifescape	LifeScape Rapid City	Rapid City	SD
@@ -48696,6 +48723,7 @@ epic-mymichigan-health	Mackinaw City Specialist Clinis	Mackinaw City	MI
 epic-mymichigan-health	Magazine Street Building	Sault Ste Marie	MI
 epic-mymichigan-health	Manistique Lakes Family Clnic	Curtis	MI
 epic-mymichigan-health	Maple Street Building	Tawas City	MI
+epic-mymichigan-health	McKenzie Rehab Services	Sandusky	MI
 epic-mymichigan-health	McLeod Drive Building	Saginaw	MI
 epic-mymichigan-health	Medical Arts Center	Tawas City	MI
 epic-mymichigan-health	Medical Arts Center of West Branch	West Branch	MI
@@ -49520,6 +49548,7 @@ epic-north-mississippi-health-services	Hematology and Oncology - Oxford	Oxford	M
 epic-north-mississippi-health-services	IMA - Tupelo Endocrinology	Tupelo	MS
 epic-north-mississippi-health-services	IMA of Tupelo	Tupelo	MS
 epic-north-mississippi-health-services	Infusion Services - Oxford	Oxford	MS
+epic-north-mississippi-health-services	Infusion Services - Starkville	Starkville	MS
 epic-north-mississippi-health-services	Internal Medicine Residency Clinic - Tupelo	Tupelo	MS
 epic-north-mississippi-health-services	Iuka Medical Clinic	Iuka	MS
 epic-north-mississippi-health-services	Ivancic Pediatric Clinic	Tupelo	MS
@@ -49735,7 +49764,6 @@ epic-north-oaks-health-system	Northshore Urological Associates - Livingston	Livi
 epic-north-olympic-healthcare-network	North Olympic Healthcare Network Downtown Health Center	Port Angeles	WA
 epic-north-olympic-healthcare-network	North Olympic Healthcare Network Eastside Health Center	Port Angeles	WA
 epic-north-olympic-healthcare-network	North Olympic Healthcare Network Expanded Services Building	Port Angeles	WA
-epic-north-sunflower-medical-center	Pediatric Surgery of Louisiana	Baton Rouge	LA
 epic-northbay-health	Northbay Ambulatory Surgery Center - Vacaville	Vacaville	CA
 epic-northbay-health	Northbay Health Cancer Center - Vacaville	Vacaville	CA
 epic-northbay-health	Northbay Health Cardiac and Pulmonary Rehabilitation - Fairfield	Fairfield	CA
@@ -50253,6 +50281,7 @@ epic-northwell-health	Northwell Health Physician Partners At Glen Cove, 70 Glen 
 epic-northwell-health	Northwell Health Physician Partners At Glen Cove, 70 West Main Street	Glen Cove	NY
 epic-northwell-health	Northwell Health Physician Partners At Glen Head, 3-1 Park Plaza	Glen Head	NY
 epic-northwell-health	Northwell Health Physician Partners At Glen Head, 333 Glen Head Road	Glen Head	NY
+epic-northwell-health	Northwell Health Physician Partners At Glen Oaks, 255-01 Union Turnpike	Glen Oaks	NY
 epic-northwell-health	Northwell Health Physician Partners At Glen Oaks, 256-11 Union Turnpike	Glen Oaks	NY
 epic-northwell-health	Northwell Health Physician Partners At Glen Oaks, 265-16 74Th Avenue	Glen Oaks	NY
 epic-northwell-health	Northwell Health Physician Partners At Glendale, 78-09 Myrtle Avenue	Glendale	NY
@@ -50373,7 +50402,7 @@ epic-northwell-health	Northwell Health Physician Partners At New Hyde Park, 191 
 epic-northwell-health	Northwell Health Physician Partners At New Hyde Park, 269-01 76Th Avenue	New Hyde Park	NY
 epic-northwell-health	Northwell Health Physician Partners At New Hyde Park, 270-05 76Th Avenue	New Hyde Park	NY
 epic-northwell-health	Northwell Health Physician Partners At New Hyde Park, 3003 New Hyde Park Road	New Hyde Park	NY
-epic-northwell-health	Northwell Health Physician Partners At New Hyde Park, 3333 New Hyde Park Rd	New Hyde Park	NY
+epic-northwell-health	Northwell Health Physician Partners At New Hyde Park, 3333 New Hyde Park Road	New Hyde Park	NY
 epic-northwell-health	Northwell Health Physician Partners At New Hyde Park, 410 Lakeville Road	New Hyde Park	NY
 epic-northwell-health	Northwell Health Physician Partners At New Hyde Park, 430 Lakeville Road	New Hyde Park	NY
 epic-northwell-health	Northwell Health Physician Partners At New Hyde Park, 444 Lakeville Road	New Hyde Park	NY
@@ -50522,6 +50551,7 @@ epic-northwell-health	Northwell Health Physician Partners At Staten Island, 78 T
 epic-northwell-health	Northwell Health Physician Partners At Staten Island, 827 Forest Avenue	Staten Island	NY
 epic-northwell-health	Northwell Health Physician Partners At Staten Island, 896 Targee St	Staten Island	NY
 epic-northwell-health	Northwell Health Physician Partners At Stony Brook, 2500 Nesconset Highway	Stony Brook	NY
+epic-northwell-health	Northwell Health Physician Partners At Sunnyside, 47-01 Queens Boulevard	Sunnyside	NY
 epic-northwell-health	Northwell Health Physician Partners At Syosset, 100 Lafayette Drive	Syosset	NY
 epic-northwell-health	Northwell Health Physician Partners At Syosset, 221 Jericho Turnpike	Syosset	NY
 epic-northwell-health	Northwell Health Physician Partners At Syosset, 240 Jericho Tpke	Syosset	NY
@@ -50705,7 +50735,6 @@ epic-northwell-health	Northwell Health Physician Partners Smith Institute For Ur
 epic-northwell-health	Northwell Health Physician Partners Smith Institute For Urology At New York, 245 East 54Th Street	New York	NY
 epic-northwell-health	Northwell Health Physician Partners Smith Institute For Urology At New York, 435 East 63Rd Street	New York	NY
 epic-northwell-health	Northwell Health Physician Partners Smith Institute For Urology At Staten Island, 1441 South Avenue	Staten Island	NY
-epic-northwell-health	Northwell Health Physician Partners Smith Institute For Urology At Sunnyside, 47-01 Queens Boulevard	Sunnyside	NY
 epic-northwell-health	Northwell Health Physician Partners Surgery at Mason Avenue	Staten Island	NY
 epic-northwell-health	Northwell Health Physician Partners Surgery at Phelps	Sleepy Hollow	NY
 epic-northwell-health	Northwell Health Physician Partners Surgery at Phelps, 755 North Broadway	Sleepy Hollow	NY
@@ -50756,6 +50785,7 @@ epic-northwell-health	Northwell Health Physician Partners at 329 East Main Stree
 epic-northwell-health	Northwell Health Physician Partners at 36 29 BELL Boulevard	Bayside	NY
 epic-northwell-health	Northwell Health Physician Partners at 36A East 36th Street	New York	NY
 epic-northwell-health	Northwell Health Physician Partners at 38 E 32ND ST	New York	NY
+epic-northwell-health	Northwell Health Physician Partners at 4230 Hempstead Turnpike, Bethpage	Bethpage	NY
 epic-northwell-health	Northwell Health Physician Partners at 465 New Dorp Lane	Staten Island	NY
 epic-northwell-health	Northwell Health Physician Partners at 47-01 Queens Boulevard	Sunnyside	NY
 epic-northwell-health	Northwell Health Physician Partners at 496 COUNTY Road 111	Manorville	NY
@@ -54117,6 +54147,7 @@ epic-ochin	All Care Health Center All Care Mobile Unit	Council Bluffs	IA
 epic-ochin	All Care Health Center Lakin Health Center	Council Bluffs	IA
 epic-ochin	All Care Health Center New Vision Homeless Services Clinic	Council Bluffs	IA
 epic-ochin	Alliance Medical Center - Healdsburg	Healdsburg	CA
+epic-ochin	Alliance Medical Center - Healdsburg Junior High	Healdsburg	CA
 epic-ochin	Alliance Medical Center - Healdsburg Teen Center	Healdsburg	CA
 epic-ochin	Alliance Medical Center - Windsor	Windsor	CA
 epic-ochin	Alliance Medical Center - Windsor Dental	Windsor	CA
@@ -56601,6 +56632,7 @@ epic-ochin	Southwest Community Health Center - School Based Health	Bridgeport	CT
 epic-ochin	Southwest Community Health Center - Wakeman	Bridgeport	CT
 epic-ochin	Southwest Community Health Center - Windward	Bridgeport	CT
 epic-ochin	Southwest Community Health Center - Windward Deps	Bridgeport	CT
+epic-ochin	Springlight Health	San Leandro	CA
 epic-ochin	Squaxin Island Health Clinic	Shelton	WA
 epic-ochin	Squaxin Island Health Clinic - Behavioral Health	Shelton	WA
 epic-ochin	St Anthonys Medical Clinic - Father Alfred Center	San Francisco	CA
@@ -58988,11 +59020,13 @@ epic-owensboro-health	OH BEHAV SERV HEN	Henderson	KY
 epic-owensboro-health	OH BEHAV SERV MAD	Madisonville	KY
 epic-owensboro-health	OH BEHAV SVC MAD HP	Madisonville	KY
 epic-owensboro-health	OH Behav Serv Ford	Owensboro	KY
+epic-owensboro-health	OH CARD LEITCHFIELD	Leitchfield	KY
 epic-owensboro-health	OH CARD MADISONVILLE	Madisonville	KY
-epic-owensboro-health	OH CARD MUHLENBERG	Greenville	KY
 epic-owensboro-health	OH Calhoun	Calhoun	KY
+epic-owensboro-health	OH Card Greenville	Greenville	KY
 epic-owensboro-health	OH Card Henderson	Henderson	KY
 epic-owensboro-health	OH Card Tell City	Tell City	KY
+epic-owensboro-health	OH Cardiology	Owensboro	KY
 epic-owensboro-health	OH Cardiology Leitch	Leitchfield	KY
 epic-owensboro-health	OH Cardiothoracic Surg	Owensboro	KY
 epic-owensboro-health	OH Children's Muh HP	Powderly	KY
@@ -59093,6 +59127,7 @@ epic-owensboro-health	OH Urology Ohio Co	Beaver Dam	KY
 epic-owensboro-health	OH Weight Management	Owensboro	KY
 epic-owensboro-health	OHMG BEHAV SERV	Owensboro	KY
 epic-owensboro-health	OHRH Wound Healing - Oboro	Owensboro	KY
+epic-owensboro-health	OHSS Henderson Walmart	Henderson	KY
 epic-owensboro-health	OHSS LEITCHF	Leitchfield	KY
 epic-owensboro-health	OHSS MADISONVILLE	Madisonville	KY
 epic-owensboro-health	OHSS MUHLENBERG	Greenville	KY
@@ -59258,6 +59293,7 @@ epic-pacific-dental-services	Aurora Village Dental Group	Denver	CO
 epic-pacific-dental-services	Austell Smiles Dentistry and Orthodontics	Austell	GA
 epic-pacific-dental-services	Austin Modern Dentistry and Orthodontics	Austin	TX
 epic-pacific-dental-services	Azusa Modern Dentistry	Azusa	CA
+epic-pacific-dental-services	B Street Dentists	Punta Gorda	FL
 epic-pacific-dental-services	Babcock Modern Dentistry	San Antonio	TX
 epic-pacific-dental-services	Bakersfield Dental Group and Orthodontics	Bakersfield	CA
 epic-pacific-dental-services	Balboa Dental Group	Grenada Hills	CA
@@ -60175,6 +60211,7 @@ epic-pacific-dental-services	Portland Modern Dentistry	Portland	OR
 epic-pacific-dental-services	Potranco Dentistry	San Antonio	TX
 epic-pacific-dental-services	Poway Family Dental Group and Orthodontics	Poway	CA
 epic-pacific-dental-services	Powdersville Smiles Dentistry	Greenville	SC
+epic-pacific-dental-services	Prescot Village Dentistry	Waxhaw	NC
 epic-pacific-dental-services	Prescott Modern Dentistry and Orthodontics	Prescott	AZ
 epic-pacific-dental-services	Prescott Valley Dental Group	Prescott Valley	AZ
 epic-pacific-dental-services	Preston Modern Dentistry	Dallas	TX
@@ -63468,7 +63505,6 @@ epic-premier-health	Varicose to Perfect Dayton	Dayton	OH
 epic-premier-health	Varicose to Perfect Vandalia	Vandalia	OH
 epic-premier-health	Wayne Cardiology	Greenville	OH
 epic-premier-health	Wayne Healthcare Outpatient Rehabilitation Center	Greenville	OH
-epic-premier-health	Wayne Hospital	Greenville	OH
 epic-premier-health	Wayne LLC	Greenville	OH
 epic-premier-health	Wayne Primary Care Greenville	Greenville	OH
 epic-premier-health	Wayne Primary Care Union	Union City	OH
@@ -64420,14 +64456,21 @@ epic-prestige-medical-sai	CC Prestige Medical DBA SAI Primary Care	Manvel	TX
 epic-primary-health-care	Primary Health Care Inc	Des Moines	IA
 epic-prime-health-plus		Grand Junction	CO
 epic-prime-healthcare		Ontario	CA
+epic-prime-healthcare	Afmc Family Medicine Clinic	San Dimas	CA
+epic-prime-healthcare	Afmc Family Medicine Clinic Chino	Chino	CA
 epic-prime-healthcare	Al Riverview Gadsden GI	Gadsden	AL
 epic-prime-healthcare	Al Riverview Medical Group Gadsden	Gadsden	AL
 epic-prime-healthcare	Al Riverview Wound and Hyperbaric	Gadsden	AL
 epic-prime-healthcare	Al Rral Outpatient Therapies	Gadsden	AL
 epic-prime-healthcare	Alvarado Hospital Medical Center	San Diego	CA
 epic-prime-healthcare	Bridgton Hospital	Bridgton	ME
+epic-prime-healthcare	CC Advocate Family Medicine Clinic Chino	Chino	CA
+epic-prime-healthcare	CC Ashok D Sawlani Clinic	Chicago	IL
+epic-prime-healthcare	CC Chicago Gastroenterology Clinic	Chicago	IL
+epic-prime-healthcare	CC Chicago Gastroenterology,LLC	Chicago	IL
 epic-prime-healthcare	CC Joanna Stankiewicz MD	Chicago	IL
 epic-prime-healthcare	CC One Health Medical Los Angeles	Los Angeles	CA
+epic-prime-healthcare	CC PCP of Chicago	Chicago	IL
 epic-prime-healthcare	CC PCP of Chicago Des Plaines	Des Plaines	IL
 epic-prime-healthcare	CC Roque-Ponton Medical Group	Chiacgo	IL
 epic-prime-healthcare	CENTRAL MAINE 60 High St	Lewiston	ME
@@ -64437,7 +64480,6 @@ epic-prime-healthcare	Caps Cardiology Ironbound	Newark	NJ
 epic-prime-healthcare	Caps Cardiothoracic Passaic	Passaic	NJ
 epic-prime-healthcare	Central Maine Bates Russel	Lewiston	ME
 epic-prime-healthcare	Central Maine Medical Center	Lewiston	ME
-epic-prime-healthcare	Chicago Gastroenterology Clinic	Chicago	IL
 epic-prime-healthcare	Chino Valley Medical Center	Chino	CA
 epic-prime-healthcare	Coshocton Doctors Clinic	Coshocton	OH
 epic-prime-healthcare	Coshocton Regional Medical Center Family Care of Coshocton	Coshocton	OH
@@ -64585,6 +64627,7 @@ epic-prime-healthcare	RI Landmark Smithfield	Smithfield	RI
 epic-prime-healthcare	RI Landmark Woonsocket	Woonsocket	RI
 epic-prime-healthcare	Rehabilitation Hospital of Rhode Island	North Smithfield	RI
 epic-prime-healthcare	Resurrection Medical Center	Chicago	IL
+epic-prime-healthcare	Resurrection Medical Group Chicago	Chicago	IL
 epic-prime-healthcare	Resurrection Medical Group GI Clinic	Park Ridge	IL
 epic-prime-healthcare	Resurrection Medical Group OB/GYN	Park Ridge	IL
 epic-prime-healthcare	Resurrection Medical Group Primary Care	Park Ridge	IL
@@ -64657,6 +64700,7 @@ epic-prime-healthcare	South Kansas City Surgicenter	Overland Park	KS
 epic-prime-healthcare	Southern Regional Medical Center	Riverdale	GA
 epic-prime-healthcare	Southern Regional Medical Group	Riverdale	GA
 epic-prime-healthcare	Southern Regional Primary Care Management Group	Riverdale	GA
+epic-prime-healthcare	St Francis Medical Center	Lynwood	CA
 epic-prime-healthcare	St Joseph Specialty Clinic	Kansas City	MO
 epic-prime-healthcare	St Mary of Family Medical Group Medicine Cicero	Chicago	IL
 epic-prime-healthcare	St Mary of Nazareth Medical Group Endocrinology Clinic	Chicago	IL
@@ -65266,6 +65310,7 @@ epic-prisma-health	Prisma Health Employer Health Services - Furman Earle Student
 epic-prisma-health	Prisma Health Employer Health Services - Hillcrest	Simpsonville	SC
 epic-prisma-health	Prisma Health Employer Health Services - Kadant Unaflex Wellness Clinic	Anderson	SC
 epic-prisma-health	Prisma Health Employer Health Services - Magna Decostar Industries	Piedmont	SC
+epic-prisma-health	Prisma Health Employer Health Services - Onsite Episodic Clinic City of Greenville	Greenville	SC
 epic-prisma-health	Prisma Health Employer Health Services - Onsite Occupational Clinic	Columbia	SC
 epic-prisma-health	Prisma Health Employer Health Services - Onsite Occupational Clinic CAMDEN	Camden	SC
 epic-prisma-health	Prisma Health Employer Health Services - Onsite Occupational Clinic CLEMSON	Clemson	SC
@@ -65574,6 +65619,7 @@ epic-prisma-health	Prisma Health Transplant Center	Greenville	SC
 epic-prisma-health	Prisma Health Tuomey Hospital Vaccine	Sumter	SC
 epic-prisma-health	Prisma Health USC Brain Health-Richland	Columbia	SC
 epic-prisma-health	Prisma Health Urgent Care - Boiling Springs	Boiling Springs	SC
+epic-prisma-health	Prisma Health Urgent Care - Conway North	Conway	SC
 epic-prisma-health	Prisma Health Urgent Care - Verdae	Greenville	SC
 epic-prisma-health	Prisma Health Urgent Care-Anderson	Anderson	SC
 epic-prisma-health	Prisma Health Urgent Care-Ballentine	Irmo	SC
@@ -66096,6 +66142,7 @@ epic-providence-alaska	Central Peninsula Urgent Care	Kenai	AK
 epic-providence-alaska	Central Peninsula Women's Health	Soldotna	AK
 epic-providence-alaska	Iliuliuk Family and Health Services	Unalaska	AK
 epic-providence-alaska	Northstarr Cardiothoracic Surgery	Anchorage	AK
+epic-providence-alaska	PMG Behavioral Health Walk In Clinic	Anchorage	AK
 epic-providence-alaska	Providence Alaska Cancer Center	Anchorage	AK
 epic-providence-alaska	Providence Alaska Children's Hospital	Anchorage	AK
 epic-providence-alaska	Providence Alaska Extended Care	Anchorage	AK
@@ -66560,6 +66607,7 @@ epic-providence-washington-idaho-montana	Met Park - East	Seattle	WA
 epic-providence-washington-idaho-montana	Minor & James Surgical Specialists, a Division of Proliance Surgeons	Seattle	WA
 epic-providence-washington-idaho-montana	Missoula Medical Plaza	Missoula	MT
 epic-providence-washington-idaho-montana	Neurological Consultants of Washington	Seattle	WA
+epic-providence-washington-idaho-montana	North Olympic West End Healthcare Specialty	Forks	WA
 epic-providence-washington-idaho-montana	Ocean Beach Hospital	Ilwaco	WA
 epic-providence-washington-idaho-montana	Ocean Beach Hospital & Medical Clinics - Annex	Ilwaco	WA
 epic-providence-washington-idaho-montana	Ocean Beach Hospital & Medical Clinics - Medical Group Ilwaco Clinic	Ilwaco	WA
@@ -69249,6 +69297,7 @@ epic-san-ysidro-health	Casa	San Ysidro	CA
 epic-san-ysidro-health	Chula Vista Health Center	Chula Vista	CA
 epic-san-ysidro-health	Chula Vista Urgent Care	Chula Vista	CA
 epic-san-ysidro-health	Community Heights Family Medicine	San Diego	CA
+epic-san-ysidro-health	Downtown Chula Vista	Chula Vista	CA
 epic-san-ysidro-health	El Cajon	El Cajon	CA
 epic-san-ysidro-health	Escondido Family Medicine	Escondido	CA
 epic-san-ysidro-health	Euclid Family Health Center	San Diego	CA
@@ -69264,6 +69313,7 @@ epic-san-ysidro-health	National City Health Center	National City	CA
 epic-san-ysidro-health	Ocean View Health Center	San Diego	CA
 epic-san-ysidro-health	Otay Family Health Clinic	Chula Vista	CA
 epic-san-ysidro-health	Our Place	San Diego	CA
+epic-san-ysidro-health	Palomar High	Chula Vista	CA
 epic-san-ysidro-health	Paradise Hills Health Center	National City	CA
 epic-san-ysidro-health	Precision Park Senior Health Center	San Diego	CA
 epic-san-ysidro-health	San Diego PACE Chula Vista	Chula Vista	CA
@@ -70277,6 +70327,8 @@ epic-sentara-healthcare	Bridgewater Outpatient Services	Bridgewater	VA
 epic-sentara-healthcare	CC Atlantic Orthopaedic Specialists Obx	Kill Devil Hills	NC
 epic-sentara-healthcare	CC EVMS Obstetrics and Gynecology Wmbg	Williamsburg	VA
 epic-sentara-healthcare	CC EVMS Psychiatry and Behavioral Sciences PA	Virginia Beach	VA
+epic-sentara-healthcare	CC EVMS Surgery Hampton	Hampton	VA
+epic-sentara-healthcare	CC Nephrology Associates of Tidewater	Norfolk	VA
 epic-sentara-healthcare	Charlottesville Home Health	Charlottesville	VA
 epic-sentara-healthcare	Chesapeake Home Health	Chesapeake	VA
 epic-sentara-healthcare	Chesapeake Hospice	Chesapeake	VA
@@ -73216,6 +73268,7 @@ epic-st-charles-health-system	St Charles Wound Ostomy - Madras	Madras	OR
 epic-st-charles-health-system	St Charles Wound Ostomy - Prineville	Prineville	OR
 epic-st-charles-health-system	St Charles behavioral Health - Redmond	Redmond	OR
 epic-st-charles-health-system	Sublimity Medical Clinic	Sublimity	OR
+epic-st-david-s	Arlington Maternal Fetal Specialists	Arlington	TX
 epic-st-david-s	Austin Heart Cedar Park	Cedar Park	TX
 epic-st-david-s	Austin Heart Fredericksburg	Fredericksburg	TX
 epic-st-david-s	Austin Heart Georgetown	Georgetown	TX
@@ -73227,12 +73280,40 @@ epic-st-david-s	Austin Heart Northwest	Austin	TX
 epic-st-david-s	Austin Heart Round Rock	Round Rock	TX
 epic-st-david-s	Austin Heart San Marcos	San Marcos	TX
 epic-st-david-s	Austin Heart South Austin	Austin	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - Bastrop	Bastrop	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - Brownwood	Brownwood	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - Cedar Park	Cedar Park	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - College Station	College Station	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - Columbus	Columbus	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - Downtown	Austin	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - FTC	Austin	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - Georgetown	Georgetown	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - Gonzales	Gonzales	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - Killeen/Harker Heights	Harker Heights	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - Lakeway	Lakeway	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - Marble Falls	Marble Falls	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - North Austin	Austin	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - San Angelo	San Angelo	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - San Marcos (CTMC)	San Marcos	TX
+epic-st-david-s	Austin Maternal Fetal Medicine - South Austin	Austin	TX
 epic-st-david-s	CST Austin	Austin	TX
 epic-st-david-s	CST Round Rock	Round Rock	TX
 epic-st-david-s	CTX Austin	Austin	TX
 epic-st-david-s	Cardio Hosp Based APPs	Austin	TX
 epic-st-david-s	Children's Medical Center	Dallas	TX
+epic-st-david-s	El Paso Maternal Fetal Medicine - East	El Paso	TX
+epic-st-david-s	El Paso Maternal Fetal Medicine - Horizon City	Horizon City	TX
+epic-st-david-s	El Paso Maternal Fetal Medicine - Northeast	El Paso	TX
+epic-st-david-s	El Paso Maternal Fetal Medicine - West	El Paso	TX
+epic-st-david-s	Fetal Care Center Dallas	Dallas	TX
+epic-st-david-s	Fetal Care Center Mckinney	McKinney	TX
 epic-st-david-s	HCA Central and West Texas Division	Austin	TX
+epic-st-david-s	North Texas Perinatal Associates - Arlington	Arlington	TX
+epic-st-david-s	North Texas Perinatal Associates - Dallas	Dallas	TX
+epic-st-david-s	North Texas Perinatal Associates - Flower Mound	Flower Mound	TX
+epic-st-david-s	North Texas Perinatal Associates - Las Colinas	Irving	TX
+epic-st-david-s	North Texas Perinatal Associates - Lewisville	Lewisville	TX
+epic-st-david-s	North Texas Perinatal Associates - Plano	Plano	TX
 epic-st-david-s	SDHV RR	Round Rock	TX
 epic-st-david-s	St. David's Advanced Heart Care Center	Austin	TX
 epic-st-david-s	St. David's North Post Oak	Austin	TX
@@ -77719,6 +77800,7 @@ epic-the-ohio-state-university-wexner-medical-center	Carepoint Lewis Center	Lewi
 epic-the-ohio-state-university-wexner-medical-center	Cramblett Medical Clinic	Columbus	OH
 epic-the-ohio-state-university-wexner-medical-center	Havener Eye Institute	Columbus	OH
 epic-the-ohio-state-university-wexner-medical-center	JamesCare Mammography at Macys Easton Town Center	Columbus	OH
+epic-the-ohio-state-university-wexner-medical-center	LifeCare Alliance Dayton	Dayton	OH
 epic-the-ohio-state-university-wexner-medical-center	Martha Morehouse Medical Plaza	Columbus	OH
 epic-the-ohio-state-university-wexner-medical-center	Mercer Health Maria Stein	Maria Stein	OH
 epic-the-ohio-state-university-wexner-medical-center	OSU Center for Women's Health	Columbus	OH
@@ -78980,6 +79062,7 @@ epic-tmc-healthcare	TMCOne Medical Group Wyatt Clinic	Tucson	AZ
 epic-tmc-healthcare	TMCOne Northwest NeuroSpecialists	Tucson	AZ
 epic-tmc-healthcare	TMCOne Orthopedics	Tucson	AZ
 epic-tmc-healthcare	TMCOne Palliative Care	Tucson	AZ
+epic-tmc-healthcare	TMCOne Radiology Rita II	Tucson	AZ
 epic-tmc-healthcare	TMCOne Rincon GYN Oncology	Tucson	AZ
 epic-tmc-healthcare	TMCOne Rincon General Surgery	Tucson	AZ
 epic-tmc-healthcare	TMCOne Rincon OBGYN	Tucson	AZ
@@ -79717,6 +79800,7 @@ epic-trinity-health	Eastern Connecticut Cardiology - Manchester	Manchester	CT
 epic-trinity-health	Eastern Connecticut Cardiology - Manchester Middle Turnpike	Manchester	CT
 epic-trinity-health	Eastern Connecticut Cardiology Assoc - Manchester Main	Manchester	CT
 epic-trinity-health	Eastern Connecticut Cardiology Assoc 43 Middle Tpke W	Manchester	CT
+epic-trinity-health	Eastside Draw Station	Reynoldsburg	OH
 epic-trinity-health	Eddy Heritage House Nursing & Rehabilitation Center - Troy	Troy	NY
 epic-trinity-health	Eddy Memorial Geriatric Center - Troy	Troy	NY
 epic-trinity-health	Eddy Senior Care - Latham	Latham	NY
@@ -80653,6 +80737,8 @@ epic-trinity-health	Saint Agnes Care Avecinia	Clovis	CA
 epic-trinity-health	Saint Agnes Care Cancer Support Services	Fresno	CA
 epic-trinity-health	Saint Agnes Care Cardiothoracic Surgery	Fresno	CA
 epic-trinity-health	Saint Agnes Care Family Medicine Northwest	Fresno	CA
+epic-trinity-health	Saint Agnes Care Fir	Fresno	CA
+epic-trinity-health	Saint Agnes Care Holy Cross	Fresno	CA
 epic-trinity-health	Saint Agnes Care Internal Medicine	Fresno	CA
 epic-trinity-health	Saint Agnes Care Internal Medicine Associates	Fresno	CA
 epic-trinity-health	Saint Agnes Care Interventional Pain and Spine	Fresno	CA
@@ -81331,6 +81417,7 @@ epic-trinity-health	West Olive Family Medicine	West Olive	MI
 epic-trinity-health	West View Family Medicine	North Shores	MI
 epic-trinity-health	Westshore Family Medicine	Muskegon	MI
 epic-trinity-health	Westshore Internal Medicine	Muskegon	MI
+epic-trinity-health	Westside OB GYN and Urogynecology Livonia	Livonia	MI
 epic-trinity-health	Winstead Internal Medicine Associates	Winsted	CT
 epic-trinity-health	Winsted INT MED Associates	Winsted	CT
 epic-trinity-health	Women's Health Associates - Meridian	Meridian	ID
@@ -82415,6 +82502,8 @@ epic-ucsf-benioff-children-s-hospital	Bay Area Obstetrics and Gynecology (BAOG)	
 epic-ucsf-benioff-children-s-hospital	Berkeley Pediatrics	Berkeley	CA
 epic-ucsf-benioff-children-s-hospital	By The Bay Health	Sonoma	CA
 epic-ucsf-benioff-children-s-hospital	California Pacific Orthopaedics	San Francisco	CA
+epic-ucsf-benioff-children-s-hospital	California Pacific Orthopaedics - Eureka	Eureka	CA
+epic-ucsf-benioff-children-s-hospital	California Pacific Orthopaedics - Truckee	Truckee	CA
 epic-ucsf-benioff-children-s-hospital	Castro Valley Pediatrics	Hayward	CA
 epic-ucsf-benioff-children-s-hospital	Chris Threatt MD	Redwood City	CA
 epic-ucsf-benioff-children-s-hospital	Dr. Xie Inc.	Burlingame	CA
@@ -82460,6 +82549,7 @@ epic-ucsf-benioff-children-s-hospital	RAMBLC Pediatric Health Medical Group	Los 
 epic-ucsf-benioff-children-s-hospital	Renaissance Health for Women	Mountian View	CA
 epic-ucsf-benioff-children-s-hospital	Romie Lane Pediatrics	Salinas	CA
 epic-ucsf-benioff-children-s-hospital	SF Bay Pediatrics	San Francisco	CA
+epic-ucsf-benioff-children-s-hospital	SH Medical Group - Allergy Asthma and Immunology	San Francisco	CA
 epic-ucsf-benioff-children-s-hospital	SH Medical Group - Brentwood	Brentwood	CA
 epic-ucsf-benioff-children-s-hospital	SH Medical Group - California St.	San Francisco	CA
 epic-ucsf-benioff-children-s-hospital	SH Medical Group - Castro	San Francisco	CA
@@ -82555,6 +82645,7 @@ epic-ucsf-benioff-children-s-hospital	UCSF Cancer Center and Specialty Clinics -
 epic-ucsf-benioff-children-s-hospital	UCSF Cardiology - Chinatown	San Francisco	CA
 epic-ucsf-benioff-children-s-hospital	UCSF Cardiology - Daniel Burnham Ct.	San Francisco	CA
 epic-ucsf-benioff-children-s-hospital	UCSF Cardiology - Vallejo St.	San Francisco	CA
+epic-ucsf-benioff-children-s-hospital	UCSF Cardiology Fontan Clinic	San Francisco	CA
 epic-ucsf-benioff-children-s-hospital	UCSF Cardiology at Sequoia Living	San Francisco	CA
 epic-ucsf-benioff-children-s-hospital	UCSF Cardiovascular Care and Prevention Center at Mission Bay	San Francisco	CA
 epic-ucsf-benioff-children-s-hospital	UCSF Cardiovascular and Prevention	San Francisco	CA
@@ -82605,8 +82696,8 @@ epic-ucsf-benioff-children-s-hospital	UCSF Heart Transplant - Santa Rosa	Santa R
 epic-ucsf-benioff-children-s-hospital	UCSF Helen Diller Family Comprehensive Cancer Center	San Francisco	CA
 epic-ucsf-benioff-children-s-hospital	UCSF Helen Diller Medical Center at Parnassus Heights	San Francisco	CA
 epic-ucsf-benioff-children-s-hospital	UCSF Kidney Surgery Post Transplant Clinic - Fresno	Fresno	CA
+epic-ucsf-benioff-children-s-hospital	UCSF Kidney Surgery Pre-Transplant Clinic - Fresno	Fresno	CA
 epic-ucsf-benioff-children-s-hospital	UCSF Kidney Surgery Pre-Transplant Clinic - Hawaii	Honolulu	HI
-epic-ucsf-benioff-children-s-hospital	UCSF Kidney Surgery Pre-Transplant Clinic -Fresno	Fresno	CA
 epic-ucsf-benioff-children-s-hospital	UCSF Kidney Transplant at Fresno	Fresno	CA
 epic-ucsf-benioff-children-s-hospital	UCSF Kidney Transplant at Walnut Creek	Walnut Creek	CA
 epic-ucsf-benioff-children-s-hospital	UCSF Langley Porter Psychiatric Hospital And Clinics	San Francisco	CA
@@ -83360,12 +83451,12 @@ epic-uhs-san-antonio	University Health Vida	San Antonio	TX
 epic-uhs-san-antonio	University Health Wagner School-Based Clinic	San Antonio	TX
 epic-uhs-san-antonio	University Health Warm Springs	San Antonio	TX
 epic-uhs-san-antonio	University Health Westgate	San Antonio	TX
-epic-uhs-san-antonio	University Health Westover Hills	San Antonio	TX
 epic-uhs-san-antonio	University Health Wheatley	San Antonio	TX
 epic-uhs-san-antonio	University Health Zarzamora	San Antonio	TX
 epic-uhs-san-antonio	University Health at Mays Cancer Center	San Antonio	TX
 epic-uhs-san-antonio	University Health at the Medical Arts & Research Center	San Antonio	TX
 epic-uhs-san-antonio	University Hospital	San Antonio	TX
+epic-uhs-san-antonio	Westover Hills	San Antonio	TX
 epic-ui-health	AURORA MEDICAL OFFICES - UI Health	Aurora	IL
 epic-ui-health	Advocate Christ Medical Center - UI Health	Oak Lawn	IL
 epic-ui-health	BENJAMIN GOLDBERG RESEARCH CENTER - UI Health	Chicago	IL
@@ -87486,6 +87577,7 @@ epic-university-of-utah-healthcare	Clinical Neurosciences Center	Salt Lake City	
 epic-university-of-utah-healthcare	Clinical and Translational Science Institute	Salt Lake City	UT
 epic-university-of-utah-healthcare	Craig H. Neilsen Rehabilitation Hospital	Salt Lake City	UT
 epic-university-of-utah-healthcare	Fourth Street Clinic	Salt Lake City	UT
+epic-university-of-utah-healthcare	Fourth Street Clinic - 600 South	Salt Lake City	UT
 epic-university-of-utah-healthcare	Fourth Street Clinic - Sandy (Vulnerable populations)	Sandy	UT
 epic-university-of-utah-healthcare	HMHI Downtown Behavioral Health Clinic	Salt Lake City	UT
 epic-university-of-utah-healthcare	HMHI Farmington Behavioral Health Clinic	Farmington	UT
@@ -87926,8 +88018,10 @@ epic-university-of-virginia	UVA Fontaine Research Park Building 515	Charlottesvi
 epic-university-of-virginia	UVA Fontaine Research Park Building 545	Charlottesville	VA
 epic-university-of-virginia	UVA Haymarket Medical Center	Haymarket	VA
 epic-university-of-virginia	UVA Health Cancer Care Fredericksburg	Fredericksburg	VA
+epic-university-of-virginia	UVA Health Cancer Care at Culpeper, a department of Prince William Medical Center	Culpeper	VA
 epic-university-of-virginia	UVA Health Family Medicine and Same Day Care Dominion	Culpeper	VA
 epic-university-of-virginia	UVA Health Family and Sports Medicine Centreville	Centreville	VA
+epic-university-of-virginia	UVA Health Gastroenterology Warrenton	Warrenton	VA
 epic-university-of-virginia	UVA Health Infusion and Specialty Care Pantops	Charlottesville	VA
 epic-university-of-virginia	UVA Health Medical Park Riverside Building 2325	Charlottesville	VA
 epic-university-of-virginia	UVA Health Medical Park Riverside Building 2331	Charlottesville	VA
@@ -90930,6 +91024,7 @@ epic-watson-clinic	Watson Clinic South Lakeland	Lakeland	FL
 epic-watson-clinic	Watson Clinic Surgery Center	Lakeland	FL
 epic-watson-clinic	Watson Clinic Women's Center	Lakeland	FL
 epic-waverly-health-center		Waverly	IA
+epic-wayne-healthcare	Wayne Hospital	Greenville	OH
 epic-weill-cornell-medicine	ACN Queens - 182-19 Horace Harding Expressway	Fresh Meadows	NY
 epic-weill-cornell-medicine	ACN Queens - 198-15 Horace Harding Expressway QMG	Fresh Meadows	NY
 epic-weill-cornell-medicine	ACN Queens - 59-16 174th Street	Fresh Meadows	NY
@@ -91639,6 +91734,7 @@ epic-wellspan	WellSpan Cardiology - Carlisle - Non Invasive Cardiology	Carlisle	
 epic-wellspan	WellSpan Cardiology - Cross Keys	New Oxford	PA
 epic-wellspan	WellSpan Cardiology - Ephrata	Ephrata	PA
 epic-wellspan	WellSpan Cardiology - Gettysburg	Gettysburg	PA
+epic-wellspan	WellSpan Cardiology - Greencastle	Greencastle	PA
 epic-wellspan	WellSpan Cardiology - Hanover - Diagnostic Center	Hanover	PA
 epic-wellspan	WellSpan Cardiology - Heart and Vascular Center	York	PA
 epic-wellspan	WellSpan Cardiology - Lancaster	Lancaster	PA
@@ -92011,7 +92107,7 @@ epic-wellspan	WellSpan Philhaven - START - Crisis	York	PA
 epic-wellspan	WellSpan Philhaven - START - Peer Support	York	PA
 epic-wellspan	WellSpan Philhaven - START - Psychiatry	York	PA
 epic-wellspan	WellSpan Philhaven - START - Recovery Support	York	PA
-epic-wellspan	WellSpan Philhaven - START - Therapy	York	PA
+epic-wellspan	WellSpan Philhaven - START - Therapy	Gettysburg	PA
 epic-wellspan	WellSpan Philhaven - START - York County Prison	York	PA
 epic-wellspan	WellSpan Philhaven - Schneider Drive	Lebanon	PA
 epic-wellspan	WellSpan Philhaven - Stonebridge	New Freedom	PA
@@ -92024,6 +92120,7 @@ epic-wellspan	WellSpan Philhaven Hospital	Lebanon	PA
 epic-wellspan	WellSpan Physiatry - City Gate	Lancaster	PA
 epic-wellspan	WellSpan Physiatry - Ephrata	Ephrata	PA
 epic-wellspan	WellSpan Physiatry - Hanover	Hanover	PA
+epic-wellspan	WellSpan Physiatry - West York	York	PA
 epic-wellspan	WellSpan Physiatry - York	York	PA
 epic-wellspan	WellSpan Physical Rehabilitation at 15th Street	Lewisburg	PA
 epic-wellspan	WellSpan Physical Rehabilitation at 21 Susquehanna Valley Mall Drive	Selinsgrove	PA
@@ -92783,6 +92880,7 @@ epic-west-virginia-university-medicine	Braxton County Memorial Hospital	Gassaway
 epic-west-virginia-university-medicine	Braxton Hospital	Gassaway	WV
 epic-west-virginia-university-medicine	Bridgeport Endocrinology	Bridgeport	WV
 epic-west-virginia-university-medicine	Bridgeport Express Care	Bridgeport	WV
+epic-west-virginia-university-medicine	Bridgeport High School	Bridgeport	OH
 epic-west-virginia-university-medicine	Buckhannon Care Express	Buckhannon	WV
 epic-west-virginia-university-medicine	Buckhannon OB/GYN Clinic	Buckhannon	WV
 epic-west-virginia-university-medicine	Buckhannon OB/GYN Community Care Clinic	Buckhannon	WV
@@ -92876,6 +92974,7 @@ epic-west-virginia-university-medicine	Fayette Physician Network Specialty Care	
 epic-west-virginia-university-medicine	Fifth Avenue Medical Building	Ranson	WV
 epic-west-virginia-university-medicine	Frame Ophthalmology	Parkersburg	WV
 epic-west-virginia-university-medicine	Fresenius Medical Care-Grafton	Grafton	WV
+epic-west-virginia-university-medicine	Frick Hospital	Mount Pleasant	PA
 epic-west-virginia-university-medicine	Friendsville Primary Care	Friendsville	MD
 epic-west-virginia-university-medicine	Fruth Pharmacy FM-UHA	Mineral Wells	WV
 epic-west-virginia-university-medicine	Ft Ashby Medical Center	Ft Ashby	WV
@@ -93107,6 +93206,7 @@ epic-west-virginia-university-medicine	Rapid Care GMH VVOC Petersburg	Petersburg
 epic-west-virginia-university-medicine	Rehab services - Jefferson	Charles Town	WV
 epic-west-virginia-university-medicine	Research Ridge Day Hospital	Morgantown	WV
 epic-west-virginia-university-medicine	Research Ridge-Wvu	Morgantown	WV
+epic-west-virginia-university-medicine	Resort Plaza, Blairsville	Blairsville	PA
 epic-west-virginia-university-medicine	Reynolds Family Medicine	Glen Dale	WV
 epic-west-virginia-university-medicine	Reynolds Family Medicine - Shadyside	Shadyside	OH
 epic-west-virginia-university-medicine	Reynolds Glen Dale Pediatrics	Glen Dale	WV
@@ -93184,6 +93284,8 @@ epic-west-virginia-university-medicine	Tavern Road Specialty Center	Martinsburg	
 epic-west-virginia-university-medicine	Teays Valley Office BLDG-Wvupc	Hurricane	WV
 epic-west-virginia-university-medicine	The Behavioral Health Pavilion of the Virginias	Bluefield	WV
 epic-west-virginia-university-medicine	The Greenbrier Clinic	White Sulphur Springs	WV
+epic-west-virginia-university-medicine	The Square at Latrobe	Latrobe	PA
+epic-west-virginia-university-medicine	The Square at Ligonier	Ligonier	PA
 epic-west-virginia-university-medicine	Therapy and Sports Care, Ripley	Ripley	WV
 epic-west-virginia-university-medicine	Thomas Ashton Professional Building	Charleston	WV
 epic-west-virginia-university-medicine	Thomas Health Orthopedics at Winfield	Winfield	WV
@@ -93275,6 +93377,7 @@ epic-west-virginia-university-medicine	Village Plaza (On Campus Outpatient Hospi
 epic-west-virginia-university-medicine	Virginia Area Practice	Winchester	VA
 epic-west-virginia-university-medicine	WHEELING-UHA	Wheeling	WV
 epic-west-virginia-university-medicine	WHL St Clairsville Health Center	St Clairsville	OH
+epic-west-virginia-university-medicine	WMCH Jefferson County Community Innovation Center, Mingo Junction	Mingo Junction	OH
 epic-west-virginia-university-medicine	WMCH Park Drive Pediatrics	Weirton	WV
 epic-west-virginia-university-medicine	WMCH Physical Therapy and Rehab Center	Chester	WV
 epic-west-virginia-university-medicine	WMCH Valley Foot & Ankle Care	Weirton	WV
@@ -93324,6 +93427,11 @@ epic-west-virginia-university-medicine	Wellsburg Clinic	Wellsburg	WV
 epic-west-virginia-university-medicine	Wellsburg Family Health Care	Wellsburg	WV
 epic-west-virginia-university-medicine	Wellsburg Physician Office	Wellsburg	WV
 epic-west-virginia-university-medicine	West Virginia University Medicine	Morgantown	WV
+epic-west-virginia-university-medicine	Westmoreland Hospital Delmont Outpatient Rehabiliation	Delmont	PA
+epic-west-virginia-university-medicine	Westmoreland Hospital Greensburg Pellis Road Specialty Center	Greensburg	PA
+epic-west-virginia-university-medicine	Westmoreland Hospital Medical Commons	Greensburg	PA
+epic-west-virginia-university-medicine	Westmoreland Hospital North Fourth Street Specialty Center	Youngwood	PA
+epic-west-virginia-university-medicine	Westmoreland Hospital The Square at Norwin	North Huntingdon	PA
 epic-west-virginia-university-medicine	Wetzel County Hospital	New Martinsville	WV
 epic-west-virginia-university-medicine	Wetzel County Hospital Pediatrics	New Martinsville	WV
 epic-west-virginia-university-medicine	Wetzel Family Medicine	New Martinsville	WV
@@ -93343,6 +93451,7 @@ epic-west-virginia-university-medicine	Wheeling Hospital Tower 4	Wheeling	WV
 epic-west-virginia-university-medicine	Wheeling Hospital-UHA-Pediatric Clinic	Wheeling	WV
 epic-west-virginia-university-medicine	Wheeling Madison School Clinic	Wheeling	WV
 epic-west-virginia-university-medicine	Wheeling Powhatan Health Center	Powhatan Point	OH
+epic-west-virginia-university-medicine	Wheeling Southpointe Canonsburg	Canonsburg	PA
 epic-west-virginia-university-medicine	Wheeling West Chestnut Washington	Washington	PA
 epic-west-virginia-university-medicine	White Hall Medical Complex-UHA	White Hall	WV
 epic-west-virginia-university-medicine	Widewater Commons-Uniontown	Uniontown	PA

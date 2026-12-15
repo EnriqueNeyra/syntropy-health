@@ -15048,7 +15048,7 @@
 },
 {
 "id": "nextgen-ncdps-ibhs",
-"name": "NCDPS Ibhs",
+"name": "NCDPS IBHS",
 "location": "Raleigh, NC",
 "platform": "nextgen",
 "fhir_base_url": "https://fhir.nextgen.com/nge/prod/fhir-api-r4/fhir/r4"
