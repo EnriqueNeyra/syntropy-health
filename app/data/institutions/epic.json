@@ -176,8 +176,8 @@
 "Hanford CA",
 "Glendale CA",
 "Yuba City CA",
-"Tehachapi CA",
-"Simi Valley CA"
+"San Luis Obispo CA",
+"Tehachapi CA"
 ]
 },
 {
@@ -3265,13 +3265,6 @@
 "West Jordan UT",
 "Frisco CO"
 ]
-},
-{
-"id": "epic-communicare-ole",
-"name": "CommuniCare+OLE",
-"platform": "epic",
-"fhir_base_url": "https://webprd.ochin.org/prd-fhir/CCOLEMYCHART/api/FHIR/R4",
-"network": "OCHIN, Inc."
 },
 {
 "id": "epic-community-health-care-inc",
@@ -6762,7 +6755,7 @@
 "name": "Infirmary",
 "location": "AL, MS",
 "platform": "epic",
-"fhir_base_url": "https://ssproxyprod.infirmaryhealth.org/epicFHIR/MYCPRD/api/FHIR/R4",
+"fhir_base_url": "https://ihproxyprod.infirmaryhealth.org/epicFHIR/MYCPRD/api/FHIR/R4",
 "network": "Infirmary Health System, Inc.",
 "places": [
 "Mobile AL",
@@ -6954,6 +6947,13 @@
 "platform": "epic",
 "fhir_base_url": "https://epicproxy.et1290.epichosted.com/FHIRProxy/api/FHIR/R4",
 "network": "Community Technology Cooperative, LLC"
+},
+{
+"id": "epic-ivinson-memorial-hospital",
+"name": "Ivinson Memorial Hospital",
+"platform": "epic",
+"fhir_base_url": "https://ss.uch.edu/FHIRProxy/api/FHIR/R4",
+"network": "University of Colorado Health"
 },
 {
 "id": "epic-jackson-county-regional-health-center",
@@ -7239,7 +7239,7 @@
 {
 "id": "epic-kaiser-permanente-colorado",
 "name": "Kaiser Permanente - Colorado",
-"location": "CO",
+"location": "CO, NV",
 "platform": "epic",
 "fhir_base_url": "https://fhir.kp.org/service/ptnt_care/EpicEdiFhirRoutingSvc/v2014/esb-envlbl/140/api/FHIR/R4/",
 "featured": true,
@@ -7247,11 +7247,11 @@
 "Denver CO",
 "Aurora CO",
 "Colorado Springs CO",
+"Reno NV",
 "Westminster CO",
 "Fort Collins CO",
-"Loveland CO",
-"Littleton CO",
-"Highlands Ranch CO"
+"Sparks NV",
+"Loveland CO"
 ]
 },
 {
@@ -7930,7 +7930,7 @@
 "Silverton OR",
 "Happy Valley OR",
 "Lake Oswego OR",
-"Beaverton OR"
+"Hermiston OR"
 ]
 },
 {
@@ -8716,7 +8716,7 @@
 {
 "id": "epic-hca-south-atlantic",
 "name": "Memorial Health",
-"location": "GA, SC",
+"location": "GA, SC, FL",
 "platform": "epic",
 "fhir_base_url": "https://memorialhealthfhirprd.app.medcity.net/fhir-proxy/api/FHIR/R4",
 "network": "HCA",
@@ -8726,7 +8726,8 @@
 "Charleston SC",
 "Rincon GA",
 "Pooler GA",
-"Okatie SC"
+"Okatie SC",
+"Davie FL"
 ]
 },
 {
@@ -10186,20 +10187,16 @@
 {
 "id": "epic-north-sunflower-medical-center",
 "name": "North Sunflower Medical Center",
-"location": "Baton Rouge, LA",
 "platform": "epic",
 "fhir_base_url": "https://epicproxy.et0830.epichosted.com/FHIRProxy/api/FHIR/R4",
-"network": "Franciscan Missionaries of Our Lady Health System, Inc.",
-"places": [
-"Baton Rouge LA"
-]
+"network": "Franciscan Missionaries of Our Lady Health System, Inc."
 },
 {
 "id": "epic-northbay-health",
 "name": "NorthBay Health",
 "location": "CA",
 "platform": "epic",
-"fhir_base_url": "https://epicproxy.et1510.epichosted.com/APIProxyPRD/api/FHIR/R4",
+"fhir_base_url": "https://epicproxy.et1510.epichosted.com/APIProxyPRD/NBH/api/FHIR/R4",
 "network": "NorthBay Healthcare Corporation",
 "places": [
 "Fairfield CA",
@@ -10587,6 +10584,13 @@
 "platform": "epic",
 "fhir_base_url": "https://epicproxy.et1233.epichosted.com/FHIRProxy/api/FHIR/R4",
 "network": "NCH Healthcare System, Inc."
+},
+{
+"id": "epic-communicare-ole",
+"name": "OLE",
+"platform": "epic",
+"fhir_base_url": "https://webprd.ochin.org/prd-fhir/CCOLEMYCHART/api/FHIR/R4",
+"network": "OCHIN, Inc."
 },
 {
 "id": "epic-olmsted-medical-center",
@@ -14208,12 +14212,12 @@
 "places": [
 "Austin TX",
 "Round Rock TX",
-"Marble Falls TX",
-"Fredericksburg TX",
-"Georgetown TX",
+"El Paso TX",
 "Dallas TX",
 "Cedar Park TX",
-"San Marcos TX"
+"Marble Falls TX",
+"San Marcos TX",
+"Georgetown TX"
 ]
 },
 {
@@ -16361,8 +16365,8 @@
 "Charlottesville VA",
 "Culpeper VA",
 "Manassas VA",
-"Lynchburg VA",
 "Warrenton VA",
+"Lynchburg VA",
 "Gainesville VA",
 "Harrisonburg VA",
 "Fishersville VA"
@@ -17138,6 +17142,17 @@
 "network": "University of Iowa Hospitals and Clinics",
 "places": [
 "Waverly IA"
+]
+},
+{
+"id": "epic-wayne-healthcare",
+"name": "Wayne Healthcare",
+"location": "Greenville, OH",
+"platform": "epic",
+"fhir_base_url": "https://rx.premierhealthpartners.org/fhir/WAYNE/api/FHIR/R4",
+"network": "Premier Health Partners d/b/a Premier Health",
+"places": [
+"Greenville OH"
 ]
 },
 {
