@@ -10,7 +10,7 @@ import { renderUpdates } from "../updates.js";
 import { importArchive, openBackupDialog, openRestoreDialog, openScheduleDialog, scheduleText } from "../backup.js";
 import { PRIVACY_URL, SOURCE_URL, TERMS_URL } from "../consent.js";
 import {
-  $, busy, capitalize, confirmDialog, fmtDateTime, html, icon, initials, loading, modal, mount, onAction, plural, raw, toast,
+  $, busy, capitalize, confirmDialog, fmtDateTime, html, icon, info, initials, loading, modal, mount, onAction, plural, raw, toast,
 } from "../ui.js";
 
 // Settings sections, in the order the side navigation lists them. Those marked owner change the server for everyone.
@@ -26,9 +26,9 @@ const sectionsFor = () => ALL_SECTIONS.map(([g, tabs]) => [g, tabs.filter((t) =>
 // Earlier names of these sections (links, bookmarks).
 const RENAMED = { profiles: "people", platforms: "developer", sync: "general", activity: "log" };
 const MODE_TEXT = {
-  simulated: "Built-in simulator — works today without vendor registration.",
-  sandbox: "Vendor developer sandbox — test patients only; requires a sandbox client ID.",
-  production: "Real patient portals — requires a production client ID approved by the vendor.",
+  simulated: "Built-in simulator. No registration needed.",
+  sandbox: "Vendor sandbox with test patients. Needs a sandbox client ID.",
+  production: "Real patient portals. Needs an approved production client ID.",
 };
 
 /** The screens of a phone paired for someone else (a child's): the account's own choices aren't theirs to change. */
@@ -61,8 +61,7 @@ function askPassword(title, message, { confirmLabel = "Continue", danger = false
 
 function phonePasswordField(id) {
   return html`<div class="field" style="margin-top:12px"><label class="label" for="${id}">Your password</label>
-    <input class="input" id="${id}" type="password" autocomplete="current-password" required>
-    <div class="hint">This phone opens Syntropy Health without your password, so this takes it.</div></div>`;
+    <input class="input" id="${id}" type="password" autocomplete="current-password" required></div>`;
 }
 
 /** Asks whether to go ahead, and on a phone's screens for the password too: resolves to what to send, or null. */
@@ -74,32 +73,34 @@ async function confirmRemoval(title, message, options) {
   return (await confirmDialog(title, message, options)) ? {} : null;
 }
 
-/** A settings row: what it is on the left, the control on the right (stacked on phones). */
-function row(title, hint, control) {
-  return html`<div class="set-row"><div class="set-label"><div class="set-title">${title}</div>${hint ? html`<div class="set-hint">${hint}</div>` : ""}</div>
+/** A settings row: what it is on the left, the control on the right (stacked on phones). `tip` is what's worth knowing once,
+ * kept behind an "i" beside the title. */
+function row(title, hint, control, tip = "") {
+  return html`<div class="set-row"><div class="set-label"><div class="set-title">${title}${tip ? info(tip, typeof title === "string" ? title : "") : ""}</div>${hint ? html`<div class="set-hint">${hint}</div>` : ""}</div>
     <div class="set-control">${control}</div></div>`;
 }
-function section(title, hint, content, extra = "") {
-  return html`<section class="card set-card ${extra}"><header><h3>${title}</h3>${hint ? html`<p>${hint}</p>` : ""}</header>${content}</section>`;
+function section(title, hint, content, extra = "", tip = "") {
+  return html`<section class="card set-card ${extra}"><header><h3>${title}${tip ? info(tip, title) : ""}</h3>${hint ? html`<p>${hint}</p>` : ""}</header>${content}</section>`;
 }
 
 function encryptionSection(state) {
   const recovery = state.password_recovery;
-  return section("Your records on this computer", state.encrypted ? `Encrypted with ${state.cipher}.` : html`<span style="color:var(--warn)">Not encrypted on disk.</span>`, html`
-    <div class="stack" style="gap:10px;padding:2px 18px 16px">
-      ${state.encrypted ? html`<p class="small" style="margin:0">That covers the database and its log, the copies kept before upgrades, and files on their way in. Backups made with a passphrase are encrypted too. A backup you choose not to encrypt is not, and anyone who gets one can read it.</p>`
-        : state.chosen ? html`<p class="small" style="margin:0"><b>Your records will be encrypted the next time Syntropy Health starts.</b> Quit it and open it again when you're ready. It takes about a minute for every few gigabytes, and shows its progress.</p>
-          <div><button class="btn btn-sm" data-action="encrypt-choice" data-on="">Not yet</button></div>`
-        : html`<p class="small" style="margin:0">${state.why_not || "They will be the next time Syntropy Health starts."}</p>
-          ${state.can_choose ? html`<p class="small muted" style="margin:0">Make an encrypted backup first, and keep it somewhere else. Once your records are encrypted, losing the key and every backup means losing them.</p>
-            <div class="row wrap" style="gap:8px"><a class="btn btn-sm" href="#/settings/data">Make a backup</a><button class="btn btn-sm btn-primary" data-action="encrypt-choice" data-on="1">Encrypt my records</button></div>` : ""}`}
-      <p class="small" style="margin:0"><b>The key</b> is in ${state.key_where}.${state.key_file ? html` <span class="muted">${state.key_file}</span>` : ""}</p>
-      ${state.key_beside_data ? html`<div class="banner warn">${icon("shield")}<div class="grow"><p>Anyone who copies this data folder gets the key along with it, so encryption protects little here. Use full-disk encryption (FileVault, BitLocker or LUKS) for a stolen disk. To keep the key apart from the data, set SYNTROPY_KEY_FILE to a file somewhere else, or SYNTROPY_SECRET_KEY.</p></div></div>` : ""}
-      ${isOwner() ? html`<p class="small" style="margin:0"><b>If the key is ever lost,</b> ${recovery.applies ? "the password of an owner of this server can bring it back, once they've signed in since this began, and so can any backup made with a passphrase. Without those," : "only a backup made with a passphrase can bring it back. Without one,"} nobody can read your records, and nobody can help with that. <a href="#/settings/data">Keep a backup somewhere else.</a></p>` : ""}
-      ${state.plain_copies?.length ? html`<p class="small" style="margin:0"><b>Still unencrypted:</b> ${plural(state.plain_copies.length, "copy", "copies")} kept from before, which Syntropy Health will encrypt or remove shortly. <span class="muted">${state.plain_copies.join(", ")}</span></p>` : ""}
-      <p class="small muted" style="margin:0">This protects a copy of the files, such as a stolen disk or a backup drive. While Syntropy Health runs it holds the key, so that sources and phones can sync with nobody signed in. So it can't protect you from someone using this computer as you, or from malware. Copies made before encryption, in Time Machine for example, stay as they were. Turn on FileVault or BitLocker as well: it covers what an app can't.</p>
-      ${household() ? html`<p class="small muted" style="margin:0">Everyone on this server shares one encrypted database. Passwords and what each person shares keep people apart, not the encryption, and whoever runs this computer can read everything.</p>` : ""}
-    </div>`);
+  const limits = html`<p>This protects a copy of the files, such as a stolen disk or a backup drive. It can't protect them from someone using this computer as you, so turn on FileVault or BitLocker as well.</p>
+    ${household() ? html`<p>Everyone here shares one database, and whoever runs this computer can read all of it.</p>` : ""}`;
+  const lost = recovery.applies ? "If the key is lost, an owner's password or a backup made with a passphrase brings your records back. Nothing else can."
+    : "If the key is lost, only a backup made with a passphrase brings your records back.";
+  const status = state.encrypted ? row("Your records", state.cipher, html`<span class="badge good">Encrypted</span>`, limits)
+    : state.chosen ? row("Your records", "Encrypted the next time Syntropy Health starts: about a minute for every few gigabytes.",
+      html`<button class="btn btn-sm" data-action="encrypt-choice" data-on="">Not yet</button>`, limits)
+    : row("Your records", state.why_not || "Encrypted the next time Syntropy Health starts.",
+      state.can_choose ? html`<a class="btn btn-sm" href="#/settings/data">Back up first</a><button class="btn btn-sm btn-primary" data-action="encrypt-choice" data-on="1">Encrypt</button>`
+        : html`<span class="badge warn">Not encrypted</span>`, limits);
+  return section("Encryption", "", html`
+    ${status}
+    ${row("Key", html`In ${state.key_where}.${state.key_file ? html` <code>${state.key_file}</code>` : ""}`,
+      isOwner() ? html`<a class="btn btn-sm" href="#/settings/data">Back up</a>` : "", isOwner() ? lost : "")}
+    ${state.key_beside_data ? html`<div class="banner warn" style="margin:0 18px 16px">${icon("shield")}<div class="grow"><p>A copy of this data folder includes the key. Turn on full-disk encryption, or keep the key elsewhere with SYNTROPY_KEY_FILE.</p></div></div>` : ""}
+    ${state.plain_copies?.length ? row("Still unencrypted", html`${plural(state.plain_copies.length, "copy", "copies")} from before, encrypted or removed shortly. <span class="muted">${state.plain_copies.join(", ")}</span>`, "") : ""}`);
 }
 
 export async function render({ el, parts, state, navigate }) {
@@ -109,8 +110,7 @@ export async function render({ el, parts, state, navigate }) {
   const tab = TABS.some(([k]) => k === parts[0]) ? parts[0] : "general";
   const label = TABS.find(([k]) => k === tab)[1];
   mount(el, html`
-    <div class="page-head"><div><h1>Settings</h1><p>${isOwner() ? "Saved on the computer that runs Syntropy Health."
-      : html`Your own settings. Settings that affect everyone here are changed by ${ownerName()}, the server's owner.`}</p></div></div>
+    <div class="page-head"><div><h1>Settings</h1></div></div>
     <div class="settings-layout">
       <nav class="settings-nav" aria-label="Settings sections">${SECTIONS.map(([group, tabs]) => html`<div class="settings-group">
         <div class="nav-label">${group}</div>
@@ -139,38 +139,40 @@ export async function render({ el, parts, state, navigate }) {
     const unitPref = unitPreference() || "";
     mount(body, html`<div class="stack">
       ${embedded && limited() ? "" : section("Appearance", "", html`
-        ${embedded ? "" : row("Theme", "System follows your device's light or dark setting.",
+        ${embedded ? "" : row("Theme", "",
           html`<div class="segmented" role="group" aria-label="Theme">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([k, name]) =>
             html`<button class="${k === pref ? "active" : ""}" data-action="theme" data-theme="${k}" aria-pressed="${k === pref}">${name}</button>`)}</div>`)}
-        ${limited() ? "" : row("Accent color", "Buttons, highlights and charts, on every device: here, the desktop app and the phone apps.",
+        ${limited() ? "" : row("Accent color", "",
           html`<div class="swatches" role="radiogroup" aria-label="Accent color">${ACCENTS.map(([k, name, light, dark]) => html`
             <button class="swatch ${k === currentAccent() ? "active" : ""}" role="radio" aria-checked="${k === currentAccent()}" data-action="accent"
               data-accent="${k}" title="${name}" aria-label="${name}" style="--sw:${light};--sw-dark:${dark}"></button>`)}</div>`)}`)}
       ${section("Region", "", html`
-        ${limited() ? "" : row("Units", html`How weight, height, distance, temperature and fluids are shown. Lab results keep the units the lab reported.`,
+        ${limited() ? "" : row("Units", "",
           html`<div class="segmented" role="group" aria-label="Units">${[["", `Automatic · ${regionSystem() === "us" ? "US" : "Metric"}`], ["metric", "Metric"], ["us", "US"]].map(([k, name]) =>
-            html`<button class="${k === unitPref ? "active" : ""}" data-action="units" data-units="${k}" aria-pressed="${k === unitPref}">${name}</button>`)}</div>`)}
-        ${row("Time zone", isOwner() ? "Wearable data is grouped into days in this time zone." : "Wearable data is grouped into days in this time zone, set by the server's owner.",
+            html`<button class="${k === unitPref ? "active" : ""}" data-action="units" data-units="${k}" aria-pressed="${k === unitPref}">${name}</button>`)}</div>`,
+          "Lab results keep the units the lab reported.")}
+        ${row("Time zone", "",
           isOwner() ? html`<select class="input" id="g-tz" data-save="timezone" aria-label="Time zone">${timezones.map((tz) => html`<option value="${tz}" ${tz === settings.timezone ? "selected" : ""}>${tz.replaceAll("_", " ")}</option>`)}</select>`
-            : html`<span>${settings.timezone.replaceAll("_", " ")}</span>`)}`)}
-      ${isOwner() ? section("Background sync", settings.sync.scheduler_enabled ? "New data is fetched automatically while Syntropy Health is running."
-        : html`<span style="color:var(--warn)">Background sync is turned off where Syntropy Health was started (SYNTROPY_SCHEDULER=false). Use Sync now on Sources.</span>`, html`
-        ${row("Health records", "How often to check connected health systems.",
+            : html`<span>${settings.timezone.replaceAll("_", " ")}</span>`, "Wearable data is grouped into days in this time zone.")}`)}
+      ${isOwner() ? section("Background sync", settings.sync.scheduler_enabled ? ""
+        : html`<span style="color:var(--warn)">Off where Syntropy Health was started (SYNTROPY_SCHEDULER=false). Use Sync now in Sources.</span>`, html`
+        ${row("Check health records every", "",
           html`<div class="input-unit"><input class="input" id="g-ehr" aria-label="Hours between health record checks" data-save="ehr_interval_hours" type="number" min="1" value="${settings.sync.ehr_interval_hours}"><span>hours</span></div>`)}
-        ${row("Wearables", "How often to fetch from Oura, WHOOP and Google Health. The phone apps send their data on their own.",
-          html`<div class="input-unit"><input class="input" id="g-wear" aria-label="Hours between wearable fetches" data-save="wearable_interval_hours" type="number" min="0.5" step="0.5" value="${settings.sync.wearable_interval_hours}"><span>hours</span></div>`)}`) : ""}
+        ${row("Check wearables every", "",
+          html`<div class="input-unit"><input class="input" id="g-wear" aria-label="Hours between wearable fetches" data-save="wearable_interval_hours" type="number" min="0.5" step="0.5" value="${settings.sync.wearable_interval_hours}"><span>hours</span></div>`,
+          "Oura, WHOOP and Google Health. Phones send their data on their own.")}`) : ""}
       ${isOwner() ? section("Updates", "", html`<div id="upd-panel" class="upd-panel"><div class="skeleton" style="height:64px"></div></div>`, "upd-card") : ""}
       ${section("About", "", html`
-        ${limited() ? "" : row("Getting started", "Walk through connecting your other devices, your data and an AI again.",
+        ${limited() ? "" : row("Getting started", "",
           html`<button class="btn btn-sm" data-action="onboarding">Show the setup steps</button>`)}
         ${row("Version", "", html`<span class="mono">${settings.version}</span>`)}
-        ${row("Source code", "Free and open source under the GNU AGPL-3.0.",
+        ${row("Source code", "Open source, AGPL-3.0.",
           html`<a href="${SOURCE_URL}" target="_blank" rel="noopener">View on GitHub</a>`)}
         ${row(isOwner() ? "Your responsibility" : "Where your records are", isOwner()
-          ? "Your records are stored only on this computer and in your backups, not with Syntropy Labs. Keeping them secure and backed up is up to you. Syntropy Health organizes records and doesn't give medical advice."
-          : "Your records are stored on the computer that runs Syntropy Health and in its backups, not on this device and not with Syntropy Labs. Whoever runs that computer keeps it secure and backed up. Syntropy Health organizes records and doesn't give medical advice.",
+          ? "Your records stay on this computer and in your backups. Keeping them secure and backed up is up to you. Syntropy Health doesn't give medical advice."
+          : "Your records stay on the computer that runs Syntropy Health, kept by whoever runs it. Syntropy Health doesn't give medical advice.",
           html`<span class="row" style="gap:12px"><a href="${TERMS_URL}" target="_blank" rel="noopener">Terms</a><a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a></span>`)}
-        ${isOwner() ? row("Data folder", "Make backups from Your data. A copy of this folder taken while Syntropy Health is running may not be complete.", html`<code>${settings.data_dir}</code>`) : ""}`)}
+        ${isOwner() ? row("Data folder", "", html`<code>${settings.data_dir}</code>`, "Back up from Your data rather than copying this folder: a copy made while Syntropy Health runs may be incomplete.") : ""}`)}
     </div>`);
     const updPanel = $("#upd-panel", body);
     if (updPanel) {
@@ -227,7 +229,7 @@ export async function render({ el, parts, state, navigate }) {
     const so = settings.source_order;
     const anyCreds = Object.values(settings.wearables).some((w) => w.client_id || w.client_secret_set);
     mount(body, html`<div class="stack">
-      ${section("Device priority", "When an Apple Watch, iPhone and ring or strap measure the same thing on the same day, the first kind in each list is used. For sleep, a device that only caught part of the night is passed over for one that recorded all of it. Simulated data is only used when nothing real was recorded.", html`
+      ${section("Device priority", "When devices measure the same thing on the same day, the first in each list is used.", html`
         <div class="grid grid-3" style="padding:4px 18px 18px">${Object.entries(so.groups).map(([group, g]) => html`<div>
           <div class="label">${g.label}</div>
           <ol class="order-list">${so.orders[group].map((kind, i, all) => html`<li>
@@ -236,13 +238,14 @@ export async function render({ el, parts, state, navigate }) {
               ${i === 0 ? "disabled" : ""} aria-label="Move ${so.kinds[kind]} up">${icon("arrowUp")}</button>
             <button class="btn btn-ghost btn-icon btn-sm" data-action="move" data-group="${group}" data-i="${i}" data-d="1"
               ${i === all.length - 1 ? "disabled" : ""} aria-label="Move ${so.kinds[kind]} down">${icon("arrowDown")}</button></li>`)}</ol>
-          <div class="hint">${g.hint}</div></div>`)}</div>`)}
+          <div class="hint">${g.hint}</div></div>`)}</div>`, "",
+        "For sleep, a device that recorded the whole night is used over one that caught part of it. Simulated data is used only when nothing real was recorded.")}
       ${section("Your own Oura, WHOOP or Google app", settings.relay.release_build
-        ? "Optional for Oura and WHOOP, whose client secret the Syntropy relay holds by default (it hands tokens straight back to this instance and keeps no copy). Required for Google Health for now: create an OAuth client in Google Cloud with the Google Health API enabled."
-        : "Required in this copy of Syntropy Health: it was built from the source code, so it can't use Syntropy Labs' Oura and WHOOP apps or its sign-in relay. The apps from health.syntropylabs.io include them.", html`
+        ? "Optional for Oura and WHOOP. Required for Google Health."
+        : "Required in this build: it was made from the source code, so it can't use Syntropy Labs' apps or sign-in relay.", html`
         <details class="set-details" ${anyCreds || !settings.relay.release_build ? "open" : ""}><summary>Use my own developer credentials</summary>
-          <p class="small muted" style="margin:0 0 12px">Register an app with Oura, WHOOP or Google Cloud, with <code>${location.origin}/callback</code> as its redirect URI${settings.relay.release_build
-              ? html`, or <code>${settings.relay.default_redirect_uri}</code> if the provider only accepts https` : ""}. Enter its client ID and secret below, and the redirect URI if it isn't this server's own. Tokens for that app then never touch the relay, and the others stay as they are.</p>
+          <p class="small muted" style="margin:0 0 12px">Register an app with <code>${location.origin}/callback</code> as its redirect URI${settings.relay.release_build
+              ? html`, or <code>${settings.relay.default_redirect_uri}</code> if the provider only accepts https` : ""}, then enter its client ID and secret.</p>
           ${Object.entries(settings.wearables).map(([key, w]) => html`<div class="set-subcard">
             <h4>${w.label}</h4>
             <div class="grid grid-2">
@@ -254,7 +257,7 @@ export async function render({ el, parts, state, navigate }) {
               <input class="input" id="w-redirect-${key}" value="${w.redirect_uri}" inputmode="url" placeholder="${location.origin}/callback"></div>
             ${"relay_url" in w ? html`<div style="margin-top:10px"><label class="label" for="w-relay-${key}">Your own relay</label>
               <input class="input" id="w-relay-${key}" value="${w.relay_url}" inputmode="url" placeholder="https://my-relay.example.workers.dev" aria-describedby="w-relay-hint-${key}">
-              <div class="hint" id="w-relay-hint-${key}">Only if you run your own copy of the sign-in relay and keep this app's secret there instead of here. Your refresh token goes to this address each time access is renewed.</div></div>` : ""}
+              <div class="hint" id="w-relay-hint-${key}">Only if you run your own sign-in relay. Your refresh token goes there each time access is renewed.</div></div>` : ""}
             <div style="margin-top:10px"><button class="btn btn-sm" data-action="save-wearable" data-key="${key}">Save ${w.label}</button></div></div>`)}
         </details>`)}
     </div>`);
@@ -264,7 +267,7 @@ export async function render({ el, parts, state, navigate }) {
         const a = Number(i), b = a + Number(d);
         [order[a], order[b]] = [order[b], order[a]];
         await put("/api/settings/source-order", { [group]: order });
-        toast("Saved — charts use the new order right away"); redraw();
+        toast("Saved"); redraw();
       },
       "save-wearable": async ({ key }) => {
         const secret = $(`#w-secret-${key}`, body).value;
@@ -282,44 +285,42 @@ export async function render({ el, parts, state, navigate }) {
     const on = settings.auth_required;
     mount(body, html`<div class="stack">
       ${encryptionSection(encryption)}
-      ${section(household() ? "Your password" : "Password", on ? `Needed to open Syntropy Health${household() ? ` as ${appState.status.account.name}` : " in a browser"}. Changing it signs out your other browsers.`
-        : html`<span style="color:var(--warn)">No password is set: anyone using this computer, and every device paired with it, can open your records.</span>`, html`
+      ${section(household() ? "Your password" : "Password", on ? ""
+        : html`<span style="color:var(--warn)">No password: anyone on this computer or a paired device can open your records.</span>`, html`
         <form class="set-form" id="pw-form">
           ${on ? row("Current password", "", html`<input class="input" type="password" id="pw-cur" autocomplete="current-password" aria-label="Current password">`) : ""}
-          ${row(on ? "New password" : "Password", isOwner() ? "At least 8 characters. Keep it in your password manager. If you forget it, the sign-in screen shows the command that sets a new one, on the computer this server runs on."
-            : html`At least 8 characters. Keep it in your password manager. If you forget it, ${ownerName()} can set a new one on the computer this server runs on.`,
+          ${row(on ? "New password" : "Password", "At least 8 characters.",
             html`<input class="input" type="password" id="pw-new" minlength="8" autocomplete="new-password" aria-label="${on ? "New password" : "Password"}">`)}
           ${row(on ? "Confirm new password" : "Confirm password", "", html`<input class="input" type="password" id="pw-new2" autocomplete="new-password" aria-label="Confirm the password">`)}
           <div class="set-foot"><button class="btn btn-primary btn-sm" type="submit">${on ? "Change password" : "Set password"}</button>
             ${on && appState.status?.password_optional ? html`<button class="btn btn-ghost btn-danger btn-sm" type="button" data-action="remove-pass">Remove password (development)</button>` : ""}</div>
-        </form>`)}
-      ${section("Other devices", "Your phone, other computers, and your devices on Tailscale.", html`<div id="net-panel" class="set-pad"><div class="skeleton" style="height:64px"></div></div>`)}
-      ${section("Paired computers and browsers", "Another computer opens Syntropy Health with the Mac or Windows app, paired once with a code. Whoever uses it still signs in.", html`
+        </form>`, "", on ? "Changing it signs out your other browsers." : "")}
+      ${section("Other devices", "", html`<div id="net-panel" class="set-pad"><div class="skeleton" style="height:64px"></div></div>`)}
+      ${section("Paired computers and browsers", "", html`
         <div class="list">${paired.screens.map((sc) => html`<div class="list-item small">
           <span class="ev-icon">${icon(sc.kind === "app" ? "monitor" : "globe")}</span><div class="grow truncate">${sc.name}
           <div class="meta">Paired ${fmtDateTime(sc.created_at)}${sc.last_seen_at ? ` · last seen ${fmtDateTime(sc.last_seen_at)}` : ""}</div></div>
           <button class="btn btn-sm btn-ghost" data-action="unpair-screen" data-id="${sc.id}" data-name="${sc.name}">Remove</button></div>`)}
           ${paired.screens.length ? "" : html`<div class="list-item small muted">None yet.</div>`}</div>
         ${isOwner() ? html`<label class="set-row"><div class="set-label"><div class="set-title">Let browsers on other devices pair</div>
-            <div class="set-hint">A browser can't check it's talking to this server the way the apps do: it shows a security warning first, and
-              something in between could read what's typed. Use the apps where you can.</div></div>
+            <div class="set-hint">Less secure than the apps: a browser can't verify this server.</div></div>
             <div class="set-control"><span class="switch"><input type="checkbox" id="browsers-on" ${paired.browsers ? "checked" : ""}><span></span></span></div></label>` : ""}
-        <div class="set-foot"><span class="grow"></span><button class="btn btn-sm" data-action="pair-screen">${icon("monitor")} Pair a computer</button></div>`, "flush")}
+        <div class="set-foot"><span class="grow"></span><button class="btn btn-sm" data-action="pair-screen">${icon("monitor")} Pair a computer</button></div>`, "flush",
+        "Another computer opens Syntropy Health with the Mac or Windows app, paired once with a code. Whoever uses it still signs in.")}
       ${section(household() ? "Where you're signed in" : "Signed-in browsers", "", html`<div class="list">${sessions.map((s) => html`<div class="list-item small">
           <span class="ev-icon">${icon(s.device_name ? "phone" : "monitor")}</span><div class="grow truncate">${s.device_name ? `The ${s.device_platform === "android" ? "Android" : "iPhone"} app (${s.device_name})` : browserName(s.user_agent)}
           ${s.current ? html` <span class="badge">This browser</span>` : ""}
           <div class="meta">${s.ip} · last active ${fmtDateTime(s.last_seen_at)}</div></div>
           ${s.device_name || s.current ? "" : html`<button class="btn btn-sm btn-ghost" data-action="end-session" data-id="${s.id}">Sign out</button>`}</div>`)}
           ${sessions.length ? "" : html`<div class="list-item small muted">No browser sessions.</div>`}</div>
-        <div class="set-foot small muted"><span class="grow">Phones and AI apps use their own tokens: see Sources → Phones & watches and Settings → AI. A browser has to sign in again after six months.</span>
-          ${sessions.some((s) => !s.device_name && !s.current) ? html`<button class="btn btn-sm" data-action="end-others">Sign out everywhere else</button>` : ""}</div>`, "flush")}
+        ${sessions.some((s) => !s.device_name && !s.current) ? html`<div class="set-foot"><span class="grow"></span><button class="btn btn-sm" data-action="end-others">Sign out everywhere else</button></div>` : ""}`, "flush",
+        "Browsers sign in again after six months. Phones and AI apps have their own access, in Sources and Settings → AI.")}
       ${section("How your data is protected", "", html`<ul class="check-list">
-          <li>Everything lives ${settings.data_dir ? html`in <code>${settings.data_dir}</code> on this machine` : "on the computer this server runs on"}.</li>
-          ${isOwner() ? "" : html`<li>${ownerName()} runs this server, so can reach the file it's all kept in, and its backups. Your access log shows each backup.</li>`}
-          <li>Sign-in tokens and secrets are encrypted a second time inside the database, so they stay locked in a backup you chose not to encrypt.</li>
-          <li>Health record connections use PKCE; the relay only ever sees a one-time code.</li>
-          <li>Phones and AI apps use individual tokens you can revoke.</li>
-          <li>Every sign-in, sync and export is recorded in the <a href="#/settings/log">access log</a>.</li></ul>`)}
+          <li>Stored ${settings.data_dir ? html`in <code>${settings.data_dir}</code> on this computer` : "on the computer this server runs on"}.</li>
+          ${isOwner() ? "" : html`<li>${ownerName()} runs this server and can reach its files and backups.</li>`}
+          <li>Saved sign-ins are encrypted a second time inside the database.</li>
+          <li>Each phone and AI app has its own access, which you can revoke.</li>
+          <li>Every sign-in, sync and export is in the <a href="#/settings/log">access log</a>.</li></ul>`)}
     </div>`);
     networkStatus().then((net) => {
       const panel = $("#net-panel", body);
@@ -327,8 +328,8 @@ export async function render({ el, parts, state, navigate }) {
       if (isOwner()) renderNetworkPanel(panel, net, { onChange: () => redraw(),
         askPassword: (enabled) => askPassword(enabled ? "Let other devices connect?" : "Only this computer?",
           enabled ? "Phones and computers you pair will be able to connect." : "Phones and other computers stop reaching Syntropy Health, this one included.") });
-      else mount(panel, net.on_network ? html`<p class="small muted" style="margin:0 0 10px">Pair your phone or another computer with this server, at:</p>${addressList(net)}`
-        : html`<p class="small muted">Only the computer this server runs on can open it right now. ${ownerName()} can change that.</p>`);
+      else mount(panel, net.on_network ? addressList(net)
+        : html`<p class="small muted">Only the server's own computer can open it for now. ${ownerName()} can change that.</p>`);
     }).catch((err) => mount($("#net-panel", body), html`<p class="small muted">${err.message}</p>`));
     $("#browsers-on", body)?.addEventListener("change", async (e) => {
       try { await put("/api/screens/browsers", { enabled: e.target.checked }); toast(e.target.checked ? "Browsers can pair now" : "Browsers can't pair now", "good"); }
@@ -362,7 +363,7 @@ export async function render({ el, parts, state, navigate }) {
         try { await post("/api/auth/sessions/end-others"); toast("Signed out everywhere else"); redraw(); } catch (err) { toast(err.message, "bad"); }
       },
       "remove-pass": async () => {
-        if (!(await confirmDialog("Remove password?", "Anyone using this computer, and every device paired with it, will be able to open your records.", { confirmLabel: "Remove", danger: true }))) return;
+        if (!(await confirmDialog("Remove password?", "Anyone on this computer or a paired device will be able to open your records.", { confirmLabel: "Remove", danger: true }))) return;
         await post("/api/auth/password", { current: $("#pw-cur", body).value, new: null });
         toast("Password removed"); redraw();
       },
@@ -377,33 +378,32 @@ export async function render({ el, parts, state, navigate }) {
     const last = backup?.last;
     const failing = backup?.schedule.state?.last_error;
     mount(body, html`<div class="stack">
-      ${section(`Export ${p.name}'s data`, "Files download straight from this machine, and aren't encrypted.", html`
-        ${row("Visit summary", "A summary to print or save as PDF for appointments.", html`<a class="btn btn-sm" href="#/report">${icon("printer")} Open</a>`)}
-        ${p.access === "manage" ? row("Everything, in one file", html`Records, wearable samples, workouts with routes, the journal, goals and your conversations with the assistant. Another Syntropy Health can import it.`,
+      ${section(`Export ${p.name}'s data`, "Exports aren't encrypted.", html`
+        ${row("Visit summary", "To print or save for an appointment.", html`<a class="btn btn-sm" href="#/report">${icon("printer")} Open</a>`)}
+        ${p.access === "manage" ? row("Everything, in one file", "Another Syntropy Health can import it.",
           dl(`/api/export/archive?profile=${p.id}`)) : ""}
-        ${row("Patient summary (FHIR)", "An International Patient Summary: current conditions, medications, allergies and results, in the format clinicians' systems read.", dl(`/api/export/ips?profile=${p.id}`))}
-        ${row("FHIR R4 bundle", "Every clinical record in the standard format other apps and portals read, with the source of each.", dl(`/api/export/fhir?profile=${p.id}`))}
-        ${row("Records (CSV)", "Conditions, medications, labs, visits and more, one row each.", dl(`/api/export/csv?kind=records&profile=${p.id}`))}
-        ${row("Daily wearable data (CSV)", "One row per metric per day.", dl(`/api/export/csv?kind=daily&profile=${p.id}`))}
+        ${row("Patient summary (FHIR)", "Current conditions, medications, allergies and results.", dl(`/api/export/ips?profile=${p.id}`))}
+        ${row("FHIR R4 bundle", "Every clinical record.", dl(`/api/export/fhir?profile=${p.id}`))}
+        ${row("Records (CSV)", "", dl(`/api/export/csv?kind=records&profile=${p.id}`))}
+        ${row("Daily wearable data (CSV)", "", dl(`/api/export/csv?kind=daily&profile=${p.id}`))}
         ${row("Workouts (CSV)", "", dl(`/api/export/csv?kind=workouts&profile=${p.id}`))}
-        ${row("Health journal (CSV)", "Symptoms, cycle tracking, mood and more, with your notes.", dl(`/api/export/csv?kind=events&profile=${p.id}`))}
-        ${p.access === "manage" ? html`${row("Import an archive", `Brings an "Everything" file from another Syntropy Health into ${p.name}'s data. What's already here is left as it is.`,
+        ${row("Health journal (CSV)", "", dl(`/api/export/csv?kind=events&profile=${p.id}`))}
+        ${p.access === "manage" ? html`${row("Import an archive", "An “Everything” file from another Syntropy Health. Nothing here is replaced.",
           html`<label class="btn btn-sm">${icon("upload")} Choose file<input type="file" id="ar-file" accept=".zip"></label>`)}<div id="ar-status" style="padding:0 16px"></div>` : ""}`)}
       ${!owner ? "" : section("Backup", "", html`
         ${failing ? html`<div class="banner bad" style="margin:12px 16px"><div class="grow"><p><b>The last scheduled backup failed.</b> ${failing}</p></div></div>` : ""}
-        ${row("Download a backup", html`Everyone's data in one encrypted file, including anyone who hasn't shared with you, with the encryption key that opens it all, so it restores on any computer with only its passphrase. It's also how to get the key back if this computer loses it. ${household() ? "Everyone here sees it in their access log when one is made." : ""}
-          ${last ? html`<br>Last backup: ${fmtDateTime(last.created_at)}${last.encrypted ? "" : " (not encrypted)"}.` : html`<br><b>No backup has been made yet.</b>`}`,
-          html`<button class="btn btn-sm btn-primary" data-action="backup">${icon("download")} Back up…</button>`)}
+        ${row("Download a backup", last ? `Last backup: ${fmtDateTime(last.created_at)}${last.encrypted ? "" : " (not encrypted)"}.` : html`<b>No backup yet.</b>`,
+          html`<button class="btn btn-sm btn-primary" data-action="backup">${icon("download")} Back up…</button>`,
+          html`<p>Everyone's data and the encryption key, in one file protected by a passphrase. It restores on any computer.</p>${household() ? html`<p>Everyone here sees each backup in their access log.</p>` : ""}`)}
         ${row("Scheduled backups", html`${scheduleText(backup.schedule)}
-          ${backup.schedule.same_disk ? html`<br><b>This folder is on the same disk as your data, so a failed disk would take both.</b>` : ""}
-          ${backup.schedule.scheduler_off ? html`<br><b>They can't run: the server's scheduler is turned off (SYNTROPY_SCHEDULER).</b>` : ""}`,
+          ${backup.schedule.same_disk ? html`<br><b>Same disk as your data: a failed disk would take both.</b>` : ""}
+          ${backup.schedule.scheduler_off ? html`<br><b>Can't run: the scheduler is off (SYNTROPY_SCHEDULER).</b>` : ""}`,
           html`<button class="btn btn-sm" data-action="schedule">${backup.schedule.enabled ? "Change…" : "Set up…"}</button>
             ${backup.schedule.enabled ? html`<button class="btn btn-sm btn-ghost" data-action="run-backup">Back up now</button>` : ""}`)}
-        ${row("Restore from a backup", "Replaces everything here with what's in a backup, after checking it. What's here now is kept in a folder beside the data.",
-          html`<button class="btn btn-sm" data-action="restore">Restore…</button>`)}
+        ${row("Restore from a backup", "Replaces everything here.",
+          html`<button class="btn btn-sm" data-action="restore">Restore…</button>`, "The backup is checked first, and what's here now is kept in a folder beside the data.")}
         ${row("Uninstalling", uninstallHint(), "")}`)}
-      ${p.access !== "manage" || (p.signs_in && !p.is_self) || appState.status?.account?.limited ? "" : section("Delete data", "", row(`Delete all of ${p.name}'s data`, html`Removes their sources, records, wearable data, journal entries, everyone's conversations with the
-          assistant about them, goals and paired devices from this machine. This can't be undone. Backups you've already made still contain it.`,
+      ${p.access !== "manage" || (p.signs_in && !p.is_self) || appState.status?.account?.limited ? "" : section("Delete data", "", row(`Delete all of ${p.name}'s data`, "Permanent. Backups already made still contain it.",
         html`<button class="btn btn-sm btn-danger" data-action="wipe">Delete…</button>`), "danger")}
     </div>`);
     $("#ar-file", body)?.addEventListener("change", (e) => {
@@ -425,10 +425,10 @@ export async function render({ el, parts, state, navigate }) {
       restore: () => openRestoreDialog({ needsPassword: backup.needs_password }),
       wipe: () => {
         const m = modal({ title: `Delete all of ${p.name}'s data?`,
-          body: html`<p style="margin-bottom:10px">This permanently deletes their sources, records, wearable data, journal entries, goals and paired devices, and
-              <b>everyone's conversations with the assistant about them</b>. ${p.name} stays listed here, with nothing in their record.</p>
-            <p class="small muted" style="margin-bottom:12px">It's overwritten in the database file. Backups you've already made still contain it: delete those yourself if it has to go from them too.
-              To keep a copy first, <a href="/api/export/archive?profile=${p.id}" download>download everything for ${p.name}</a>.</p>
+          body: html`<p style="margin-bottom:10px">This permanently deletes their sources, records, wearable data, journal, goals, paired devices and
+              <b>everyone's AI conversations about them</b>. ${p.name} stays listed, with an empty record.</p>
+            <p class="small muted" style="margin-bottom:12px">Backups already made still contain it. To keep a copy,
+              <a href="/api/export/archive?profile=${p.id}" download>download everything for ${p.name}</a> first.</p>
             <div class="field"><label class="label" for="wipe-confirm">Type DELETE to go ahead</label><input class="input" id="wipe-confirm" autocomplete="off"></div>
             ${confirmsWithPassword() ? phonePasswordField("wipe-pass") : ""}`,
           footer: html`<button class="btn" data-cancel>Cancel</button><button class="btn btn-danger" data-yes>Delete permanently</button>` });
@@ -453,9 +453,7 @@ export async function render({ el, parts, state, navigate }) {
 
   if (tab === "log") {
     const { events } = await get("/api/audit", { limit: 200 });
-    mount(body, html`<p class="small muted" style="margin:-4px 0 12px">${isOwner() ? "Every sign-in, sync, export and assistant lookup on this instance, newest first."
-      : "Sign-ins, syncs, exports and assistant lookups for you and the people you can see, newest first."}</p>
-      <div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr></thead>
+    mount(body, html`<div class="card"><div class="table-wrap"><table class="table"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr></thead>
       <tbody>${events.map((e) => html`<tr><td class="small" style="white-space:nowrap">${fmtDateTime(e.at)}</td><td class="small">${e.who || e.actor}</td><td title="${e.action}">${auditAction(e.action, e.actor)}</td>
         <td class="small muted" style="max-width:420px;word-break:break-word">${auditDetail(e.detail)}</td></tr>`)}</tbody></table></div></div>`);
     return null;
@@ -476,16 +474,15 @@ export async function render({ el, parts, state, navigate }) {
     };
     const status = (p) => {
       if (dev) return MODE_TEXT[p.mode];
-      if (p.developer_only) return "A public test server, offered in developer mode only.";
+      if (p.developer_only) return "A public test server, for developer mode.";
       return p.available ? html`<span class="badge good">Connects for real</span> ${p.client_ids.production.source === "default" ? "with Syntropy Health's registered client ID." : ""}`
-        : html`<span class="badge">Not available</span> Health systems on ${p.label} are listed but can't be connected without a production client ID.`;
+        : html`<span class="badge">Not available</span> Needs a production client ID.`;
     };
     mount(body, html`<div class="stack">
       ${section("Developer mode", "", html`<label class="set-row"><div class="set-label"><div class="set-title">Test with sandboxes and the simulator</div>
-        <div class="set-hint">Off, health systems connect for real with production client IDs. On, each platform below uses the mode you
-          choose: the built-in simulator, the vendor's developer sandbox with your sandbox client IDs, or production.</div></div>
+        <div class="set-hint">Choose the simulator, a sandbox or production for each platform.</div></div>
         <div class="set-control"><span class="switch"><input type="checkbox" id="dev-mode" ${dev ? "checked" : ""}><span></span></span></div></label>`)}
-      ${section("Health record platforms", dev ? "" : "Turn on developer mode to test with sandbox client IDs or the simulator.", html`${settings.platforms.map((p) => html`<div class="set-row platform">
+      ${section("Health record platforms", "", html`${settings.platforms.map((p) => html`<div class="set-row platform">
         <div class="set-label"><div class="set-title">${p.label}</div><div class="set-hint">${status(p)}</div>
           ${dev ? html`<div class="segmented" style="margin-top:8px" role="group" aria-label="${p.label} mode">${["simulated", "sandbox", "production"].map((mode) => html`
             <button class="${p.mode === mode ? "active" : ""}" data-action="mode" data-platform="${p.platform}" data-mode="${mode}" aria-pressed="${p.mode === mode}">${capitalize(mode)}</button>`)}</div>` : ""}
@@ -493,8 +490,8 @@ export async function render({ el, parts, state, navigate }) {
             : html`${cidField(p, "production")}${dev ? cidField(p, "sandbox") : ""}
               ${dev ? html`<div class="hint">${p.sandbox_base ? html`Sandbox: <code>${p.sandbox_base}</code>` : `${p.sandbox_hint}.`}</div>` : ""}`}</div>
       </div>`)}`, "flush")}
-      ${section("Redirect URI", "Where health systems send you back after sign-in. Your own wearable apps each have theirs under Wearables.", html`
-        ${row("Health records", html`Registered with EHR vendors. Default <code>${settings.relay.default_redirect_uri}</code> forwards the one-time code to this instance; use <code>${location.origin}/callback</code> if you registered it directly.`,
+      ${section("Redirect URI", "", html`
+        ${row("Health records", html`<code>${settings.relay.default_redirect_uri}</code> forwards the sign-in code here. Use <code>${location.origin}/callback</code> if you registered it directly.`,
           html`<input class="input" id="g-redirect" value="${settings.relay.redirect_uri}" aria-label="Health record redirect URI">`)}
         <div class="set-foot"><button class="btn btn-sm btn-primary" data-action="save-relay">Save redirect URI</button></div>`)}
       <div id="dev-upkeep"></div>
@@ -506,10 +503,10 @@ export async function render({ el, parts, state, navigate }) {
       const failed = fixes.filter((f) => f.state === "failed");
       const waiting = fixes.filter((f) => f.state === "pending" || f.state === "running").length;
       const copies = health.database?.pre_upgrade_copies || [];
-      mount(box, section("Database upkeep", "What the server has done to keep stored data correct after upgrades.", html`
-        ${row("Data corrections", failed.length ? html`Couldn't finish: ${failed.map((f) => f.name).join(", ")}. They're tried again when the server restarts.` : "",
+      mount(box, section("Database upkeep", "", html`
+        ${row("Data corrections", failed.length ? html`Couldn't finish: ${failed.map((f) => f.name).join(", ")}. Tried again at the next restart.` : "",
           html`<span>${plural(fixes.length - waiting - failed.length, "finished", "finished")}, ${plural(waiting, "waiting", "waiting")}, ${plural(failed.length, "failed", "failed")}</span>`)}
-        ${row("Copies from before upgrades", "Kept beside the database in case an upgrade has to be undone.", html`<span>${copies.length}</span>`)}`));
+        ${row("Copies from before upgrades", "", html`<span>${copies.length}</span>`)}`));
     }, () => {});
     $("#dev-mode", body).addEventListener("change", async (ev) => {
       try { await put("/api/settings/developer", { enabled: ev.target.checked }); }
@@ -558,10 +555,9 @@ function personBadges(p) {
 // How removing this install treats its data. The desktop apps ask; elsewhere the data folder stays until it's deleted.
 function uninstallHint() {
   const shell = document.documentElement.dataset.shell;
-  const kept = "Otherwise it stays in the data folder, and installing again picks up where you left off.";
-  if (shell === "mac") return `Choose Syntropy Health → Uninstall Syntropy Health… in the menu bar. It asks whether to delete everyone's data from this Mac too. ${kept}`;
-  if (shell === "windows") return `Uninstall Syntropy Health from Windows Settings → Apps. It asks whether to delete everyone's data from this PC too. ${kept}`;
-  return html`Removing Syntropy Health keeps the data folder (and everyone's records in it) until you delete it. <a href="${SOURCE_URL}#uninstalling" target="_blank" rel="noopener">How to remove each kind of install</a>`;
+  if (shell === "mac") return "Syntropy Health → Uninstall Syntropy Health… in the menu bar. It asks whether to delete the data too.";
+  if (shell === "windows") return "Windows Settings → Apps. It asks whether to delete the data too.";
+  return html`The data folder stays until you delete it. <a href="${SOURCE_URL}#uninstalling" target="_blank" rel="noopener">How to remove each kind of install</a>`;
 }
 
 // What each access-log entry was, in words (the log keeps a short code for each: "sync.completed").
@@ -629,11 +625,8 @@ async function renderPeople(body, { redraw }) {
   const canRemove = (p) => p.access === "manage" && !p.signs_in && !limited;
   const owners = signsIn.filter((a) => a.role === "owner");
   mount(body, html`<div class="stack">
-    ${appState.status && !appState.status.auth_required ? html`<div class="banner warn">${icon("shield")}<div class="grow"><p><b>No password is set.</b>
-      Anyone who opens Syntropy Health is signed in as you, so invitations are off until you
-      <a href="#/settings/security">set a password</a>.</p></div></div>` : ""}
-    ${section("Everyone here", html`Everyone here has their own sources, records and devices. People who sign in see only their own data and
-      what's shared with them; people who don't (a child, a parent you care for) are looked after by whoever manages them.`, html`
+    ${appState.status && !appState.status.auth_required ? html`<div class="banner warn">${icon("shield")}<div class="grow"><p><b>No password is set</b>, so invitations are off. <a href="#/settings/security">Set a password</a></p></div></div>` : ""}
+    ${section("Everyone here", "", html`
       <div class="list">${profiles.map((p) => html`<div class="list-item people-row">
         <span class="avatar" style="--c:${p.color || "var(--accent)"};width:34px;height:34px;font-size:12.5px">${initials(p.name)}</span>
         <div class="grow" style="min-width:0"><div class="row wrap" style="gap:6px"><b>${p.name}</b>${personBadges(p)}</div>
@@ -644,9 +637,9 @@ async function renderPeople(body, { redraw }) {
           ${p.access === "manage" ? html`<button class="btn btn-sm btn-ghost" data-action="edit-profile" data-id="${p.id}">Edit</button>` : ""}
           ${canRemove(p) ? html`<button class="btn btn-sm btn-ghost btn-danger" data-action="delete-profile" data-id="${p.id}">Remove</button>` : ""}
         </div></div>`)}</div>
-      ${limited ? "" : html`<div class="set-foot"><button class="btn btn-sm btn-primary" data-action="add-profile">${icon("plus")} Add person</button>
-        <span class="small muted">You'll look after them. Invite them if they should sign in themselves.</span></div>`}`, "flush")}
-    ${signsIn.length ? section("Who signs in", "Only owners see this list: names and last sign-ins, not anyone's health data. Owners run the server: its settings, its backups and this list.", html`
+      ${limited ? "" : html`<div class="set-foot"><button class="btn btn-sm btn-primary" data-action="add-profile">${icon("plus")} Add person</button></div>`}`, "flush",
+      "Each person has their own sources, records and devices. Someone who signs in sees only their own data and what's shared with them. Someone who doesn't, like a child, is looked after by whoever added them.")}
+    ${signsIn.length ? section("Who signs in", "", html`
       <div class="list">${signsIn.map((a) => html`<div class="list-item people-row">
         <span class="avatar" style="--c:${a.color || "var(--accent)"};width:34px;height:34px;font-size:12.5px">${initials(a.name)}</span>
         <div class="grow" style="min-width:0"><div class="row wrap" style="gap:6px"><b>${a.name}</b>${a.is_self ? html`<span class="badge">You</span>` : ""}${a.role === "owner" ? html`<span class="badge">Owner</span>` : ""}</div>
@@ -655,13 +648,13 @@ async function renderPeople(body, { redraw }) {
           ${a.role !== "owner" ? html`<button class="btn btn-sm" data-action="make-owner" data-id="${a.id}">Make owner</button>` : ""}
           ${a.role === "owner" && owners.length > 1 ? html`<button class="btn btn-sm btn-ghost" data-action="make-member" data-id="${a.id}">${a.is_self ? "Stop being an owner" : "Remove as owner"}</button>` : ""}
           ${a.is_self ? "" : html`<button class="btn btn-sm btn-ghost btn-danger" data-action="remove-account" data-id="${a.id}">Remove</button>`}
-        </div></div>`)}</div>`, "flush") : ""}
-    ${owner && signsIn.length ? section("Growing up", "", row("Age to suggest their own sign-in", "A reminder comes six months before someone you look after, marked as a child, turns this age. It varies by place. Nothing changes until you invite them.",
-      html`<select class="input input-sm" id="adult-age" aria-label="Age to suggest their own sign-in">${[16, 17, 18, 19, 20, 21].map((n) => html`<option value="${n}" ${adult === n ? "selected" : ""}>${n}</option>`)}</select>`)) : ""}
-    ${me ? section("Your data", "", row("Who can see it", html`Nobody here, in the app, unless you share it. Viewing lets someone read your data and ask about it. Changing also lets them add and remove sources, pair a phone and edit records. It doesn't let them share it with anyone else or delete all of it.
-      ${owner ? "" : html` ${ownerName()} runs this server, so can reach the file it's kept in, and its backups; your access log shows each backup.`}`,
+        </div></div>`)}</div>`, "flush", "Only owners see this list. It shows names and last sign-ins, never health data. Owners run the server: its settings and backups.") : ""}
+    ${owner && signsIn.length ? section("Growing up", "", row("Age to suggest their own sign-in", "",
+      html`<select class="input input-sm" id="adult-age" aria-label="Age to suggest their own sign-in">${[16, 17, 18, 19, 20, 21].map((n) => html`<option value="${n}" ${adult === n ? "selected" : ""}>${n}</option>`)}</select>`,
+      "You're reminded six months before a child you look after turns this age. Nothing changes until you invite them.")) : ""}
+    ${me ? section("Your data", "", row("Who can see it", owner ? "Nobody, unless you share it." : `Nobody, unless you share it. ${ownerName()} runs this server and can reach its files and backups.`,
       html`<button class="btn btn-sm" data-action="share" data-id="${me.id}">${icon("users")} Share my data</button>`)) : ""}
-    ${me ? section("Your account", "", row("Delete my account and data", html`Signs you out everywhere and permanently deletes your sources, records, wearable data and devices from this server. People only you look after pass to the server's owner. <a href="#/settings/data">Download your data</a> first if you want to keep it.`,
+    ${me ? section("Your account", "", row("Delete my account and data", html`Permanent. <a href="#/settings/data">Download your data</a> first to keep it.`,
       html`<button class="btn btn-sm btn-danger" data-action="delete-me">Delete…</button>`), "danger") : ""}
   </div>`);
   $("#adult-age", body)?.addEventListener("change", async (e) => {
@@ -679,10 +672,9 @@ async function renderPeople(body, { redraw }) {
     <div class="field"><label class="label" for="p-rel">Relationship</label><select class="input" id="p-rel">
       ${["self", "partner", "child", "parent", "sibling", "other"].map((r) => html`<option value="${r}" ${p.relationship === r ? "selected" : ""}>${capitalize(r)}</option>`)}</select></div>
     <div class="field"><label class="label" for="p-dob">Date of birth</label><input class="input" id="p-dob" type="date" value="${p.birth_date || ""}"></div>
-    ${p.id ? html`<div class="field"><label class="label" for="p-tz">Home time zone</label><select class="input" id="p-tz">
+    ${p.id ? html`<div class="field"><label class="label" for="p-tz">Home time zone${info("Decides which day a reading counts toward when the device doesn't say where it was.", "home time zone")}</label><select class="input" id="p-tz">
       <option value="">Same as this server</option>
-      ${timezones.map((tz) => html`<option value="${tz}" ${p.timezone === tz ? "selected" : ""}>${tz.replaceAll("_", " ")}</option>`)}</select>
-      <div class="small muted">Which day a reading counts toward, when the device doesn't say where it was.</div></div>` : ""}`;
+      ${timezones.map((tz) => html`<option value="${tz}" ${p.timezone === tz ? "selected" : ""}>${tz.replaceAll("_", " ")}</option>`)}</select></div>` : ""}`;
   };
   const openForm = (p) => {
     const m = modal({ title: p ? `Edit ${p.name}` : "Add person", dirty: true, body: profileForm(p),
@@ -709,8 +701,8 @@ async function renderPeople(body, { redraw }) {
     "delete-profile": async ({ id }) => {
       const p = profiles.find((x) => x.id === id);
       const text = p.signs_in
-        ? `${p.name} will be signed out everywhere, and their sources, records, wearable data, journal and devices are permanently deleted from this machine. Backups you've already made still contain them.`
-        : "This permanently deletes them with all of their sources, records, wearable data, journal and devices. Backups you've already made still contain them.";
+        ? `${p.name} is signed out everywhere, and their sources, records, wearable data, journal and devices are permanently deleted. Backups already made still contain them.`
+        : "Their sources, records, wearable data, journal and devices are permanently deleted. Backups already made still contain them.";
       const go = await confirmRemoval(`Remove ${p.name}?`, text, { confirmLabel: "Remove and delete their data", danger: true });
       if (go) {
         try { await api(`/api/profiles/${id}`, { method: "DELETE", body: go.password ? go : undefined }); await refreshProfiles(); toast(`Removed ${p.name}`); redraw(); }
@@ -719,7 +711,7 @@ async function renderPeople(body, { redraw }) {
     },
     "remove-account": async ({ id }) => {
       const a = signsIn.find((x) => x.id === id);
-      const go = await confirmRemoval(`Remove ${a.name}?`, `${a.name} will be signed out everywhere, and their sources, records, wearable data and devices are permanently deleted from this server. You won't be able to see them first unless they've shared them with you.`, { confirmLabel: "Remove and delete their data", danger: true });
+      const go = await confirmRemoval(`Remove ${a.name}?`, `${a.name} is signed out everywhere, and their sources, records, wearable data and devices are permanently deleted.`, { confirmLabel: "Remove and delete their data", danger: true });
       if (go) {
         try { await api(`/api/profiles/${a.profile_id}`, { method: "DELETE", body: go.password ? go : undefined }); await refreshProfiles(); toast(`Removed ${a.name}`); redraw(); }
         catch (err) { toast(err.message, "bad"); }
@@ -762,8 +754,8 @@ function openRoleChange(a, role, redraw) {
 /** Leaving: only with their own password, and not by accident. */
 function openDeleteAccount(me) {
   const m = modal({ title: "Delete your account and data?", body: html`
-    <p>Your sources, records, wearable data, conversations and devices are permanently deleted from this server, and you're signed out everywhere. This can't be undone.</p>
-    <p class="small muted" style="margin-top:8px"><a href="#/settings/data">Download your data</a> first if you want to keep it. Copies in backups already made stay until those are deleted.</p>
+    <p>Your sources, records, wearable data, conversations and devices are permanently deleted, and you're signed out everywhere. People only you look after pass to the server's owner.</p>
+    <p class="small muted" style="margin-top:8px"><a href="#/settings/data">Download your data</a> first to keep it. Backups already made still contain it.</p>
     ${passwordField("del-pass")}`,
     footer: html`<button class="btn" data-cancel>Cancel</button><button class="btn btn-danger" data-save>Delete ${me.name}'s account and data</button>` });
   m.el.querySelector("[data-cancel]").addEventListener("click", m.close);
@@ -786,16 +778,13 @@ async function openSharing(p, redraw) {
     const level = (id) => info.access.find((a) => a.account_id === id)?.level || "";
     const whose = p.is_self ? "your" : `${p.name}'s`;
     m.setBody(info.accounts.length ? html`
-      <p class="muted" style="margin-bottom:14px">${p.is_self ? "Nobody here sees your data in the app unless you share it here." : html`${p.name} doesn't sign in; these people can see them too.`}
-        Viewing lets someone read ${whose} data and ask about it. Changing also lets them add and remove sources, pair a phone and edit records.
-        ${p.is_self ? "It doesn't let them share it with anyone else or delete all of it." : `It also lets them share ${whose} data with others, and delete it.`}
-        If you lower or end someone's access, any phone they paired for ${p.is_self ? "you" : p.name} stops and has to be paired again, and their conversations with an AI about ${p.is_self ? "you" : p.name} end along with their access.</p>
+      <p class="small muted" style="margin-bottom:14px"><b>View</b>: read ${whose} data and ask about it. <b>Change</b>: also add sources, pair a phone and edit records${p.is_self ? "" : ", share it and delete it"}.${info(`Lowering or ending someone's access stops any phone they paired for ${p.is_self ? "you" : p.name}, and ends their AI conversations about ${p.is_self ? "you" : p.name}.`, "changing access")}</p>
       <div class="list share-list">${info.accounts.map((a) => html`<div class="list-item">
         <span class="avatar" style="--c:${a.color || "var(--accent)"}">${initials(a.name)}</span><b class="grow truncate">${a.name}</b>
         <div class="segmented" role="group" aria-label="${a.name}'s access">${[["", "None"], ["view", "View"], ["manage", "Change"]].map(([k, label]) => html`
           <button class="${level(a.account_id) === k ? "active" : ""}" data-account="${a.account_id}" data-level="${k}" aria-pressed="${level(a.account_id) === k}">${label}</button>`)}</div>
       </div>`)}</div>`
-      : html`<p class="muted">No one else signs in here yet. Add someone under People and invite them, then you can share with them.</p>`);
+      : html`<p class="muted">No one else signs in here yet. Invite someone from People first.</p>`);
   };
   let info;
   try { info = await get(`/api/profiles/${p.id}/access`, undefined, { fresh: true }); draw(info); }
@@ -827,20 +816,16 @@ async function openScreenPairing() {
       <li>Code:</li></ol>
     <div class="code-box">${made.code}</div>
     ${made.browsers && !local ? html`<p class="small muted">Or in a browser there: open <code>${made.server_url}</code>, accept the security warning, and type the code.</p>` : ""}
-    <p class="small muted" style="text-align:center">The code expires in 10 minutes and works once. The app checks it's talking to this server
-      before it sends the code; whoever uses that computer then signs in with their own password.</p></div>`);
+    <p class="small muted" style="text-align:center">Expires in 10 minutes and works once.</p></div>`);
 }
 
 async function openInvite(p, redraw) {
   const m = modal({ title: `Invite ${p.name}`, body: "", footer: html`<button class="btn" data-close-invite>Close</button>` });
   m.el.querySelector("[data-close-invite]").addEventListener("click", () => { m.close(); redraw(); });
   const intro = () => html`
-    <p style="margin-bottom:10px">${p.name} will choose their own password and sign in as themselves, on this computer, another one, or
-      a phone app.</p>
-    <div class="banner info">${icon("users")}<div class="grow"><p><b>Once ${p.name} joins, their data is theirs.</b> You'll stop
-      seeing it unless they share it with you. Phones you paired for them stop until they pair them again with their own sign-in, and your
-      conversations with an AI about them are deleted. Sources you connected keep running, and they're shown what's there.
-      Whoever runs this server can still reach the file it's kept in, and its backups.
+    <p style="margin-bottom:10px">${p.name} chooses their own password and signs in as themselves.</p>
+    <div class="banner info">${icon("users")}<div class="grow"><p><b>Once ${p.name} joins, their data is theirs.</b> You'll see it only if they
+      share it. Phones you paired for them need pairing again, and your AI conversations about them are deleted.
       ${p.relationship === "child" ? html`For a young child, you may prefer to keep looking after them without an invitation.` : ""}</p></div></div>`;
   const show = (inv) => {
     // Other devices come in through the app, which checks the server's key (carried by the link and the QR code). A browser
@@ -853,15 +838,15 @@ async function openInvite(p, redraw) {
       <div class="invite-code"><span class="mono">${inv.code}</span></div>
       ${reachable ? html`<div class="field"><div class="label">On ${p.name}'s phone</div>
         ${qr ? html`<div class="pair-qr">${qr}</div>` : ""}
-        <div class="hint">They scan this with the camera, or in the Syntropy Health app: <b>Settings</b> → <b>Connect to my server</b> →
-          <b>Scan code</b>. Or they type the address <code>${inv.server_url}</code> and the code.</div></div>
+        <div class="hint">Scan with the camera, or in the app: <b>Settings</b> → <b>Connect to my server</b> → <b>Scan code</b>.
+          Or type <code>${inv.server_url}</code> and the code.</div></div>
       <div class="field"><div class="label">Or send them the app's link</div>
         <div class="row"><code class="grow truncate">${inv.link}</code><button class="btn btn-sm" data-copy="${inv.link}">${icon("copy")} Copy</button></div></div>`
       : html`<div class="banner info small"><div class="grow">To join from a phone, first turn on <b>Let your phone and other devices connect</b>
           in Settings → Security, then make a new code.</div></div>`}
       ${here ? html`<div class="field"><div class="label">Or on this computer</div>
         <div class="row"><code class="grow truncate">${here}</code><button class="btn btn-sm" data-copy="${here}">${icon("copy")} Copy</button></div></div>` : ""}
-      <div class="hint">Works once, until ${fmtDateTime(inv.expires_at)}. Anyone with the code could join as ${p.name}, so give it only to them.</div>
+      <div class="hint">Works once, until ${fmtDateTime(inv.expires_at)}. Give it only to ${p.name}.</div>
       <div class="row" style="margin-top:14px;gap:8px"><button class="btn btn-sm" data-new>New code</button>
         <button class="btn btn-sm btn-ghost btn-danger" data-cancel-invite>Cancel invitation</button></div>`);
   };
@@ -869,8 +854,7 @@ async function openInvite(p, redraw) {
     try { show(await post(`/api/profiles/${p.id}/invite`)); } catch (err) { toast(err.message, "bad"); m.close(); }
   };
   if (p.invited_until) {
-    m.setBody(html`${intro()}<p class="muted" style="margin:14px 0">An invitation is waiting until ${fmtDateTime(p.invited_until)}. Codes are shown
-      only once; make a new one to send again (the old one stops working).</p>
+    m.setBody(html`${intro()}<p class="muted" style="margin:14px 0">An invitation is waiting until ${fmtDateTime(p.invited_until)}. A new code replaces it.</p>
       <div class="row" style="gap:8px"><button class="btn btn-primary btn-sm" data-new>New code</button>
         <button class="btn btn-sm btn-ghost btn-danger" data-cancel-invite>Cancel invitation</button></div>`);
   } else {

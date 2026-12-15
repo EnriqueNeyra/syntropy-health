@@ -59,8 +59,7 @@ export async function render({ el, state }) {
   let questions = [...(prefs.questions || [])];
   const appPrint = setToolbar([{ id: "print", title: "Print or Save PDF", symbol: "printer", run: () => appBridge({ type: "print" }) }]);
   mount(el, html`
-    <div class="page-head no-print"><div><h1>Prepare for a visit</h1>
-      <p>What's on ${state.profile.name}'s record since a visit or a date, and your own questions.</p></div>
+    <div class="page-head no-print"><div><h1>Prepare for a visit</h1></div>
       <div class="row wrap">${nativeNav ? "" : html`<a class="btn btn-ghost" href="#/report">${icon("chevronLeft")} Visit summary</a>`}
         ${appPrint ? "" : html`<button class="btn" id="prep-print">${icon("printer")} Print</button>`}</div></div>
     <div class="card card-pad no-print stack" style="margin-bottom:12px">
@@ -74,9 +73,8 @@ export async function render({ el, state }) {
       <section><h2>My questions</h2>
         <ol class="report-questions" id="prep-questions"></ol>
         <form class="row no-print" id="prep-form" style="margin-top:8px"><input class="input grow" id="prep-question" maxlength="500" aria-label="A question to ask" placeholder="Add a question to ask">
-          <button class="btn" type="submit">${icon("plus")} Add</button></form>
-        <p class="small muted no-print" style="margin-top:6px">These print on the visit summary too.</p></section>
-      <div id="prep-digest" aria-live="polite"><p class="muted small">Choose a visit or a date to see what's on record since then.</p></div>
+          <button class="btn" type="submit">${icon("plus")} Add</button></form></section>
+      <div id="prep-digest" aria-live="polite"><p class="muted small">Choose a visit or a date to see what's new since then.</p></div>
     </div>`);
 
   const drawQuestions = () => mount($("#prep-questions", el), questions.map((q, i) => html`<li><span>${q}</span>
@@ -114,8 +112,8 @@ export async function render({ el, state }) {
     await loadInto(box, async () => {
       const d = await get("/api/visit-prep", { profile: pid, since });
       const undated = d.undated.map((u) => `${u.label} ${u.count}`).join(", ");
-      mount(box, html`<p class="small muted" style="margin:12px 0">Records and journal entries dated ${fmtDate(d.since)} or later. Measures from wearables and apps are in Trends.
-        ${undated ? `Records with no date can't be placed before or after this, so they aren't listed here. They're in Records: ${undated}.` : ""}</p>${digest(d)}`);
+      mount(box, html`<p class="small muted" style="margin:12px 0">Records and journal entries from ${fmtDate(d.since)} on.
+        ${undated ? `Not listed, as they have no date: ${undated}.` : ""}</p>${digest(d)}`);
     });
   };
   $("#prep-visit", el).addEventListener("change", (e) => { $("#prep-date", el).value = ""; show(e.target.value); });

@@ -15,7 +15,7 @@ export async function render({ el }) {
   mount(el, loading(3));
   const { people } = await get("/api/profiles/at-a-glance", undefined, { fresh: true });
   mount(el, html`
-    <div class="page-head"><div><h1>Your people</h1><p>Everyone you can see, without switching to each.</p></div></div>
+    <div class="page-head"><div><h1>Your people</h1></div></div>
     <div class="card"><div class="list" id="people-list">${people.map((p) => html`
       <button type="button" class="list-item" data-person="${p.id}" style="text-align:left;width:100%;background:none;border:0;cursor:pointer">
         <div class="grow" style="min-width:0"><div class="title">${p.name}</div><div class="meta">${facts(p)}</div></div>

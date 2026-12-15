@@ -27,7 +27,7 @@ function conclusion(p) {
   const text = p.narrative || "—";
   if (text.length <= CONCLUSION_SHOWN) return text;
   const space = text.lastIndexOf(" ", CONCLUSION_SHOWN);
-  return html`${text.slice(0, space > 200 ? space : CONCLUSION_SHOWN)}… <span class="small muted">This text continues. The whole report is in Records, under <a href="#/records/reports">Diagnostic reports</a>.</span>`;
+  return html`${text.slice(0, space > 200 ? space : CONCLUSION_SHOWN)}… <span class="small muted">The report continues in <a href="#/records/reports">Records</a>.</span>`;
 }
 const dated = (date, r) => html`${date}<div class="small muted">${sourcesOf(r)}</div>`;
 const previous = (l) => (l.previous ? html`${l.previous.value_text}<div class="small muted">${fmtDate(l.previous.effective_at)}</div>` : "—");
@@ -95,8 +95,7 @@ export async function render({ el, state }) {
   const appPrint = setToolbar([{ id: "print", title: "Print or Save PDF", symbol: "printer", run: () => appBridge({ type: "print" }) }]);
   const section = (id, title, body) => html`<section data-section="${id}" class="${SECTIONS.find((s) => s.id === id)?.key ? "report-key" : ""} ${sectionOn(prefs, SECTIONS.find((s) => s.id === id)) ? "" : "report-off"}"><h2>${title}</h2>${body}</section>`;
   mount(el, html`
-    <div class="page-head no-print"><div><h1>Visit summary</h1>
-      <p>A summary of ${r.profile.name}'s record to bring to appointments.</p></div>
+    <div class="page-head no-print"><div><h1>Visit summary</h1></div>
       <div class="row wrap">${nativeNav ? "" : html`<a class="btn btn-ghost" href="#/records">${icon("chevronLeft")} Records</a>`}
         <a class="btn" href="#/prepare">${icon("note")} Prepare for a visit</a>
         <button class="btn" id="clinician-btn" aria-pressed="false">Show to a clinician</button>

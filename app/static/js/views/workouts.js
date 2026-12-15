@@ -6,7 +6,7 @@
 import { api, get } from "../api.js";
 import { appBridge, nativeNav } from "../app.js";
 import { barChart, lineChart, responsive } from "../charts.js";
-import { emptyState, esc, fmtDate, fmtDateTime, fmtNum, html, icon, loading, modal, mount, onAction, plural, raw, toast } from "../ui.js";
+import { emptyState, esc, fmtDate, fmtDateTime, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, raw, toast } from "../ui.js";
 import { convert, displayUnit, fmtMeasure, unitSystem } from "../units.js";
 import { rangeHash, rangeLabel, rangePicker, rangeQuery, readRange, saveRange, wireRange } from "../range.js";
 
@@ -62,7 +62,7 @@ function openMaxHeartRate(profile, current, onSaved) {
     body: html`<form id="max-hr-form" class="stack">
       <label class="field"><span class="label">Beats per minute</span>
         <input class="input" name="bpm" type="number" inputmode="numeric" min="100" max="240" step="1" required value="${current.bpm}" style="max-width:200px"></label>
-      <p class="small muted" style="margin:0">Heart-rate zones and training load are worked out from this. Set it if you know yours from a test or your clinician. Now: ${current.bpm} bpm, ${current.basis}.</p>
+      <p class="small muted" style="margin:0">Used for heart-rate zones and training load. Now: ${current.bpm} bpm, ${current.basis}.</p>
     </form>`,
     footer: html`${current.set_by_person ? html`<button class="btn btn-ghost" data-remove style="margin-right:auto">Work it out for me</button>` : ""}
       <button class="btn" data-cancel>Cancel</button><button class="btn btn-primary" data-save>Save</button>`,
@@ -85,12 +85,12 @@ function openMaxHeartRate(profile, current, onSaved) {
 }
 
 const LOAD_WORDS = {
-  spike: ["Big jump", "This week's load is much more than your recent weeks."],
+  spike: ["Big jump", "Much more than your recent weeks."],
   building: ["Building", "A bit more than your usual."],
   steady: ["Steady", "In line with your last four weeks."],
   easing: ["Easing off", "Lighter than your usual."],
-  new: ["Getting started", "Not enough recent weeks to compare with yet."],
-  learning: ["Still learning", "There aren't enough workouts in the last four weeks yet to say what a usual week looks like for you."],
+  new: ["Getting started", "Not enough recent weeks to compare yet."],
+  learning: ["Still learning", "Not enough workouts in the last four weeks to know your usual."],
   none: ["No training yet", "Workouts from the last five weeks will show here."],
 };
 
@@ -113,8 +113,7 @@ export async function render({ el, params, state }) {
     history.replaceState(null, "", `#/workouts${q ? `?${q}` : ""}`);
   };
 
-  const head = html`<div class="page-head"><div><h1>Workouts</h1>
-    <p>How much you train, how hard, and how it's going, from your phone, watch, Oura, WHOOP and Google Health. Daily activity is in <a href="#/trends/activity">Trends</a>.</p></div></div>`;
+  const head = html`<div class="page-head"><div><h1>Workouts</h1></div></div>`;
 
   const draw = () => {
     stops.forEach((f) => f()); stops = [];
@@ -156,7 +155,7 @@ export async function render({ el, params, state }) {
       </div>
       <div class="wk-top">
         <div class="card card-pad wk-load">
-          <div class="card-head flush"><h3>${icon("flame")} Training load</h3><span class="small muted">last 7 days</span></div>
+          <div class="card-head flush"><h3>${icon("flame")} Training load ${info("Workout minutes, weighted by heart-rate zone: harder minutes count for more.", "Training load")}</h3><span class="small muted">last 7 days</span></div>
           <div class="wk-load-head"><span class="badge">${loadWord}</span>
             ${tr.load.ratio ? html`<span class="small muted">${fmtNum(tr.load.ratio, 2)}× your usual week</span>` : ""}</div>
           <div class="wk-load-nums">
@@ -170,7 +169,7 @@ export async function render({ el, params, state }) {
           ${zoneTotal ? html`<div class="wk-zones-title small">Heart-rate zones this week</div>
             <div class="zone-bar" role="img" aria-label="Minutes in each heart-rate zone this week">${thisWeek.zones.map((m, i) => (m ? html`<span class="z${i + 1}" style="flex:${m}" title="${tr.zones[i].name}: ${Math.round(m)} min"></span>` : ""))}</div>
             <div class="zone-legend tiny">${tr.zones.map((z, i) => html`<span><i class="z${i + 1}"></i>${z.name} ${Math.round(thisWeek.zones[i])} min</span>`)}</div>` : ""}
-          <p class="tiny faint" style="margin:8px 0 0">Load is workout minutes weighted by heart-rate zone (max ${tr.max_hr.bpm} bpm, ${tr.max_hr.basis}).
+          <p class="tiny faint" style="margin:8px 0 0">Max heart rate ${tr.max_hr.bpm} bpm, ${tr.max_hr.basis}.
             <button class="link-btn tiny" data-action="max-hr">Change</button></p>
         </div>
         <div class="card card-pad">
@@ -214,7 +213,7 @@ export async function render({ el, params, state }) {
       </div>`
       : html`<div class="card">${anyInRange || type
         ? emptyState("No workouts in this range", "Try a longer range, or all kinds of workouts.")
-        : emptyState("No workouts yet", "Workouts arrive from the Syntropy phone apps (Apple Health on iPhone, Health Connect on Android) and from Oura or WHOOP. A first sync of a phone's full history can take a while; workouts are sent early.",
+        : emptyState("No workouts yet", "They come from the phone apps, Oura and WHOOP.",
           html`<a class="btn btn-primary" href="#/sources">${icon("plus")} Add a source</a>`)}</div>`}`);
 
     const weeksEl = el.querySelector("[data-chart=weeks]");

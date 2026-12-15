@@ -1,6 +1,6 @@
 // Backups in Settings, and restoring one, in Settings and on the first-run screen.
 import { api, get } from "./api.js";
-import { $, fmtDateTime, html, icon, modal, mount, plural, toast } from "./ui.js";
+import { $, fmtDateTime, html, icon, info as infoTip, modal, mount, plural, toast } from "./ui.js";
 
 const fmtSize = (bytes) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round((bytes || 0) / 1024 ** 2))} MB`);
 
@@ -21,10 +21,9 @@ function readPassphrase(root, min, { optional = false } = {}) {
 }
 
 /** On a phone's screens, which open without the password, what reaches everyone's records takes it. */
-function passwordField(id, why) {
+function passwordField(id) {
   return html`<div class="field"><label class="label" for="${id}">Your password</label>
-    <input class="input" type="password" id="${id}" autocomplete="current-password" required>
-    <div class="hint">${why}</div></div>`;
+    <input class="input" type="password" id="${id}" autocomplete="current-password" required></div>`;
 }
 
 function busyButton(button, text) {
@@ -41,15 +40,12 @@ export function openBackupDialog(info, onDone) {
     title: "Download a backup",
     onClose: () => { if (finished) onDone?.(); },      // redrawing the page closes dialogs, and this one has a link in it
     body: html`
-      <p class="muted" style="margin-bottom:14px">One file with everything here, for everyone: records, wearable data, saved sign-ins, and the
-        encryption key that opens them, so it restores on any computer. It's encrypted with a passphrase you choose.
-        <b>That key opens your records, so the passphrase is what protects this file.</b> Without the passphrase, nobody can open it.</p>
+      <p class="muted" style="margin-bottom:14px">Everything here, for everyone, in one file that restores on any computer.
+        <b>Keep the passphrase somewhere other than the backup</b>: without it, nobody can open the file.</p>
       <div id="bk-fields">${passphraseFields(info.min_passphrase)}</div>
-      ${info.needs_password ? passwordField("bk-password", "A backup holds everyone's records, so from a phone it takes your password.") : ""}
-      <div class="hint" style="margin-bottom:14px">Keep the passphrase somewhere other than the backup. If it's lost, nobody can open the backup.</div>
+      ${info.needs_password ? passwordField("bk-password") : ""}
       <label class="checkbox small field"><input type="checkbox" id="bk-plain"><span>Don't encrypt it.</span></label>
-      <div class="banner warn" id="bk-warn" hidden>${icon("shield")}<div class="grow"><p><b>Anyone who gets an unencrypted backup can read every record and use every saved
-        sign-in, for everyone here.</b> A synced folder, an email or a lost drive would give all of that away.</p></div></div>
+      <div class="banner warn" id="bk-warn" hidden>${icon("shield")}<div class="grow"><p><b>Anyone who gets an unencrypted backup can read every record and use every saved sign-in.</b></p></div></div>
       <div id="bk-result"></div>`,
     footer: html`<button class="btn" data-cancel>Cancel</button><button class="btn btn-primary" data-make>Make the backup</button>`,
   });
@@ -71,7 +67,7 @@ export function openBackupDialog(info, onDone) {
       m.setBody(html`<div class="banner info">${icon("check")}<div class="grow"><p>Your backup is ready: ${fmtSize(made.size_bytes)}, holding ${made.holds}.</p></div></div>
         ${made.key === "setting" ? html`<p class="small" style="margin-top:12px">The key for saved sign-ins isn't in it. Keep your SYNTROPY_SECRET_KEY value with your backups. Records in it can be read without one, by anyone who has the file.</p>` : ""}
         <p class="small" style="margin-top:12px;overflow-wrap:anywhere">The file is called ${made.filename}.</p>
-        <p class="small muted" style="margin-top:12px">Store it somewhere other than this computer. It keeps anything you delete later, so remove older backups you no longer need.</p>`);
+        <p class="small muted" style="margin-top:12px">Store it somewhere other than this computer. It still holds anything you delete later.</p>`);
       mount($(".modal-foot", m.el), html`<button class="btn" data-cancel>Close</button>
         <a class="btn btn-primary" href="${made.download}" download="${made.filename}">${icon("download")} Download</a>`);
       $("[data-cancel]", m.el).addEventListener("click", m.close);
@@ -82,21 +78,22 @@ export function openBackupDialog(info, onDone) {
 
 // ------------------------------------------------------------------ scheduled backups
 export function scheduleText(s) {
-  if (!s.enabled) return "Off. A copy kept on this computer alone won't survive a failed disk, so a schedule to another drive is worth setting up.";
+  if (!s.enabled) return "Off.";
   const when = s.every_hours === 24 ? "Every day" : "Every week";
   const last = s.state.last_success_at ? `Last: ${fmtDateTime(s.state.last_success_at)}, ${fmtSize(s.state.last_size_bytes)}.` : "None made yet.";
   return `${when} to ${s.folder}, keeping the last ${s.keep}. ${last}`;
 }
 
 export function openScheduleDialog(info, onDone) {
+  const tip = infoTip;
   const s = info.schedule;
   const m = modal({
     title: "Scheduled backups",
     body: html`
-      <div class="field"><label class="label" for="sc-folder">Folder on the computer this server runs on</label>
+      <div class="field"><label class="label" for="sc-folder">Folder</label>
         <input class="input" id="sc-folder" value="${s.folder || ""}" placeholder="${info.folder_example}" autocapitalize="off" spellcheck="false">
-        <div class="hint">Another drive is best: a folder on the same disk as ${info.data_dir} is lost with it. Files named syntropy-backup-… in this folder count towards what's kept.
-          ${info.in_container ? html`<br><b>This server runs in a container: use a folder that's mounted from outside it, such as ${info.folder_example}. Anything else is lost when the container is replaced.</b>` : ""}</div></div>
+        <div class="hint">On the server's computer. Another drive is best.
+          ${info.in_container ? html`<br><b>In a container, use a folder mounted from outside it, such as ${info.folder_example}.</b>` : ""}</div></div>
       <div class="row wrap" style="gap:12px">
         <div class="field grow"><label class="label" for="sc-every">How often</label><select class="input" id="sc-every">
           <option value="24" ${s.every_hours === 24 ? "selected" : ""}>Every day</option>
@@ -104,10 +101,8 @@ export function openScheduleDialog(info, onDone) {
         <div class="field grow"><label class="label" for="sc-keep">Keep the last</label>
           <input class="input" id="sc-keep" type="number" min="1" max="100" value="${s.keep}"></div></div>
       ${passphraseFields(info.min_passphrase, { optional: s.enabled })}
-      ${info.needs_password ? passwordField("sc-password", "Scheduled backups hold everyone's records, so from a phone they take your password.") : ""}
-      <div class="banner info">${icon("shield")}<div class="grow"><p><b>What the passphrase protects.</b> It isn't saved. A key made from it is kept in this server's
-        database, protected by this server's encryption key, so backups can run with nobody here. These backups are safe if the drive or folder they're in is lost or shared.
-        They aren't safe from someone who can use this computer as you, or where the key is kept beside the data, from someone with a copy of that folder: they could open them without the passphrase. To restore one you'll need the passphrase, so keep it somewhere else.</p></div></div>`,
+      ${info.needs_password ? passwordField("sc-password") : ""}
+      <div class="hint">You'll need the passphrase to restore, so keep it somewhere else.${tip("The passphrase isn't saved. A key made from it is kept in the database, so backups can run with nobody here. That protects a lost drive or folder, not a backup from someone who can use this computer as you.", "the passphrase")}</div>`,
     footer: html`${s.enabled ? html`<button class="btn btn-danger" data-off>Turn off</button><span class="grow"></span>` : ""}
       <button class="btn" data-cancel>Cancel</button><button class="btn btn-primary" data-save>Save and back up now</button>`,
   });
@@ -115,7 +110,7 @@ export function openScheduleDialog(info, onDone) {
   $("[data-off]", m.el)?.addEventListener("click", async () => {
     try {
       await api("/api/backups/schedule", { method: "DELETE", keepCache: true });
-      m.close(); toast("Scheduled backups are off. Those already made are still in the folder."); onDone();
+      m.close(); toast("Scheduled backups are off"); onDone();
     } catch (err) { toast(err.message, "bad"); }
   });
   $("[data-save]", m.el).addEventListener("click", async (e) => {
@@ -151,7 +146,7 @@ export function restoreSteps(root, { onCancel, onRestored, needsPassword = false
       ${message ? html`<div class="banner bad" style="margin-bottom:12px"><div class="grow"><p>${message}</p></div></div>` : ""}
       <div class="field"><label class="label" for="rs-file">Backup file</label>
         <input class="input" id="rs-file" type="file">
-        <div class="hint">A .syntropy file, or a .zip or .db from an older version. It's checked first, and nothing changes until you say so.</div></div>
+        <div class="hint">A .syntropy file, or a .zip or .db from an older version.</div></div>
       <div class="field"><label class="label" for="rs-pass">Passphrase, if it has one</label>
         <input class="input" id="rs-pass" type="password" autocomplete="off" value=""></div>
       <div class="row" style="gap:8px;justify-content:flex-end"><button class="btn" data-cancel type="button">Cancel</button>
@@ -188,11 +183,11 @@ export function restoreSteps(root, { onCancel, onRestored, needsPassword = false
       <div class="banner ${r.key.ok ? "" : "warn"}" style="margin-bottom:12px">${icon("shield")}<div class="grow"><p>${r.key.message}</p>
         ${r.key.ok ? "" : html`<div class="field" style="margin-top:10px"><label class="label" for="rs-key">The secret.key file</label>
           <input class="input" id="rs-key" type="file"><button class="btn btn-sm" data-recheck type="button" style="margin-top:8px">Check again with this key</button></div>
-          <label class="checkbox small field"><input type="checkbox" id="rs-nokey"><span>Restore anyway. Nobody will be able to sign in or use saved sign-ins until the key is sorted out, from this computer's command line.</span></label>`}</div></div>
+          <label class="checkbox small field"><input type="checkbox" id="rs-nokey"><span>Restore anyway. Nobody can sign in until the key is fixed from this computer's command line.</span></label>`}</div></div>
       ${r.replaces ? html`<div class="banner warn" style="margin-bottom:12px"><div class="grow"><p><b>This replaces everything here now</b>: ${r.replaces.holds}, for everyone.
-        Anything added since this backup was made is left out. What's here now is kept in a folder beside the data, so this can be undone by hand.</p></div></div>
+        Anything added since this backup is lost. What's here now is kept in a folder beside the data.</p></div></div>
         <div class="field"><label class="label" for="rs-type">Type RESTORE to go ahead</label><input class="input" id="rs-type" autocomplete="off"></div>` : ""}
-      ${needsPassword ? passwordField("rs-password", "Restoring replaces everyone's records, so from a phone it takes your password.") : ""}
+      ${needsPassword ? passwordField("rs-password") : ""}
       <p class="small" style="margin-bottom:12px">${r.sign_in}</p>
       <div class="row" style="gap:8px;justify-content:flex-end"><button class="btn" data-cancel type="button">Cancel</button>
         <button class="btn ${r.replaces ? "btn-danger" : "btn-primary"}" data-apply type="button">Restore this backup</button></div>`);
@@ -217,7 +212,7 @@ export function restoreSteps(root, { onCancel, onRestored, needsPassword = false
         const out = await api("/api/restore/apply", { method: "POST", body: { id: r.id, accept_key_problem: accept, ...(password ? { password } : {}) }, keepCache: true });
         mount(root, html`<div class="banner info" style="margin-bottom:12px">${icon("check")}<div class="grow"><p><b>Restored: ${out.holds}.</b></p></div></div>
           <p style="margin-bottom:10px"><b>${out.sign_in}</b></p>
-          <p class="small muted" style="margin-bottom:10px">Sources may ask you to sign in again if their sign-ins changed since the backup, and phones paired since then need pairing again.</p>
+          <p class="small muted" style="margin-bottom:10px">Some sources may ask you to sign in again, and phones paired since the backup need pairing again.</p>
           ${out.safety_copy ? html`<p class="small muted" style="margin-bottom:12px">What was here before is kept in <code>${out.safety_copy}</code>.</p>` : ""}
           <div class="row" style="justify-content:flex-end"><button class="btn btn-primary" data-finish type="button">Continue to sign in</button></div>`);
         $("[data-finish]", root).addEventListener("click", onRestored);
@@ -251,7 +246,7 @@ export async function importArchive(file, profileId, status, onDone) {
         const kept = (r.clinical?.kept_both || 0);
         mount(status, html`<div class="banner info" style="margin-top:8px">${icon("check")}<div class="grow"><p>Added ${plural(records, "record")}, ${plural(r.samples, "sample")},
           ${plural(r.workouts, "workout")}, ${plural(r.journal, "journal entry", "journal entries")}, ${plural(r.goals, "goal")} and ${plural(r.chats, "conversation")}.
-          What was already here was left as it was.${kept ? ` ${plural(kept, "record")} differed from what's here, so both were kept.` : ""}
+          Nothing already here was changed.${kept ? ` ${plural(kept, "record")} differed from what's here, so both were kept.` : ""}
           ${r.chats_skipped ? ` ${plural(r.chats_skipped, "older conversation")} didn't come in, because this person already has as many as can be kept. Delete some and import again to bring those in too.` : ""}</p></div></div>`);
         onDone?.();
         return;

@@ -144,9 +144,9 @@ export const WIDGETS = [
       // What the lab marked critical is never folded away.
       const shown = Math.max(6, items.filter((i) => i.kind === "critical").length);
       return html`<div class="card widget-card">
-        <div class="card-head"><h3>${icon("lightbulb")} What's changed</h3><span class="small muted">across all your sources</span></div>
+        <div class="card-head"><h3>${icon("lightbulb")} What's changed</h3></div>
         ${items.length ? html`<div class="insights">${items.slice(0, shown).map((i) => insightItem(i))}</div>`
-          : html`<div class="list-item muted small">No changes to show right now. Insights appear as your devices, check-ins and records build up a picture of your normal.</div>`}
+          : html`<div class="list-item muted small">No changes right now.</div>`}
         ${items.length > shown ? html`<div class="card-foot muted small">${items.length - shown} more: ask about them in <a href="#/ask">Ask</a></div>` : ""}
       </div>`;
     } },
@@ -184,7 +184,7 @@ export const WIDGETS = [
             <div class="meta">${g.direction === "min" ? "At least" : "At most"} ${metricValue({ metric: g.metric, unit: g.unit }, g.target)} ${metricUnit({ metric: g.metric, unit: g.unit })}${g.streak >= 3 ? ` · ${g.streak} days in a row` : ""}</div></div>
           <span class="goal-dots" aria-label="${g.met} of ${g.days} days met">${g.history.slice(-7).map((h) => html`<i class="${h.met ? "met" : h.partial ? "open" : ""}" title="${fmtDate(h.day)}: ${metricValue({ metric: g.metric, unit: g.unit }, h.value)}"></i>`)}</span>
           <b class="small">${g.met}/${g.days}</b></a>`)}</div>`
-          : html`<div class="list-item muted small"><span>No goals yet. Open any measurement in <a href="#/trends/sleep?metric=sleep_duration">Trends</a> and choose Set goal: sleep, steps, resting heart rate…</span></div>`}
+          : html`<div class="list-item muted small"><span>No goals yet. Set one from any chart in <a href="#/trends/sleep?metric=sleep_duration">Trends</a>.</span></div>`}
       </div>`;
     } },
   { id: "sleep", title: "Sleep", desc: "Hours asleep each night for the last two weeks", size: "m", on: true, needs: ["sleep"],
@@ -387,7 +387,7 @@ export async function render({ el, state, navigate }) {
       <button class="btn btn-sm" data-action="add">${icon("plus")} Add</button>
       <button class="btn btn-sm btn-primary" data-action="done">${icon("check")} Done</button>`
     : html`${syncPill()}<button class="btn btn-sm" data-action="edit">${icon("sliders")} Edit</button>`);
-  const EDIT_HINT = html`<div class="banner">${icon("grip")}<div class="grow">Drag a card to move it, and drag any of its corners to resize it. Add brings back cards and numbers.</div></div>`;
+  const EDIT_HINT = html`<div class="banner">${icon("grip")}<div class="grow">Drag a card to move it, or a corner to resize it.</div></div>`;
 
   const draw = () => {
     const { summary, bio, connections } = data;
@@ -403,13 +403,12 @@ export async function render({ el, state, navigate }) {
 
     if (!connections.length && !bio.has_samples) {
       mount(el, html`
-        <div class="page-head"><div><h1>${heading}</h1>
-          <p>Let's bring ${self ? "your" : `${first}'s`} health data together. Everything is saved on the computer that runs Syntropy Health.</p></div></div>
+        <div class="page-head"><div><h1>${heading}</h1></div></div>
         <div class="grid grid-auto">
           ${[
-            ["building", "Medical records", "Bring in labs, medications, conditions and visits from patient portals like Epic MyChart, Oracle Health, athenahealth and healow.", "#/sources?add=ehr", "Find my health system", "btn-primary"],
-            ["watch", "Wearables and phones", "Pair the Syntropy iPhone or Android app for Apple Health or Health Connect, or link Oura, WHOOP or Google Health for sleep, recovery, HRV and training.", "#/sources", "Connect a device", ""],
-            ["upload", "Import files", "Drop in an Apple Health export, or a record file you downloaded from a patient portal.", "#/sources?add=import", "Import a file", ""],
+            ["building", "Medical records", "Labs, medications, conditions and visits from your patient portals.", "#/sources?add=ehr", "Find my health system", "btn-primary"],
+            ["watch", "Wearables and phones", "Apple Health, Health Connect, Oura, WHOOP or Google Health.", "#/sources", "Connect a device", ""],
+            ["upload", "Import files", "A lab report, a portal download or an Apple Health export.", "#/sources?add=import", "Import a file", ""],
           ].map(([ic, t, text, href, cta, kind]) => html`
             <div class="card card-pad stack" style="gap:10px">
               <div class="row"><span class="src-avatar">${icon(ic)}</span><h2>${t}</h2></div>
@@ -417,8 +416,7 @@ export async function render({ el, state, navigate }) {
               <div style="margin-top:auto"><a class="btn ${kind}" href="${href}">${cta} ${icon("arrowRight")}</a></div>
             </div>`)}
         </div>
-        <p class="onboard-note">${icon("shieldCheck")}<span>No cloud account. Your sign-ins to other services are stored encrypted, and every access is recorded.
-          <a href="#/settings/security">Review security</a></span></p>`);
+        <p class="onboard-note">${icon("shieldCheck")}<span>Everything stays on the computer that runs Syntropy Health.</span></p>`);
       return;
     }
 

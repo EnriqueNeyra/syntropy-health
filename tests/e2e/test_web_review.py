@@ -256,8 +256,8 @@ def test_settings_ai_keeps_ask_and_other_apps_apart_and_adds_an_ai_from_one_dial
     page.locator("[data-action=add-ai]").first.click()
     kinds = page.locator(".modal .ai-kind")
     assert [k.locator("b").first.inner_text() for k in kinds.all()][0] == "A model on your own computer"
-    assert "Your own API key" in kinds.last.inner_text() and "You pay the provider" in kinds.last.inner_text()
-    assert "nothing leaves your network" in kinds.first.inner_text()
+    assert "Your own API key" in kinds.last.inner_text() and "Pay for what you use" in kinds.last.inner_text()
+    assert "Nothing leaves your network" in kinds.first.inner_text()
     # Choosing one closes the list and opens that AI's own dialog.
     page.locator(".modal [data-action=connect-key][data-id=anthropic]").click()
     page.wait_for_selector(".ai-connect-modal #ai-key")

@@ -89,7 +89,7 @@ async function copyLetter(text, area) {
     const selection = getSelection();
     selection.removeAllRanges();
     selection.addRange(range);
-    toast("The letter is selected. Copy it with your keyboard or browser menu");
+    toast("The letter is selected: copy it from here");
   }
 }
 
@@ -99,8 +99,7 @@ export async function openRecordsRequest(m, { facility = "", profileId } = {}) {
   catch { /* the form starts empty, which is fine */ }
   m.setBody(html`
     <div class="stack">
-      <p class="muted">You have a legal right to a copy of your records, even when a clinic can't connect to an app. Fill this in and we'll
-        write the letter. Print and sign it, then hand it in or mail it to the clinic's medical records office. Nothing here is saved or sent.</p>
+      <p class="muted">You have a legal right to a copy of your records. Fill this in, then print, sign and give it to the clinic's medical records office. Nothing here is saved or sent.</p>
       <div class="grid-2">
         <div class="field"><label class="label" for="rr-facility">Hospital or clinic</label><input class="input" id="rr-facility" value="${facility}" autocomplete="off"></div>
         <div class="field"><label class="label" for="rr-facility-address">Its address (optional)</label><input class="input" id="rr-facility-address" autocomplete="off"></div>
@@ -114,8 +113,7 @@ export async function openRecordsRequest(m, { facility = "", profileId } = {}) {
           <option value="portal">Patient portal or secure download</option><option value="email">Email</option><option value="mail">By mail</option></select></div>
       </div>
       <div><div class="label">Your letter</div><div class="letter" id="rr-letter" tabindex="0"></div></div>
-      <p class="small muted">The clinic may also ask you to fill in its own form or show ID. When your records arrive as a file, bring them in with
-        <button class="link-btn" data-action="import">Import a record file</button>. This isn't legal advice.</p>
+      <p class="small muted">When your records arrive as a file, <button class="link-btn" data-action="import">import them</button>. This isn't legal advice.</p>
       <div class="row between wrap"><button class="btn" data-action="back">Back</button>
         <div class="row"><button class="btn" data-action="copy-letter">Copy</button>
           <button class="btn btn-primary" data-action="print-letter">${icon("printer")} Print</button></div></div>

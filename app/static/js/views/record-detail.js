@@ -100,8 +100,7 @@ function recordBody(r, text) {
         <div class="grow"><div class="muted small">${capitalize(r.category.replace("_", " "))}</div>
           <div><b>${r.source_name || ""}</b></div></div></div>
       ${r.status_note ? html`<div class="banner warn small"><div class="grow">${r.status_note}</div></div>` : ""}
-      ${r.details?.body_stale ? html`<div class="banner warn small"><div class="grow">This changed at the source, and the new text couldn't be fetched yet.
-        This is the earlier version. The next sync tries again.</div></div>` : ""}
+      ${r.details?.body_stale ? html`<div class="banner warn small"><div class="grow">This changed at the source. Until the next sync, this is the earlier version.</div></div>` : ""}
       ${kv([...detailRows(r), ["Code", [r.details?.icd10, r.details?.snomed].includes(r.code) ? null : r.code]])}
       ${r.previous ? html`<div class="small muted">Previous result: ${r.previous.value_text || "—"} on ${fmtDate(r.previous.effective_at)}${r.previous.source_name ? ` from ${r.previous.source_name}` : ""}</div>` : ""}
       ${seriesLink(r) ? html`<div><a class="btn btn-sm" href="${seriesLink(r)}" data-leave>See history ${icon("arrowRight")}</a></div>` : ""}
@@ -122,7 +121,7 @@ function recordBody(r, text) {
           <span class="muted">${fmtDate(dup.effective_at)}</span></div>`)}
           ${(r.renewals || []).map((dup) => html`<div class="list-item small"><span class="grow">${dup.source_name} <span class="muted">(another order)</span></span>
           ${statusBadge(dup.status)}<span class="muted">${fmtDate(dup.effective_at)}</span></div>`)}</div>
-        <p class="hint">Syntropy merges the same fact reported by several institutions, and the orders of one medication, into one entry.</p></div>` : ""}
+        </div>` : ""}
       ${r.from_report ? html`<div class="small">Read from: <button class="btn btn-sm btn-ghost" data-open-result="${r.from_report.id}">${r.from_report.title}</button></div>` : ""}
       ${filesBlock(r)}
       ${r.editable ? html`<div class="row"><span class="small muted grow">${r.category === "notes" ? "You added this." : "You entered this."}</span>
@@ -167,10 +166,10 @@ function correctionBlock(r) {
   const choices = CORRECTIONS[r.category] || [["wrong", "This is wrong or not me"]];
   return html`<div class="stack" data-correction>
     ${said ? html`<div class="banner info small"><div class="grow"><b>In your own words:</b> ${said.text}<div class="muted">
-      Added ${fmtDateTime(new Date(said.set_at * 1000).toISOString())}. What the source says above hasn't changed.</div></div></div>` : ""}
+      Added ${fmtDateTime(new Date(said.set_at * 1000).toISOString())}.</div></div></div>` : ""}
     <details data-correction-form><summary class="small muted" style="cursor:pointer">${said ? "Change what you said" : "Something wrong with this?"}</summary>
       <div class="stack" style="margin-top:8px">
-        <p class="small muted">This stays in Syntropy Health, beside what the source says. It doesn't change anything at the source.</p>
+        <p class="small muted">Shown beside what the source says. Nothing changes at the source.</p>
         <select class="input" data-correction-state aria-label="What's wrong"><option value="">Just add a note</option>
           ${choices.map(([v, label]) => html`<option value="${v}" ${said?.state === v ? "selected" : ""}>${label}</option>`)}</select>
         <textarea class="input" rows="2" maxlength="2000" data-correction-note aria-label="Note" placeholder="Add a note, in your own words">${said?.note || ""}</textarea>
@@ -203,7 +202,7 @@ function wire(el, r, text, { leave, done }) {
   }));
   el.querySelector("[data-delete]")?.addEventListener("click", async () => {
     const asked = r.category === "reports"
-      ? ["Delete report", `Delete ${r.title} and its original file? The results read from it stay, and each can be deleted on its own.`]
+      ? ["Delete report", `Delete ${r.title} and its original file? The results read from it stay.`]
       : r.category === "notes" ? ["Delete document", `Delete ${r.title} and its file?`]
       : ["Delete result", `Delete ${r.title} from ${fmtDate(r.effective_at)}?`];
     if (!(await confirmDialog(asked[0], asked[1], { confirmLabel: "Delete", danger: true }))) return;

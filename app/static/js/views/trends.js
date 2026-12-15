@@ -16,7 +16,7 @@ import { openRecord } from "./record-detail.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import {
   scrollToTop,
-  $, $$, confirmDialog, emptyState, flagBadge, fmtDate, fmtNum, html, icon, loading, modal, mount, onAction, plural, resultStatus, toast,
+  $, $$, confirmDialog, emptyState, flagBadge, fmtDate, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, resultStatus, toast,
 } from "../ui.js";
 
 const LEFT_OUT_REASON = { range: "Outside what's possible", unit: "In a unit Syntropy Health doesn't know", date: "The date can't be right" };
@@ -38,8 +38,8 @@ async function openReadings(profile, { metric, label, leftOut = false }, onChang
   const m = modal({
     title: leftOut ? (label ? `${label}: readings left out` : "Readings left out") : `${label}: readings`,
     body: html`<p class="small muted">${leftOut
-      ? "These came from your devices but can't be right, so they aren't in your charts, averages or insights. They're kept in case you want to check them against the source."
-      : "What your devices sent for this, newest first. If one is wrong, such as someone else on your scale, you can remove it."}</p>
+      ? "These can't be right, so they're left out of your charts and averages."
+      : "Newest first. Remove any that are wrong, such as someone else on your scale."}</p>
       <label class="row small muted" style="gap:8px;margin-bottom:10px" ${leftOut ? "hidden" : ""}>Up to
         <input class="input input-sm" type="date" data-until style="width:auto"></label>
       <div data-rows>${loading(2)}</div>`,
@@ -242,10 +242,10 @@ export async function render({ el, parts, params, state, navigate }) {
 
   if (!items.length) {
     mount(el, html`
-      <div class="page-head"><div><h1>Trends</h1><p>Lab results, vitals and wearable data over time.</p></div></div>
+      <div class="page-head"><div><h1>Trends</h1></div></div>
       ${leftOutNote(leftOut)}
       <div class="card">${emptyState("Nothing to chart yet",
-        "Lab results and vitals appear once a health system shares them or you add a lab report; sleep, heart and activity data once a wearable or the iPhone app is connected.",
+        "Lab results, vitals and wearable data show up here once a source is connected.",
         html`<a class="btn btn-primary" href="#/sources">${icon("plus")} Add a source</a>
           ${cannotPickFiles() ? "" : html`<button class="btn" data-action="add-report">${icon("upload")} Upload a lab report</button>`}`)}</div>`);
     return onAction(el, { "left-out-all": seeLeftOut, "add-report": addReport });
@@ -274,7 +274,7 @@ export async function render({ el, parts, params, state, navigate }) {
   let goalsNow = goalData;
 
   mount(el, html`
-    <div class="page-head"><div><h1>Trends</h1><p>Lab results, vitals and wearable data over time, in one place.</p></div>
+    <div class="page-head"><div><h1>Trends</h1></div>
       <button class="btn" data-action="add-report" id="tr-add-report" hidden>${icon("upload")} Upload a lab report</button></div>
     ${leftOutNote(leftOut)}
     <div class="tabs" id="tr-tabs" role="tablist"></div>
@@ -407,7 +407,7 @@ export async function render({ el, parts, params, state, navigate }) {
         </div>
         ${unitSets.length > 1 ? html`<div class="chips" style="margin-bottom:8px">${unitSets.map((u, i) => html`<button class="chip ${u === shownSet ? "active" : ""}" data-action="unit" data-index="${i}">
           ${u.unit || "No unit"} <span class="n">${u.points.length}</span></button>`)}</div>
-          <p class="small muted" style="margin:0 0 8px">Some results are in a unit that can't be converted to the others, so they have their own chart rather than sharing an axis.</p>` : ""}
+          <p class="small muted" style="margin:0 0 8px">Units that can't be converted get their own chart.</p>` : ""}
         ${pts.length > 1 || hasComponents ? html`<div class="row wrap between trend-controls">
           <div class="segmented" role="group" aria-label="Period">${CLINICAL_PERIODS.map(([d, label]) => html`<button class="${clinicalDays === d ? "active" : ""}" data-action="clinical-period" data-days="${d}" aria-pressed="${clinicalDays === d}">${label}</button>`)}</div>
           ${markerToggle(clinicalMarks().length, showMarkers)}
@@ -525,8 +525,8 @@ export async function render({ el, parts, params, state, navigate }) {
         ${latestElsewhere ? html`<div class="empty small" id="tr-nothing"><p>Nothing in this period. The latest reading is from ${fmtDate(latestElsewhere)}.</p>
           <button class="btn btn-sm" data-action="range" data-days="${ALL_DAYS}">Show all</button></div>` : html`<div id="tr-chart"></div>`}
         ${word ? html`<p class="tiny faint" style="margin:4px 0 0">The chart shows each period's ${word.toLowerCase().replace(/^\w+ /, "")}.</p>` : ""}
-        ${latestElsewhere ? "" : usualBand ? html`<p class="small muted" style="margin:8px 0 0">Your usual range${usual.source ? ` from ${deviceName(usual.source)}` : ""} is ${metricValue(m, usual.low)} to ${metricValue(m, usual.high)}${unit ? ` ${unit}` : ""}, from the ${usual.window_days} days before the last week.${outside ? " The latest day is outside it." : ""}</p>`
-          : usual && !usual.enough && s.points.length ? html`<p class="tiny faint" style="margin:8px 0 0">Your usual range appears after two weeks of readings from one device.</p>` : ""}
+        ${latestElsewhere ? "" : usualBand ? html`<p class="small muted" style="margin:8px 0 0">Usual range${usual.source ? ` from ${deviceName(usual.source)}` : ""}: ${metricValue(m, usual.low)} to ${metricValue(m, usual.high)}${unit ? ` ${unit}` : ""}.${outside ? " The latest day is outside it." : ""}${info(`From the ${usual.window_days} days before the last week.`, "your usual range")}</p>`
+          : usual && !usual.enough && s.points.length ? html`<p class="tiny faint" style="margin:8px 0 0">A usual range appears after two weeks of readings from one device.</p>` : ""}
         ${latestElsewhere ? "" : html`<div class="stat-row">
           <div><span>Average</span><b>${metricValue(m, s.stats.mean)}</b></div>
           <div><span>Low</span><b>${metricValue(m, s.stats.min)}</b></div>
@@ -539,8 +539,7 @@ export async function render({ el, parts, params, state, navigate }) {
         ${s.left_out ? html`<p class="small muted" style="margin:10px 0 0">${plural(s.left_out, "reading")} left out because ${s.left_out === 1 ? "it can't" : "they can't"} be right.
           <button class="link-btn" data-action="left-out">See ${s.left_out === 1 ? "it" : "them"}</button></p>` : ""}
       </div>
-      ${source ? "" : html`<p class="hint">When several devices measure this on the same day, one is chosen per day by your
-        <a href="#/settings/wearables">device priority</a>. Pick a source above to see only its data.</p>`}`);
+      ${source ? "" : html`<p class="hint">One device is used for each day, by your <a href="#/settings/wearables">device priority</a>.</p>`}`);
     wireDetail(detail);
     const chartEl = $("#tr-chart", detail);
     if (!chartEl) return;
@@ -572,8 +571,8 @@ export async function render({ el, parts, params, state, navigate }) {
         <div class="grow"><div class="eyebrow">${it.eventType === "ecg" ? "Recordings" : "From your devices"}</div><h2>${it.title}</h2>
           <div class="small muted">${plural(events.length, "time")} · latest ${fmtDate(events[0]?.start_date)}</div></div></div>
         <p class="small muted" style="margin:0">${it.eventType === "ecg"
-          ? "ECGs taken on your watch. The classification is the watch's own and isn't a diagnosis."
-          : "Notifications your watch or iPhone sent. They aren't a diagnosis."}</p></div>
+          ? "Taken on your watch. The classification is the watch's own, not a diagnosis."
+          : "Sent by your watch or iPhone. Not a diagnosis."}</p></div>
       <div class="card"><div class="card-head"><h3>History</h3><span class="badge">${events.length}</span></div>
         <div class="table-wrap"><table class="table"><thead><tr><th>When</th><th>Details</th><th>Source</th></tr></thead>
         <tbody>${events.map((e) => html`<tr><td>${new Date(e.start_date).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</td>

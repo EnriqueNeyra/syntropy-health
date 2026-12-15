@@ -152,7 +152,8 @@ def test_an_invited_person_is_not_told_their_data_is_on_their_own_computer(brows
             page = s.open(hash_)
             text = page.locator("body").inner_text().lower()
             assert "your own computer" not in text and "stored on your computer" not in text, hash_
-            assert "computer that runs syntropy health" in page.locator(".page-head").inner_text().lower(), hash_
+            if hash_ == "#/overview":
+                assert "everything stays on the computer that runs syntropy health" in text
     finally:
         s.close()
         owner.close()

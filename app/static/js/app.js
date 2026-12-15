@@ -515,7 +515,7 @@ if (nativeNav) {
   // Someone shared with you to view: the page says so, and controls that would change their data are hidden.
   document.documentElement.toggleAttribute("data-view-only", p?.access === "view");
   mount($("#view-only"), p?.access === "view"
-    ? html`${icon("eye")}<span>You're viewing ${p.name}'s data. ${p.name} shared it with you to view, not to change.</span>` : "");
+    ? html`${icon("eye")}<span>You can view ${p.name}'s data, not change it.</span>` : "");
   drawAlertBadge();
 }
 
@@ -694,8 +694,7 @@ async function drawSimulatedNote(name) {
     try { has = (await get("/api/simulated-data", { profile: profile.id })).simulated; } catch { /* the page itself says what's wrong */ }
   }
   if (parseHash().route !== name) return;
-  mount(box, has ? html`<div class="view-only-note sim-note" role="note">${icon("alert")}<span><b>Includes simulated data.</b> Some figures here
-    were made up by a demo connection and aren't real measurements. You can remove it in <a class="sim-link" href="#/sources">Sources</a>.</span></div>` : "");
+  mount(box, has ? html`<div class="view-only-note sim-note" role="note">${icon("alert")}<span><b>Includes simulated data.</b> Remove it in <a class="sim-link" href="#/sources">Sources</a>.</span></div>` : "");
 }
 
 /** A page that couldn't be drawn: what happened, in words, and a way to try again. */
@@ -828,8 +827,8 @@ function renderLogin({ signedOut = false } = {}) {
   const draw = () => {
     if (people.length > 1 && !who) {
       authScreen(html`
-        <h1 style="margin-bottom:6px">Who's signing in?</h1>
-        <p class="muted" style="margin-bottom:18px">${signedOut ? `${SIGNED_OUT} ` : ""}Each person has their own password and sees their own health data.</p>
+        <h1 style="margin-bottom:${signedOut ? 6 : 18}px">Who's signing in?</h1>
+        ${signedOut ? html`<p class="muted" style="margin-bottom:18px">${SIGNED_OUT}</p>` : ""}
         <div class="who-list">${people.map((a) => html`<button class="who" type="button" data-who="${a.id}">
           <span class="avatar" style="--c:${a.color || "var(--accent)"}">${initials(a.name)}</span><span class="grow truncate">${a.name}</span>${icon("chevronRight")}</button>`)}</div>
         <p class="small muted auth-alt"><button class="link-btn" type="button" data-join>I have an invitation</button></p>
@@ -883,14 +882,10 @@ async function openPasswordHelp(name) {
   try { ({ command, run_there } = await get("/api/auth/recovery", undefined, { fresh: true })); } catch {}
   command = command.replace('"NAME"', `"${(name || "Your name").replaceAll('"', "")}"`);
   m.setBody(html`
-    <p style="margin-bottom:10px">Your records aren't lost, and nothing needs reinstalling. Syntropy Labs can't reset it, because your
-      records stay on your own server and never reach us. Whoever runs this server can set a new password, on the computer it runs on.
-      If that's you, open Terminal (Command Prompt on Windows) there and run:</p>
+    <p style="margin-bottom:10px">Your records are safe. Whoever runs this server can set a new password, on the computer it runs on. In Terminal (Command Prompt on Windows) there, run:</p>
     <div class="row" style="margin-bottom:10px"><code class="grow" style="overflow-wrap:anywhere">${command}</code>
       <button class="btn btn-sm" data-copy>${icon("copy")} Copy</button></div>
-    ${run_there ? html`<p class="small muted" style="margin-bottom:10px">If that computer says the command isn't found, open this page there. It shows the full command.</p>` : ""}
-    <p class="small muted">It asks for the new password twice, then signs that person's browsers out. Everyone else, and all the records, stay as they are.
-      If someone else runs this server, ask them to do this for you.</p>`);
+    ${run_there ? html`<p class="small muted">If the command isn't found there, open this page on that computer for the full command.</p>` : ""}`);
   m.body.addEventListener("click", async (e) => {
     if (!e.target.closest("[data-copy]")) return;
     try { await navigator.clipboard.writeText(command); toast("Copied", "good"); } catch { toast(command); }
@@ -902,11 +897,11 @@ function showJoinReview(review) {
   const list = (items) => html`<p style="margin-bottom:4px">${items.join(", ")}</p>`;
   const m = modal({ title: "Now that your record is yours", body: html`
     ${review.carers?.length ? html`<p style="margin-bottom:6px"><b>Who looked after it until now</b></p>
-      <p class="small muted" style="margin-bottom:12px">${review.carers.join(", ")} can't see it any more, and any conversations they had with an AI about you were deleted.</p>` : ""}
+      <p class="small muted" style="margin-bottom:12px">${review.carers.join(", ")} can't see it any more, and their AI conversations about you were deleted.</p>` : ""}
     ${review.phones?.length ? html`<p style="margin-bottom:6px"><b>Phones that stopped</b></p>${list(review.phones)}
-      <p class="small muted" style="margin-bottom:12px">Someone else paired these, so they no longer send anything or open your record. If one is yours, pair it again in Sources.</p>` : ""}
+      <p class="small muted" style="margin-bottom:12px">Someone else paired these. If one is yours, pair it again in Sources.</p>` : ""}
     ${review.sources?.length ? html`<p style="margin-bottom:6px"><b>Sources still connected</b></p>${list(review.sources)}
-      <p class="small muted">These keep bringing in data, using the sign-ins someone set up for you. Check them in Sources, and remove any you don't want.</p>` : ""}`,
+      <p class="small muted">These keep syncing with sign-ins someone set up for you. Remove any you don't want in Sources.</p>` : ""}`,
     footer: html`<a class="btn" href="#/sources" data-seen>Open Sources</a><button class="btn btn-primary" data-seen>OK</button>` });
   m.el.querySelectorAll("[data-seen]").forEach((b) => b.addEventListener("click", () => {
     post("/api/accounts/me/join-review/seen").catch(() => {});
@@ -920,7 +915,7 @@ function renderJoin(code = "") {
   const ask = () => {
     authScreen(html`
       <h1 style="margin-bottom:6px">Join Syntropy Health</h1>
-      <p class="muted" style="margin-bottom:18px">Enter the invitation code you were given. It works once, for a week.</p>
+      <p class="muted" style="margin-bottom:18px">Enter your invitation code.</p>
       <form id="join-code">
         <div class="field"><input class="input mono" id="j-code" placeholder="ABCD-EFGH" autocomplete="one-time-code" autocapitalize="characters"
           spellcheck="false" required aria-label="Invitation code" value="${code}"></div>
@@ -942,13 +937,11 @@ function renderJoin(code = "") {
     authScreen(html`
       <div class="who-current"><span class="avatar" style="--c:${who.color || "var(--accent)"}">${initials(who.name)}</span>
         <div class="grow"><h1>Welcome, ${who.name}</h1></div></div>
-      <p class="muted" style="margin-bottom:18px">Choose your own password. From now on your health data is yours: nobody here sees it in
-        the app unless you share it with them. Whoever runs this server can still reach the file it's kept in, and its backups, and your
-        access log shows each backup.</p>
+      <p class="muted" style="margin-bottom:18px">Choose your own password. Nobody here sees your health data unless you share it.</p>
       <form id="join-form">
         ${who.name_taken ? html`<div class="field"><label class="label" for="j-name">Your name</label>
           <input class="input" id="j-name" maxlength="80" autocomplete="name" required value="">
-          <div class="hint">Someone here already signs in as ${who.name}. Choose the name you'll sign in with.</div></div>` : ""}
+          <div class="hint">Someone here already signs in as ${who.name}.</div></div>` : ""}
         <div class="field"><label class="label" for="j-pass">Password</label>
           <input class="input" id="j-pass" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required>
           <div class="hint">Keep it in your password manager.</div></div>
@@ -983,8 +976,7 @@ function renderJoinWhileSignedIn(code) {
   const name = state.status?.account?.name || "someone";
   authScreen(html`
     <h1 style="margin-bottom:6px">This invitation is for someone else</h1>
-    <p class="muted" style="margin-bottom:18px">You're signed in as ${name}. Invitations are for the person joining, on their own
-      device. To join here instead, sign out first.</p>
+    <p class="muted" style="margin-bottom:18px">You're signed in as ${name}. To join here instead, sign out first.</p>
     <div class="row" style="gap:10px"><button class="btn" type="button" data-cancel>Stay signed in</button>
       <button class="btn btn-primary grow" type="button" data-out>Sign out and join</button></div>`);
   document.querySelector("[data-cancel]").addEventListener("click", () => { history.replaceState(null, "", "#/"); boot(); });

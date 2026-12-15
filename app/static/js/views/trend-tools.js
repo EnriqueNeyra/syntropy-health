@@ -116,7 +116,7 @@ export function openGoal(profile, meta, current, suggested, onSaved) {
       <label class="field"><span class="label">${hours ? "Hours" : `Target${f.unit ? ` (${f.unit})` : ""}`}</span>
         <input class="input" name="target" type="number" inputmode="decimal" step="${hours ? 0.25 : "any"}" min="0" required value="${shown}"
           style="max-width:200px"></label>
-      <p class="small muted" style="margin:0">Shown as a line on the chart, and on the Overview with how many recent days met it.</p>
+      <p class="small muted" style="margin:0">Shown on the chart and on your Overview.</p>
     </form>`,
     footer: html`${current ? html`<button class="btn btn-ghost" data-remove style="margin-right:auto">Remove goal</button>` : ""}
       <button class="btn" data-cancel>Cancel</button><button class="btn btn-primary" data-save>Save goal</button>`,
@@ -209,7 +209,7 @@ export async function compareCard(host, profile, a, days, state, onChange) {
     const mine = gen;
     mount(host, html`<div class="card card-pad compare-card">
       <div class="row wrap between" style="gap:10px">
-        <div><h3 style="margin:0">${icon("compare")} Compare</h3><div class="small muted">See ${soft(a.label)} beside anything else you track, over the same days.</div></div>
+        <div><h3 style="margin:0">${icon("compare")} Compare</h3></div>
         <div class="row wrap" style="gap:8px">
           <select class="input input-sm" data-compare aria-label="Compare with" style="width:auto;max-width:240px">
             <option value="">Compare with…</option>

@@ -110,7 +110,7 @@ export function conversationList({ list, searchBox, chats, currentId, liveId, on
     const all = chats();
     if (!all.length) {
       empty ??= Object.assign(document.createElement("div"), { className: "ask-none small muted" });
-      empty.textContent = "No saved conversations yet. They're kept here after each answer.";
+      empty.textContent = "No conversations yet.";
       return [empty];
     }
     const out = [];

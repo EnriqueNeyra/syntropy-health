@@ -108,7 +108,7 @@ export async function render({ el, params, state }) {
 
   // In the iPhone app, New entry is the title bar's +.
   const appNew = setToolbar([{ id: "new", title: "New Entry", symbol: "plus", run: () => openEntry(profile, null, reloadAll, [...(recent?.events || []), ...(res?.events || [])]) }]);
-  mount(el, html`<div class="page-head"><div><h1>Journal</h1><p>How you've been feeling, day by day.</p></div>
+  mount(el, html`<div class="page-head"><div><h1>Journal</h1></div>
       ${appNew ? "" : html`<button class="btn btn-primary" data-action="new">${icon("plus")} New entry</button>`}</div>
     <div class="jr-top"><div class="card" id="jr-checkin">${loading(3)}</div><div class="card" id="jr-month">${loading(3)}</div></div>
     <div class="toolbar">
@@ -226,7 +226,7 @@ export async function render({ el, params, state }) {
       </div>`
       : html`<div class="card">${filtered
         ? emptyState("Nothing matches", `No entries ${rangePhrase(range) ? `${rangePhrase(range)} ` : ""}match these filters.`)
-        : emptyState("Nothing logged yet", "Check in above, or log a symptom, a dose or a note. Moods and symptoms you log in Apple Health on your iPhone show up here too.")}</div>`);
+        : emptyState("Nothing logged yet", "Check in above, or add a symptom, a dose or a note.")}</div>`);
   };
 
   drawControls();
@@ -527,7 +527,7 @@ function openEntry(profile, existing, onSaved, recent, startKind) {
   m.el.querySelector("[data-save]").addEventListener("click", save);
   m.el.querySelector("[data-cancel]").addEventListener("click", () => m.close());
   m.el.querySelector("[data-delete]")?.addEventListener("click", async () => {
-    if (!(await confirmDialog("Delete this entry?", "It's removed from your journal on this machine.", { confirmLabel: "Delete", danger: true }))) return;
+    if (!(await confirmDialog("Delete this entry?", "This can't be undone.", { confirmLabel: "Delete", danger: true }))) return;
     try {
       await del(`/api/journal/${existing.id}`, { profile: profile.id });
       m.close();

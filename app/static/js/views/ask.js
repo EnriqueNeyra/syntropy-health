@@ -72,15 +72,10 @@ export async function render({ el, state, params, navigate }) {
   const cfg = await get("/api/ai/config", { chat: true }, { fresh: true });
   if (!cfg.configured) {
     mount(el, html`
-      <div class="page-head"><div><h1>Ask</h1><p>Questions and trends from your own data, with the AI you choose.</p></div></div>
+      <div class="page-head"><div><h1>Ask</h1></div></div>
       <div class="card">${emptyState("Connect an AI to get started",
-        "There are three ways. The assistant can only read your data.",
-        html`<ul class="ai-routes">
-            <li><b>A model on your computer</b><span>Nothing leaves your network. Ollama or LM Studio, for example.</span></li>
-            <li><b>Your own API key</b><span>From Anthropic, OpenAI, Google and others.</span></li>
-            <li><b>An app you're signed in to</b><span>Claude Code or Codex, already on this computer.</span></li>
-          </ul>
-          <a class="btn btn-primary" href="#/settings/ai">${icon("sparkles")} Connect an AI</a>`)}</div>`);
+        "Use a model on your computer, your own API key, or an AI app you're already signed in to.",
+        html`<a class="btn btn-primary" href="#/settings/ai">${icon("sparkles")} Connect an AI</a>`)}</div>`);
     return;
   }
 
@@ -140,7 +135,7 @@ export async function render({ el, state, params, navigate }) {
     <p class="small ask-privacy" id="ask-privacy"></p>
     <div class="chat-log" id="chat-log"></div>
     <div class="sr-only" id="ask-said" role="status"></div>
-    <p class="tiny faint chat-foot">Read-only access to ${profile.name}'s records. Answers come from an AI and can be wrong. Syntropy Health organizes records and doesn't give medical advice.</p>`);
+    <p class="tiny faint chat-foot">Answers come from an AI and can be wrong. Syntropy Health doesn't give medical advice.</p>`);
   else mount(el, html`
     <div class="page-head ask-head">
       <div><h1>Ask</h1><p class="small ask-privacy" id="ask-privacy"></p></div>
@@ -173,18 +168,18 @@ export async function render({ el, state, params, navigate }) {
         </form>
       </section>
     </div>
-    <p class="tiny faint chat-foot">Read-only access to ${profile.name}'s records. Answers come from an AI and can be wrong. Syntropy Health organizes records and doesn't give medical advice.</p>`);
+    <p class="tiny faint chat-foot">Answers come from an AI and can be wrong. Syntropy Health doesn't give medical advice.</p>`);
 
   const modelBtn = $("#model-btn", el);
   const drawHeader = () => {
     const c = current;
     mount($("#ask-privacy", el), c.kind === "agent"
-      ? html`${icon("globe")}<span>Runs through ${c.label} on your ${c.plan} plan. Your questions and what it looks up go to ${c.vendor}.</span>`
+      ? html`${icon("globe")}<span>Your questions and what it looks up go to ${c.vendor}.</span>`
       : c.kind === "local"
-        ? html`${icon(c.address?.private ? "shieldCheck" : "globe")}<span>${c.address?.private ? "Runs on your own hardware. Nothing leaves your network." : `Runs on ${c.label}, a server you chose.`}${c.tools === false ? " It answers from a summary of your data." : ""}</span>`
+        ? html`${icon(c.address?.private ? "shieldCheck" : "globe")}<span>${c.address?.private ? "Nothing leaves your network." : `Runs on ${c.label}, a server you chose.`}${c.tools === false ? " It answers from a summary of your data." : ""}</span>`
         : c.tools === false
-          ? html`${icon("globe")}<span>This model can't look things up, so your questions and a summary of your data go to ${c.label}.</span>`
-          : html`${icon("globe")}<span>Your questions and only the data it looks up go to ${c.label}.</span>`);
+          ? html`${icon("globe")}<span>Your questions and a summary of your data go to ${c.label}.</span>`
+          : html`${icon("globe")}<span>Your questions and the data it looks up go to ${c.label}.</span>`);
     $("#ask-privacy", el).classList.toggle("private", c.kind === "local" && !!c.address?.private);
     if (!modelBtn) return drawToolbar();
     mount(modelBtn, html`<span class="model-btn-kind">${logo(logoId({ provider: c.provider, agent: c.agent_id, label: c.label }), c.label, "", c.kind === "local" ? "monitor" : "globe")}</span>
@@ -716,7 +711,7 @@ export async function render({ el, state, params, navigate }) {
     else { panel?.draw({ glide: false }); reloadChats(); }
   };
   const deleteChat = async (id) => {
-    if (!(await confirmDialog("Delete this conversation?", "It's removed from this server for good.", { confirmLabel: "Delete", danger: true }))) return;
+    if (!(await confirmDialog("Delete this conversation?", "This can't be undone.", { confirmLabel: "Delete", danger: true }))) return;
     try { await del(`/api/ai/chats/${encodeURIComponent(id)}`, q); } catch (err) { return toast(err.message, "bad"); }
     if (live?.id === id) { live.gone = true; controller?.abort(); }
     chats = chats.filter((c) => c.id !== id);
