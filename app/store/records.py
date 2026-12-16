@@ -587,14 +587,17 @@ def _group_rows(records: list[dict[str, Any]]) -> "OrderedDict[str, list[dict[st
     return groups
 
 
+def leading(key: str, rows: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[str, Any]], Optional[str]]:
+    """The row that speaks for one group, with what each source says and a note where they disagree."""
+    kind = key.split("|", 1)[0]
+    return _settled(rows, kind) if len(rows) > 1 and kind in ("cond", "alg", "med") else (rows[0], [], None)
+
+
 def _dedupe(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Collapses records describing the same fact from multiple sources, keeping the newest, or the row that keeps the person safe."""
     out = []
     for key, rows in _group_rows(records).items():
-        lead, votes, note = rows[0], [], None
-        kind = key.split("|", 1)[0]
-        if len(rows) > 1 and kind in ("cond", "alg", "med"):
-            lead, votes, note = _settled(rows, kind)
+        lead, votes, note = leading(key, rows)
         sources: dict[str, dict[str, Any]] = {}
         for r in rows:
             sources.setdefault(r["connection_id"], {"connection_id": r["connection_id"], "source_name": r.get("source_name"), "record_id": r["id"],
@@ -681,6 +684,9 @@ HAS_CLAUSES = {
 }
 
 
+_ONE_OF_THESE = "id IN (SELECT value FROM json_each(?))"
+
+
 def list_records(
     profile_id: str,
     category: Optional[str] = None,
@@ -690,27 +696,17 @@ def list_records(
     code: Optional[str] = None,
     since: Optional[str] = None,
     until: Optional[str] = None,
-    status: Optional[str] = None,
     dedupe: bool = True,
     limit: int = 200,
     offset: int = 0,
-    kind: Optional[str] = None,
-    note_type: Optional[str] = None,
-    author: Optional[str] = None,
-    has: Optional[str] = None,
+    ids: Optional[list[str]] = None,
+    sort: str = "newest",
 ) -> dict[str, Any]:
+    """``ids``: only these, from record_facets. ``sort``: newest, oldest or name."""
     where, params = ["profile_id = ?"], [profile_id]
-    if has in HAS_CLAUSES:
-        where.append(HAS_CLAUSES[has])
-    if kind:
-        where.append("json_extract(details_json, '$.kind') = ?")
-        params.append(kind)
-    if note_type:
-        where.append("json_extract(details_json, '$.type') = ?")
-        params.append(note_type)
-    if author:
-        where.append("EXISTS (SELECT 1 FROM json_each(details_json, '$.authors') WHERE value = ?)")
-        params.append(author)
+    if ids is not None:
+        where.append(_ONE_OF_THESE)
+        params.append(json.dumps(ids))
     if category:
         cats = category.split(",")
         where.append(f"category IN ({','.join('?' * len(cats))})")
@@ -725,9 +721,6 @@ def list_records(
         if clause:
             where.append(clause)
             params.extend(values)
-    if status:
-        where.append("lower(status) = ?")
-        params.append(status.lower())
     if q and q.strip():
         clause, values = search.where(q, profile_id)
         where.append(clause)
@@ -737,7 +730,11 @@ def list_records(
     with read() as conn:
         rows = _load(conn.execute(sql, params).fetchall())
     if dedupe:
-        rows = _dedupe(rows)
+        rows = _dedupe(without_report_text(rows))
+    if sort == "oldest":        # what has no date stays at the end either way
+        rows.sort(key=lambda r: (not r.get("effective_at"), r.get("effective_at") or ""))
+    elif sort == "name":
+        rows.sort(key=lambda r: (r.get("title") or "").strip().lower())
     record_overrides.attach(profile_id, rows)
     total = len(rows)
     return {"total": total, "offset": offset, "limit": limit, "items": rows[offset:offset + limit]}
@@ -801,7 +798,8 @@ def get_record(record_id_: str, profile_id: Optional[str] = None) -> Optional[di
         refs = [r for r in (rec.get("details") or {}).get("result_refs") or [] if isinstance(r, str)]
         keys = ["/".join(r.rstrip("/").split("/")[-2:]) for r in refs]   # "Observation/123", also from absolute URLs
         results = rows_to_dicts(conn.execute(
-            f"""SELECT id, title, category, status, value_num, value_text, unit, interpretation, ref_text, effective_at FROM clinical_records
+            f"""SELECT id, title, category, status, value_num, value_text, unit, interpretation, ref_text, effective_at,
+                       CASE WHEN json_extract(details_json, '$.document') THEN narrative END AS text FROM clinical_records
                 WHERE connection_id = ? AND resource_type || '/' || resource_id IN ({','.join('?' * len(keys))})
                 ORDER BY title""",
             (rec["connection_id"], *keys),
@@ -816,30 +814,6 @@ def get_record(record_id_: str, profile_id: Optional[str] = None) -> Optional[di
 _LINK_COLUMNS = "id, title, category, status, value_text, unit, value_num, interpretation, ref_text, effective_at, details_json, source_name"
 _ENCOUNTER_OF = ("coalesce(json_extract(raw_json, '$.encounter.reference'), json_extract(raw_json, '$.context.encounter[0].reference'), "
                  "json_extract(raw_json, '$.context.reference'))")
-
-
-def record_filters(profile_id: str, category: Optional[str] = None) -> dict[str, Any]:
-    """What a list of records can be narrowed by, from what's actually there."""
-    with read() as conn:
-        sources = [dict(r) for r in conn.execute(
-            "SELECT connection_id AS id, source_name AS name, COUNT(*) AS n FROM clinical_records WHERE profile_id = ? "
-            + ("AND category = ? " if category else "") + "GROUP BY connection_id, source_name ORDER BY n DESC",
-            (profile_id, category) if category else (profile_id,)).fetchall()]
-        kinds: list[Any] = []
-        types: list[Any] = []
-        authors: list[Any] = []
-        if category == "reports":
-            kinds = [r[0] for r in conn.execute("SELECT DISTINCT json_extract(details_json, '$.kind') FROM clinical_records "
-                                                "WHERE profile_id = ? AND category = 'reports'", (profile_id,)).fetchall() if r[0]]
-        if category == "notes":
-            types = [r[0] for r in conn.execute("SELECT DISTINCT json_extract(details_json, '$.type') FROM clinical_records "
-                                                "WHERE profile_id = ? AND category = 'notes' ORDER BY 1", (profile_id,)).fetchall() if r[0]]
-            authors = [r[0] for r in conn.execute("SELECT DISTINCT a.value FROM clinical_records c, json_each(c.details_json, '$.authors') a "
-                                                  "WHERE c.profile_id = ? AND c.category = 'notes' ORDER BY 1", (profile_id,)).fetchall() if r[0]]
-        narrowed = "AND category = ? " if category else ""
-        has = [k for k, clause in HAS_CLAUSES.items() if conn.execute(
-            f"SELECT 1 FROM clinical_records WHERE profile_id = ? {narrowed}AND {clause} LIMIT 1", (profile_id, category) if category else (profile_id,)).fetchone()]
-    return {"sources": sources, "kinds": kinds, "note_types": types, "authors": authors, "has": has}
 
 
 def visit_links(rec: dict[str, Any]) -> dict[str, Any]:
@@ -1057,17 +1031,32 @@ def distinct_people(idents: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{k: v for k, v in p.items() if k != "tokens"} for p in people]
 
 
-def timeline_undated(profile_id: str, *, categories: Optional[list[str]] = None, q: Optional[str] = None) -> list[dict[str, Any]]:
+NOT_PREPARATION = "NOT (category = 'procedures' AND lower(coalesce(status, '')) = 'preparation')"
+DATED_IN_WORDS = ("(category IN ('immunizations', 'procedures') AND effective_at IS NULL AND json_extract(details_json, '$.date_text') IS NOT NULL "
+                  f"AND {NOT_PREPARATION})")
+
+
+def on_the_timeline() -> tuple[str, list[Any]]:
+    """What hasn't happened yet isn't history: a planned visit is under Upcoming on the Overview, and in Records."""
+    return (f"(effective_at IS NOT NULL AND NOT (category = 'encounters' AND (lower(coalesce(status, '')) = 'planned' OR effective_at > ?)) "
+            f"AND {NOT_PREPARATION})", [(date.today() + timedelta(days=2)).isoformat()])
+
+
+def timeline_undated(profile_id: str, *, categories: Optional[list[str]] = None, q: Optional[str] = None,
+                     ids: Optional[list[str]] = None) -> list[dict[str, Any]]:
     """Vaccines and procedures dated only in words, like "as a child": they have no place in the order, so they follow everything that has."""
     cats = [c for c in ("immunizations", "procedures") if not categories or c in categories]
     if not cats:
         return []
-    where = [f"category IN ({','.join('?' * len(cats))})", "profile_id = ?", "effective_at IS NULL", "json_extract(details_json, '$.date_text') IS NOT NULL",
-             "NOT (category = 'procedures' AND lower(coalesce(status, '')) = 'preparation')"]
+    where = [f"category IN ({','.join('?' * len(cats))})", "profile_id = ?", DATED_IN_WORDS]
     params: list[Any] = [*cats, profile_id]
-    if q:
-        where.append("(lower(title) LIKE ? OR lower(coalesce(narrative,'')) LIKE ?)")
-        params.extend([f"%{q.lower()}%"] * 2)
+    if ids is not None:
+        where.append(_ONE_OF_THESE)
+        params.append(json.dumps(ids))
+    if q and q.strip():
+        clause, values = search.where(q, profile_id)
+        where.append(clause)
+        params.extend(values)
     with read() as conn:
         rows = _load(conn.execute(f"SELECT {LIST_COLUMNS} FROM clinical_records WHERE {' AND '.join(where)} ORDER BY title LIMIT 500", params).fetchall())
     return _dedupe(rows)
@@ -1075,13 +1064,14 @@ def timeline_undated(profile_id: str, *, categories: Optional[list[str]] = None,
 
 TIMELINE_REPORT_KINDS = {"lab_reports": "json_extract(details_json, '$.kind') = 'lab'",
                          "imaging": "coalesce(json_extract(details_json, '$.kind'), '') != 'lab'"}
+TIMELINE_CATEGORIES = ("encounters", "labs", "conditions", "medications", "procedures", "immunizations", "notes", "reports", "allergies", "other")
 
 
 def timeline(profile_id: str, *, categories: Optional[list[str]] = None, limit: int = 150,
-             before: Optional[str] = None, q: Optional[str] = None, inclusive: bool = False) -> list[dict[str, Any]]:
-    """Clinical records newest first, before ``before`` (or at it too, with ``inclusive``)."""
-    cats = categories or ["encounters", "labs", "conditions", "medications", "procedures", "immunizations",
-                          "notes", "reports", "allergies", "other"]
+             before: Optional[str] = None, q: Optional[str] = None, inclusive: bool = False, ids: Optional[list[str]] = None,
+             since: Optional[str] = None, until: Optional[str] = None) -> list[dict[str, Any]]:
+    """Clinical records newest first, before ``before`` (or at it too, with ``inclusive``). ``ids``: only these, from record_facets."""
+    cats = categories or list(TIMELINE_CATEGORIES)
     added = [HAS_CLAUSES[c] for c in cats if c in HAS_CLAUSES]
     cats = [c for c in cats if c not in HAS_CLAUSES]
     # Reports split by what they are: a lab panel is with labs, not among imaging.
@@ -1092,11 +1082,16 @@ def timeline(profile_id: str, *, categories: Optional[list[str]] = None, limit: 
         wanted += f" OR (category = 'reports' AND {TIMELINE_REPORT_KINDS[name]})"
     for clause in added:
         wanted += f" OR ({clause})"
-    # What hasn't happened yet isn't history: a planned visit is under Upcoming on the Overview, and in Records.
-    where = [f"({wanted})", "profile_id = ?", "effective_at IS NOT NULL",
-             "NOT (category = 'encounters' AND (lower(coalesce(status, '')) = 'planned' OR effective_at > ?))",
-             "NOT (category = 'procedures' AND lower(coalesce(status, '')) = 'preparation')"]
-    params: list[Any] = [*cats, profile_id, (date.today() + timedelta(days=2)).isoformat()]
+    happened, today = on_the_timeline()
+    where = [f"({wanted})", "profile_id = ?", happened]
+    params: list[Any] = [*cats, profile_id, *today]
+    if ids is not None:
+        where.append(_ONE_OF_THESE)
+        params.append(json.dumps(ids))
+    for clause, values in (_since_clause(since), _until_clause(until)):
+        if clause:
+            where.append(clause)
+            params.extend(values)
     if before:
         where.append("effective_at <= ?" if inclusive else "effective_at < ?")
         params.append(before)
@@ -1110,9 +1105,31 @@ def timeline(profile_id: str, *, categories: Optional[list[str]] = None, limit: 
             "ORDER BY effective_at DESC LIMIT ?",
             (*params, limit * 3),
         ).fetchall())
-    shown = _dedupe(rows)[:limit]
+    shown = _dedupe(without_report_text(rows))[:limit]
     record_overrides.attach(profile_id, shown)
     return shown
+
+
+def without_report_text(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A report some sources send twice: itself, and a "result" of it holding all its text. Beside the report, that's the same thing again."""
+    told = {(r["connection_id"], "/".join(ref.rstrip("/").split("/")[-2:])) for r in rows if r["category"] == "reports"
+            for ref in (r.get("details") or {}).get("result_refs") or [] if isinstance(ref, str)}
+    return [r for r in rows if not ((r.get("details") or {}).get("document") and (r["connection_id"], f"{r['resource_type']}/{r['resource_id']}") in told)]
+
+
+def name_after_reports(items: list[dict[str, Any]]) -> None:
+    """A report's text sent as a "result" is often titled only "REPORT": on its own in a list, it goes by its report's name."""
+    unnamed = [r for r in items if (r.get("details") or {}).get("document") and not r["details"].get("panel")]
+    if not unnamed:
+        return
+    with read() as conn:
+        reports = conn.execute("SELECT connection_id, title, details_json FROM clinical_records WHERE profile_id = ? AND category = 'reports' "
+                               "AND details_json LIKE '%result_refs%'", (unnamed[0]["profile_id"],)).fetchall()
+    names = {(r["connection_id"], "/".join(ref.rstrip("/").split("/")[-2:])): r["title"] for r in reports
+             for ref in (json.loads(r["details_json"]).get("result_refs") or []) if isinstance(ref, str)}
+    for r in unnamed:
+        if name := names.get((r["connection_id"], f"{r['resource_type']}/{r['resource_id']}")):
+            r["details"]["panel"] = name
 
 
 # ---------------------------------------------------------------------------
@@ -1565,7 +1582,7 @@ def summary(profile_id: str, lab_rows: int = 12) -> dict[str, Any]:
         "allergy_note": allergy_note,
         "flagged_labs": flagged,
         "lab_status": lab_status(latest_by_code),
-        "recent_labs": _first(list(latest_by_code.values()), lab_rows),
+        "recent_labs": _first([r for r in latest_by_code.values() if not (r.get("details") or {}).get("document")], lab_rows),
         "labs_more": max(0, len(latest_by_code) - lab_rows),
         "latest_vitals": list(vitals_latest.values())[:12],
         "vitals_more": max(0, len(vitals_latest) - 12),

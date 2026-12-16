@@ -48,6 +48,11 @@ def _window(days: Optional[int], start: Optional[str], end: Optional[str], profi
     return (bound(start, "00:00:00") if start else _since(days)), (bound(end, "23:59:59") if end else None)
 
 
+def earlier_end(profile_id: str, *ends: Optional[str]) -> Optional[str]:
+    """Whichever of these ends comes first, each a date or a time as a list takes it."""
+    return min((bound for end in ends if end and (bound := _window(None, None, end, profile_id)[1])), default=None)
+
+
 # ---------------------------------------------------------------------------
 # Writes
 # ---------------------------------------------------------------------------
@@ -222,7 +227,8 @@ def insert_events(profile_id: str, connection_id: Optional[str], events: Iterabl
 # ---------------------------------------------------------------------------
 
 def list_workouts(profile_id: str, days: Optional[int] = 90, limit: int = 200, dedupe: bool = True,
-                  start: Optional[str] = None, end: Optional[str] = None, name: Optional[str] = None) -> list[dict[str, Any]]:
+                  start: Optional[str] = None, end: Optional[str] = None, name: Optional[str] = None,
+                  search: Optional[str] = None, sources: Optional[list[str]] = None) -> list[dict[str, Any]]:
     q = ["SELECT id, activity_type, name, start_date, end_date, duration_s, active_energy_kcal, total_energy_kcal,",
        "distance_m, step_count, avg_hr, max_hr, min_hr, elevation_ascent_m, elevation_descent_m, temperature_c, humidity_pct,",
        "device_name, indoor, source_name, tz_offset_min,",
@@ -239,6 +245,12 @@ def list_workouts(profile_id: str, days: Optional[int] = 90, limit: int = 200, d
     if name:
         q.append("AND name = ?")
         params.append(name)
+    if search:
+        q.append("AND name LIKE ?")
+        params.append(f"%{search}%")
+    if sources:
+        q.append(f"AND source_name IN ({','.join('?' * len(sources))})")
+        params.extend(sources)
     q.append("ORDER BY start_date DESC LIMIT ?")
     fetched = limit * 2 if dedupe else limit   # headroom for duplicates folded away below
     while True:
@@ -361,10 +373,32 @@ def _view_filter(view: Optional[str]) -> tuple[str, list[Any]]:
     return "", []
 
 
+# Who an entry came from: what the person wrote themselves is theirs, whatever device it was written on.
+_EVENT_SOURCE = "CASE WHEN manual THEN 'Journal' ELSE source_name END"
+
+
+def event_counts(profile_id: str, categories: list[str], search: Optional[str] = None, start: Optional[str] = None,
+                 end: Optional[str] = None) -> list[dict[str, Any]]:
+    """How many entries there are by source and (local) year, as list_events would list them."""
+    lo, hi = _window(None, start, end, profile_id)
+    where = [f"profile_id = ? AND category IN ({','.join('?' * len(categories))}) AND event_type NOT IN ({','.join('?' * len(NOT_JOURNAL_TYPES))})"]
+    params: list[Any] = [profile_id, *categories, *NOT_JOURNAL_TYPES]
+    for clause, value in (("start_date >= ?", lo), ("start_date <= ?", hi)):
+        if value:
+            where.append(clause)
+            params.append(value)
+    if search:
+        where.append("(name LIKE ? OR IFNULL(value_label, '') LIKE ? OR IFNULL(note, '') LIKE ?)")
+        params.extend([f"%{search}%"] * 3)
+    with read() as conn:
+        return rows_to_dicts(conn.execute(f"SELECT {_EVENT_SOURCE} AS source, substr(start_date, 1, 4) AS year, COUNT(*) AS count "
+                                          f"FROM health_events WHERE {' AND '.join(where)} GROUP BY 1, 2", params).fetchall())
+
+
 def list_events(profile_id: str, days: Optional[int] = 90, event_type: Optional[str] = None,
                 category: Optional[str] = None, limit: int = 500, hide_routine: bool = False,
                 start: Optional[str] = None, end: Optional[str] = None, search: Optional[str] = None,
-                manual: Optional[bool] = None, view: Optional[str] = None) -> list[dict[str, Any]]:
+                manual: Optional[bool] = None, view: Optional[str] = None, sources: Optional[list[str]] = None) -> list[dict[str, Any]]:
     q = ["SELECT id, event_type, category, name, start_date, end_date, value, value_label, source_name, metadata_json,",
          "note, manual FROM health_events WHERE profile_id = ?"]
     params: list[Any] = [profile_id]
@@ -381,6 +415,9 @@ def list_events(profile_id: str, days: Optional[int] = 90, event_type: Optional[
     if search:
         q.append("AND (name LIKE ? OR IFNULL(value_label, '') LIKE ? OR IFNULL(note, '') LIKE ?)")
         params.extend([f"%{search}%"] * 3)
+    if sources:
+        q.append(f"AND {_EVENT_SOURCE} IN ({','.join('?' * len(sources))})")
+        params.extend(sources)
     if event_type:
         q.append("AND event_type = ?")
         params.append(event_type)

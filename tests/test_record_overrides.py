@@ -225,9 +225,10 @@ def test_the_other_category_reaches_prepare_and_the_timeline(client, pid):
 
 def test_records_and_the_timeline_narrow_to_corrections_and_documents(client, pid):
     condition = _one(pid, "conditions")
-    assert client.get("/api/record-filters", params={"profile": pid}).json()["has"] == []
+    has = lambda: [h["value"] for h in client.get("/api/record-filters", params={"profile": pid}).json()["has"]]  # noqa: E731
+    assert has() == []
     client.put(f"/api/records/{condition['id']}/override", json={"note": "Only the left foot"})
-    assert client.get("/api/record-filters", params={"profile": pid}).json()["has"] == ["corrected"]
+    assert has() == ["corrected"]
     assert [r["id"] for r in client.get("/api/records", params={"profile": pid, "has": "corrected"}).json()["items"]] == [condition["id"]]
     with db() as conn:
         conn.execute("UPDATE clinical_records SET effective_at = '2025-01-01' WHERE id = ?", (condition["id"],))
@@ -235,7 +236,7 @@ def test_records_and_the_timeline_narrow_to_corrections_and_documents(client, pi
     assert [r["id"] for r in shown] == [condition["id"]] and shown[0]["override"]["text"] == "Only the left foot"
     allergy = _one(pid, "allergies")
     record_files.save(pid, allergy["connection_id"], allergy["resource_type"], allergy["resource_id"], "letter.pdf", "application/pdf", b"%PDF-1.4 a letter")
-    assert "documents" in client.get("/api/record-filters", params={"profile": pid}).json()["has"]
+    assert "documents" in has()
     assert [r["id"] for r in client.get("/api/records", params={"profile": pid, "has": "documents"}).json()["items"]] == [allergy["id"]]
 
 

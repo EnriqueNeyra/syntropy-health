@@ -38,22 +38,12 @@ def test_timeline_is_split_by_year_and_a_day_from_one_place_names_it_once(sessio
         assert named not in day.locator(".ev").first.inner_text()
 
 
-def test_records_are_split_by_month_except_in_a_search(session):
+def test_records_are_split_by_month_except_by_name(session):
     page = session.open("#/records")
     assert page.locator("#rec-list .list-head").count() >= 1
-    page.locator("#rec-q").fill("Glucose")
+    page.locator("[data-sort]").select_option("name")
     page.wait_for_selector("#rec-list .list-head", state="detached")
     assert page.locator("#rec-list .list-item").count() >= 1
-
-
-def test_filter_chips_stay_on_one_line_on_a_phone(browser, server):
-    s = Session(browser, server, width="phone")
-    for hash_, strip in (("#/timeline", "#tl-filters"), ("#/records", "#rec-cats")):
-        page = s.open(hash_)
-        tops = page.evaluate("(sel) => [...new Set([...document.querySelectorAll(`${sel} .chip`)].map((c) => c.getBoundingClientRect().top))]", strip)
-        assert len(tops) == 1, f"{hash_} wraps its filters"
-        assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 1
-    s.close()
 
 
 def test_the_visit_summary_stacks_on_a_phone_and_stays_a_table_elsewhere(browser, server):

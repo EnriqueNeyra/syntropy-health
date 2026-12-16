@@ -22,6 +22,8 @@ def editing_overview(session):
     page = session.open("#/overview")
     page.get_by_role("button", name="Edit").click()
     page.wait_for_selector(".dash.editing")
+    # The hint above the cards has opened, and everything has come to rest under it.
+    page.evaluate("Promise.allSettled(document.querySelector('#view').getAnimations({ subtree: true }).map((a) => a.finished))")
     return page
 
 
@@ -165,31 +167,144 @@ def test_the_arrow_keys_resize_from_the_corner_and_move_from_the_grip(session):
     client.delete(f"{session.server.url}/api/profiles/{pid}/overview", headers=CSRF)
 
 
+ORDER = "[...document.querySelectorAll('.dash-item')].map((i) => i.dataset.id)"
+
+
+def pick_up(page, card, dx=10, dy=10):
+    """Holds a card by its title, a little way from where it was."""
+    card.evaluate("(n) => n.scrollIntoView({ block: 'center' })")
+    box = card.locator(".dash-inner").bounding_box()
+    page.mouse.move(box["x"] + 40, box["y"] + 20)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 40 + dx, box["y"] + 20 + dy, steps=4)
+    page.wait_for_selector(".dash-item.dragging")
+    page.wait_for_timeout(250)        # lifted
+    return box
+
+
+def forget_layout(s):
+    s.settle()
+    pid = s.ctx.request.get(f"{s.server.url}/api/profiles").json()["profiles"][0]["id"]
+    s.ctx.request.delete(f"{s.server.url}/api/profiles/{pid}/overview", headers=CSRF)
+
+
 def test_picking_up_a_card_moves_it_and_the_others_make_way(moving):
     page = editing_overview(moving)
-    order = lambda: page.evaluate("[...document.querySelectorAll('.dash-item')].map((i) => i.dataset.id)")
-    before = order()
+    before = page.evaluate(ORDER)
     tiles = page.locator(".dash-item.is-tile")
-    tiles.nth(0).scroll_into_view_if_needed()
-    a = tiles.nth(0).locator(".dash-inner").bounding_box()
+    id_ = tiles.nth(0).get_attribute("data-id")
+    a = pick_up(page, tiles.nth(0))
     b = tiles.nth(2).locator(".dash-inner").bounding_box()
-    page.mouse.move(a["x"] + 30, a["y"] + 60)
-    page.mouse.down()
-    page.mouse.move(a["x"] + 40, a["y"] + 70, steps=3)
-    assert page.locator(".dash-ghost").count() == 1 and page.locator(".dash-item.dragging").count() == 1
-    page.mouse.move(b["x"] + b["width"] - 10, b["y"] + 50, steps=10)
-    page.wait_for_timeout(150)
+    page.mouse.move(b["x"] + 40, b["y"] + 20, steps=10)
+    page.wait_for_timeout(80)
     # While it travels, the cards it passed are on their way, not already there.
-    assert page.evaluate("[...document.querySelectorAll('.dash-inner')].some((i) => i.getAnimations().length)")
+    assert page.evaluate("[...document.querySelectorAll('.dash-item:not(.dragging) .dash-inner')].some((i) => i.getAnimations().length)")
+    page.wait_for_timeout(500)
+    # Nothing but the outline of its place is where it will land.
+    slot = page.locator(".dash-slot").bounding_box()
+    assert abs(slot["x"] - b["x"]) < 2 and abs(slot["y"] - b["y"]) < 2 and abs(slot["width"] - a["width"]) < 2
     page.mouse.up()
-    page.wait_for_selector(".dash-ghost", state="detached")
-    assert page.locator(".dash-item.dragging").count() == 0
-    assert order() != before
-    moving.settle()
-    client = moving.ctx.request
-    pid = client.get(f"{moving.server.url}/api/profiles").json()["profiles"][0]["id"]
-    client.delete(f"{moving.server.url}/api/profiles/{pid}/overview", headers=CSRF)
+    page.wait_for_selector(".dash-item.landing", state="detached")
+    assert page.locator(".dash-item.dragging, .dash-slot").count() == 0
+    assert page.evaluate(ORDER) != before
+    box = page.locator(f'.dash-item[data-id="{id_}"] .dash-inner').bounding_box()
+    assert abs(box["x"] - slot["x"]) < 2 and abs(box["y"] - slot["y"]) < 2
+    forget_layout(moving)
     assert moving.errors == []
+
+
+def test_a_card_is_moved_whole_and_its_chart_is_not_drawn_again(moving):
+    """It used to be a copy cut off at 240px with its end faded out, and the chart drew itself in again on landing."""
+    page = editing_overview(moving)
+    card = page.locator('.dash-item[data-id="sleep"]')
+    card.evaluate("(n) => n.scrollIntoView({ block: 'center' })")
+    page.evaluate("""() => { window.started = []; window.drawn = document.querySelector('.dash-item[data-id="sleep"] svg');
+      document.addEventListener('animationstart', (e) => started.push(e.animationName), true); }""")
+    box = pick_up(page, card)
+    held = card.locator(".dash-inner").bounding_box()
+    assert held["height"] >= box["height"] > 240
+    assert card.locator(".dash-inner").evaluate("(n) => getComputedStyle(n).maskImage || getComputedStyle(n).webkitMaskImage") in ("none", "")
+    page.mouse.move(box["x"] - 300 if box["x"] > 600 else box["x"] + 500, max(120, box["y"] - 200), steps=12)
+    page.wait_for_timeout(300)
+    page.mouse.up()
+    page.wait_for_selector(".dash-item.landing", state="detached")
+    assert page.evaluate("started") == []
+    assert page.evaluate("""document.querySelector('.dash-item[data-id="sleep"] svg') === drawn""")
+    forget_layout(moving)
+    assert moving.errors == []
+
+
+def test_escape_puts_a_held_card_back(moving):
+    page = editing_overview(moving)
+    before = page.evaluate(ORDER)
+    box = pick_up(page, page.locator(".dash-item.is-tile").nth(0))
+    page.mouse.move(box["x"] + 40, box["y"] + 420, steps=10)
+    page.wait_for_timeout(200)
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".dash-item.landing", state="detached")
+    page.mouse.up()
+    assert page.evaluate(ORDER) == before and page.locator(".dash-slot, .dash-item.dragging").count() == 0
+    assert page.locator(".dash.editing").count() == 1        # it ends the move, not the editing
+    assert moving.errors == []
+
+
+def test_a_held_card_stays_under_the_pointer_when_the_page_shifts(moving):
+    page = editing_overview(moving)
+    card = page.locator(".dash-item.is-tile").nth(0)
+    box = pick_up(page, card)
+    page.mouse.move(box["x"] + 60, box["y"] + 60)
+    page.wait_for_timeout(100)
+    held = card.locator(".dash-inner").bounding_box()
+    page.evaluate("document.querySelector('#dash-hint').style.height = '200px'")
+    page.wait_for_timeout(100)
+    now = card.locator(".dash-inner").bounding_box()
+    assert abs(now["x"] - held["x"]) < 2 and abs(now["y"] - held["y"]) < 2
+    page.mouse.up()
+    page.wait_for_selector(".dash-item.landing", state="detached")
+    forget_layout(moving)
+    assert moving.errors == []
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_the_places_a_held_card_is_offered_are_where_the_browser_puts_it(browser, server, width):
+    s = Session(browser, server, width=width)
+    page = s.open("#/overview")
+    page.wait_for_selector("#dash .dash-item.is-tile")
+    off = page.evaluate("""async () => {
+      const { pack } = await import("/static/js/dash-grid.js");
+      const grid = document.querySelector("#dash"), at = grid.getBoundingClientRect();
+      const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").length, step = (grid.clientWidth + 16) / cols;
+      const items = [...grid.querySelectorAll(".dash-item")], wrong = [];
+      const check = () => {
+        const boxes = items.map((i) => i.getBoundingClientRect());
+        pack(items.map((i, n) => ({ cols: Math.round((boxes[n].width + 16) / step), rows: parseInt(i.style.gridRowEnd.slice(5), 10) })), cols)
+          .forEach((p, n) => { if (Math.abs(at.left + p.col * step - boxes[n].left) > 1 || Math.abs(at.top + p.row * 2 - boxes[n].top) > 1) wrong.push(items[n].dataset.id); });
+      };
+      for (let turn = 0; turn < items.length; turn++) { check(); items.push(items.shift()); grid.append(items[items.length - 1]); }
+      return wrong;
+    }""")
+    assert off == []
+    s.close()
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_choosing_another_topic_in_trends_moves_nothing_above_the_list(browser, server, width):
+    s = Session(browser, server, width=width)
+    page = s.open("#/trends/labs")
+    tops = "['h1', '#tr-tabs', '#tr-layout'].map((q) => document.querySelector(`#view ${q}`).getBoundingClientRect().top)"
+    first = page.evaluate(tops)
+    topics = page.locator(".topic")
+    assert topics.count() > 1
+    for i in range(topics.count()):
+        topics.nth(i).click()
+        assert topics.nth(i).get_attribute("aria-selected") == "true"
+        assert page.evaluate(tops) == first
+    topics.nth(0).click()
+    topics.nth(0).focus()
+    page.keyboard.press("ArrowRight")
+    assert topics.nth(1).get_attribute("aria-selected") == "true"
+    assert s.errors == []
+    s.close()
 
 
 def test_journals_new_entry_dialog_keeps_its_size_between_kinds(session):
@@ -373,3 +488,24 @@ def test_back_closes_asks_panel_on_a_phone_and_then_leaves_ask(browser, server, 
         assert s.errors == []
     finally:
         s.close()
+
+
+@pytest.mark.parametrize("kind", ["good", "bad", ""])
+def test_a_notification_goes_away_where_it_is(moving, kind):
+    """It took on the full-screen sign-in cover's style for its last moments, and the whole window flashed its colour."""
+    page = moving.open("#/overview")
+    seen = page.evaluate("""async (kind) => {
+      const { toast } = await import("/static/js/ui.js");
+      toast("Saved", kind);
+      const el = document.querySelector("#toasts .toast");
+      await Promise.all(el.getAnimations().map((a) => a.finished));
+      await new Promise((done) => setTimeout(done, 100));       // it has arrived, and the page has been told so
+      const size = () => [el.offsetWidth, el.offsetHeight];
+      const before = size(), after = [];
+      el.click();
+      while (el.isConnected) { after.push(size()); await new Promise(requestAnimationFrame); }
+      return { before, after };
+    }""", kind)
+    assert len(seen["after"]) > 2               # it faded, rather than vanishing
+    assert all(size == seen["before"] for size in seen["after"])
+    assert moving.errors == []

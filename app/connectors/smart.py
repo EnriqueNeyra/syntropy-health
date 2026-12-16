@@ -791,7 +791,7 @@ class FhirClient:
         except ValueError:
             return None
 
-    async def read_binary_text(self, client: Any, url: str, max_bytes: int = 512_000) -> Optional[tuple[str, bytes]]:
+    async def read_binary_text(self, client: Any, url: str, max_bytes: int = 4_000_000) -> Optional[tuple[str, bytes]]:
         try:
             return await self.read_binary_file(client, url, max_bytes, "application/fhir+json, text/*")
         except BinaryTooLarge:

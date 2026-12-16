@@ -232,7 +232,8 @@ def t_get_record(args: dict[str, Any]) -> Any:
     out = _slim(rec, narrative_chars=None)
     out["truncated"] = False
     if rec["results"]:
-        out["results"] = [{"id": r["id"], **_lab_line(r)} for r in rec["results"]]
+        out["results"] = [{"id": r["id"], **_lab_line(r), **({"result": "A page of text: get_record with this id reads it."} if r.get("text") else {})}
+                          for r in rec["results"]]
     others = sorted({d["source_name"] for d in rec["duplicates"] if d.get("source_name")})
     if others:
         out["also_reported_by"] = others

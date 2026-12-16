@@ -17,18 +17,18 @@ import json
 import time
 from typing import Any, Optional
 
-from app.connectors import fhir_normalize
+from app.connectors import fhir_normalize, note_text
 from app.core import data_fixes
 from app.core.db import audit, dumps
 from app.core.sqlite import sqlite3
 
-NAME = "records-renormalize-3"       # 3: a result with parts is flagged as its parts are
+NAME = "records-renormalize-4"       # 4: documents keep their paragraphs, lists and tables, and a result that's a page of text is its text
 
 _DERIVED = ("category", "title", "code_system", "code", "code_display", "effective_at", "effective_end", "status", "value_num", "value_text",
             "unit", "value_norm", "unit_norm", "ref_low", "ref_high", "ref_text", "interpretation", "details_json", "narrative", "dedup_key")
 # Details added after normalization, from outside the resource: by the set it came in (panel, result_refs), or by a sync fetching a
 # note's or report's text from its link (body_fingerprint, body_stale, and full_text, a report's whole text beside its conclusion).
-_KEPT_DETAILS = ("panel", "body_fingerprint", "body_stale", "result_refs", "full_text")
+_KEPT_DETAILS = ("panel", "body_fingerprint", "body_stale", "result_refs", "full_text", "body_reader")
 _NO_NAME = {fhir_normalize.UNNAMED_MEDICATION, "Medication"}
 
 
@@ -62,13 +62,33 @@ def reread(row: dict[str, Any], person: Optional[dict[str, Any]]) -> Any:
     for key in _KEPT_DETAILS:
         if stored.get(key) not in (None, ""):
             details[key] = stored[key]
-    narrative = rec.get("narrative") or row.get("narrative")
+    narrative = rec.get("narrative")
+    if not narrative and row.get("narrative"):
+        narrative = _fetched_text(row["narrative"], details)
+    if details.get("full_text") and details["full_text"] == stored.get("full_text"):
+        details["full_text"] = _fetched_text(details["full_text"], details)
     if narrative and narrative.startswith("{\\rtf"):        # a body fetched before notes in RTF could be read
         narrative = fhir_normalize.rtf_to_text(narrative)
     return {
         **{k: rec.get(k) for k in _DERIVED if k not in ("details_json", "narrative", "title")},
         "title": (rec.get("title") or "Untitled")[:500], "details_json": dumps(details), "narrative": narrative,
     }
+
+
+def _fetched_text(text: str, details: dict[str, Any]) -> str:
+    """A body that came through a link, so only the text made of it is here. The next sync reads the original again; until then, and
+    for a source that no longer syncs, this puts right what can be."""
+    if (details.get("body_reader") or 1) >= note_text.READER:
+        return text
+    types = [(a.get("content_type") or "").lower() for a in details.get("attachments") or []]
+    return note_text.repair(text) if any("html" in t for t in types) else note_text.tidy(text)
+
+
+def _keep_what_was_said(conn: sqlite3.Connection, row: dict[str, Any], fresh: dict[str, Any]) -> None:
+    """A correction is kept by the fact's key. Where reading a record better changes its key, the person's words go with it."""
+    old, new = (r["dedup_key"] or f"id:{row['id']}" for r in (row, fresh))
+    if old != new:
+        conn.execute("UPDATE OR IGNORE record_overrides SET dedup_key = ? WHERE profile_id = ? AND dedup_key = ?", (new, row["profile_id"], old))
 
 
 def _person(conn: sqlite3.Connection, connection_id: str, known: dict[str, Any]) -> Optional[dict[str, Any]]:
@@ -110,6 +130,7 @@ def step(conn: sqlite3.Connection, cursor: Any, size: int) -> Any:
             conn.execute("DELETE FROM clinical_records WHERE id = ?", (row["id"],))
             removed += 1
         elif fresh and any(fresh[k] != row[k] for k in _DERIVED):
+            _keep_what_was_said(conn, row, fresh)
             conn.execute(f"UPDATE clinical_records SET {', '.join(f'{k} = ?' for k in _DERIVED)}, updated_at = ? WHERE id = ?",
                          (*(fresh[k] for k in _DERIVED), now, row["id"]))
             changed += 1

@@ -16,7 +16,7 @@ import { openRecord } from "./record-detail.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import {
   scrollToTop,
-  $, $$, confirmDialog, emptyState, flagBadge, fmtDate, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, resultStatus, toast,
+  $, $$, confirmDialog, emptyState, flagBadge, fmtDate, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, prefersStill, resultStatus, toast,
 } from "../ui.js";
 
 const LEFT_OUT_REASON = { range: "Outside what's possible", unit: "In a unit Syntropy Health doesn't know", date: "The date can't be right" };
@@ -242,7 +242,7 @@ export async function render({ el, parts, params, state, navigate }) {
 
   if (!items.length) {
     mount(el, html`
-      <div class="page-head"><div><h1>Trends</h1></div></div>
+      <div class="page-head trends-head"><div><h1>Trends</h1></div></div>
       ${leftOutNote(leftOut)}
       <div class="card">${emptyState("Nothing to chart yet",
         "Lab results, vitals and wearable data show up here once a source is connected.",
@@ -274,10 +274,11 @@ export async function render({ el, parts, params, state, navigate }) {
   let goalsNow = goalData;
 
   mount(el, html`
-    <div class="page-head"><div><h1>Trends</h1></div>
+    <div class="page-head trends-head"><div><h1>Trends</h1></div>
       <button class="btn" data-action="add-report" id="tr-add-report" hidden>${icon("upload")} Upload a lab report</button></div>
     ${leftOutNote(leftOut)}
-    <div class="tabs" id="tr-tabs" role="tablist"></div>
+    <div class="topics" id="tr-tabs" role="tablist" aria-label="Topic"><span class="topics-thumb"></span>${topics.map(([k, label]) => html`
+      <a class="topic" href="#/trends/${k}" data-action="topic" data-topic="${k}" role="tab">${label}</a>`)}</div>
     <div class="split" id="tr-layout">
       <div class="card split-list">
         <div class="split-filter search" id="tr-filter-wrap">${icon("search")}<input class="input" id="tr-filter" placeholder="Filter" aria-label="Filter this list"></div>
@@ -305,16 +306,37 @@ export async function render({ el, parts, params, state, navigate }) {
     el.dataset.appTitle = selected.title;     // the screen's title in the app, instead of "Trends"
   }
 
-  const drawTabs = () => {
+  const tabs = $("#tr-tabs", el);
+  const drawTabs = ({ still = false } = {}) => {
     $("#tr-add-report", el).hidden = topic !== "labs" || cannotPickFiles() || Boolean(detailScreen);
-    mountTabs();
+    let chosen = null;
+    for (const t of $$(".topic", tabs)) {
+      const on = t.dataset.topic === topic;
+      t.classList.toggle("active", on);
+      t.setAttribute("aria-selected", String(on));
+      if (on) chosen = t;
+    }
+    if (!chosen?.offsetWidth) return;
+    const thumb = $(".topics-thumb", tabs);
+    thumb.style.transition = still ? "none" : "";
+    thumb.style.width = `${chosen.offsetWidth}px`;
+    thumb.style.transform = `translateX(${chosen.offsetLeft}px)`;
+    // On a phone the chosen one comes to the middle, so what's on either side of it can be seen.
+    tabs.scrollTo({ left: chosen.offsetLeft - (tabs.clientWidth - chosen.offsetWidth) / 2, behavior: still || prefersStill() ? "instant" : "smooth" });
   };
-  const mountTabs = () => mount($("#tr-tabs", el), topics.map(([k, label]) => {
-    const n = items.filter((i) => i.topic === k).length;
-    const flagged = k === "labs" && items.some((i) => i.topic === k && isFlagged(i.interpretation));
-    return html`<a class="tab ${k === topic ? "active" : ""}" href="#/trends/${k}" data-action="topic" data-topic="${k}" role="tab"
-      aria-selected="${k === topic}">${label} <span class="n">${n}</span>${flagged ? html`<span class="dot bad" title="Out-of-range results"></span>` : ""}</a>`;
-  }));
+  // Its first size comes when the page is shown, and another when the font arrives or the window changes.
+  const tabSizes = new ResizeObserver(() => drawTabs({ still: true }));
+  $$(".topic", tabs).forEach((t) => tabSizes.observe(t));
+  tabs.addEventListener("keydown", (e) => {
+    const all = $$(".topic", tabs);
+    const at = all.indexOf(e.target.closest(".topic"));
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: all.length - 1 }[e.key];
+    if (at < 0 || to === undefined) return;
+    e.preventDefault();
+    const next = all[(to + all.length) % all.length];
+    next.focus({ preventScroll: true });
+    next.click();
+  });
 
   const drawList = () => {
     const inTopic = items.filter((i) => i.topic === topic);

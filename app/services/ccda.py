@@ -21,7 +21,7 @@ from datetime import date
 from typing import Any, Optional
 from xml.parsers import expat
 
-from app.connectors import fhir_normalize
+from app.connectors import fhir_normalize, note_text
 from app.connectors.apple_health import _implausible, find_export
 from app.core.uploads import MAX_INFLATED
 
@@ -659,12 +659,15 @@ READERS = {"allergies": _allergy, "medications": _medication, "problems": _probl
            "immunizations": _immunization, "procedures": _procedure, "encounters": _encounter}
 
 
-def _note(ctx: _Document, title: str, text: str, kind: str, code: Optional[dict[str, Any]] = None, when: Optional[str] = None) -> bool:
-    """A piece of text kept as a note. Identified by what it says, so a later download saying the same thing is the same note."""
+def _note(ctx: _Document, title: str, text: str, kind: str, code: Optional[dict[str, Any]] = None, when: Optional[str] = None,
+          shown: Optional[str] = None) -> bool:
+    """A piece of text kept as a note. Identified by what it says, so a later download saying the same thing is the same note.
+    ``shown`` is the same words set out for reading, where that's more than ``text`` has."""
     text = text.strip()
     if not text:
         return False
     key = _digest(kind, title, text)
+    text = shown or text
     ctx.add({"resourceType": "DocumentReference", "id": f"ccda-{key}", "status": "current",
              "masterIdentifier": {"system": TEXT_ID_SYSTEM, "value": key},
              "type": {**(code or {}), "text": title}, "description": title, **ctx.subject(), **_some(date=when or ctx.date),
@@ -709,7 +712,7 @@ def _read_section(ctx: _Document, el: ET.Element) -> None:
     # What a section says stays readable when an entry couldn't be mapped, when it has no entries (often just "No known allergies"),
     # and for every kind of section nothing here maps.
     if ctx.missed > before or not reader or not entries:
-        _note(ctx, title, _prose(el.find("text")), "section", code)
+        _note(ctx, title, _prose(el.find("text")), "section", code, shown=note_text.narrative_to_text(el.find("text"), title))
     for nested in el.findall("component/section"):
         _read_section(ctx, nested)
 
@@ -749,6 +752,39 @@ def _unstructured(ctx: _Document, el: ET.Element, summary: Summary) -> None:
         ctx.add({"resourceType": "DocumentReference", "id": f"ccda-{key}", "status": "current", "type": {"text": title}, "description": title,
                  "masterIdentifier": {"system": TEXT_ID_SYSTEM, "value": key}, **ctx.subject(), **_some(date=ctx.date),
                  "content": [{"attachment": {"contentType": media, "title": title, "data": re.sub(r"\s+", "", body)}}]})
+
+
+def readable(raw: bytes) -> str:
+    """What a C-CDA document has for reading, without its codes: how a source that sends a visit summary this way shows it. Raises
+    ValueError when it can't be read."""
+    root, _ = parse_xml(raw)
+    if root.tag != "ClinicalDocument":
+        raise ValueError(NOT_SUMMARY_XML)
+    body = root.find("component/nonXMLBody/text")
+    if body is None:
+        return note_text.cda_to_text(root)
+    media, words = (body.get("mediaType") or "text/plain").lower(), "".join(body.itertext())
+    if not media.startswith("text/") or body.get("compression"):
+        return ""
+    if body.get("representation") != "B64":
+        return fhir_normalize.decode_body(words.encode(), f"{media}; charset=utf-8")
+    try:
+        return fhir_normalize.decode_body(base64.b64decode(words), media)
+    except ValueError as exc:
+        raise ValueError(NOT_READABLE) from exc
+
+
+def wrapped_file(raw: bytes) -> Optional[tuple[str, bytes]]:
+    """The PDF or image in a document that's only an envelope for one, and its type."""
+    if b"nonXMLBody" not in raw:
+        return None
+    try:
+        body = parse_xml(raw)[0].find("component/nonXMLBody/text")
+        if body is None or body.get("representation") != "B64" or body.get("compression"):
+            return None
+        return (body.get("mediaType") or "").lower(), base64.b64decode("".join(body.itertext()))
+    except ValueError:
+        return None
 
 
 def _original(ctx: _Document, raw: bytes, name: str) -> dict[str, Any]:

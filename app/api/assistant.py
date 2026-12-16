@@ -152,12 +152,17 @@ async def local_context() -> dict:
 
 
 @router.get("/api/ai/agents")
-async def list_agents(refresh: bool = False) -> dict:
+async def list_agents(refresh: bool = False, last: bool = False) -> dict:
     """Claude Code, Codex CLI and Antigravity CLI: installed here or not, and signed in or not. Looking again (``refresh``)
-    starts each of them, so it's for owners, who set them up; anyone else gets what was found last."""
+    starts each of them, so it's for owners, who set them up; anyone else gets what was found last. ``last`` starts none of
+    them: what was found last time, at once, with no agents if nobody has looked yet."""
     principal = context.principal()
     owner = principal is None or principal.owner
-    found = await run_in_threadpool(ai_agents.detect, refresh and owner)
+    if last:
+        seen = await run_in_threadpool(ai_agents.last_detected)
+        found = seen[1] if seen else {"available": not ai_agents.in_docker(), "agents": []}
+    else:
+        found = await run_in_threadpool(ai_agents.detect, refresh and owner)
     if not owner:      # a full path usually names the owner's account on this computer
         found = {**found, "agents": [{k: v for k, v in agent.items() if k != "path"} for agent in found.get("agents", [])]}
     return found

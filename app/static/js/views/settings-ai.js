@@ -76,12 +76,13 @@ export async function renderAiTab(body, { state, redraw }) {
   const cfg = await get("/api/ai/config", { chat: true }, { fresh: true });
   // Connecting an AI is the owner's (it serves everyone); anyone switches between them and agrees for themselves.
   const owner = cfg.can_configure !== false;
-  const [{ tokens }, { profiles }, local] = await Promise.all([get("/api/agents/tokens"), get("/api/profiles"),
-    owner ? get("/api/agents/local-command") : null]);
+  const [{ tokens }, { profiles }, local, last] = await Promise.all([get("/api/agents/tokens"), get("/api/profiles"),
+    owner ? get("/api/agents/local-command") : null, owner ? get("/api/ai/agents", { last: true }, { fresh: true }) : null]);
   const url = `${location.origin}/mcp`;
   const providers = Object.fromEntries(cfg.providers.map((p) => [p.id, p]));
-  // Finding AI apps means asking each one's own program, which can take seconds: the page doesn't wait for that.
-  let agents = { agents: [], available: owner, looking: owner };
+  // Finding AI apps means asking each one's own program, which can take seconds: the page starts with what was found last
+  // time, and is corrected once they've answered.
+  let agents = { agents: [], available: false, ...last, looking: Boolean(last?.available) };
   let detected = null;          // local AI servers found on this computer, once the scan finishes
   let scanning = true;
 
@@ -194,7 +195,7 @@ export async function renderAiTab(body, { state, redraw }) {
           <div class="grow"><b>An AI plan you already have</b>
             <p>No extra cost. Questions and the records it looks up go to its maker.</p></div>
           <button class="link-btn small" data-action="agents-refresh" ${agents.looking ? "disabled" : ""}>${agents.looking ? "Looking…" : "Look again"}</button></div>
-        ${agents.looking ? html`<p class="small muted" style="margin:0">Looking for them on this computer…</p>` : html`<div class="ai-tiles">${agentTiles}</div>`}</div>` : ""}
+        ${agents.looking && !agents.agents.length ? html`<p class="small muted" style="margin:0">Looking for them on this computer…</p>` : html`<div class="ai-tiles">${agentTiles}</div>`}</div>` : ""}
       <div class="ai-kind"><div class="ai-kind-head"><span class="ai-kind-icon">${icon("key")}</span>
           <div class="grow"><b>Your own API key</b>
             <p>Pay for what you use. Questions and the records it looks up go to the provider.</p></div></div>
@@ -258,15 +259,17 @@ export async function renderAiTab(body, { state, redraw }) {
     scanning = false;
     draw();
   };
-  const lookAgain = async () => {
+  const look = async (refresh) => {
     agents = { ...agents, looking: true };
     draw();
-    try { agents = await get("/api/ai/agents", { refresh: true }, { fresh: true }); } catch { agents = { agents: [], available: false }; }
-    draw();
+    // Not being able to look leaves what was there.
+    try { agents = await get("/api/ai/agents", { refresh }, { fresh: true }); } catch { agents = { ...agents, looking: false }; }
+    if (body.isConnected) draw();
   };
+  const lookAgain = () => look(true);
   if (owner) {
     scan();
-    get("/api/ai/agents", null, { fresh: true }).then((found) => { agents = found; }, () => { agents = { agents: [], available: false }; }).then(() => { if (body.isConnected) draw(); });
+    if (agents.looking) look(false);
   }
   if (cfg.provider === "local" && cfg.configured) get("/api/ai/local/context", null, { fresh: true }).then((r) => { context = r; draw(); }, () => {});
 

@@ -68,9 +68,10 @@ def test_a_date_in_its_name_doesnt_replace_the_one_chosen(client):
 def test_records_can_be_narrowed_to_one_kind_of_document(client):
     add(client)
     add(client, data=quest_pdf(), name="letter.pdf", title="Referral", kind="Letter or referral", source=None)
-    dental = client.get("/api/records", params={"category": "notes", "note_type": "Dental record"}).json()["items"]
+    dental = client.get("/api/records", params={"type": "notes", "kind": "Dental record"}).json()["items"]
     assert [r["title"] for r in dental] == ["Cleaning and exam"]
-    assert client.get("/api/record-filters", params={"category": "notes"}).json()["note_types"] == ["Dental record", "Letter or referral"]
+    kinds = client.get("/api/record-filters", params={"type": "notes"}).json()["kind"]
+    assert [(k["label"], k["count"]) for k in kinds] == [("Dental record", 1), ("Letter or referral", 1)]
 
 
 def test_the_same_file_again_updates_it_and_keeps_one_copy(client):

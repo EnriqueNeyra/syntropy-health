@@ -23,13 +23,14 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 from urllib.parse import urlsplit
 from urllib.request import url2pathname
 
 from app import mcp_server
-from app.core import context
+from app.core import context, settings
 from app.services.ai_local import in_docker
 
 log = logging.getLogger("syntropy.ai")
@@ -207,16 +208,28 @@ DETECT_FRESH_S = 60
 REFRESH_MIN_S = 10
 
 
+_FOUND = "ai.agents_found"       # what the last look found, so a restart doesn't begin with nothing connected
+
+
+def _known() -> tuple[float, list[dict[str, Any]]]:
+    """What the last look found, this run's or an earlier one's. A tool removed since then isn't counted as installed."""
+    global _detected
+    if not _detected[0] and (saved := settings.get(_FOUND)):
+        agents = [_entry(a, find_binary(spec["binary"]), **(saved.get("agents") or {}).get(a, {})) for a, spec in AGENTS.items()]
+        _detected = (saved.get("at") or 0.0, agents)
+    return _detected
+
+
 def last_detected() -> Optional[tuple[float, dict[str, Any]]]:
     """When the agents were last looked for, and what was found; None before the first look (or inside Docker)."""
-    if in_docker() or not _detected[0]:
+    if in_docker() or not _known()[0]:
         return None
     return _detected[0], {"available": True, "agents": _detected[1]}
 
 
 def models(agent_id: str) -> list[dict[str, str]]:
     """An agent's models as last found here (for Antigravity CLI, what the account lists), without looking again."""
-    found = next((a["models"] for a in _detected[1] if a["id"] == agent_id), None)
+    found = next((a["models"] for a in _known()[1] if a["id"] == agent_id), None)
     return found if found is not None else _named(AGENTS.get(agent_id, {}).get("models", []))
 
 
@@ -231,7 +244,7 @@ def available(agent_id: str) -> bool:
     """Whether this agent could answer here: known, installed, and not known to be signed out."""
     if agent_id not in AGENTS or in_docker() or not find_binary(AGENTS[agent_id]["binary"]):
         return False
-    return not any(a["id"] == agent_id and a.get("signed_in") is False for a in _detected[1])
+    return not any(a["id"] == agent_id and a.get("signed_in") is False for a in _known()[1])
 
 
 def detect(refresh: bool = False) -> dict[str, Any]:
@@ -251,24 +264,40 @@ def detect(refresh: bool = False) -> dict[str, Any]:
         return {"available": True, "agents": _look()}
 
 
+def _entry(agent_id: str, binary: Optional[str], version: Optional[str] = None, signed_in: Optional[bool] = None,
+           models: Optional[list[dict[str, str]]] = None) -> dict[str, Any]:
+    """An agent as the app shows it. What only the tool itself can say counts while the tool is there."""
+    spec = AGENTS[agent_id]
+    return {"id": agent_id, **{k: spec[k] for k in ("label", "vendor", "plan", "install", "sign_in", "usage", "terms")},
+            "models": (models if binary else None) or _named(spec.get("models", [])), "installed": bool(binary), "path": binary,
+            "version": version if binary else None, "signed_in": signed_in if binary else None}
+
+
+def _version(binary: str) -> Optional[str]:
+    code, out = _run_quick([*_command(binary), "--version"], binary)
+    match = re.search(r"\d+\.\d+(?:\.\d+)?", out)
+    return match.group(0) if code == 0 and match else None
+
+
+def _account(agent_id: str, binary: str) -> dict[str, Any]:
+    if agent_id == "antigravity":
+        listed, signed_in = _antigravity_models(binary)
+        return {"models": listed, "signed_in": signed_in}
+    return {"signed_in": _signed_in(agent_id, binary)}
+
+
 def _look() -> list[dict[str, Any]]:
+    """Asks every tool everything at once: one that has to reach its maker first (seconds) doesn't hold up the others."""
     global _detected
-    agents = []
-    for agent_id, spec in AGENTS.items():
-        binary = find_binary(spec["binary"])
-        entry = {"id": agent_id, **{k: spec[k] for k in ("label", "vendor", "plan", "install", "sign_in", "usage", "terms")},
-                 "models": _named(spec.get("models", [])), "installed": bool(binary), "path": binary, "version": None,
-                 "signed_in": None}
-        if binary:
-            code, out = _run_quick([*_command(binary), "--version"], binary)
-            match = re.search(r"\d+\.\d+(?:\.\d+)?", out)
-            entry["version"] = match.group(0) if code == 0 and match else None
-            if agent_id == "antigravity":
-                entry["models"], entry["signed_in"] = _antigravity_models(binary)
-            else:
-                entry["signed_in"] = _signed_in(agent_id, binary)
-        agents.append(entry)
+    binaries = {a: find_binary(spec["binary"]) for a, spec in AGENTS.items()}
+    there = {a: b for a, b in binaries.items() if b}
+    with ThreadPoolExecutor(max_workers=2 * len(AGENTS)) as pool:
+        versions = {a: pool.submit(_version, b) for a, b in there.items()}
+        accounts = {a: pool.submit(_account, a, b) for a, b in there.items()}
+        said = {a: {"version": versions[a].result(), **accounts[a].result()} for a in there}
+    agents = [_entry(a, binaries[a], **said.get(a, {})) for a in AGENTS]
     _detected = (time.time(), agents)
+    settings.set(_FOUND, {"at": _detected[0], "agents": said})
     return agents
 
 

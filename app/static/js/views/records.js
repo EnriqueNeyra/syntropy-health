@@ -2,10 +2,12 @@ import { get, post } from "../api.js";
 import { setToolbar } from "../app.js";
 import { openDocumentEntry } from "./document-entry.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
-import { openRecord } from "./record-detail.js";
+import { filterBar } from "../filters.js";
+import { foundIn, oneLine } from "../note-text.js";
+import { openRecord, recordTitle } from "./record-detail.js";
 import { recordValue } from "../units.js";
 import {
-  $, CATEGORY_ICON, debounce, emptyState, fieldsChanged, flagBadge, fmtDate, html, icon, loadInto, modal, mount, onAction, parseDate, recordDate, resultStatus, showActiveChip, statusBadge, toast,
+  $, CATEGORY_ICON, emptyState, fieldsChanged, flagBadge, fmtDate, html, icon, loadInto, modal, mount, onAction, parseDate, recordDate, resultStatus, statusBadge, toast,
 } from "../ui.js";
 
 const PAGE = 100;
@@ -25,13 +27,13 @@ function rowMeta(r) {
   return bits.filter(Boolean).join(" · ");
 }
 
-/** The list by month, newest first, as the server sends it. A search answers by match, so it stays one list. */
-function byMonth(items, q) {
+/** The list under its months, in the order the server sent it. By name, it stays one list. */
+function byMonth(items, byName) {
   const months = [];
   for (const r of items) {
-    const d = q ? null : parseDate(r.effective_at);
+    const d = byName ? null : parseDate(r.effective_at);
     // A source that gave only a year gave no month, so the record goes under the year.
-    const label = q ? "" : /^\d{4}$/.test(r.effective_at) ? r.effective_at : d ? d.toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "No date";
+    const label = byName ? "" : /^\d{4}$/.test(r.effective_at) ? r.effective_at : d ? d.toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "No date";
     if (months.at(-1)?.label !== label) months.push({ label, items: [] });
     months.at(-1).items.push(r);
   }
@@ -40,7 +42,7 @@ function byMonth(items, q) {
 
 function rowRight(r) {
   if (["labs", "vitals", "observations"].includes(r.category)) {
-    return html`<div class="value">${r.category === "vitals" ? recordValue(r) : r.value_text || ""}</div>${resultStatus(r.status)}${flagBadge(r.interpretation)}`;
+    return html`<div class="value">${r.category === "vitals" ? recordValue(r) : oneLine(r.value_text)}</div>${resultStatus(r.status)}${flagBadge(r.interpretation)}`;
   }
   if (r.category === "goals" && r.value_text) return html`<span class="small muted">${r.value_text}</span>${statusBadge(r.status)}`;
   return statusBadge(r.status);
@@ -48,9 +50,6 @@ function rowRight(r) {
 
 export async function render({ el, parts, params, state, navigate }) {
   const profile = state.profile;
-  let category = parts[0] || params.get("category") || "";
-  let q = params.get("q") || "";
-  const connection = params.get("connection") || undefined;
   // Arriving from saving lab results: what was just added, on its own.
   const added = params.get("added");
   const report = params.get("report");
@@ -60,10 +59,6 @@ export async function render({ el, parts, params, state, navigate }) {
   let items = [];
   let total = 0;
 
-  const countsNow = async () => (await get("/api/categories", { profile: profile.id })).categories.filter((c) => c.count > 0);
-  let nonEmpty = await countsNow();
-  if (!category && nonEmpty.length) category = "";
-
   // In the iPhone app, the visit summary and adding lab results are in the title bar.
   const appBar = setToolbar([
     { id: "report", title: "Visit Summary", symbol: "doc.text", run: () => navigate("#/report") },
@@ -71,85 +66,61 @@ export async function render({ el, parts, params, state, navigate }) {
   ]);
   mount(el, html`
     <div class="page-head"><div><h1>Records</h1></div>
-      <div class="row wrap"><div class="search" style="min-width:240px">${icon("search")}<input class="input" id="rec-q" placeholder="Search records, codes, notes…" aria-label="Search records" value="${q}"></div>
-        ${appBar ? "" : html`<a class="btn" href="#/report" title="A summary to print or save as PDF">${icon("printer")} Visit summary</a>
+      <div class="row wrap">${appBar ? "" : html`<a class="btn" href="#/report" title="A summary to print or save as PDF">${icon("printer")} Visit summary</a>
         <button class="btn btn-primary" data-action="add-labs">${icon("plus")} Add lab results</button>`}
         <button class="btn" data-action="add-own">${icon("plus")} Add a medication or allergy</button>
-        <button class="btn" data-action="add-document" title="A PDF, photo or scan from a dentist, an eye doctor or anyone without a portal">${icon("upload")} Add a document</button></div></div>
+        <button class="btn" data-action="add-document" title="A PDF, photo or scan from a dentist, an eye doctor or anyone without a portal">${icon("upload")} Add a document</button>
+        <button class="btn" data-action="add-report" hidden>${icon("upload")} Upload a lab report</button></div></div>
     ${added ? html`<div class="banner info" id="rec-added"><div class="grow"><b>Added ${added} result${added === "1" ? "" : "s"}</b> collected ${since === until ? fmtDate(since) : `${fmtDate(since)} to ${fmtDate(until)}`}.</div>
         ${report ? html`<button class="btn btn-sm" data-action="open" data-id="${report}">${icon("records")} Open the original</button>` : ""}
-        <a class="btn btn-sm" href="#/trends/labs">See in Trends</a><a class="btn btn-sm" href="#/records/labs">Show all labs</a></div>`
-      : connection ? html`<div class="banner info"><div class="grow">Showing records from one source only.</div><a class="btn btn-sm" href="#/records">Show all</a></div>` : ""}
-    <div class="row wrap lab-way-in" id="rec-lab-report" ${category === "labs" && !added ? "" : "hidden"}>
-      <span class="small muted grow">Have a report on paper or as a PDF?</span>
-      <button class="btn btn-sm" data-action="add-report" ${cannotPickFiles() ? "hidden" : ""}>${icon("upload")} Upload a lab report</button></div>
-    <div class="chips chips-strip" id="rec-cats" style="margin-bottom:10px"></div>
-    <div class="row wrap" id="rec-filters" style="gap:8px;margin-bottom:16px"></div>
+        <a class="btn btn-sm" href="#/trends/labs">See in Trends</a><a class="btn btn-sm" href="#/records/labs">Show all labs</a></div>` : ""}
+    <div id="rec-filters"></div>
     <div class="card" id="rec-list"></div>`);
 
-  const drawCats = () => {
-    mount($("#rec-cats", el), [
-      html`<button class="chip ${category === "" ? "active" : ""}" data-action="cat" data-cat="">All</button>`,
-      ...nonEmpty.map((c) => html`<button class="chip ${category === c.key ? "active" : ""}" data-action="cat" data-cat="${c.key}">
-        ${c.label}<span class="n">${c.count}</span></button>`),
-    ]);
-    showActiveChip($("#rec-cats", el));
+  const category = parts[0] || params.get("category") || "";
+  const bar = filterBar({ el: $("#rec-filters", el), profile, view: "records", params, types: category ? category.split(",") : [], searchId: "rec-q",
+    placeholder: "Search records, codes, notes…", noun: ["record", "records"], sorts: true, onChange: () => { showWayIn(); keepAddress(); load(); } });
+  const { chosen } = bar;
+  const only = (type) => chosen.type.length === 1 && chosen.type[0] === type;
+  // Among the labs, the document to add is a lab report: its button takes the other's place, so the page stays where it was.
+  const showWayIn = () => {
+    const labs = only("labs") && !cannotPickFiles();
+    $("[data-action=add-report]", el).hidden = !labs;
+    $("[data-action=add-document]", el).hidden = labs;
   };
-
-  const narrow = { kind: "", note_type: "", author: "", has: "", connection: connection || "", since: since || "", until: until || "" };
-  let datesOpen = false;
-  const HAS_WORD = { documents: "With a document", corrected: "Your corrections" };
-  const KIND_WORD = { lab: "Lab reports", imaging: "Imaging", other: "Other reports" };
-  const select = (key, label, options) => (options.length ? html`<select class="input input-sm" data-narrow="${key}" aria-label="${label}" style="width:auto">
-    <option value="">${label}</option>${options.map(([v, t]) => html`<option value="${v}" ${narrow[key] === String(v) ? "selected" : ""}>${t}</option>`)}</select>` : "");
-  const drawFilters = async () => {
-    const f = await get("/api/record-filters", { profile: profile.id, category: category || undefined }).catch(() => null);
-    const box = $("#rec-filters", el);
-    if (!f || !box) return;
-    mount(box, html`
-      ${select("connection", "All sources", f.sources.length > 1 || narrow.connection ? f.sources.map((s) => [s.id, s.name]) : [])}
-      ${select("kind", "All reports", f.kinds.map((k) => [k, KIND_WORD[k] || k]))}
-      ${select("note_type", "All note types", f.note_types.map((t) => [t, t]))}
-      ${select("author", "All authors", f.authors.map((a) => [a, a]))}
-      ${select("has", "All entries", (f.has || []).map((k) => [k, HAS_WORD[k]]))}
-      ${datesOpen || narrow.since || narrow.until ? html`<label class="row small muted" style="gap:4px">From <input class="input input-sm" type="date" data-narrow="since" value="${narrow.since}" style="width:auto"></label>
-        <label class="row small muted" style="gap:4px">To <input class="input input-sm" type="date" data-narrow="until" value="${narrow.until}" style="width:auto"></label>`
-        : html`<button class="btn btn-sm" type="button" data-dates>${icon("timeline")} Any date</button>`}`);
-    box.querySelectorAll("[data-narrow]").forEach((c) => c.addEventListener("change", () => { narrow[c.dataset.narrow] = c.value; load(); }));
-    // An empty date box shows today in some browsers, which reads as a filter that's already on.
-    box.querySelector("[data-dates]")?.addEventListener("click", () => {
-      datesOpen = true;
-      drawFilters().then(() => box.querySelector('[data-narrow="since"]')?.focus());
-    });
+  // One type is a page with an address of its own (#/records/labs); several are filters like the rest.
+  const keepAddress = () => {
+    const query = bar.address();
+    if (chosen.type.length > 1) for (const t of chosen.type) query.append("type", t);
+    history.replaceState(history.state, "", `#/records${chosen.type.length === 1 ? `/${chosen.type[0]}` : ""}${query.size ? `?${query}` : ""}`);
   };
 
   const drawList = () => {
     const list = $("#rec-list", el);
     if (!items.length) {
-      mount(list, nonEmpty.length ? emptyState("No matching records", q ? `Nothing matches “${q}”.` : "This category is empty.")
+      mount(list, bar.active() ? emptyState("No matching records", chosen.q ? `Nothing matches “${chosen.q}”.` : "", html`<button class="btn" data-action="clear-all">Clear filters</button>`)
         : emptyState("No records yet", "Connect a health system or import a file.",
           html`<a class="btn btn-primary" href="#/sources?add=ehr">${icon("plus")} Connect a health system</a>`));
       return;
     }
     const doses = new Map();
-    if (category === "immunizations") {
+    if (only("immunizations")) {
       for (const r of items) doses.set(r.title.trim().toLowerCase(), [...(doses.get(r.title.trim().toLowerCase()) || []), r]);
     }
     mount(list, html`
-      ${category === "immunizations" ? html`<div class="list">${[...doses.values()].map((group) => html`
+      ${only("immunizations") ? html`<div class="list">${[...doses.values()].map((group) => html`
         <div class="list-item ${group.length === 1 ? "clickable" : ""}" ${group.length === 1 ? html`data-action="open" data-id="${group[0].id}"` : ""} style="${group.length > 1 ? "display:block" : ""}">
           ${group.length === 1 ? html`<span class="ev-icon">${icon(CATEGORY_ICON.immunizations)}</span><div class="grow" style="min-width:0"><div class="title truncate">${group[0].title}</div><div class="meta truncate">${rowMeta(group[0])}</div></div>${rowRight(group[0])}`
             : html`<div class="title">${group[0].title} <span class="badge">${group.length} doses</span></div>
               <div class="meta">${group.map((r, i) => html`${i ? ", " : ""}<a href="#" data-action="open" data-id="${r.id}">${recordDate(r)}</a>`)}</div>`}
-        </div>`)}</div>` : byMonth(items, q).map((m) => html`${m.label ? html`<div class="list-head"><b>${m.label}</b></div>` : ""}
+        </div>`)}</div>` : byMonth(items, chosen.sort === "name").map((m) => html`${m.label ? html`<div class="list-head"><b>${m.label}</b></div>` : ""}
       <div class="list">${m.items.map((r) => html`
         <div class="list-item clickable" data-action="open" data-id="${r.id}">
           <span class="ev-icon">${icon(CATEGORY_ICON[r.category] || "records")}</span>
-          <div class="grow" style="min-width:0"><div class="title truncate">${r.title}</div><div class="meta truncate">${rowMeta(r)}</div></div>
+          <div class="grow" style="min-width:0"><div class="title truncate">${recordTitle(r)}</div><div class="meta truncate">${rowMeta(r)}</div>${foundIn(r, chosen.q)}</div>
           ${rowRight(r)}
         </div>`)}</div>`)}
-      <div class="card-body row between small muted"><span>${items.length} of ${total}</span>
-        ${items.length < total ? html`<button class="btn btn-sm" data-action="more">Load more</button>` : ""}</div>`);
+      ${items.length < total ? html`<div class="card-body row between small muted"><span>${items.length} of ${total}</span><button class="btn btn-sm" data-action="more">Load more</button></div>` : ""}`);
   };
 
   let loadSeq = 0;
@@ -159,50 +130,35 @@ export async function render({ el, parts, params, state, navigate }) {
     return append ? fetchInto(seq, append) : loadInto($("#rec-list", el), () => fetchInto(seq, append), { lines: 4 });
   };
   const fetchInto = async (seq, append) => {
-    const res = await get("/api/records", { profile: profile.id, category: category || undefined, q: q || undefined, connection: narrow.connection || undefined,
-      kind: narrow.kind || undefined, note_type: narrow.note_type || undefined, author: narrow.author || undefined, has: narrow.has || undefined, since: narrow.since || undefined, until: narrow.until || undefined,
-      limit: PAGE, offset });
-    if (seq !== loadSeq) return;      // a newer search or category answered first (or will): this one is stale
+    const res = await get("/api/records", { ...bar.query(), sort: chosen.sort, limit: PAGE, offset });
+    if (seq !== loadSeq) return;      // a newer search or filter answered first (or will): this one is stale
     total = res.total;
     items = append ? items.concat(res.items) : res.items;
     drawList();
   };
 
-  const recount = async () => {
-    nonEmpty = await countsNow();
-    if ($("#rec-cats", el)) drawCats();
-  };
-
+  const again = () => { load(); bar.refresh(); };
   /** A document just added: the list has it, and it opens, so it's seen where it went. */
-  const showAdded = (id) => { load(); recount(); openRecord(id, () => { drawFilters(); load(); recount(); }); };
+  const showAdded = (id) => { again(); openRecord(id, again); };
 
-  drawCats();
-  drawFilters();
-  await load();
+  showWayIn();
+  await Promise.all([load(), bar.ready]);
   // Arriving from adding a document on another page: it opens here. The address then forgets it, so a reload doesn't open it again.
   if (params.get("open")) {
-    history.replaceState(null, "", `#/records${category ? "/" + category : ""}`);
-    openRecord(params.get("open"), () => { drawFilters(); load(); recount(); });
+    keepAddress();
+    openRecord(params.get("open"), again);
   }
-  const search = debounce(() => { q = $("#rec-q", el).value.trim(); load(); }, 250);
-  $("#rec-q", el).addEventListener("input", search);
 
-  return onAction(el, {
-    cat: ({ cat }) => {
-      category = cat;
-      Object.assign(narrow, { kind: "", note_type: "", author: "", has: "" });
-      drawCats(); drawFilters();
-      $("#rec-lab-report", el).hidden = cat !== "labs" || Boolean(added);
-      history.replaceState(null, "", `#/records${cat ? "/" + cat : ""}`);
-      load();
-    },
-    open: ({ id }) => openRecord(id, () => { drawFilters(); load(); recount(); }),
+  const done = onAction(el, {
+    "clear-all": () => { if (chosen.q) { chosen.q = ""; $("#rec-q", el).value = ""; } bar.clearAll(); },
+    open: ({ id }) => openRecord(id, again),
     "add-labs": () => openLabEntry(profile, (address) => navigate(address)),
     "add-report": () => openLabEntry(profile, (address) => navigate(address), { report: true }),
-    "add-own": () => openSelfReported(profile, () => { load(); recount(); }),
+    "add-own": () => openSelfReported(profile, again),
     "add-document": () => openDocumentEntry(profile, (res) => { showAdded(res.record_id); }),
     more: () => { offset += PAGE; return load(true); },
   });
+  return () => { bar.close(); done(); };
 }
 
 /** A medication, supplement or allergy no source lists. Goes in as the person's own word, and says so wherever it's shown. */
