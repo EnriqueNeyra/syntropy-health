@@ -251,11 +251,12 @@ def _access_in(conn: Any, account: Any) -> dict[str, str]:
         if access.get(r["profile_id"]) != "manage":
             access[r["profile_id"]] = r["level"]
     if account["role"] == "owner":
-        # People nobody can reach (their manager left): the owners look after them.
+        # People nobody manages (their manager left, or stopped managing them): the owners look after them, whatever
+        # they were given before. Left at "view", nobody could ever change or remove that person again.
         for r in conn.execute("SELECT id FROM profiles p WHERE NOT EXISTS (SELECT 1 FROM accounts a WHERE a.profile_id = p.id) "
                               "AND NOT EXISTS (SELECT 1 FROM profile_access g JOIN accounts a ON a.id = g.account_id "
                               "WHERE g.profile_id = p.id AND g.level = 'manage')"):
-            access.setdefault(r["id"], "manage")
+            access[r["id"]] = "manage"
     return access
 
 
