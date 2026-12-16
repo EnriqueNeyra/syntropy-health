@@ -3,6 +3,11 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## 1.9.1
+
+- **An owner can't lock themselves out of someone they look after.** Turning your own access to a person down to View, when
+  nobody else managed them, left no one able to change or remove them. The server's owner now still can.
+
 ## 1.9.0
 
 - **Timeline and Records can be filtered properly.** Type, date, source, clinician, place, result, status and, within one
