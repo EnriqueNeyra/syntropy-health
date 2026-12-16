@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -16,7 +16,7 @@ from app.connectors import fhir_normalize
 from app.core import auth, context, settings
 from app.core.db import audit, db, new_id
 from app.services import insights, lab_report
-from app.store import activity, connections, record_files, record_overrides, records
+from app.store import activity, connections, record_facets, record_files, record_overrides, records, search
 
 router = APIRouter(prefix="/api", tags=["records"], dependencies=[Depends(auth.require_user)])
 
@@ -35,33 +35,70 @@ def categories(profile: Optional[str] = None) -> dict:
                            for k in records.CATEGORIES]}
 
 
+def _several(values: list[str]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(v for v in values if v))
+
+
+def _many() -> Any:
+    """A choice that can be given several times. (Each needs a Query of its own, which takes on its name.)"""
+    return Query([], max_length=200)
+
+
+def _narrowing(q: Optional[str] = Query(None, max_length=200), type: list[str] = _many(), source: list[str] = _many(), clinician: list[str] = _many(),
+               place: list[str] = _many(), kind: list[str] = _many(), status: list[str] = _many(), result: list[str] = _many(), has: list[str] = _many(),
+               since: Optional[str] = None, until: Optional[str] = None) -> record_facets.Narrowing:
+    """What a list is narrowed to, the same for Records and the Timeline. Each but the dates can be given several times."""
+    return record_facets.Narrowing(**{k: _several(v) for k, v in {
+        "type": type, "source": source, "clinician": [record_facets.person_key(c) for c in clinician if c], "place": [record_facets.plain_key(p) for p in place],
+        "kind": [record_facets.plain_key(k) for k in kind], "status": [record_facets.plain_key(s) for s in status], "result": result, "has": has}.items()}, since=since or None, until=until or None, q=q)
+
+
+LISTED_TEXT = 600       # what a list has any use for: opening a record gets all of it
+
+
+def _for_a_list(items: list[dict], q: Optional[str]) -> list[dict]:
+    """Without the pages of text some records hold, and with where a search was found in them."""
+    found = search.snippets(q, [i["id"] for i in items]) if q and items else {}
+    records.name_after_reports([i for i in items if i.get("resource_type")])
+    for item in items:
+        if len(item.get("narrative") or "") > LISTED_TEXT:
+            item["narrative"] = item["narrative"][:LISTED_TEXT]
+        (item.get("details") or {}).pop("full_text", None)
+        text = " ".join(w for w in (found.get(item["id"]) or "").split() if w != "##").replace("…## ", "…")
+        if text and text.lower() != (item.get("title") or "").strip().lower():
+            item["match"] = text
+    return items
+
+
 @router.get("/records")
 def list_records(
     profile: Optional[str] = None,
     category: Optional[str] = None,
-    q: Optional[str] = Query(None, max_length=200),
     connection: Optional[str] = None,
     code: Optional[str] = None,
-    status: Optional[str] = None,
-    since: Optional[str] = None,
-    until: Optional[str] = None,
     dedupe: bool = True,
     limit: int = Query(100, ge=1, le=1000),
     offset: int = Query(0, ge=0),
-    kind: Optional[str] = None,
-    note_type: Optional[str] = None,
-    author: Optional[str] = None,
-    has: Optional[str] = None,
+    sort: str = Query("newest", pattern="^(newest|oldest|name)$"),
+    narrow: record_facets.Narrowing = Depends(_narrowing),
 ) -> dict:
     prof = resolve_profile(profile)
-    return records.list_records(prof["id"], category, q=q, connection_id=connection, code=code, status=status,
-                                since=since, until=until, dedupe=dedupe, limit=limit, offset=offset,
-                                kind=kind, note_type=note_type, author=author, has=has)
+    out = records.list_records(prof["id"], ",".join(narrow.type) or category, q=narrow.q, connection_id=connection, code=code, since=narrow.since,
+                               until=narrow.until, dedupe=dedupe, limit=limit, offset=offset, sort=sort,
+                               ids=record_facets.matching_ids(prof["id"], narrow))
+    return {**out, "items": _for_a_list(out["items"], narrow.q)}
 
 
 @router.get("/record-filters")
-def record_filters(profile: Optional[str] = None, category: Optional[str] = None) -> dict:
-    return records.record_filters(resolve_profile(profile)["id"], category)
+def record_filters(profile: Optional[str] = None, view: str = Query("records", pattern="^(records|timeline)$"),
+                   narrow: record_facets.Narrowing = Depends(_narrowing)) -> dict:
+    """What a list can be narrowed by next, from what's on record, and how much each choice would show."""
+    prof = resolve_profile(profile)
+    if view == "records":
+        return record_facets.facets(prof["id"], narrow)
+    extra, total = _life_counts(prof["id"], narrow)
+    out = record_facets.facets(prof["id"], narrow, timeline=True, default_types=set(records.TIMELINE_CATEGORIES), extra=extra)
+    return {**out, "total": out["total"] + total}
 
 
 @router.get("/records/{record_id}")
@@ -232,66 +269,90 @@ def get_record_file(record_id: str, file_id: str, download: bool = False) -> Res
 # Besides record categories, the timeline can show what was logged and measured day to day. "Everything" includes the
 # journal (symptoms, doses, notes; not daily check-ins) and device alerts (ECGs, notifications); workouts, being
 # near daily, have their own filter.
-LIFE = {"workouts", "journal", "checkins", "signals"}
+LIFE = {"journal": "Journal", "checkins": "Daily check-ins", "signals": "Device alerts", "workouts": "Workouts"}
+LIFE_EVENTS = {"journal": [c for c in activity.JOURNAL_CATEGORIES if c != "stateOfMind"], "checkins": ["stateOfMind"],
+               "signals": list(activity.SIGNAL_CATEGORIES)}
 MOMENT_MAX = 1000        # the most items one moment can add to a page
 EVERYTHING_LIFE = {"journal", "signals"}
 
 
-def _life_items(profile_id: str, kinds: set[str], before: Optional[str], q: Optional[str], limit: int,
+def _life_items(profile_id: str, kinds: set[str], before: Optional[str], narrow: record_facets.Narrowing, limit: int,
                 inclusive: bool = False) -> list[dict]:
     out: list[dict] = []
-    end = before or None
-    if "workouts" in kinds and not q:
-        for w in activity.list_workouts(profile_id, None, limit, end=end):
+    end = activity.earlier_end(profile_id, before, narrow.until)
+    chosen = {"start": narrow.since, "end": end, "limit": limit, "search": (narrow.q or "").strip() or None, "sources": list(narrow.source)}
+    if "workouts" in kinds:
+        for w in activity.list_workouts(profile_id, None, **chosen):
             out.append({"id": w["id"], "kind": "workout", "category": "workouts", "title": w["name"], "effective_at": w["start_date"],
                         "source_name": w["source_name"], "duration_s": w["duration_s"], "distance_m": w["distance_m"]})
-    groups = []
-    if "journal" in kinds:
-        groups.append(("journal", [c for c in activity.JOURNAL_CATEGORIES if c != "stateOfMind"]))
-    if "checkins" in kinds:
-        groups.append(("journal", ["stateOfMind"]))
-    if "signals" in kinds:
-        groups.append(("signal", list(activity.SIGNAL_CATEGORIES)))
-    for kind, cats in groups:
-        for cat in cats:
-            for e in activity.list_events(profile_id, None, category=cat, end=end, limit=limit, search=q, view=None):
+    for kind, cats in LIFE_EVENTS.items():
+        for cat in cats if kind in kinds else []:
+            for e in activity.list_events(profile_id, None, category=cat, view=None, **chosen):
                 if e["event_type"] in activity.NOT_JOURNAL_TYPES:
                     continue
-                out.append({"id": e["id"], "kind": kind, "category": e["category"], "event_type": e["event_type"],
+                out.append({"id": e["id"], "kind": "signal" if kind == "signals" else "journal", "category": e["category"], "event_type": e["event_type"],
                             "title": e["name"], "effective_at": e["start_date"], "value": e["value"],
                             "value_label": e["value_label"], "note": e["note"], "manual": e["manual"],
                             "source_name": e["source_name"]})
     return [i for i in out if not before or i["effective_at"] < before or (inclusive and i["effective_at"] == before)]
 
 
+def _life_counts(profile_id: str, narrow: record_facets.Narrowing) -> tuple[dict[str, list[dict]], int]:
+    """What was logged and measured, counted the way record_facets counts records: each kind of choice without itself."""
+    if narrow.records_only:
+        return {}, 0
+    words = (narrow.q or "").strip() or None
+    counted = [{"type": kind, **c} for kind, cats in LIFE_EVENTS.items() for c in activity.event_counts(profile_id, cats, words)]
+    dated = [{"type": kind, **c} for kind, cats in LIFE_EVENTS.items()
+             for c in activity.event_counts(profile_id, cats, words, narrow.since, narrow.until)] if narrow.since or narrow.until else counted
+    for start, end, into in ((None, None, counted), (narrow.since, narrow.until, dated)):
+        if into is dated and dated is counted:
+            break
+        into.extend({"type": "workouts", "source": w["source_name"], "year": w["start_date"][:4], "count": 1}
+                    for w in activity.list_workouts(profile_id, None, 100_000, start=start, end=end, search=words))
+    types = set(narrow.type) if narrow.type else EVERYTHING_LIFE
+
+    def summed(rows: list[dict], key: str, *, by_type: bool = True, by_source: bool = True) -> list[dict]:
+        totals: dict[str, int] = {}
+        for row in rows:
+            if row[key] and (not by_type or row["type"] in types) and (not by_source or not narrow.source or row["source"] in narrow.source):
+                totals[row[key]] = totals.get(row[key], 0) + row["count"]
+        return [{"value": v, "label": LIFE.get(v, v) if key == "type" else v, "count": n} for v, n in totals.items()]
+
+    extra = {"type": summed(dated, "type", by_type=False), "source": summed(dated, "source", by_source=False), "year": summed(counted, "year")}
+    return extra, sum(i["count"] for i in summed(dated, "type"))
+
+
 @router.get("/timeline")
-def timeline(profile: Optional[str] = None, before: Optional[str] = None, q: Optional[str] = None,
-                   categories: Optional[str] = None, limit: int = Query(120, ge=1, le=500)) -> dict:
-    """Health history newest first: records from every institution, and (``categories`` workouts, journal, checkins,
+def timeline(profile: Optional[str] = None, before: Optional[str] = None, categories: Optional[str] = None,
+             limit: int = Query(120, ge=1, le=500), narrow: record_facets.Narrowing = Depends(_narrowing)) -> dict:
+    """Health history newest first: records from every institution, and (``type`` workouts, journal, checkins,
     signals, or by default journal and signals) what was logged and measured along the way."""
     prof = resolve_profile(profile)
-    cats = categories.split(",") if categories else []
-    life = {c for c in cats if c in LIFE} if cats else EVERYTHING_LIFE
+    cats = list(narrow.type) or (categories.split(",") if categories else [])
+    life = set() if narrow.records_only else {c for c in cats if c in LIFE} if cats else EVERYTHING_LIFE
     clinical = [c for c in cats if c not in LIFE]
+    ids = record_facets.matching_ids(prof["id"], narrow, timeline=True) if clinical or not cats else None
 
     def collect(until: Optional[str], n: int, inclusive: bool = False) -> list[dict]:
-        items = (records.timeline(prof["id"], categories=clinical or None, limit=n, before=until, q=q, inclusive=inclusive)
-                 if clinical or not cats else [])
+        items = (records.timeline(prof["id"], categories=clinical or None, limit=n, before=until, q=narrow.q, inclusive=inclusive, ids=ids,
+                                  since=narrow.since, until=narrow.until) if clinical or not cats else [])
         if life:
-            items += _life_items(prof["id"], life, until, q, n, inclusive)
+            items += _life_items(prof["id"], life, until, narrow, n, inclusive)
         items.sort(key=lambda i: i.get("effective_at") or "", reverse=True)
         return items
 
     items = collect(before, limit)
     if len(items) < limit:
-        undated = records.timeline_undated(prof["id"], categories=clinical or None, q=q) if clinical or not cats else []
-        return {"items": items + undated, "next_before": None}
+        undated = [] if narrow.since or narrow.until or cats and not clinical else records.timeline_undated(
+            prof["id"], categories=clinical or None, q=narrow.q, ids=ids)
+        return {"items": _for_a_list(items + undated, narrow.q), "next_before": None}
     # The next page starts strictly before this one's last moment, so everything at that moment comes on this page
     # (a lab panel's results share one): cut at the count alone, the rest of them were never shown.
     boundary = items[limit - 1].get("effective_at") or ""
     page = [i for i in items if (i.get("effective_at") or "") > boundary]
     page += [i for i in collect(boundary, MOMENT_MAX, inclusive=True) if i.get("effective_at") == boundary]
-    return {"items": page, "next_before": boundary or None}
+    return {"items": _for_a_list(page, narrow.q), "next_before": boundary or None}
 
 
 @router.get("/observations")

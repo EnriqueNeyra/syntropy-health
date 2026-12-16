@@ -397,8 +397,8 @@ export function toast(message, kind = "") {
   box.appendChild(el);
   // Fades out (or goes when clicked) rather than vanishing.
   const leave = () => {
-    if (el.classList.contains("leaving")) return;
-    el.classList.add("leaving");
+    if (el.classList.contains("going")) return;
+    el.classList.add("going");
     el.addEventListener("animationend", () => el.remove(), { once: true });
     setTimeout(() => el.remove(), 400);
   };

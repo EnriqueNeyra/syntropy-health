@@ -135,7 +135,7 @@ function sourceMenu(c, devices, act) {
   const paired = devices.length > 0;
   const items = [];
   if (c.kind === "ehr") {
-    items.push({ label: "View records", icon: "records", href: `#/records?connection=${c.id}` });
+    items.push({ label: "View records", icon: "records", href: `#/records?source=${encodeURIComponent(c.display_name)}` });
     items.push({ label: "What came in", icon: "sources", run: () => act("details", { id: c.id }) });
     if (c.removed_count) items.push({ label: "Removed by the source", icon: "history", run: () => act("removed", { id: c.id }) });
   }

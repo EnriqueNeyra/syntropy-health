@@ -496,6 +496,39 @@ def test_looking_for_agents_at_once_looks_once(fake_tools, monkeypatch):
 
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
+def test_what_was_found_is_shown_at_once_after_a_restart(client, fake_tools, monkeypatch):
+    started = []
+    real = ai_agents._run_quick
+    monkeypatch.setattr(ai_agents, "_run_quick", lambda args, *rest, **kw: (started.append(args), real(args, *rest, **kw))[1])
+    assert client.get("/api/ai/agents", params={"last": True}).json() == {"available": True, "agents": []}     # nobody has looked
+    assert not started
+    found = client.get("/api/ai/agents").json()
+    looked = len(started)
+    monkeypatch.setattr(ai_agents, "_detected", (0.0, []))                  # the app starts again
+    assert client.get("/api/ai/agents", params={"last": True}).json() == found
+    assert len(started) == looked                                          # and no tool was
+    # One removed while the app was closed isn't shown as connected.
+    real_find = ai_agents.find_binary
+    monkeypatch.setattr(ai_agents, "_detected", (0.0, []))
+    monkeypatch.setattr(ai_agents, "find_binary", lambda name: None if name == "claude" else real_find(name))
+    claude = next(a for a in client.get("/api/ai/agents", params={"last": True}).json()["agents"] if a["id"] == "claude")
+    assert not claude["installed"] and claude["signed_in"] is None and claude["version"] is None
+
+
+def test_a_slow_ai_app_does_not_hold_up_the_others(client, monkeypatch):
+    import threading
+    together = threading.Barrier(2 * len(ai_agents.AGENTS), timeout=20)      # passes only when every question is out at once
+
+    def ask(*_args, **_kw):
+        together.wait()
+        return 0, "1.2.3"
+    monkeypatch.setattr(ai_agents, "_detected", (0.0, []))
+    monkeypatch.setattr(ai_agents, "find_binary", lambda name: f"/somewhere/{name}")
+    monkeypatch.setattr(ai_agents, "_run_quick", ask)
+    assert [a["version"] for a in ai_agents.detect(True)["agents"]] == ["1.2.3"] * len(ai_agents.AGENTS)
+
+
 def _mcp_people(isolated_data, *args, **env):
     """Whom the stdio MCP server lists, started with these arguments and environment: (0, names), or (exit code, error)."""
     import subprocess

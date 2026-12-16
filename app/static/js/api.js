@@ -19,16 +19,21 @@ export function signedOut() { listeners.unauthorized.forEach((fn) => fn()); }
 /** Called after any change is saved (not bookkeeping), e.g. so the iPhone app can refresh its other screens. */
 export function onDataChanged(fn) { listeners.changed.push(fn); }
 
+/** A query string. A list gives its name once for each value; nothing, or nothing in it, is left out. */
+function queryString(query) {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(query || {})) {
+    for (const one of Array.isArray(v) ? v : [v]) if (one !== undefined && one !== null && one !== "") params.append(k, one);
+  }
+  return params.toString();
+}
+
 /** `keepCache` is for bookkeeping writes (e.g. which alerts were seen) that don't change any data a page shows. */
 export async function api(path, { method = "GET", body, query, form, raw = false, keepCache = false } = {}) {
   if (method !== "GET" && !keepCache) cache.clear();   // whatever changed may appear in any cached response
   let url = path;
-  if (query) {
-    const params = new URLSearchParams();
-    for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null && v !== "") params.set(k, v);
-    const qs = params.toString();
-    if (qs) url += (url.includes("?") ? "&" : "?") + qs;
-  }
+  const qs = queryString(query);
+  if (qs) url += (url.includes("?") ? "&" : "?") + qs;
   const headers = { "X-Requested-With": "syntropy", Accept: "application/json" };
   let payload;
   if (form) payload = form;
@@ -65,11 +70,7 @@ export async function api(path, { method = "GET", body, query, form, raw = false
 const CACHE_MS = 60000;
 const cache = new Map();
 
-function cacheKey(path, query) {
-  const params = new URLSearchParams();
-  for (const [k, v] of Object.entries(query || {})) if (v !== undefined && v !== null && v !== "") params.set(k, v);
-  return `${path}?${params}`;
-}
+const cacheKey = (path, query) => `${path}?${queryString(query)}`;
 
 export function get(path, query, { fresh = false } = {}) {
   const key = cacheKey(path, query);

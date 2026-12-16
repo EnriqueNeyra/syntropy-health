@@ -449,13 +449,13 @@ def test_timeline_keeps_lab_panels_out_of_imaging(client, pid):
 def test_records_narrow_by_kind_type_author_and_date(client, pid):
     src = _reports(pid)
     titles = lambda **kw: {i["title"] for i in client.get("/api/records", params={"profile": pid, **kw}).json()["items"]}  # noqa: E731
-    assert titles(category="reports", kind="imaging") == {"Echocardiogram"}
-    assert titles(category="notes", note_type="Discharge") == {"Discharge"}
-    assert titles(category="notes", author="Dr Alvarez") == {"Progress note"}
-    assert titles(category="notes", connection=src, until="2020-01-01") == set()
-    filters = client.get("/api/record-filters", params={"profile": pid, "category": "notes"}).json()
-    assert filters["note_types"] == ["Discharge", "Progress"] and filters["authors"] == ["Dr Alvarez", "Dr Chen"]
-    assert client.get("/api/record-filters", params={"profile": pid, "category": "reports"}).json()["kinds"]
+    assert titles(type="reports", kind="imaging") == {"Echocardiogram"}
+    assert titles(type="notes", kind="Discharge") == {"Discharge"}
+    assert titles(type="notes", clinician="Dr Alvarez") == {"Progress note"}
+    assert titles(type="notes", connection=src, until="2020-01-01") == set()
+    filters = client.get("/api/record-filters", params={"profile": pid, "type": "notes"}).json()
+    assert [k["label"] for k in filters["kind"]] == ["Discharge", "Progress"] and [c["label"] for c in filters["clinician"]] == ["Dr Alvarez", "Dr Chen"]
+    assert [k["value"] for k in client.get("/api/record-filters", params={"profile": pid, "type": "reports"}).json()["kind"]] == ["imaging", "lab"]
 
 
 # ---------------------------------------------------------------------------

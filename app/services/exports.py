@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
+from app.connectors import note_text
 from app.core import config, db, private_files
 from app.core.db import read
 from app.services.sync import SOURCE_TAG, SOURCE_URN
@@ -114,7 +115,7 @@ def _with_note_text(res: dict[str, Any], narrative: Optional[str]) -> dict[str, 
     holders = ([c.get("attachment") or {} for c in res["content"]] if res["resourceType"] == "DocumentReference"
                else res["presentedForm"])
     target = next(a for a in holders if _text_like(a))
-    target["data"] = base64.b64encode(narrative.encode()).decode()
+    target["data"] = base64.b64encode(note_text.unmarked(narrative).encode()).decode()
     # What was fetched had its markup removed, and the original's size and hash don't describe this.
     target["contentType"] = "text/plain; charset=utf-8"
     target.pop("size", None)

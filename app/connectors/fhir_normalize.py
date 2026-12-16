@@ -19,11 +19,10 @@ import logging
 import math
 import re
 from datetime import date, datetime, timezone
-from html.parser import HTMLParser
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
-from app.connectors import units
+from app.connectors import note_text, units
 
 log = logging.getLogger("syntropy.normalize")
 
@@ -166,50 +165,8 @@ def _num(v: Any) -> Optional[float]:
     return number if number is not None and math.isfinite(number) else None      # 1e999 is no measurement
 
 
-class _TextOnly(HTMLParser):
-    """What a person would read: no head, scripts or styles, a line per block, and table cells kept apart."""
-    BLOCK = {"p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "table", "section", "article", "ul", "ol", "blockquote", "pre"}
-    SKIP = {"head", "script", "style", "title"}
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.out: list[str] = []
-        self.skipping = 0
-        self.cells = 0
-
-    def handle_starttag(self, tag: str, attrs: Any) -> None:
-        if tag in self.SKIP:
-            self.skipping += 1
-        elif tag == "br":
-            self.out.append("\n")
-        elif tag == "tr":
-            self.cells = 0
-        elif tag in ("td", "th"):
-            if self.cells:
-                self.out.append("\t")
-            self.cells += 1
-
-    def handle_startendtag(self, tag: str, attrs: Any) -> None:
-        if tag == "br":
-            self.out.append("\n")
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag in self.SKIP:
-            self.skipping = max(0, self.skipping - 1)
-        elif tag in self.BLOCK:
-            self.out.append("\n")
-
-    def handle_data(self, data: str) -> None:
-        if not self.skipping:
-            self.out.append(data)
-
-
 def strip_html(text: str) -> str:
-    parser = _TextOnly()
-    parser.feed(text)
-    parser.close()
-    lines = [re.sub(r"[ \r\f\v]+", " ", line).strip(" ") for line in "".join(parser.out).split("\n")]
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return note_text.html_to_text(text)
 
 
 _RTF_TOKEN = re.compile(r"\\(?:([a-zA-Z]+)(-?\d+)? ?|'([0-9a-fA-F]{2})|(.))|([{}])|([^\\{}\r\n]+)|[\r\n]+", re.S)
@@ -264,7 +221,23 @@ def rtf_to_text(rtf: str) -> str:
             if drop:
                 text, drop = text[drop:], max(0, drop - len(text))
             out.append(text)
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(line.strip() for line in "".join(out).split("\n"))).strip()
+    return note_text.tidy("\n".join(line.strip() for line in "".join(out).split("\n")).strip())
+
+
+def _clinical_document(raw: bytes, text: str) -> Optional[str]:
+    """A C-CDA document's text by its sections, or None for anything else. Its XML read as if it were HTML runs every address, code
+    and value in its header together into one long word."""
+    if "ClinicalDocument" not in text[:8192]:
+        return None
+    from app.services import ccda       # it builds on this module
+    try:
+        return ccda.readable(raw)
+    except ValueError:
+        return None
+
+
+# Markup sent as plain text: it says what it is by how it starts.
+_MARKUP = re.compile(r"\s*<(?:\?xml|!doctype html|html|body|div|p|table|ClinicalDocument)\b", re.I)
 
 
 def decode_body(raw: bytes, content_type: Optional[str]) -> str:
@@ -287,9 +260,10 @@ def decode_body(raw: bytes, content_type: Optional[str]) -> str:
     text = text.lstrip("﻿")
     if "rtf" in ctype or text.startswith("{\\rtf"):
         return rtf_to_text(text)
-    if "html" in ctype or "xml" in ctype:
-        return strip_html(text)
-    return text
+    if "html" in ctype or "xml" in ctype or _MARKUP.match(text):
+        document = _clinical_document(raw, text)
+        return strip_html(text) if document is None else document
+    return note_text.tidy(text)
 
 
 def decode_attachment(att: dict[str, Any]) -> Optional[str]:
@@ -793,6 +767,15 @@ def _component_flag(comp: dict[str, Any], value: dict[str, Any], person: Optiona
     return _interpretation(comp, value["num"], low, high, value["comparator"], open_limit)
 
 
+LONG_VALUE = 160
+
+
+def _is_document(text: Optional[str]) -> bool:
+    """A result that's a page of writing rather than a value: a sleep study, a culture or a pathology report sent as one string."""
+    written = (text or "").strip()
+    return len(written) > LONG_VALUE or written.count("\n") >= 3
+
+
 def normalize_observation(res: dict[str, Any], person: Optional[dict[str, Any]] = None) -> Optional[dict[str, Any]]:
     """``person``: the patient's gender and birth_date when known, for choosing between ranges for different populations."""
     if (res.get("status") or "").lower() in ("entered-in-error", "cancelled"):
@@ -902,6 +885,13 @@ def normalize_observation(res: dict[str, Any], person: Optional[dict[str, Any]] 
                  if value_norm is not None else rec["value_text"] or "")
     key_name = code or _norm_name(title)
     rec["dedup_key"] = f"obs|{key_name}|{_minute(rec['effective_at'])}|{key_value}" if code or key_name != "observation" else None
+    if value is None and not comps and _is_document(rec["value_text"]):
+        # Kept as the record's text, like a note's: everywhere a value is shown has room for a few words, not for pages.
+        body = rec["value_text"]
+        written = strip_html(body) if _MARKUP.match(body) else note_text.tidy(body)
+        rec["narrative"] = "\n\n".join(t for t in (written, rec["narrative"]) if t)
+        rec["value_text"] = None
+        details["document"] = True
     return rec
 
 
@@ -1190,6 +1180,8 @@ def normalize_diagnostic_report(res: dict[str, Any]) -> Optional[dict[str, Any]]
     rec["details"] = {
         "kind": kind, "categories": [c for c in cat_labels if c],
         "performer": ", ".join(ref_display(p) for p in res.get("performer") or [] if ref_display(p)) or None,
+        # The people among them: the rest are the laboratory or the hospital.
+        "performers": [ref_display(p) for p in res.get("performer") or [] if ref_display(p) and "Organization/" not in str(p.get("reference") or "")],
         "result_refs": [r.get("reference") for r in res.get("result") or [] if r.get("reference")],
         "full_text": "\n\n".join(text_parts) or None,
         # Linked report bodies (Epic sends imaging reports this way); fetched after the sync like note bodies.
@@ -1568,18 +1560,19 @@ def normalize_report(resources: list[dict[str, Any]],
             problems["skipped"][rtype] = problems["skipped"].get(rtype, 0) + 1
 
     panel_of: dict[str, str] = {}
+    report_of: dict[str, str] = {}      # a result that's a page of text ("REPORT") goes by its report's name, whatever kind
     for rec in records:
         if rec["category"] == "reports":
             refs = [canonical_ref(r) for r in rec["details"].get("result_refs") or [] if isinstance(r, str)]
             if refs:
                 rec["details"]["result_refs"] = refs
-            if rec["details"].get("kind") == "lab":
-                for ref in refs:
-                    panel_of[ref.split("/")[-1]] = rec["title"]
-    if panel_of:
-        for rec in records:
-            if rec["resource_type"] == "Observation" and rec["resource_id"] in panel_of:
-                rec["details"]["panel"] = panel_of[rec["resource_id"]]
+            for ref in refs:
+                (panel_of if rec["details"].get("kind") == "lab" else report_of)[ref.split("/")[-1]] = rec["title"]
+    for rec in records:
+        if rec["resource_type"] == "Observation":
+            name = panel_of.get(rec["resource_id"]) or (report_of.get(rec["resource_id"]) if rec["details"].get("document") else None)
+            if name:
+                rec["details"]["panel"] = name
     return patient, records, problems
 
 

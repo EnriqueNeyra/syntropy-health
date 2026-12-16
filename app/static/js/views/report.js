@@ -1,3 +1,4 @@
+import { plainNote } from "../note-text.js";
 import { get, put } from "../api.js";
 import { appBridge, nativeNav, setToolbar } from "../app.js";
 import { labStatusText, metricUnit, metricValue } from "./overview.js";
@@ -24,7 +25,7 @@ const sourcesOf = (m) => (m.sources || []).map((s) => s.source_name).filter(Bool
 /** A date with where it came from, on two lines so a table stays narrow. */
 const CONCLUSION_SHOWN = 300;
 function conclusion(p) {
-  const text = p.narrative || "—";
+  const text = plainNote(p.narrative) || "—";
   if (text.length <= CONCLUSION_SHOWN) return text;
   const space = text.lastIndexOf(" ", CONCLUSION_SHOWN);
   return html`${text.slice(0, space > 200 ? space : CONCLUSION_SHOWN)}… <span class="small muted">The report continues in <a href="#/records/reports">Records</a>.</span>`;

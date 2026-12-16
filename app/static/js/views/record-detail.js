@@ -3,6 +3,7 @@
 import { del, get, put } from "../api.js";
 import { appBridge, nativeNav } from "../app.js";
 import { recordValue } from "../units.js";
+import { noteHtml, oneLine, plainNote } from "../note-text.js";
 import { printLetter } from "./records-request.js";
 import {
   capitalize, CATEGORY_ICON, confirmDialog, flagBadge, fmtDate, fmtDateTime, html, icon, loading, modal, mount, resultStatus, statusBadge, toast,
@@ -20,7 +21,7 @@ function detailRows(r) {
   switch (r.category) {
     case "labs": case "vitals": case "observations":
       return [
-        ["Result", r.category === "vitals" ? recordValue(r) : r.value_text], ["Status", resultStatus(r.status) || null],
+        ["Result", shownValue(r)], ["Status", resultStatus(r.status) || null],
         ["Interpretation", flagBadge(r.interpretation) || (r.interpretation ? capitalize(r.interpretation) : null)],
         ["Reference range", r.ref_text], ["All ranges reported", (d.ranges || []).map((x) => `${x.text || "—"}${x.for ? ` (${x.for})` : ""}`)],
         ["In standard units", r.category === "vitals" ? null : d.converted_value], ["As reported", d.original_value],
@@ -71,8 +72,13 @@ function detailRows(r) {
 const VISIT_GROUPS = [["notes", "Notes"], ["labs", "Results"], ["vitals", "Vital signs"], ["reports", "Reports"], ["conditions", "Diagnoses"],
   ["medications", "Medications ordered"], ["procedures", "Procedures"], ["observations", "Other observations"], ["immunizations", "Vaccines"]];
 
+/** A result's value, for a line of its own. One that's a page of text says so; its text is read by opening it. */
+const shownValue = (x) => (x.details?.document || x.text ? "" : x.category === "vitals" ? recordValue(x) : oneLine(x.value_text));
+/** Sources name such a result "REPORT" or "NARRATIVE": what it's a report of says more. */
+export const recordTitle = (r) => (r.details?.document && r.details.panel ? r.details.panel : r.title);
+
 const linkRow = (x) => html`<button class="list-item small" data-open-result="${x.id}" style="text-align:left;width:100%;background:none;border:0;cursor:pointer">
-  <span class="grow">${x.title}</span><b>${x.category === "vitals" ? recordValue(x) : x.value_text || ""}</b>${resultStatus(x.status)}${flagBadge(x.interpretation)}</button>`;
+  <span class="grow">${recordTitle(x)}</span><b>${shownValue(x)}</b>${resultStatus(x.status)}${flagBadge(x.interpretation)}</button>`;
 
 /** A visit's results, with each panel folded under its name. */
 function visitResults(rows) {
@@ -89,7 +95,7 @@ function visitResults(rows) {
 const visitBlock = (r) => (r.category === "encounters" ? VISIT_GROUPS.filter(([key]) => r.visit_records?.[key]?.length).map(([key, label]) => html`<div><div class="label">${label}</div>
   ${key === "labs" ? visitResults(r.visit_records[key]) : html`<div class="list card">${r.visit_records[key].map(linkRow)}</div>`}</div>`) : "");
 
-const seriesLink = (r) => (r.category === "labs" || r.category === "vitals"
+const seriesLink = (r) => (!r.details?.document && (r.category === "labs" || r.category === "vitals")
   ? `#/trends/${r.category}?${r.code ? `code=${encodeURIComponent(r.code)}` : `title=${encodeURIComponent(r.title)}`}` : null);
 
 /** The record's content: shown in the drawer, or as its own screen in the iPhone app. */
@@ -106,15 +112,15 @@ function recordBody(r, text) {
       ${seriesLink(r) ? html`<div><a class="btn btn-sm" href="${seriesLink(r)}" data-leave>See history ${icon("arrowRight")}</a></div>` : ""}
       ${r.visit ? html`<div class="small">From the visit: <button class="btn btn-sm btn-ghost" data-open-result="${r.visit.id}">${r.visit.title} · ${fmtDate(r.visit.effective_at)}</button></div>` : ""}
       ${visitBlock(r)}
-      ${r.results?.length ? html`<div><div class="label">Results</div>
-        <div class="list card">${r.results.map((x) => html`<button class="list-item small" data-open-result="${x.id}"
+      ${r.results?.some((x) => !x.text) ? html`<div><div class="label">Results</div>
+        <div class="list card">${r.results.filter((x) => !x.text).map((x) => html`<button class="list-item small" data-open-result="${x.id}"
           style="text-align:left;width:100%;background:none;border:0;cursor:pointer">
           <span class="grow">${x.title}</span>
-          <b>${x.category === "vitals" ? recordValue(x) : x.value_text || "—"}</b>
+          <b>${shownValue(x) || "—"}</b>
           ${resultStatus(x.status)}${flagBadge(x.interpretation)}</button>`)}</div></div>` : ""}
-      ${r.narrative && !text && !shownAbove(r) ? html`<div><div class="label">Notes</div><p>${r.narrative}</p></div>` : ""}
-      ${text ? html`<div><div class="row between" style="margin-bottom:6px"><div class="label" style="margin:0">Full text</div>
-        <div class="row"><button class="btn btn-sm" data-print>${icon("printer")} Print</button><button class="btn btn-sm" data-copy>Copy</button></div></div><div class="note-text">${text}</div></div>` : ""}
+      ${r.narrative && !text && !shownAbove(r) ? html`<div><div class="label">Notes</div>${noteHtml(r.narrative)}</div>` : ""}
+      ${text ? html`<div class="record-text"><div class="row between"><div class="label" style="margin:0">Full text</div>
+        <div class="row"><button class="btn btn-sm" data-print>${icon("printer")} Print</button><button class="btn btn-sm" data-copy>Copy</button></div></div>${noteHtml(text)}</div>` : ""}
       ${r.duplicates?.length || r.renewals?.length ? html`<div><div class="label">Also reported by</div>
         <div class="list card">${r.duplicates.map((dup) => html`<div class="list-item small"><span class="grow">${dup.source_name}</span>
           ${["conditions", "allergies", "medications"].includes(r.category) ? statusBadge(dup.status) : ""}
@@ -182,7 +188,15 @@ function correctionBlock(r) {
 const shownAbove = (r) => r.category === "allergies" && (r.details?.reactions || []).length > 0
   && r.details.reactions.every((x) => r.narrative.includes(x.manifestation || ""));
 
-const fullText = (r) => (r.category === "notes" ? r.narrative : (r.category === "reports" ? (r.details?.full_text || r.narrative) : null));
+/** Everything there is to read in a record. Some sources send a report's text as a "result" of it: it's read with the report. */
+function fullText(r) {
+  const own = r.category === "notes" ? r.narrative : r.category === "reports" ? r.details?.full_text || r.narrative : r.details?.document ? r.narrative : null;
+  const squeezed = (t) => plainNote(t).replace(/\s+/g, "");
+  const parts = own ? [own] : [];
+  const linked = (r.results || []).filter((x) => x.text && !parts.some((p) => squeezed(p).includes(squeezed(x.text))));
+  for (const x of linked) parts.push(parts.length || linked.length > 1 ? `## ${x.title}\n${x.text}` : x.text);
+  return parts.join("\n\n") || null;
+}
 
 /** The record's buttons: another result, delete (a result entered by hand), copy the note. `done` runs after a delete. */
 /** A kept file's pages as pictures, which every browser and web view can show. */
@@ -225,12 +239,12 @@ function wire(el, r, text, { leave, done }) {
   });
   el.querySelector("[data-leave]")?.addEventListener("click", () => leave());
   el.querySelector("[data-print]")?.addEventListener("click", () => {
-    printLetter(`${r.title}\n${fmtDate(r.effective_at)}${r.source_name ? ` · ${r.source_name}` : ""}\n\n${text}`);
+    printLetter(`${r.title}\n${fmtDate(r.effective_at)}${r.source_name ? ` · ${r.source_name}` : ""}\n\n${plainNote(text)}`);
   });
   // The clipboard needs a secure page: opened by its home-network address over plain http, it isn't there.
   const copy = el.querySelector("[data-copy]");
   if (copy) copy.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(text); toast("Copied"); }
+    try { await navigator.clipboard.writeText(plainNote(text)); toast("Copied"); }
     catch { toast("Copy isn't available here; select the text instead.", "bad"); }
   });
 }
@@ -243,7 +257,7 @@ export async function openRecord(id, onChange) {
   try { r = await get(`/api/records/${encodeURIComponent(id)}`); }
   catch (err) { m.close(); toast(err.message, "bad"); return; }
   const text = fullText(r);
-  m.el.querySelector(".modal-head h2").textContent = r.title;
+  m.el.querySelector(".modal-head h2").textContent = recordTitle(r);
   m.setBody(recordBody(r, text));
   wire(m.el, r, text, { leave: () => m.close(), done: () => { m.close(); onChange && onChange(); } });
 }
@@ -255,7 +269,7 @@ export async function render({ el, parts }) {
   try { r = await get(`/api/records/${encodeURIComponent(id)}`); }
   catch (err) { mount(el, html`<div class="banner bad"><div class="grow"><b>This record couldn't be opened.</b><p>${err.message}</p></div></div>`); return; }
   const text = fullText(r);
-  mount(el, html`<div class="page-head"><div><h1>${r.title}</h1></div></div><div class="card record-page">${recordBody(r, text)}</div>`);
+  mount(el, html`<div class="page-head"><div><h1>${recordTitle(r)}</h1></div></div><div class="card record-page">${recordBody(r, text)}</div>`);
   // After a delete the screen has nothing left to show: back to where it was opened from (which then redraws).
   wire(el, r, text, { leave: () => {}, done: () => appBridge({ type: "back" }) });
 }

@@ -19,10 +19,10 @@ from typing import Any, Iterable, Optional
 
 import httpx
 
-from app.connectors import fhir_normalize, google_health, oura, smart, whoop
+from app.connectors import fhir_normalize, google_health, note_text, oura, smart, whoop
 from app.connectors import wearable_common as wc
 from app.connectors.smart import SmartError
-from app.services import connect
+from app.services import ccda, connect
 from app.core.db import audit, db, dumps, read
 from app.store import activity, biometrics, connections, record_files, record_overrides, records
 from app.core.sqlite import sqlite3
@@ -306,7 +306,7 @@ async def _fetch_note_bodies(conn: dict[str, Any], client: smart.FhirClient, rec
         ).fetchall()
         existing = {(r["resource_type"], r["resource_id"]): r for r in rows}
     # Every body already here first, whatever happens below: storing a record without one would blank it.
-    changed, new = [], []
+    changed, new, reread = [], [], []
     for rec in pending:
         rec["details"]["body_fingerprint"] = fingerprint = fhir_normalize.body_fingerprint(rec.get("raw"))
         key = (rec["resource_type"], rec["resource_id"])
@@ -320,15 +320,20 @@ async def _fetch_note_bodies(conn: dict[str, Any], client: smart.FhirClient, rec
             rec["details"]["body_fingerprint"] = stored     # until the new text is here
             rec["details"]["body_stale"] = True
             changed.append((rec, fingerprint))
+        elif _read_by_an_earlier_reader(rec):
+            reread.append((rec, fingerprint))
     new.sort(key=lambda r: r.get("effective_at") or "", reverse=True)
-    wanted = [*changed, *((r, r["details"]["body_fingerprint"]) for r in new)]
+    # What has the right words, only badly set out, comes last, and nothing is said to be waiting for it.
+    due = len(changed) + len(new)
+    wanted = [*changed, *((r, r["details"]["body_fingerprint"]) for r in new), *reread]
     attempts = 0
     async with smart.http_client(simulated) as http:
         for position, (rec, fingerprint) in enumerate(wanted):
             if attempts >= MAX_NOTE_FETCHES or client.time_left() <= 0:
-                done["pending"] = len(wanted) - position
+                done["pending"] = max(0, due - position)
                 break
             attempts += 1
+            answered = True
             # Text first, whatever order the source lists them in: a PDF of the same note adds nothing that's worth keeping twice.
             attachments = sorted(rec["details"].get("attachments") or [], key=lambda a: (record_files.is_file_type(a.get("content_type")),
                                                                                          fhir_normalize.text_preference(a.get("content_type"))))
@@ -347,15 +352,20 @@ async def _fetch_note_bodies(conn: dict[str, Any], client: smart.FhirClient, rec
                 except SmartError as exc:
                     # Access has gone: the other notes would only fail the same way. They come with a later sync.
                     log.info("Stopped fetching note text from %s: %s", conn["display_name"], exc)
-                    done["pending"] = len(wanted) - position
-                    done["problem"] = "Clinical notes: the text of some couldn't be downloaded this time. Syntropy will try again."
+                    done["pending"] = max(0, due - position)
+                    if position < due:
+                        done["problem"] = "Clinical notes: the text of some couldn't be downloaded this time. Syntropy will try again."
                     return done
                 except Exception:  # noqa: BLE001
-                    done["problem"] = "Clinical notes: the text of some couldn't be downloaded this time. Syntropy will try again."
-                    body = None
+                    if position < due:
+                        done["problem"] = "Clinical notes: the text of some couldn't be downloaded this time. Syntropy will try again."
+                    body, answered = None, False
                 if body:
                     raw = body[1]
                     content_type = record_files.served_type(ctype, *body)
+                    wrapped = await asyncio.to_thread(ccda.wrapped_file, raw)
+                    if wrapped and record_files.is_file_type(wrapped[0]):
+                        content_type, raw = wrapped
                     if record_files.is_file_type(content_type):
                         try:
                             text, _ = await asyncio.to_thread(record_files.save, conn["profile_id"], conn["id"], rec["resource_type"], rec["resource_id"],
@@ -365,23 +375,38 @@ async def _fetch_note_bodies(conn: dict[str, Any], client: smart.FhirClient, rec
                             done["problem"] = "Clinical notes: some documents couldn't be saved this time. Syntropy will try again."
                             break
                     else:
-                        text = fhir_normalize.decode_body(raw, content_type)[:200_000]
+                        text = (await asyncio.to_thread(fhir_normalize.decode_body, raw, content_type))[:200_000]
                     record_files.put_text(rec, text)
+                    rec["details"]["body_reader"] = note_text.READER
                     rec["details"]["body_fingerprint"] = fingerprint
                     rec["details"].pop("body_stale", None)
                     done["fetched"] += 1
                     break
+            else:
+                if answered and position >= due:
+                    rec["details"]["body_reader"] = note_text.READER      # the source no longer has it: what's here is what there is
     return done
+
+
+def _read_by_an_earlier_reader(rec: dict[str, Any]) -> bool:
+    """Whether a note's stored text came from HTML or XML before documents were read as well as they are now."""
+    if (rec["details"].get("body_reader") or 1) >= note_text.READER:
+        return False
+    types = [(a.get("content_type") or "").lower() for a in rec["details"].get("attachments") or [] if a.get("url")]
+    return any("html" in t or "xml" in t for t in types)
 
 
 def _restore_body(rec: dict[str, Any], row: Any) -> bool:
     """Puts the body already here back on a record about to be stored. A report's stored narrative may only be its conclusion, which
     says nothing about whether the report itself was ever fetched."""
+    try:
+        details = json.loads(row["details_json"]) if row["details_json"] else {}
+    except ValueError:
+        details = {}
+    if details.get("body_reader"):
+        rec["details"]["body_reader"] = details["body_reader"]
     if rec["category"] == "reports" and (rec.get("raw") or {}).get("conclusion"):
-        try:
-            full = (json.loads(row["details_json"]) if row["details_json"] else {}).get("full_text")
-        except ValueError:
-            full = None
+        full = details.get("full_text")
         if not full:
             return False
         rec["details"]["full_text"] = full

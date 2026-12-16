@@ -5,6 +5,23 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Timeline and Records can be filtered properly.** Type, date, source, clinician, place, result, status and, within one
+  type, its kind (note type, visit type): several at once, each choice showing how many it would leave. They're made
+  from what's on record, so any provider's chart gets the filters it has the information for. The search shows where in
+  a record your words were found, Records can be sorted, and what's chosen stays in the page's address. On a phone
+  it's one Filters sheet.
+- **Notes, visit summaries and reports read like documents.** Headings, paragraphs, lists and tables come through from
+  web-page notes, C-CDA documents and plain text, instead of one block of text with the spacing lost. Notes already
+  here are read again in the background; ones a portal sent as web pages are fetched again at the next sync.
+- **A report sent as a "lab result" is no longer spilled into the Timeline.** Some portals send a whole report, such as a
+  sleep study, as one result titled "REPORT". It now shows once, under the report's name, and opens as its text.
+- **Moving cards on the Overview is smooth.** The card itself moves, whole, and its chart isn't drawn again (it was a copy
+  cut off and faded at the bottom). The others slide to where they'll end up, and an outline shows where yours lands.
+  Escape puts it back.
+- **Trends' topics are one clean switch,** and choosing another no longer moves the page.
+- **The screen no longer flashes green or red when a notification goes away.**
+- **AI apps on this computer show at once in Settings → AI.** Claude Code and Antigravity CLI were asked one question after
+  another each time, close to 3 seconds. They're now asked together, and what was found last time shows straight away.
 - **Apple Health exports from iPhones in any language import.** The Health app names the file inside its zip in the
   phone's language (`导出.xml` in Chinese), and only `export.xml` was looked for. A zip with clinical records in it
   imported those and left the readings out without a word; if a file holds only clinical records, the import now says so.

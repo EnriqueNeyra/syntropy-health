@@ -2,19 +2,16 @@
 // and measured along the way: symptoms and doses from the Journal, ECGs and alerts from devices, and (by filter)
 // workouts and daily check-ins.
 import { get } from "../api.js";
-import { openRecord } from "./record-detail.js";
+import { filterBar } from "../filters.js";
+import { foundIn, oneLine } from "../note-text.js";
+import { openRecord, recordTitle } from "./record-detail.js";
 import { openWorkout, duration, workoutIcon } from "./workouts.js";
 import { moodLabel } from "./journal.js";
-import { fmtMeasure } from "../units.js";
+import { fmtMeasure, recordValue } from "../units.js";
 import {
-  $, CATEGORY_ICON, debounce, emptyState, flagBadge, html, icon, loadInto, loading, mount, onAction, parseDate, resultStatus, showActiveChip,
+  $, CATEGORY_ICON, emptyState, flagBadge, html, icon, loadInto, loading, mount, onAction, parseDate, resultStatus,
 } from "../ui.js";
 
-const FILTERS = [
-  ["", "Everything"], ["encounters", "Visits"], ["labs,lab_reports", "Labs"], ["conditions", "Diagnoses"], ["medications", "Medications"],
-  ["procedures", "Procedures"], ["imaging", "Imaging and reports"], ["immunizations", "Vaccines"], ["notes", "Notes"],
-  ["other", "Other records"], ["documents", "With a document"], ["corrected", "Your corrections"], ["journal,checkins", "Journal"], ["signals", "Device alerts"], ["workouts", "Workouts"],
-];
 const JOURNAL_ICONS = { symptoms: "stethoscope", medication: "pill", notes: "note", cycle: "heart", stateOfMind: "sparkles", other: "list" };
 
 // The local day (a check-in at 10:48 PM belongs to that evening, not to the next day in UTC).
@@ -45,7 +42,8 @@ function describe(r) {
   }
   if (r.kind === "signal") return html`<b>${r.title}</b>${r.value_label && r.value_label !== "Occurred" ? ` · ${r.value_label}` : ""}`;
   switch (r.category) {
-    case "labs": return html`<b>${r.title}</b> ${r.value_text || ""} ${resultStatus(r.status)} ${flagBadge(r.interpretation)}`;
+    case "labs": case "vitals": return r.details?.document ? html`Report · <b>${recordTitle(r)}</b>`
+      : html`<b>${r.title}</b> ${r.category === "vitals" ? recordValue(r) : oneLine(r.value_text)} ${resultStatus(r.status)} ${flagBadge(r.interpretation)}`;
     case "conditions": return ["unconfirmed", "provisional", "differential"].includes(r.details?.verification)
       ? html`Possible diagnosis, not confirmed · <b>${r.title}</b>` : html`Diagnosed <b>${r.title}</b>`;
     case "medications": return html`${medicationVerb(r)} <b>${r.title}</b>`;
@@ -61,31 +59,32 @@ function describe(r) {
   }
 }
 
-export async function render({ el, state, navigate }) {
+export async function render({ el, params, state, navigate }) {
   const profile = state.profile;
-  let filter = "";
-  let q = "";
   let items = [];
   let nextBefore = null;
   const expanded = new Set();
 
   mount(el, html`
-    <div class="page-head"><div><h1>Timeline</h1></div>
-      <div class="search" style="min-width:240px">${icon("search")}<input class="input" id="tl-q" placeholder="Filter timeline…" aria-label="Filter the timeline"></div></div>
-    <div class="chips chips-strip" id="tl-filters" style="margin-bottom:16px"></div>
+    <div class="page-head"><div><h1>Timeline</h1></div></div>
+    <div id="tl-filters"></div>
     <div class="card card-pad" id="tl-body">${loading(4)}</div>`);
-
-  const drawFilters = () => {
-    mount($("#tl-filters", el), FILTERS.map(([k, label]) =>
-      html`<button class="chip ${filter === k ? "active" : ""}" data-action="filter" data-key="${k}">${label}</button>`));
-    showActiveChip($("#tl-filters", el));
-  };
+  const bar = filterBar({ el: $("#tl-filters", el), profile, view: "timeline", params, searchId: "tl-q", placeholder: "Search your timeline…",
+    noun: ["entry", "entries"], onChange: () => {
+      const query = bar.address();
+      for (const t of chosen.type) query.append("type", t);
+      history.replaceState(history.state, "", `#/timeline${query.size ? `?${query}` : ""}`);
+      expanded.clear();
+      load();
+    } });
+  const { chosen } = bar;
+  // A day's results are folded into one line among everything else. Asked for, they're what there is to see.
+  const asked = () => Boolean(chosen.q || chosen.result.length || (chosen.type.length === 1 && chosen.type[0] === "labs"));
 
   const draw = () => {
     const body = $("#tl-body", el);
     if (!items.length) {
-      mount(body, q ? emptyState("Nothing matches", `Nothing on the timeline matches “${q}”.`)
-        : filter ? emptyState("Nothing here yet", "Choose Everything to see the rest of your history.")
+      mount(body, bar.active() ? emptyState("Nothing matches", chosen.q ? `Nothing on the timeline matches “${chosen.q}”.` : "", html`<button class="btn" data-action="clear-all">Clear filters</button>`)
         : emptyState("Nothing on your timeline yet", "Connect a health system or add a journal entry to start it.",
           html`<a class="btn btn-primary" href="#/sources?add=ehr">${icon("plus")} Connect a health system</a>`));
       return;
@@ -120,13 +119,13 @@ export async function render({ el, state, navigate }) {
           ${other.map((e) => html`<div class="ev ${e.kind ? `ev-${e.kind}` : ""}" data-action="open" data-id="${e.id}" data-kind="${e.kind || "record"}" data-type="${e.event_type || ""}">
             <span class="ev-icon">${icon(e.kind === "workout" ? workoutIcon(e.title) : e.kind === "journal" ? JOURNAL_ICONS[e.category] || "book"
               : e.kind === "signal" ? (e.event_type === "ecg" ? "heart" : "bell") : CATEGORY_ICON[e.category] || "records")}</span>
-            <div class="grow"><div>${describe(e)}</div><div class="small muted">${metaOf(e)}</div></div></div>`)}
-          ${labs.length > 3 && !expanded.has(day) ? html`<div class="ev" data-action="labs" data-day="${day}"><span class="ev-icon">${icon("flask")}</span>
+            <div class="grow"><div>${describe(e)}</div><div class="small muted">${metaOf(e)}</div>${foundIn(e, chosen.q)}</div></div>`)}
+          ${labs.length > 3 && !expanded.has(day) && !asked() ? html`<div class="ev" data-action="labs" data-day="${day}"><span class="ev-icon">${icon("flask")}</span>
               <div class="grow"><div><b>${labs.length} lab results</b>${flagged.length ? html` · <span class="flag-high">${flagged.length} out of range</span>` : ""}</div>
               <div class="small muted">${labs.slice(0, 5).map((l) => l.title).join(", ")}${labs.length > 5 ? "…" : ""}</div>
               ${labs.filter((l) => l.override).map((l) => html`<div class="small muted">${l.title} · You said: ${l.override.text}</div>`)}</div></div>`
             : labs.map((e) => html`<div class="ev" data-action="open" data-id="${e.id}"><span class="ev-icon">${icon("flask")}</span>
-              <div class="grow"><div>${describe(e)}</div><div class="small muted">${metaOf(e)}</div></div></div>`)}
+              <div class="grow"><div>${describe(e)}</div><div class="small muted">${metaOf(e)}</div>${foundIn(e, chosen.q)}</div></div>`)}
         </div></div>`;
     })}
     ${nextBefore ? html`<div style="text-align:center;padding-top:14px"><button class="btn" data-action="more">Show earlier</button></div>` : ""}`);
@@ -138,23 +137,21 @@ export async function render({ el, state, navigate }) {
     return append ? fetchInto(seq, append) : loadInto($("#tl-body", el), () => fetchInto(seq, append));
   };
   const fetchInto = async (seq, append) => {
-    const res = await get("/api/timeline", { profile: profile.id, categories: filter || undefined, q: q || undefined,
-                                             before: append ? nextBefore : undefined, limit: 150 });
+    const res = await get("/api/timeline", { ...bar.query(), before: append ? nextBefore : undefined, limit: 150 });
     if (seq !== loadSeq) return;       // a newer filter or search is loading
     items = append ? items.concat(res.items) : res.items;
     nextBefore = res.next_before;
     draw();
   };
 
-  drawFilters();
-  await load();
-  $("#tl-q", el).addEventListener("input", debounce((e) => { q = e.target.value.trim(); load(); }, 300));
+  await Promise.all([load(), bar.ready]);
 
-  return onAction(el, {
-    filter: ({ key }) => { filter = key; drawFilters(); return load(); },
+  const done = onAction(el, {
+    "clear-all": () => { if (chosen.q) { chosen.q = ""; $("#tl-q", el).value = ""; } bar.clearAll(); },
     open: ({ id, kind, type }) => (kind === "workout" ? openWorkout(profile, id) : kind === "journal" ? navigate("#/journal")
       : kind === "signal" ? navigate(`#/trends?event=${encodeURIComponent(type)}`) : openRecord(id)),
     labs: ({ day }) => { expanded.add(day); draw(); },
     more: () => load(true),
   });
+  return () => { bar.close(); done(); };
 }

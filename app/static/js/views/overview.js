@@ -2,11 +2,12 @@ import { api, del, get, put } from "../api.js";
 import { isStale, refreshAlerts } from "../alerts.js";
 import { haptic } from "../app.js";
 import { barChart, responsive, sparkline } from "../charts.js";
+import { arrange, glider, masonry, MAX_ROWS, SIZES } from "../dash-grid.js";
 import { openRecord } from "./record-detail.js";
 import { moodLabel } from "./journal.js";
 import { duration, openWorkout } from "./workouts.js";
 import {
-  pageScroller, $, $$, EASE_OUT, ageText, capitalize, confirmDialog, easeHeight, emptyState, flagBadge, fmtAgo, fmtDate, fmtDateTime, fmtNum, html, icon, loading, modal, mount, onAction,
+  $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, flagBadge, fmtAgo, fmtDate, fmtDateTime, fmtNum, html, icon, loading, modal, mount, onAction,
   plural, prefersStill, raw, recordDate, resultStatus, toast,
 } from "../ui.js";
 import { displayUnit, fmtMeasure, recordValue, unitSystem } from "../units.js";
@@ -266,8 +267,6 @@ export const WIDGETS = [
 const BY_ID = new Map(WIDGETS.map((w) => [w.id, w]));
 // How wide an item is on the Overview's grid: a quarter, half, three quarters or all of it (half or all on a phone). Its height
 // is what its content needs, until the person drags a corner to give it a number of rows.
-const SIZES = ["s", "m", "l", "xl"];
-const MAX_ROWS = 6;
 const isMetric = (id) => id.startsWith("m:");
 const rowsOf = (v) => (Number.isInteger(v) && v >= 1 && v <= MAX_ROWS ? v : undefined);
 const MAX_ITEMS = 60;
@@ -447,43 +446,13 @@ export async function render({ el, state, navigate }) {
   };
   let dash = null;
   // While editing, a card is something to pick up: its own links and buttons wait.
-  const quietCards = (grid, on) => $$(".dash-inner > .card", grid).forEach((c) => { c.inert = on; });
-
-  /** Runs `change` (a card moved or resized, or the whole grid drawn again), and everything travels from where it was to where it now belongs. */
-  const glide = (change) => {
-    const measure = () => new Map($$(".dash-item", el).map((i) => [i.dataset.id, i.firstElementChild.getBoundingClientRect()]));
-    if (prefersStill() || !$("#dash", el)) { change(); return; }
-    const before = measure();       // what's still moving carries on from where it has got to
-    $$(".dash-inner", el).forEach((i) => i.getAnimations().forEach((a) => a.cancel()));
-    change();
-    dash?.layout();
-    const running = [];
-    for (const item of $$(".dash-item", el)) {
-      const inner = item.firstElementChild;
-      const from = before.get(item.dataset.id);
-      const to = inner.getBoundingClientRect();
-      if (!from) {
-        running.push(inner.animate([{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: EASE_OUT }));
-        continue;
-      }
-      const dx = from.left - to.left, dy = from.top - to.top;
-      const resized = Math.abs(from.width - to.width) > 1 || Math.abs(from.height - to.height) > 1;
-      if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && !resized) continue;
-      const size = (r) => (resized ? { width: `${r.width}px`, height: `${r.height}px` } : {});
-      if (resized) inner.classList.add("morphing");
-      const run = inner.animate([{ transform: `translate(${dx}px, ${dy}px)`, ...size(from) }, { transform: "none", ...size(to) }], { duration: 320, easing: SPRING });
-      const finish = () => inner.classList.remove("morphing");
-      run.finished.then(finish, finish);
-      running.push(run);
-    }
-    if (!running.length || !dash) return;
-    // The cards' sizes are changing frame by frame: packing the grid to them meanwhile would make everything shake.
-    const packing = dash;
-    packing.hold(true);
-    Promise.allSettled(running.map((r) => r.finished)).then(() => {
-      if (!$$(".dash-inner", el).some((i) => i.getAnimations().length)) packing.hold(false);
-    });
+  // Its chart has been drawn: moving the card to another place in the page would have it draw itself in again.
+  const quietCards = (grid, on) => {
+    $$(".dash-inner > .card", grid).forEach((c) => { c.inert = on; });
+    if (on) $$(".intro, .intro-fade", grid).forEach((c) => c.classList.remove("intro", "intro-fade"));
   };
+
+  const glide = glider(el, () => dash);
 
   let saveTimer = null;
   let customized = Boolean(saved.widgets);
@@ -584,7 +553,6 @@ export async function render({ el, state, navigate }) {
   const stopArranging = arrange(el, {
     isEditing: () => editing, glide, haptic,
     item: (id) => layout.find((w) => w.id === id),
-    title,
     moved: reorder,
     resized: (w, node, { size, rows }) => {
       node.classList.remove(`size-${w.size}`);
@@ -639,278 +607,3 @@ function openAdd({ profile, getLayout, data, onAdd }) {
 }
 const GROUP_LABELS = { activity: "Activity", mobility: "Activity", heart: "Heart", readiness: "Recovery", sleep: "Sleep",
   vitals: "Vitals", body: "Body", hearing: "Hearing", nutrition: "Nutrition" };
-
-// ------------------------------------------------------------------ layout mechanics
-const DASH_GAP = 16;
-// A touch past the mark and back, the way things settle on a phone's home screen.
-const SPRING = window.CSS?.supports?.("animation-timing-function", "linear(0, 1)")
-  ? "linear(0, .07 4%, .27 10%, .6 19%, .88 29%, 1.02 39%, 1.05 47%, 1.04 56%, 1.01 70%, 1)" : "cubic-bezier(.2, .9, .3, 1)";
-
-/**
- * Packs the items like a masonry wall: each spans as many small grid rows as its content is tall, so a number tile sits
- * next to a tall card without stretching, and the dense flow fills the gaps. Items given a number of rows are that tall.
- */
-function masonry(grid) {
-  const layout = () => {
-    const items = $$(".dash-item", grid);
-    // The number tiles share one height, so they line up in rows: a tile with a goal line is a little taller, and on
-    // its own it pushed the next row's first tile over a column.
-    const cards = items.filter((i) => i.classList.contains("is-tile") && !i.dataset.rows).map((i) => $(".tile", i)).filter(Boolean);
-    cards.forEach((c) => { c.style.minHeight = ""; });
-    const tallest = Math.max(0, ...cards.map((c) => c.getBoundingClientRect().height));
-    cards.forEach((c) => { c.style.minHeight = `${tallest}px`; });
-    for (const item of items) {
-      item.style.gridRowEnd = `span ${Math.max(1, Math.ceil((item.firstElementChild.offsetHeight + DASH_GAP) / 2))}`;
-    }
-  };
-  // The page is built before it's on screen, when nothing has a height yet: measured then, every item would span a
-  // sliver and the first frame shown would be a pile of collapsed cards. So the first layout runs the moment it arrives,
-  // later ones once per frame.
-  if (grid.isConnected) layout();
-  else grid.parentElement?.addEventListener("page-shown", layout, { once: true });
-  let queued = false;
-  let held = false;
-  const ro = new ResizeObserver(() => {
-    if (queued || held) return;
-    queued = true;
-    requestAnimationFrame(() => { queued = false; if (!held) layout(); });
-  });
-  $$(".dash-item", grid).forEach((item) => ro.observe(item.firstElementChild));
-  return { layout, stop: () => ro.disconnect(), hold: (on) => { held = on; if (!on) layout(); } };
-}
-
-const DRAG_MAX_HEIGHT = 240;     // a dragged card's copy is no taller than this (px)
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-
-/** How many of the grid's columns a size covers, and the other way round (a phone's grid has two). */
-function spanOf(size, cols) {
-  if (cols >= 4) return SIZES.indexOf(size) + 1;
-  return size === "s" ? 1 : cols;
-}
-function sizeFor(span, cols, current) {
-  if (cols >= 4) return SIZES[span - 1];
-  return span === 1 ? "s" : current === "s" ? "m" : current;
-}
-
-/**
- * Editing the Overview: pick a card up and the others make way for it, or drag a corner and it snaps through the sizes the
- * grid has while everything around it moves. A mouse can take a card anywhere; a finger on a card scrolls the page, so a
- * finger uses its grip. The keyboard moves a card with the arrow keys on its grip, and resizes it with them on its corner.
- */
-function arrange(root, { isEditing, glide, haptic, item, title, moved, resized, saved }) {
-  const gridOf = () => $("#dash", root);
-  const ids = () => $$(".dash-item", gridOf()).map((x) => x.dataset.id);
-  const columns = (grid) => getComputedStyle(grid).gridTemplateColumns.split(" ").length;
-  const rowHeight = (grid) => parseFloat(getComputedStyle(grid).getPropertyValue("--dash-row")) || 150;
-
-  const moveCard = (e, node) => {
-    const grid = gridOf();
-    const before = ids().join();
-    const pointer = e.pointerId;
-    const start = { x: e.clientX, y: e.clientY };
-    let last = start, ghost = null, raf = null, dx = 0, dy = 0, movedAt = 0, movedFrom = start;
-    const lift = () => {
-      const r = node.firstElementChild.getBoundingClientRect();
-      dx = start.x - r.left;
-      dy = start.y - r.top;
-      // The copy follows the finger from the point it was picked up by, and a long card is cut short, so it doesn't cover the page.
-      const height = Math.min(r.height, Math.max(DRAG_MAX_HEIGHT, dy + 60));
-      ghost = document.createElement("div");
-      ghost.className = `dash-ghost${height < r.height ? " cut" : ""}`;
-      ghost.append(node.firstElementChild.cloneNode(true));
-      Object.assign(ghost.style, { width: `${r.width}px`, height: `${height}px`, left: `${r.left}px`, top: `${r.top}px`, transformOrigin: `${dx}px ${dy}px` });
-      document.body.append(ghost);
-      node.classList.add("dragging");
-      haptic("medium");
-      raf = requestAnimationFrame(edgeScroll);
-    };
-    const place = () => {
-      ghost.style.left = `${last.x - dx}px`;
-      ghost.style.top = `${last.y - dy}px`;
-      // Having just made room, wait for the pointer to go somewhere new: cards of different sizes would otherwise swap back and forth.
-      if (performance.now() - movedAt < 120 || Math.hypot(last.x - movedFrom.x, last.y - movedFrom.y) < 20) return;
-      const target = document.elementsFromPoint(last.x, last.y).map((n) => n.closest?.(".dash-item")).find((n) => n && n !== node && grid.contains(n));
-      if (!target) return;
-      const t = target.getBoundingClientRect();
-      // Before the target when the pointer is in its first half (left half, or top half of a full-width item).
-      const first = t.width > grid.clientWidth * 0.9 ? last.y < t.top + t.height / 2 : last.x < t.left + t.width / 2;
-      const ref = first ? target : target.nextElementSibling;
-      if (ref === node || node.nextElementSibling === ref) return;
-      glide(() => grid.insertBefore(node, ref));
-      movedAt = performance.now();
-      movedFrom = last;
-      haptic("selection");
-    };
-    // Scrolls the page while dragging near the top or bottom of what's visible (in the iPhone app the page runs under
-    // its title and tab bars, so the visible part is the visual viewport, not the window).
-    const edgeScroll = () => {
-      const vv = window.visualViewport;
-      const top = (vv?.offsetTop || 0) + 70, bottom = (vv ? vv.offsetTop + vv.height : window.innerHeight) - 70;
-      const edge = last.y < top ? -10 : last.y > bottom ? 10 : 0;
-      if (edge) { pageScroller().scrollBy(0, edge); place(); }
-      raf = requestAnimationFrame(edgeScroll);
-    };
-    const move = (ev) => {
-      if (ev.pointerId !== pointer) return;
-      last = { x: ev.clientX, y: ev.clientY };
-      if (!ghost && Math.hypot(last.x - start.x, last.y - start.y) >= 4) lift();
-      if (ghost) { ev.preventDefault(); place(); }
-    };
-    const end = (ev) => {
-      if (ev.pointerId !== pointer) return;
-      document.removeEventListener("pointermove", move);
-      document.removeEventListener("pointerup", end);
-      document.removeEventListener("pointercancel", end);
-      if (!ghost) return;
-      cancelAnimationFrame(raf);
-      // It settles into its place rather than vanishing over it.
-      const to = node.firstElementChild.getBoundingClientRect();
-      const landed = () => { ghost.remove(); node.classList.remove("dragging"); };
-      if (prefersStill()) landed();
-      else ghost.animate([{ left: ghost.style.left, top: ghost.style.top, transform: "scale(1.03)" }, { left: `${to.left}px`, top: `${to.top}px`, transform: "none" }],
-        { duration: 180, easing: EASE_OUT, fill: "forwards" }).finished.then(landed, landed);
-      if (ids().join() !== before) moved(ids());
-    };
-    document.addEventListener("pointermove", move, { passive: false });
-    document.addEventListener("pointerup", end);
-    document.addEventListener("pointercancel", end);
-  };
-
-  /** Applies a size if it's different, and lets the grid settle around it. */
-  const setSize = (node, w, span, rows) => {
-    const cols = columns(gridOf());
-    const size = sizeFor(span, cols, w.size);
-    if (size === w.size && (rows || undefined) === w.rows) return false;
-    glide(() => resized(w, node, { size, rows }));
-    return true;
-  };
-
-  const resizeCard = (e, corner) => {
-    const grid = gridOf();
-    const node = corner.closest(".dash-item");
-    const w = item(node.dataset.id);
-    if (!w) return;
-    const box = node.firstElementChild.getBoundingClientRect();
-    const cols = columns(grid);
-    const colWidth = (grid.clientWidth - DASH_GAP * (cols - 1)) / cols;
-    const unit = rowHeight(grid);
-    const side = corner.dataset.corner;
-    const wasRows = w.rows;
-    const was = { size: w.size, rows: w.rows };
-    const pointer = e.pointerId;
-    let span = spanOf(w.size, cols), rows = w.rows;
-    const outline = document.createElement("div");
-    outline.className = "dash-sizer";
-    const label = document.createElement("span");
-    outline.append(label);
-    document.body.append(outline);
-    const describe = () => { label.textContent = `${span} wide${rows ? ` · ${rows} tall` : ""}`; };
-    const scroller = pageScroller();
-    const scrollStart = scroller.scrollTop;
-    const scrolled = () => scroller.scrollTop - scrollStart;
-    const draw = (width, height) => {
-      Object.assign(outline.style, { width: `${width}px`, height: `${height}px`,
-        left: `${side[1] === "r" ? box.left : box.right - width}px`, top: `${(side[0] === "b" ? box.top : box.bottom - height) - scrolled()}px` });
-    };
-    draw(box.width, box.height);
-    describe();
-    document.documentElement.classList.add("dash-resizing");
-    let last = e, raf = null;
-    const apply = () => {
-      const width = Math.max(colWidth * 0.6, box.width + (side[1] === "r" ? 1 : -1) * (last.clientX - e.clientX));
-      const height = Math.max(unit * 0.6, box.height + (side[0] === "b" ? 1 : -1) * (last.clientY + scrolled() - e.clientY));
-      draw(width, height);
-      // A size is taken when the corner is well past the halfway mark, so it doesn't flicker between two at the boundary.
-      const nearSpan = (width + DASH_GAP) / (colWidth + DASH_GAP);
-      const nextSpan = Math.abs(nearSpan - span) > 0.6 ? clamp(Math.round(nearSpan), 1, cols) : span;
-      const nearRows = (height + DASH_GAP) / (unit + DASH_GAP);
-      // Sideways alone leaves a card as tall as its content needs. Its height becomes a number of rows once it's dragged to one.
-      const changedHeight = wasRows != null || Math.abs(height - box.height) > unit / 2;
-      const nextRows = !changedHeight ? undefined : rows && Math.abs(nearRows - rows) <= 0.6 ? rows : clamp(Math.round(nearRows), 1, MAX_ROWS);
-      if (nextSpan === span && nextRows === rows) return;
-      span = nextSpan;
-      rows = nextRows;
-      describe();
-      if (setSize(node, w, span, rows)) haptic("selection");
-    };
-    const move = (ev) => {
-      if (ev.pointerId !== pointer) return;
-      ev.preventDefault();
-      last = ev;
-      apply();
-    };
-    // The page follows a corner held near the top or bottom of what's visible, as it does a card being moved.
-    const edgeScroll = () => {
-      const vv = window.visualViewport;
-      const top = (vv?.offsetTop || 0) + 70, bottom = (vv ? vv.offsetTop + vv.height : window.innerHeight) - 70;
-      const edge = last.clientY < top ? -10 : last.clientY > bottom ? 10 : 0;
-      if (edge) { scroller.scrollBy(0, edge); apply(); }
-      raf = requestAnimationFrame(edgeScroll);
-    };
-    raf = requestAnimationFrame(edgeScroll);
-    const end = (ev) => {
-      if (ev.pointerId !== pointer) return;
-      cancelAnimationFrame(raf);
-      document.removeEventListener("pointermove", move);
-      document.removeEventListener("pointerup", end);
-      document.removeEventListener("pointercancel", end);
-      document.removeEventListener("keydown", cancel, true);
-      document.documentElement.classList.remove("dash-resizing");
-      outline.remove();
-      if (w.size !== was.size || w.rows !== was.rows) saved();
-    };
-    const cancel = (ev) => {
-      if (ev.key !== "Escape") return;
-      ev.stopPropagation();
-      glide(() => resized(w, node, was));
-      end({ pointerId: pointer });
-    };
-    document.addEventListener("pointermove", move, { passive: false });
-    document.addEventListener("pointerup", end);
-    document.addEventListener("pointercancel", end);
-    document.addEventListener("keydown", cancel, true);
-  };
-
-  const pressed = (e) => {
-    if (!isEditing() || e.button > 0 || !gridOf()?.contains(e.target)) return;
-    const corner = e.target.closest("[data-corner]");
-    if (corner) { e.preventDefault(); resizeCard(e, corner); return; }
-    if (e.target.closest(".dash-remove")) return;
-    const handle = e.target.closest("[data-handle]");
-    if (e.pointerType === "touch" && !handle) return;
-    const node = e.target.closest(".dash-item");
-    if (!node) return;
-    e.preventDefault();
-    moveCard(e, node);
-  };
-  const keys = (e) => {
-    if (!isEditing() || !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
-    const grid = gridOf();
-    const handle = e.target.closest?.("[data-handle]");
-    const corner = e.target.closest?.("[data-corner]");
-    if (handle) {
-      e.preventDefault();
-      const node = handle.closest(".dash-item");
-      const back = e.key === "ArrowUp" || e.key === "ArrowLeft";
-      const sibling = back ? node.previousElementSibling : node.nextElementSibling;
-      if (!sibling) return;
-      glide(() => grid.insertBefore(node, back ? sibling : sibling.nextElementSibling));
-      handle.focus();
-      moved(ids());
-    } else if (corner) {
-      e.preventDefault();
-      const node = corner.closest(".dash-item");
-      const w = item(node.dataset.id);
-      const cols = columns(grid);
-      const unit = rowHeight(grid);
-      const rows = w.rows || clamp(Math.round((node.firstElementChild.offsetHeight + DASH_GAP) / (unit + DASH_GAP)), 1, MAX_ROWS);
-      const span = spanOf(w.size, cols);
-      const next = { ArrowLeft: [span - 1, w.rows], ArrowRight: [span + 1, w.rows], ArrowUp: [span, rows - 1], ArrowDown: [span, rows + 1] }[e.key];
-      if (setSize(node, w, clamp(next[0], 1, cols), next[1] == null ? undefined : clamp(next[1], 1, MAX_ROWS))) saved();
-      corner.focus();
-    }
-  };
-  root.addEventListener("pointerdown", pressed);
-  root.addEventListener("keydown", keys);
-  return () => { root.removeEventListener("pointerdown", pressed); root.removeEventListener("keydown", keys); };
-}
