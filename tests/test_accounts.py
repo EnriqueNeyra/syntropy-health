@@ -159,6 +159,23 @@ def test_people_nobody_looks_after_go_to_the_owner(raw_client):
     assert client.get("/api/summary", params={"profile": leo}).status_code == 200
 
 
+def test_an_owner_who_turns_their_own_access_down_isnt_locked_out(raw_client):
+    """Alex was the only one managing Leo. At "view", nobody could change, share or remove Leo from then on."""
+    client = _signed_in_owner(raw_client)
+    leo = _person(client, "Leo", "child")
+    alex = client.get("/api/status").json()["account"]["id"]
+    assert client.put(f"/api/profiles/{leo}/access", json={"account_id": alex, "level": "view"}).status_code == 200
+    assert _ids(client)["Leo"]["access"] == "manage"
+    # With someone else managing Leo, "view" is what Alex has.
+    maria_client, _ = _join(client, _person(client, "Maria"))
+    maria = maria_client.get("/api/status").json()["account"]["id"]
+    assert client.put(f"/api/profiles/{leo}/access", json={"account_id": maria, "level": "manage"}).status_code == 200
+    assert _ids(client)["Leo"]["access"] == "view"
+    assert client.delete(f"/api/profiles/{leo}").status_code == 403
+    assert maria_client.post("/api/accounts/me/delete", json={"password": MARIA_PASSWORD}).status_code == 200
+    assert client.delete(f"/api/profiles/{leo}").status_code == 200
+
+
 def _phone(client, profile_id=None):
     code = client.post("/api/devices/pairing-code", json={"profile_id": profile_id}).json()["code"]
     anon = TestClient(client.app, base_url=BASE)
