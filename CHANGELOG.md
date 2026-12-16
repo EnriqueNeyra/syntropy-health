@@ -3,7 +3,7 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
-## Unreleased
+## 1.9.0
 
 - **Timeline and Records can be filtered properly.** Type, date, source, clinician, place, result, status and, within one
   type, its kind (note type, visit type): several at once, each choice showing how many it would leave. They're made
