@@ -183,7 +183,9 @@ def test_codex_cli_answers_with_only_syntropy_tools(client, stand_in, tmp_path, 
     assert "mcp__syntropylist_profiles" in offered, offered
     # Besides Syntropy's: listing an MCP server's resources (Syntropy's is the only server) and asking the person, which
     # exec can't do. A tool that isn't here is one Codex has added: turn it off in ai_agents.CODEX_OWN_TOOLS.
-    own = {"list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource", "request_user_input", "mcp__syntropy"}
+    # Codex 0.178 moved asking the person into a group, message_user: the group and that one tool in it, by its full name.
+    own = {"list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource", "request_user_input", "mcp__syntropy",
+           "message_user", "message_userrequest_user_input"}
     assert {name for name in offered if not name.startswith("mcp__syntropy")} <= own, offered
     assert not marker.exists()
     # What Syntropy's tool said went back to the model: the one person this run is limited to.
