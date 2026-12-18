@@ -3,7 +3,7 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
-## Unreleased
+## 1.9.2
 
 - **Lab reports are filed under the standard test.** A report's "Lymphs", "EoS", "LDL Chol Calc (NIH)" or "Carbon Dioxide,
   Total" now lands in the same history as the same test from any other lab or portal, with what the report printed shown
