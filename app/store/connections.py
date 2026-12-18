@@ -38,7 +38,7 @@ def _present(row: Optional[dict[str, Any]], include_credentials: bool = False) -
         row["credentials"] = c
     else:
         row["token_expires_at"] = c.get("expires_at")
-        row["has_refresh_token"] = bool(c.get("refresh_token") or c.get("dynamic_client"))  # either renews access
+        row["has_refresh_token"] = bool(c.get("refresh_token") or c.get("dynamic_client") or c.get("api_key"))  # each renews access
     if row.get("kind") == "ehr":
         row["access_ended"] = not row.get("credentials_unreadable") and _access_ended(row, c)
     if "record_count" in row:   # listings: how much each source brought in

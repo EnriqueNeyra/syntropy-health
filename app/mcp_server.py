@@ -635,8 +635,8 @@ TOOLS: dict[str, tuple[Callable[[dict[str, Any]], Any], str, dict[str, Any], lis
         **PROFILE_ARG, "metric": {"type": "string", "description": "A metric id from list_wearable_metrics, e.g. 'sleep_duration'."},
         "days": {"type": "integer", "minimum": 1, "maximum": 3650, "default": 30, "description": "How many days back from end."},
         **PERIOD_ARGS, **CURSOR_ARG}, ["metric"]),
-    "list_workouts": (t_list_workouts, "Workouts from the phone apps (Apple Health, Health Connect) and from Oura, WHOOP and "
-                      "Google Health (type, time, duration in seconds, distance in meters, energy in kcal, heart rate), newest "
+    "list_workouts": (t_list_workouts, "Workouts from the phone apps (Apple Health, Health Connect) and from Oura, WHOOP, "
+                      "Garmin and Google Health (type, time, duration in seconds, distance in meters, energy in kcal, heart rate), newest "
                       "first, with totals by workout type for the whole period.", {
         **PROFILE_ARG, "days": {"type": "integer", "minimum": 1, "maximum": 36500, "default": 90},
         **PERIOD_ARGS, "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 20}, **CURSOR_ARG}, []),
