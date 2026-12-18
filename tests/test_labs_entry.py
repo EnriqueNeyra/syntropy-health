@@ -97,10 +97,34 @@ def test_names_as_labs_print_them_mean_the_common_test(name, test):
     assert lab_catalog.matched_test(name)["name"] == test
 
 
-@pytest.mark.parametrize("name", ["Calcium (ionized)", "Glucose, CSF", "Protein S", "Bilirubin, delta", "TG:HDL-C ratio", "HOMA-IR", "Corrected Calcium",
-                                  "Fibrosis-4 Index (FIB-4)", "Urine", "Blood", "Total", ""])
+@pytest.mark.parametrize("name", ["Calcium (ionized)", "Glucose, CSF", "Protein S", "Bilirubin, delta", "Cortisol:DHEA-S ratio", "HOMA-B",
+                                  "Liver fibrosis score", "Osmolality, urine", "Urine", "Blood", "Total", ""])
 def test_a_test_that_only_shares_words_with_a_common_one_isnt_it(name):
     assert lab_catalog.loinc_codes(name) == []
+
+
+# Values a report works out from others, as Mito Health prints them, have standard codes of their own: checked on loinc.org.
+@pytest.mark.parametrize("name, code", [
+    ("Corrected Calcium", "46099-8"), ("Calcium, corrected", "46099-8"), ("Fibrosis-4 Index (FIB-4)", "98488-0"), ("FIB-4", "98488-0"),
+    ("HOMA-IR", "47214-2"), ("TG:HDL-C ratio", "44733-4"), ("Triglyceride/HDL ratio", "44733-4"),
+    ("Osmolality, calculated", "18182-6"), ("Calc Osmolality", "18182-6"), ("Osmolality (Calculated)", "18182-6"),
+    ("Osmolality", "2692-2"), ("Serum osmolality", "2692-2"), ("Osmolality, measured", "2692-2"),
+])
+def test_a_value_worked_out_from_others_has_its_own_code(name, code):
+    assert lab_catalog.loinc_codes(name) == [code]
+
+
+def test_a_calculated_osmolality_isnt_the_measured_one():
+    """A lab may print both on one report: the gap between them is the point, so they're two histories."""
+    assert lab_catalog.series_key("18182-6", lab_catalog.LOINC, None) != lab_catalog.series_key("2692-2", lab_catalog.LOINC, None)
+    assert lab_catalog.matched_test("LDL Chol Calc (NIH)")["loinc"] == "13457-7"      # elsewhere "calculated" is still just how
+
+
+def test_a_result_saved_with_no_code_joins_the_test_its_name_now_means():
+    """Saved before these codes were known, under the name printed: its history is the coded test's."""
+    for title, code in (("Corrected Calcium", "46099-8"), ("Fibrosis-4 Index (FIB-4)", "98488-0"), ("HOMA-IR", "47214-2"), ("TG:HDL-C ratio", "44733-4")):
+        assert lab_catalog.series_key(None, None, title) == lab_catalog.series_key(code, lab_catalog.LOINC, None)
+    assert lab_catalog.series_key("29265-6", lab_catalog.LOINC, None) == lab_catalog.series_key("46099-8", lab_catalog.LOINC, None)
 
 
 @pytest.mark.parametrize("name, unit, worded", [("Glucose", None, True), ("Protein", None, True), ("Blood", None, True), ("WBC", "/HPF", False), ("RBC", "/hpf", False)])

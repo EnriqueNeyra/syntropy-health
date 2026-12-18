@@ -5,6 +5,12 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+### Lab reports
+
+- Five values a report works out from others have their standard codes: calcium corrected for albumin, FIB-4, HOMA-IR,
+  the triglyceride/HDL ratio and calculated osmolality. A calculated osmolality is no longer filed with a measured one.
+  Results already saved under these names join those tests' histories.
+
 ### Releases and CI
 
 - A release waits for CI on its commit on main instead of running all of it again, so it needs half the Mac and
