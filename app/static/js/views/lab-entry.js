@@ -1,5 +1,5 @@
-// Add lab results: typed in, or read from a report (PDF or photo) on the server or with the person's AI provider key, then
-// checked row by row beside the page they came from, and saved with the original kept.
+// Add lab results: typed in, or read from a report (a PDF, or a photo of each page) on the server or with the person's AI provider
+// key, then checked row by row beside the pages they came from, and saved with the originals kept.
 import { api, get, post } from "../api.js";
 import { $, $$, fieldsChanged, fmtDate, html, icon, modal, mount, toast } from "../ui.js";
 import { confirmAiProvider } from "../consent.js";
@@ -7,7 +7,10 @@ import { confirmAiProvider } from "../consent.js";
 const NUMBER = /^-?\d+(\.\d+)?$/;
 const today = () => new Date().toLocaleDateString("en-CA");   // YYYY-MM-DD in local time
 const MAX_BYTES = 15 * 1024 * 1024;
+const MAX_FILES = 30;
 const FIELD_WORDS = { test: "the test's name", value: "the result", unit: "the unit", range: "the range" };
+const ZOOMS = [1, 1.5, 2, 3, 4];
+const SHOWN = 40;           // tests listed under the box at once
 
 /** What a report can be. The extensions are for file dialogs that don't count a .heic or .tif as an image. */
 export const REPORT_FILES = "application/pdf,image/*,.pdf,.heic,.heif,.tif,.tiff";
@@ -59,6 +62,33 @@ function outsideRange(r) {
 }
 
 const words = (list) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] || "");
+const sameText = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+
+/**
+ * The words of a test's name the way they're compared: "Lymphs (Abs)" and "lymphocytes absolute" are the same words. `short` is
+ * the server's list of how reports shorten them.
+ */
+export function nameWords(text, short = {}) {
+  return String(text ?? "").toLowerCase().replace(/%/g, " percent ").replace(/#/g, " absolute ").split(/[^a-z0-9]+/).filter(Boolean).map((w) => short[w] || w);
+}
+
+/**
+ * The tests a typed name could mean, best first: every word typed begins a word of one of the test's names. A test whose own
+ * name begins with what's typed comes before one found by another of its names, and tests already on the record before the rest.
+ */
+export function findTests(tests, typed, short = {}) {
+  const asked = nameWords(typed, short);
+  if (!asked.length) return [];
+  const raw = String(typed).trim().toLowerCase();
+  const found = [];
+  for (const t of tests) {
+    t.words ??= [t.name, ...(t.names || [])].map((n) => nameWords(n, short));
+    const by = t.words.findIndex((name) => asked.every((a) => name.some((w) => w.startsWith(a))));
+    if (by < 0) continue;
+    found.push({ t, rank: t.name.toLowerCase().startsWith(raw) ? 0 : by === 0 ? 1 : 2 });
+  }
+  return found.sort((a, b) => a.rank - b.rank || Number(b.t.on_record) - Number(a.t.on_record) || a.t.name.localeCompare(b.t.name)).map((f) => f.t);
+}
 
 /** The address of what was just added, where a save takes the person. `res` is what the server said, `results` what was sent. */
 function addressOfAdded(res, results, collected) {
@@ -69,28 +99,34 @@ function addressOfAdded(res, results, collected) {
 }
 
 /**
- * The dialog. `file` is a report chosen before it opened (dropped on a box in Sources); `report` opens it ready for one.
- * `onSaved` is given the address of what was added.
+ * The dialog. `file` (or `files`) is a report chosen before it opened (dropped on a box in Sources); `report` opens it ready
+ * for one. `onSaved` is given the address of what was added.
  */
-export async function openLabEntry(profile, onSaved, { file: given = null, report = false } = {}) {
+export async function openLabEntry(profile, onSaved, { file: given = null, files: givenFiles = null, report = false } = {}) {
+  const chosenFirst = [...(givenFiles || []), ...(given ? [given] : [])];
   let rows = [{}, {}, {}];
-  let mode = given || report ? "report" : "type";
+  let mode = chosenFirst.length || report ? "report" : "type";
   let collected = today();
+  let monthOnly = "";       // "2026-10" when the report names the month and not the day
   let lab = "";
-  let reading = "";         // "local" | "ai" while a report is being read
+  let reading = null;       // { how: "local" | "ai", done, total, name } while a report is being read
   let readAs = null;        // how the rows were read: "text", "ocr", or an AI's "image" and "document"
-  let file = null;          // the report: read again another way, and kept with the results
+  let files = [];           // the report: read again another way, and kept with the results
   let pages = [];           // its pages, to check the rows against
-  let notes = [];           // what the reader wants said about the file
-  let failure = "";         // why the last file couldn't be read
+  let notes = [];           // what the reader wants said about the files
+  let failure = "";         // why the last files couldn't be read
+  let retry = [];           // those files, for reading another way
   let readSeq = 0;
-  let catalog = { common: [], yours: [] };
+  let zoom = 1;
+  let tests = [];
+  let short = {};
   let ai = { configured: false };
+  let readWith = "local";   // who read the rows that are here: this computer, or the person's AI
   let reader = { ocr: true };
-  const known = new Map();
 
   const m = modal({ title: "Add lab results", wide: true, body: "",
     dirty: () => fieldsChanged(m.el) || rows.some((r) => r.test || r.value),
+    onClose: () => closePicker(),
     footer: html`<span class="small muted grow" id="lab-foot-note"></span><button class="btn" data-cancel>Cancel</button><button class="btn btn-primary" data-save>Save results</button>` });
   m.el.classList.add("lab-modal");
   m.el.querySelector("[data-cancel]").addEventListener("click", m.close);
@@ -99,7 +135,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
   m.setBody(html`<div class="lab-entry">
     <div class="chips lab-tabs" role="group" aria-label="How to add results">
       <button class="chip" data-mode="type">Type them in</button>
-      <button class="chip" data-mode="report">${icon("upload")} From a report<span class="lab-long"> (PDF or photo)</span></button></div>
+      <button class="chip" data-mode="report">${icon("upload")} From a report<span class="lab-long"> (PDF or photos)</span></button></div>
     <div class="lab-panes">
       <section class="lab-source" id="lab-source" aria-label="The report"></section>
       <section class="lab-review" id="lab-review"></section>
@@ -109,7 +145,8 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
   const review = $("#lab-review", m.el);
 
   const readRows = () => {
-    collected = $("#lab-date", m.el)?.value || collected;
+    const dateBox = $("#lab-date", m.el);
+    if (dateBox) collected = dateBox.value;
     lab = $("#lab-name", m.el)?.value ?? lab;
     $$(".lab-row", m.el).forEach((tr) => {
       const row = rows[Number(tr.dataset.i)];
@@ -122,8 +159,11 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
     const hard = (r.unsure || []).map((k) => FIELD_WORDS[k]).filter(Boolean);
     const file_ = r.onFile;
     return html`
-      ${r.matched ? html`<div class="small muted" data-matched-note>Filed as ${r.matched}</div>` : ""}
-      ${hard.length ? html`<div class="small lab-hard">${icon("alert")} Hard to read: check ${words(hard)}.</div>` : ""}
+      ${r.matched && r.printed && !sameText(r.printed, r.test) ? html`<div class="small muted">Printed as ${r.printed}</div>` : ""}
+      ${!r.matched && r.test && r.checked ? html`<div class="small muted">Custom test</div>` : ""}
+      ${r.date && r.date !== collected ? html`<div class="small muted">Collected ${fmtDate(r.date)}</div>` : ""}
+      ${r.readHere && r.unsure?.includes("value") ? html`<div class="small lab-hard" data-read-here>${icon("alert")} This computer read ${r.readHere}: check the result.</div>`
+        : hard.length ? html`<div class="small lab-hard">${icon("alert")} Hard to read: check ${words(hard)}.</div>` : ""}
       ${file_ ? html`<div class="small lab-on-file" data-on-file>
         ${file_.same ? html`Already on file for this day: ${file_.value}${file_.source ? ` (${file_.source})` : ""}. ${r.skip ? "Left out, so it isn't saved twice." : ""}`
           : html`On file for this day with another result: ${file_.value}${file_.source ? ` (${file_.source})` : ""}.`}
@@ -136,25 +176,28 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
     const keep = review.scrollTop;
     const hard = rows.filter((r) => r.unsure?.length).length;
     const already = rows.filter((r) => r.skip).length;
+    const fromReport = Boolean(readAs);
     mount(review, html`<div class="stack">
       ${readAs ? html`<div class="banner warn small"><div class="grow">${readAs === "text" ? "Check each row against the page before saving."
           : "Photos and scans are read with mistakes. Check each row against the page before saving."}
           ${hard ? ` ${hard === 1 ? "1 row was" : `${hard} rows were`} hard to read and ${hard === 1 ? "is" : "are"} marked.` : ""}</div></div>` : ""}
       ${notes.map((n) => html`<div class="banner info small"><div class="grow">${n}</div></div>`)}
       <div class="grid grid-2 lab-when">
-        <div class="field"><label class="label" for="lab-date">Date collected</label><input class="input" type="date" id="lab-date" value="${collected}" max="${today()}"></div>
-        <div class="field"><label class="label" for="lab-name">Lab or clinic (optional)</label><input class="input" id="lab-name" value="${lab}" placeholder="e.g. Quest Diagnostics"></div>
+        <div class="field"><label class="label" for="lab-date">Date collected</label>
+          <input class="input ${fromReport && !collected ? "lab-unsure" : ""}" type="date" id="lab-date" value="${collected}" max="${today()}" required>
+          ${fromReport && !collected ? html`<div class="small lab-hard" data-date-note>${icon("alert")} ${monthOnly ? `The report says ${fmtDate(monthOnly)}, and not the day.` : "Not found on the report."}</div>` : ""}</div>
+        <div class="field"><label class="label" for="lab-name">Lab or clinic (optional)</label><input class="input" id="lab-name" value="${lab}" placeholder="${fromReport ? "" : "e.g. Quest Diagnostics"}"></div>
       </div>
-      <datalist id="lab-tests">${[...known.values()].map((t) => html`<option value="${t.name}">`)}</datalist>
       <div class="table-wrap"><table class="table lab-table">
         <thead><tr><th>Test</th><th>Result</th><th>Unit</th><th>Range low</th><th>Range high</th><th aria-label="Remove row"></th></tr></thead>
         <tbody>${rows.map((r, i) => html`<tr class="lab-row ${r.skip ? "lab-left-out" : ""}" data-i="${i}" data-loinc="${r.loinc || ""}" data-flag="${r.flag || ""}" data-date="${r.date || ""}" data-matched="${r.matched || ""}">
-          <td class="lab-cell-test"><input class="input ${r.unsure?.includes("test") ? "lab-unsure" : ""}" data-k="test" list="lab-tests" value="${r.test || ""}" placeholder="e.g. Ferritin" aria-label="Test">
+          <td class="lab-cell-test"><input class="input ${r.unsure?.includes("test") ? "lab-unsure" : ""}" data-k="test" id="lab-test-${i}" value="${r.test || ""}" placeholder="${fromReport ? "" : "e.g. Ferritin"}" aria-label="Test"
+              role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" autocapitalize="off" spellcheck="false">
             ${noteFor(r, i)}</td>
-          <td class="lab-cell-value" data-label="Result"><input class="input ${r.unsure?.includes("value") ? "lab-unsure" : ""}" data-k="value" value="${r.value ?? ""}" placeholder="48" aria-label="Result" inputmode="decimal"></td>
-          <td class="lab-cell-unit" data-label="Unit"><input class="input ${r.unsure?.includes("unit") ? "lab-unsure" : ""}" data-k="unit" value="${r.unit || ""}" placeholder="ng/mL" aria-label="Unit"></td>
-          <td class="lab-cell-low" data-label="Range low"><input class="input ${r.unsure?.includes("range") ? "lab-unsure" : ""}" data-k="ref_low" value="${r.ref_low ?? ""}" aria-label="Range low"></td>
-          <td class="lab-cell-high" data-label="Range high"><input class="input ${r.unsure?.includes("range") ? "lab-unsure" : ""}" data-k="ref_high" value="${r.ref_high ?? ""}" aria-label="Range high"></td>
+          <td class="lab-cell-value" data-label="Result"><input class="input ${r.unsure?.includes("value") ? "lab-unsure" : ""}" data-k="value" id="lab-value-${i}" value="${r.value ?? ""}" placeholder="${fromReport ? "" : "48"}" aria-label="Result" inputmode="decimal"></td>
+          <td class="lab-cell-unit" data-label="Unit"><input class="input ${r.unsure?.includes("unit") ? "lab-unsure" : ""}" data-k="unit" id="lab-unit-${i}" value="${r.unit || ""}" placeholder="${fromReport ? "" : "ng/mL"}" aria-label="Unit" autocapitalize="off" spellcheck="false"></td>
+          <td class="lab-cell-low" data-label="Range low"><input class="input ${r.unsure?.includes("range") ? "lab-unsure" : ""}" data-k="ref_low" id="lab-ref_low-${i}" value="${r.ref_low ?? ""}" aria-label="Range low"></td>
+          <td class="lab-cell-high" data-label="Range high"><input class="input ${r.unsure?.includes("range") ? "lab-unsure" : ""}" data-k="ref_high" id="lab-ref_high-${i}" value="${r.ref_high ?? ""}" aria-label="Range high"></td>
           <td class="lab-cell-remove"><button class="btn btn-ghost btn-icon btn-sm" data-remove="${i}" aria-label="Remove row">${icon("x")}</button></td></tr>`)}</tbody>
       </table></div>
       <div><button class="btn btn-sm" data-add>${icon("plus")} Add another test</button></div>
@@ -176,44 +219,90 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
       ${failure ? html`<div class="banner bad small" role="alert">${failureSays()}</div>` : ""}
       <label class="drop-zone lab-drop" data-lab-drop>
         ${icon("upload")}<div><b>${touch ? "Choose a lab report" : "Drop a lab report here, or click to choose one"}</b>
-          <div class="small muted">PDF, photo or scan, up to 15 MB.</div></div>
-        <input type="file" id="lab-file" accept="${REPORT_FILES}" aria-label="Choose a lab report"></label>
+          <div class="small muted">A PDF, or a photo of each page. Up to 15 MB each.</div></div>
+        <input type="file" id="lab-file" accept="${REPORT_FILES}" multiple aria-label="Choose a lab report"></label>
       ${touch ? html`<label class="btn lab-camera">${icon("image")} Take a photo of a report
         <input type="file" id="lab-camera" accept="image/*" capture="environment" aria-label="Take a photo of a report"></label>` : ""}
       <p class="hint" data-drop-hint>${dropHint()}</p></div>`;
   };
 
+  // Whichever AI the person uses reads reports: one with a key, a model on their network, or an AI app on their plan.
+  const aiReads = () => Boolean(ai.configured);
   // The parts of the drop box that depend on what loads behind the dialog, so they can fill in on their own.
   const failureSays = () => html`<div class="grow">${failure}</div>
-    ${file && ai.configured ? html`<button class="btn btn-sm" data-read="ai">${icon("sparkles")} Read with ${ai.label}</button>` : ""}`;
+    ${retry.length && aiReads() ? html`<button class="btn btn-sm" data-read="ai">${icon("sparkles")} Read with ${ai.label}</button>` : ""}`;
   const dropHint = () => html`Read on your own server. Nothing is saved until you've checked it.
     ${reader.ocr ? "" : html`Photos and scans need a reader such as Tesseract. ${reader.install}`}
-    ${ai.configured ? html`${ai.label} is usually better with blurry photos: you can choose it after the first read.`
-      : html`For hard-to-read photos, <a href="#/settings/ai">add an AI</a>.`}`;
+    ${aiReads() ? html`${ai.label} is usually better with blurry photos: you can choose it after the first read.`
+      : ai.configured ? "" : html`For hard-to-read photos, <a href="#/settings/ai">add an AI</a>.`}`;
+  const readingSays = () => (reading?.how === "ai" ? `With ${ai.label}.${ai.provider === "agent" ? " This can take a minute." : ""}`
+    : reader.warming ? "Getting this computer's reader ready. That takes about a minute, once after each update."
+      : "On this computer. A photo or scan takes a few seconds a page.");
+
+  const setZoom = (to, around = null) => {
+    const box = $(".lab-pages", source);
+    if (!box) return;
+    const next = Math.min(ZOOMS.at(-1), Math.max(ZOOMS[0], to));
+    // What's under the pointer (or in the middle of the view) stays there.
+    const at = around || { x: box.clientWidth / 2, y: box.clientHeight / 2 };
+    const fx = (box.scrollLeft + at.x) / box.scrollWidth;
+    const fy = (box.scrollTop + at.y) / box.scrollHeight;
+    zoom = next;
+    box.style.setProperty("--zoom", String(zoom));
+    box.scrollLeft = fx * box.scrollWidth - at.x;
+    box.scrollTop = fy * box.scrollHeight - at.y;
+    $("[data-zoom=reset]", source).textContent = `${Math.round(zoom * 100)}%`;
+    $("[data-zoom=out]", source).disabled = zoom <= ZOOMS[0];
+    $("[data-zoom=in]", source).disabled = zoom >= ZOOMS.at(-1);
+  };
+  const stepZoom = (by, around) => {
+    const i = ZOOMS.findIndex((z) => z >= zoom - 0.001);
+    setZoom(ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, (by > 0 && ZOOMS[i] > zoom + 0.001 ? i - 1 : i) + by))], around);
+  };
 
   const drawSource = () => {
     if (reading) {
       mount(source, html`<div class="lab-drop-area" role="status"><div class="lab-reading">
-        <b>Reading ${file?.name || "the report"}…</b>
+        <b data-reading-what>Reading ${reading.total > 1 ? `${reading.done + 1} of ${reading.total}` : reading.name || "the report"}…</b>
         <div class="progress working"><div></div></div>
-        <p class="small muted">${reading === "ai" ? `With ${ai.label}.` : "On this computer. A photo or scan takes a few seconds a page."}</p></div></div>`);
+        <p class="small muted" data-reading-how>${readingSays()}</p></div></div>`);
       return;
     }
-    if (!file || !pages.length) {
+    if (!files.length || !pages.length) {
       mount(source, dropBox());
       return;
     }
+    const name = files.length > 1 ? `${files.length} files` : files[0].name;
     mount(source, html`<div class="lab-pages-head">
-        <span class="small truncate grow" title="${file.name}"><b>${file.name}</b>${pages.length > 1 ? ` · ${pages.length} pages` : ""}</span>
-        <button class="btn btn-sm btn-ghost" data-zoom aria-pressed="false">Zoom in</button>
-        ${ai.configured ? html`<button class="btn btn-sm btn-ghost" data-read="ai">${icon("sparkles")} Read with ${ai.label}</button>` : ""}
-        <label class="btn btn-sm btn-ghost">Choose another<input type="file" id="lab-file" accept="${REPORT_FILES}" aria-label="Choose another report"></label></div>
-      <div class="lab-pages" tabindex="0" aria-label="The original report">${pages.map((p, i) => html`
-        <div class="lab-page" data-page="${i}" style="aspect-ratio:${p.width}/${p.height}"><img src="${p.image}" alt="Page ${i + 1} of ${pages.length}" width="${p.width}" height="${p.height}"></div>`)}</div>`);
+        <span class="small truncate grow" title="${files.map((f) => f.name).join(", ")}"><b>${name}</b>${pages.length > 1 ? ` · ${pages.length} pages` : ""}</span>
+        ${aiReads() ? html`<button class="btn btn-sm btn-ghost" data-read="ai">${icon("sparkles")} Read with ${ai.label}</button>` : ""}
+        <label class="btn btn-sm btn-ghost">${icon("plus")} Add pages<input type="file" id="lab-more" accept="${REPORT_FILES}" multiple aria-label="Add more pages of this report"></label>
+        <label class="btn btn-sm btn-ghost">Choose another<input type="file" id="lab-file" accept="${REPORT_FILES}" multiple aria-label="Choose another report"></label></div>
+      <div class="lab-pages-wrap">
+        <div class="lab-pages" tabindex="0" aria-label="The original report" style="--zoom:${zoom}">${pages.map((p, i) => html`
+          <div class="lab-page" data-page="${i}" style="aspect-ratio:${p.width}/${p.height}"><img src="${p.image}" alt="Page ${i + 1} of ${pages.length}" width="${p.width}" height="${p.height}" draggable="false"></div>`)}</div>
+        <div class="lab-zoom" role="group" aria-label="Zoom">
+          <button class="btn btn-ghost btn-icon btn-sm" data-zoom="out" aria-label="Zoom out" ${zoom <= ZOOMS[0] ? "disabled" : ""}>${icon("minus")}</button>
+          <button class="btn btn-ghost btn-sm lab-zoom-level" data-zoom="reset" aria-label="Fit the page">${Math.round(zoom * 100)}%</button>
+          <button class="btn btn-ghost btn-icon btn-sm" data-zoom="in" aria-label="Zoom in" ${zoom >= ZOOMS.at(-1) ? "disabled" : ""}>${icon("plus")}</button></div>
+      </div>`);
+    const box = $(".lab-pages", source);
+    // Pinching on a trackpad arrives as a wheel with Ctrl held, as does Ctrl or ⌘ with the wheel.
+    box.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const r = box.getBoundingClientRect();
+      setZoom(zoom * Math.exp(-e.deltaY / 200), { x: e.clientX - r.left, y: e.clientY - r.top });
+    }, { passive: false });
+    box.addEventListener("dblclick", (e) => {
+      const r = box.getBoundingClientRect();
+      setZoom(zoom > 1 ? 1 : 2, { x: e.clientX - r.left, y: e.clientY - r.top });
+    });
   };
 
   const layout = () => {
-    const both = mode === "report" && !reading && file && (readAs || pages.length);
+    // Read, with rows or with pages to type them beside. A file whose pages couldn't be drawn still gives its rows.
+    const both = mode === "report" && !reading && files.length && (readAs || pages.length);
     panes.classList.toggle("lab-both", Boolean(both));
     source.hidden = mode !== "report";
     review.hidden = mode === "report" && !both;
@@ -225,12 +314,13 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
 
   /** Which rows the record already has for that test and day. Rows the person chose to keep stay kept. */
   const checkOnFile = async () => {
-    const asked = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.test);
+    const asked = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.test && (collected || r.date));
+    for (const r of rows) if (!r.test || !(collected || r.date)) r.onFile = null;
     if (!asked.length) return;
     let out;
     try {
-      out = await api("/api/labs/on-file", { method: "POST", keepCache: true, body: { profile_id: profile.id, collected, results: asked.map(({ r }) => ({
-        test: r.matched || r.test, loinc: r.loinc || known.get(String(r.test).toLowerCase())?.loinc || null, value: String(r.value ?? ""), date: r.date || null })) } });
+      out = await api("/api/labs/on-file", { method: "POST", keepCache: true, body: { profile_id: profile.id, collected: collected || today(), results: asked.map(({ r }) => ({
+        test: r.test, loinc: r.loinc || null, value: String(r.value ?? ""), date: r.date || null })) } });
     } catch { return; }    // a convenience: being unable to check doesn't stop a save
     asked.forEach(({ r }, n) => {
       r.onFile = out.results[n] || null;
@@ -238,54 +328,220 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
     });
   };
 
+  /** Which test each of these rows' names belongs with, so a result joins that test's history under its usual name. */
+  const matchRows = async (which) => {
+    const asked = which.filter((r) => String(r.test ?? "").trim());
+    for (const r of which) if (!String(r.test ?? "").trim()) Object.assign(r, { loinc: "", matched: "", checked: false });
+    if (!asked.length) return;
+    let out;
+    try {
+      // By the name as printed while the box still shows the test that name was matched to: its unit may have been corrected since.
+      out = await api("/api/labs/match", { method: "POST", keepCache: true, body: { profile_id: profile.id, tests: asked.map((r) => ({
+        test: r.printed && r.matched && sameText(r.test, r.matched) ? r.printed : r.test, unit: r.unit || null, value: String(r.value ?? "") || null })) } });
+    } catch { return; }
+    asked.forEach((r, n) => {
+      const found = out.tests[n];
+      r.checked = true;
+      r.loinc = found?.loinc || "";
+      r.matched = found?.name || "";
+      if (found) {
+        r.test = found.name;
+        if (!r.unit && found.unit) r.unit = found.unit;
+      } else if (r.printed && sameText(r.test, r.wasMatched)) r.test = r.printed;     // no longer that test: back to what's printed
+      r.wasMatched = r.matched;
+    });
+  };
+
   // ---- Reading a report
 
-  const useFile = (chosen) => {
-    if (!chosen) return;
-    if (chosen.size > MAX_BYTES) { failure = "That file is larger than 15 MB."; file = null; pages = []; drawSource(); layout(); return; }
-    file = chosen;
-    failure = "";
-    readFile("local");
+  const sameFile = (a, b) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+
+  /** New files for the dialog: a report in place of the one here, or with `add` more pages of it. */
+  const useFiles = (list, { add = false } = {}) => {
+    let chosen = [...(list || [])];
+    if (!chosen.length) return;
+    if (add) chosen = chosen.filter((f) => !files.some((g) => sameFile(f, g)));
+    if (!chosen.length) return toast("Those pages are already here.");
+    if ((add ? files.length : 0) + chosen.length > MAX_FILES) return toast(`A report can be up to ${MAX_FILES} files.`, "bad");
+    // More pages of a report are read the way the rest of it was.
+    readFiles(chosen, add ? readWith : "local", { add });
   };
 
-  const readFile = async (how) => {
+  const fromReport = (r, offset, date) => ({ test: r.matched_test || r.test, printed: r.test, value: r.value ?? r.value_text ?? "", unit: r.unit, ref_low: r.ref_low, ref_high: r.ref_high,
+    ref_text: r.ref_text, loinc: r.loinc, flag: r.flag, date: r.date || date || null, matched: r.matched_test || "", wasMatched: r.matched_test || "", checked: true, unsure: r.unsure || [],
+    readHere: r.read_here || "", where: r.where ? { ...r.where, page: r.where.page + offset } : null });
+
+  const readFiles = async (list, how, { add = false } = {}) => {
     const seq = ++readSeq;
+    closePicker();
     readRows();
     mode = "report";
-    reading = how;
+    reading = { how, done: 0, total: list.length, name: list[0]?.name };
     drawSource(); layout();
-    try {
-      const form = new FormData();
-      form.append("file", file);
-      form.append("method", how);
-      form.append("profile_id", profile.id);
-      const out = await api("/api/labs/extract", { method: "POST", form, keepCache: true });
-      if (seq !== readSeq) return;
-      pages = out.pages || [];
-      notes = out.notes || [];
-      if (!out.results.length) {
-        rows = [{}, {}, {}];
-        readAs = null;
-        notes = [...notes, how === "local" && ai.configured ? `No results were found in this file. Type them in, or read it with ${ai.label}.`
-          : "No results were found in this file. Type them in, or try a sharper photo."];
-      } else {
-        rows = out.results.map((r) => ({ test: r.test, value: r.value ?? r.value_text ?? "", unit: r.unit, ref_low: r.ref_low, ref_high: r.ref_high, ref_text: r.ref_text,
-          loinc: r.loinc, flag: r.flag, date: r.date, matched: r.matched_test || "", unsure: r.unsure || [], where: r.where || null }));
-        if (out.collected) collected = out.collected;
-        if (out.lab) lab = out.lab;
-        readAs = out.read_as || "text";
-        await checkOnFile();
+    if (how === "local") get("/api/labs/reader").then((r) => { reader = r; const p = $("[data-reading-how]", source); if (p && reading) p.textContent = readingSays(); }).catch(() => {});
+    const read = new Array(list.length);
+    let next = 0;
+    const one = async () => {
+      while (next < list.length && seq === readSeq) {
+        const at = next++;
+        const f = list[at];
+        let out = null, error = "";
+        if (f.size > MAX_BYTES) error = "That file is larger than 15 MB.";
+        else {
+          try {
+            const form = new FormData();
+            form.append("file", f);
+            form.append("method", how);
+            form.append("profile_id", profile.id);
+            out = await api("/api/labs/extract", { method: "POST", form, keepCache: true });
+          } catch (err) { error = err.message; }
+        }
         if (seq !== readSeq) return;
+        read[at] = { file: f, out, error };
+        reading.done++;
+        const what = $("[data-reading-what]", source);
+        if (what && reading.total > 1 && reading.done < reading.total) what.textContent = `Reading ${reading.done + 1} of ${reading.total}…`;
       }
-    } catch (err) {
-      if (seq !== readSeq) return;
-      // A file that couldn't be read here may still be readable with the person's AI, if they choose that.
-      if (how === "local" || !pages.length) { failure = err.message; pages = []; readAs = null; }
-      else toast(err.message, "bad");
+    };
+    // This computer reads a page at a time, using all of it. An AI is somewhere else, and reads a few files at once.
+    await Promise.all(Array.from({ length: how === "ai" ? Math.min(ai.provider === "agent" ? 2 : 3, list.length) : 1 }, one));
+    if (seq !== readSeq) return;
+    const good = read.filter((r) => r.out);
+    const bad = read.filter((r) => !r.out);
+    const said = (r) => (list.length > 1 ? `${r.file.name}: ${r.error}` : r.error);
+    reading = null;
+    if (!good.length || (how === "ai" && bad.length)) {
+      // Nothing new to show. What was here stays, and a file that couldn't be read here may still be readable with the person's AI.
+      if (add || how === "ai") toast(said(bad[0]), "bad");
+      else { failure = said(bad[0]); retry = list; files = []; pages = []; readAs = null; }
+      draw();
+      return;
     }
-    reading = "";
+    failure = ""; retry = []; readWith = how;
+    if (!add) { rows = []; pages = []; files = []; notes = []; readAs = null; collected = ""; monthOnly = ""; lab = ""; zoom = 1; }
+    else rows = rows.filter((r) => r.test || String(r.value ?? "").trim());
+    let found = 0;
+    for (const { file: f, out } of good) {
+      const offset = pages.length;
+      files.push(f);
+      pages.push(...(out.pages || []));
+      notes.push(...(out.notes || []).map((n) => (list.length > 1 || add ? `${f.name}: ${n}` : n)));
+      // The first date found is the report's. A page that names another day keeps it on its own rows.
+      const other = out.collected && collected && out.collected !== collected ? out.collected : null;
+      if (out.collected && !collected) { collected = out.collected; monthOnly = ""; }
+      if (!collected && out.month && !monthOnly) monthOnly = out.month;
+      if (out.lab && !lab) lab = out.lab;
+      for (const r of out.results) {
+        const row = fromReport(r, offset, other);
+        // A page chosen twice, or a summary page repeating a result: one row.
+        if (rows.some((x) => sameText(x.test, row.test) && sameText(x.value, row.value) && sameText(x.unit, row.unit) && (x.date || null) === (row.date || null))) continue;
+        rows.push(row);
+        found++;
+      }
+      if (out.results.length) readAs = readAs === "ocr" || out.read_as === "ocr" ? "ocr" : readAs && readAs !== "text" ? readAs : out.read_as || "text";
+    }
+    for (const r of bad) notes.push(`${r.file.name} wasn't read: ${r.error}`);
+    if (!found && !rows.length) {
+      rows = [{}, {}, {}];
+      notes.push(how === "local" && aiReads() ? `No results were found. Type them in, or read it with ${ai.label}.` : "No results were found. Type them in, or try a sharper photo.");
+    } else if (!found && add) toast("No new results were found on those pages.");
+    await checkOnFile();
+    if (seq !== readSeq) return;
     draw();
   };
+
+  // ---- Choosing a test: the list under the box
+
+  let picker = null;        // { menu, input, options, chosen }
+  function closePicker() {
+    if (!picker) return;
+    picker.menu.remove();
+    picker.input.setAttribute("aria-expanded", "false");
+    picker.input.removeAttribute("aria-activedescendant");
+    picker.input.removeAttribute("aria-controls");
+    picker = null;
+  }
+  const placePicker = () => {
+    const r = picker.input.getBoundingClientRect();
+    const width = Math.min(Math.max(r.width, 300), window.innerWidth - 16);
+    const below = window.innerHeight - r.bottom - 12;
+    const above = r.top - 12;
+    const up = below < 180 && above > below;
+    Object.assign(picker.menu.style, { width: `${width}px`, left: `${Math.max(8, Math.min(r.left, window.innerWidth - width - 8))}px`,
+      maxHeight: `${Math.max(120, Math.min(320, up ? above : below))}px`, top: up ? "" : `${r.bottom + 4}px`, bottom: up ? `${window.innerHeight - r.top + 4}px` : "" });
+  };
+  const choosePick = (i) => {
+    picker.chosen = i;
+    picker.options.forEach((o, k) => { o.classList.toggle("active", k === i); o.setAttribute("aria-selected", String(k === i)); });
+    if (i >= 0) {
+      picker.options[i].scrollIntoView({ block: "nearest" });
+      picker.input.setAttribute("aria-activedescendant", picker.options[i].id);
+    } else picker.input.removeAttribute("aria-activedescendant");
+  };
+  const openPicker = (input, { all = false } = {}) => {
+    const typed = input.value.trim();
+    const found = (typed ? findTests(tests, typed, short) : all ? [...tests].sort((a, b) => Number(b.on_record) - Number(a.on_record) || a.name.localeCompare(b.name)) : []).slice(0, SHOWN);
+    if (!found.length) return closePicker();
+    if (picker?.input !== input) {
+      closePicker();
+      const menu = document.createElement("div");
+      menu.className = "popover dropdown lab-picker";
+      menu.id = "lab-picker";
+      menu.setAttribute("role", "listbox");
+      menu.setAttribute("aria-label", "Tests");
+      document.body.append(menu);
+      // The box keeps the focus, so typing carries on while a test is being chosen with the mouse.
+      menu.addEventListener("mousedown", (e) => e.preventDefault());
+      menu.addEventListener("click", (e) => { const o = e.target.closest("[data-n]"); if (o) pick(picker.found[Number(o.dataset.n)]); });
+      picker = { menu, input, options: [], chosen: -1, found: [] };
+      input.setAttribute("aria-expanded", "true");
+      input.setAttribute("aria-controls", menu.id);
+    }
+    picker.found = found;
+    mount(picker.menu, found.map((t, n) => html`<div class="lab-pick" role="option" id="lab-pick-${n}" data-n="${n}" aria-selected="false">
+      <span class="grow truncate">${t.name}</span>${t.unit ? html`<span class="small muted">${t.unit}</span>` : ""}</div>`));
+    picker.options = [...picker.menu.children];
+    picker.chosen = -1;
+    placePicker();
+  };
+  /** A test chosen from the list: its usual name, its code (so the result joins that test's history) and, in an empty box, its unit. */
+  const pick = async (t) => {
+    const input = picker.input;
+    const tr = input.closest(".lab-row");
+    closePicker();
+    // Into the boxes at once: Enter also counts as leaving the box, and what it holds then is what gets looked up.
+    input.value = t.name;
+    const unit = tr.querySelector("[data-k=unit]");
+    if (!unit.value.trim() && t.unit) unit.value = t.unit;
+    readRows();
+    const row = rows[Number(tr.dataset.i)];
+    Object.assign(row, { loinc: t.loinc, matched: t.name, wasMatched: t.name, checked: true, printed: sameText(row.printed, t.name) ? "" : row.printed });
+    if (row.unsure) row.unsure = row.unsure.filter((u) => u !== "test");
+    // On to the result at once: what's typed while the record is asked about this test is kept.
+    tr.querySelector("[data-k=value]").focus();
+    await checkOnFile();
+    readRows();
+    drawRows();
+  };
+
+  m.el.addEventListener("input", (e) => { if (e.target.dataset?.k === "test") openPicker(e.target); });
+  m.el.addEventListener("focusout", (e) => { if (picker && e.target === picker.input) closePicker(); });
+  m.el.addEventListener("keydown", (e) => {
+    if (e.target.dataset?.k !== "test") return;
+    if (!picker) {
+      if (e.key === "ArrowDown" && !e.altKey) { e.preventDefault(); openPicker(e.target, { all: true }); }
+      return;
+    }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePicker(); return; }
+    if (e.key === "Enter" && picker.chosen >= 0) { e.preventDefault(); pick(picker.found[picker.chosen]); return; }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const by = e.key === "ArrowDown" ? 1 : -1;
+    const n = picker.options.length;
+    choosePick(picker.chosen + by < -1 ? n - 1 : picker.chosen + by >= n ? -1 : picker.chosen + by);
+  });
+  review.addEventListener("scroll", () => { if (picker) placePicker(); }, { passive: true });
+  window.addEventListener("resize", () => { if (picker) placePicker(); });
 
   // ---- What the person does
 
@@ -316,23 +572,24 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
     else if (t.hasAttribute("data-add")) { readRows(); rows.push({}); drawRows(); $$(".lab-row [data-k=test]", m.el).at(-1).focus(); }
     else if (t.dataset.remove !== undefined) { readRows(); rows.splice(Number(t.dataset.remove), 1); if (!rows.length) rows.push({}); drawRows(); }
     else if (t.dataset.keep !== undefined) { readRows(); const r = rows[Number(t.dataset.keep)]; r.skip = !r.skip; r.kept = !r.skip; drawRows(); }
-    else if (t.hasAttribute("data-zoom")) {
-      const zoomed = $(".lab-pages", source).classList.toggle("zoomed");
-      t.textContent = zoomed ? "Fit the page" : "Zoom in";
-      t.setAttribute("aria-pressed", String(zoomed));
-    }
+    else if (t.dataset.zoom) { if (t.dataset.zoom === "reset") setZoom(1); else stepZoom(t.dataset.zoom === "in" ? 1 : -1); }
     else if (t.dataset.read) {
-      if (!file) return toast("Choose a PDF or photo first.");
+      const again = files.length ? files : retry;
+      if (!again.length) return toast("Choose a PDF or photo first.");
       if (ai.sends_elsewhere && !ai.cloud_ack) {
         if (!(await confirmAiProvider(ai.vendor_name, ai.vendor_key))) return;
         ai.cloud_ack = true;
       }
-      readFile(t.dataset.read);
+      readFiles(again, t.dataset.read);
     }
   });
   // The value is cleared each time, so choosing the same file again after a failure counts as a choice.
   m.el.addEventListener("change", (e) => {
-    if (e.target.id === "lab-file" || e.target.id === "lab-camera") { const chosen = e.target.files[0]; e.target.value = ""; useFile(chosen); }
+    if (!["lab-file", "lab-camera", "lab-more"].includes(e.target.id)) return;
+    const chosen = [...e.target.files];
+    const add = e.target.id === "lab-more";
+    e.target.value = "";
+    useFiles(chosen, { add });
   });
   m.el.addEventListener("dragover", (e) => {
     if (!e.dataTransfer?.types?.includes("Files") || cannotPickFiles()) return;
@@ -341,33 +598,43 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
   });
   m.el.addEventListener("dragleave", (e) => { if (e.target === m.el) $("[data-lab-drop]", source)?.classList.remove("over"); });
   m.el.addEventListener("drop", (e) => {
-    const dropped = e.dataTransfer?.files?.[0];
-    if (!dropped || cannotPickFiles()) return;
+    const dropped = [...(e.dataTransfer?.files || [])];
+    if (!dropped.length || cannotPickFiles()) return;
     e.preventDefault();
-    useFile(dropped);
+    // Onto a report that's already here, more pages of it. Onto the empty box, the report.
+    useFiles(dropped, { add: files.length > 0 && pages.length > 0 && mode === "report" });
   });
-  // Picking a known test fills in its unit and LOINC code (so results join the existing trend). What the page says about a corrected value no longer applies.
+  // A name or unit typed in is looked up, so the result joins its test's history under that test's usual name. What the page says
+  // about a corrected value no longer applies.
   m.el.addEventListener("change", async (e) => {
     const k = e.target.dataset?.k;
     if (e.target.id === "lab-date") { readRows(); await checkOnFile(); drawRows(); return; }
     if (!k) return;
     const tr = e.target.closest(".lab-row");
+    readRows();
     const row = rows[Number(tr.dataset.i)];
-    if (k === "test") {
-      const hit = known.get(e.target.value.trim().toLowerCase());
-      row.loinc = hit?.loinc || "";
-      row.matched = "";
-      tr.querySelector("[data-matched-note]")?.remove();
-      const unit = tr.querySelector("[data-k=unit]");
-      if (hit?.unit && !unit.value) unit.value = hit.unit.replace(/\{[^}]*\}/g, "");
-    }
     if (k === "value") row.flag = "";
     if (k === "ref_low" || k === "ref_high") row.ref_text = "";
-    if (row.unsure) {
-      row.unsure = row.unsure.filter((u) => u !== k && !(u === "range" && (k === "ref_low" || k === "ref_high")));
-      e.target.classList.remove("lab-unsure");
-    }
-    if (k === "test" || k === "value") { readRows(); await checkOnFile(); drawRows(); }
+    if (row.unsure) row.unsure = row.unsure.filter((u) => u !== k && !(u === "range" && (k === "ref_low" || k === "ref_high")));
+    e.target.classList.remove("lab-unsure");
+    if (k !== "test" && k !== "unit" && k !== "value") return;
+    const asked = `${row.test}|${row.unit}`;
+    if (k !== "value" && !(k === "test" && row.matched && row.test === row.matched)) await matchRows([row]);
+    if (!m.el.isConnected || rows[Number(tr.dataset.i)] !== row) return;
+    // Typed on while it was being looked up: what's in the boxes now is looked up when they're left.
+    const now = `${tr.querySelector("[data-k=test]")?.value.trim()}|${tr.querySelector("[data-k=unit]")?.value.trim()}`;
+    if (tr.isConnected && now !== asked) return;
+    const typing = document.activeElement?.closest?.(".lab-row") === tr && document.activeElement.dataset.k;
+    const typed = typing ? document.activeElement.value : null;
+    const kept = { test: row.test, unit: row.unit, loinc: row.loinc, matched: row.matched };
+    readRows();
+    Object.assign(row, kept);
+    if (typing && !["test", "unit"].includes(typing)) row[typing] = typed.trim();
+    await checkOnFile();
+    drawRows();
+    // The box being typed in keeps exactly what's in it, cursor and all.
+    const back = typing && $(`.lab-row[data-i="${tr.dataset.i}"] [data-k="${typing}"]`, m.el);
+    if (back && typed !== null && !["test", "unit"].includes(typing)) back.value = typed;
   });
   m.el.addEventListener("input", (e) => {
     const tr = e.target.closest?.(".lab-row");
@@ -376,6 +643,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
     tr.querySelector("[data-outside]").textContent = outsideRange({ value: get_("value"), ref_low: get_("ref_low"), ref_high: get_("ref_high") });
   });
   m.el.querySelector("[data-save]").addEventListener("click", async (e) => {
+    closePicker();
     readRows();
     await ready;
     const dateBox = $("#lab-date", m.el);
@@ -389,11 +657,17 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
       tr.querySelector("[data-row-problem]").textContent = problems.join(" ");
       blocked = blocked || problems.length > 0;
     });
-    if (blocked) return toast("Some rows need fixing before they can be saved. Fix them, or remove them.", "bad");
+    if (blocked) {
+      $$(".lab-row", m.el).find((tr) => tr.querySelector("[data-row-problem]").textContent)?.scrollIntoView({ block: "center" });
+      return toast("Some rows need fixing before they can be saved. Fix them, or remove them.", "bad");
+    }
+    // A name typed and saved without leaving its box hasn't been looked up yet.
+    const unchecked = rows.filter((r, i) => !checks[i].empty && !r.skip && !r.checked);
+    if (unchecked.length) await matchRows(unchecked);
     const results = rows.flatMap((r, i) => {
       if (checks[i].empty || r.skip) return [];
       const v = String(r.value).trim();
-      return [{ test: r.matched || r.test, loinc: r.loinc || known.get(r.test.toLowerCase())?.loinc || null,
+      return [{ test: r.test, loinc: r.loinc || null,
                 ...(NUMBER.test(v) ? { value: Number(v) } : { value_text: v }), unit: r.unit || null,
                 ...checks[i].bounds, ref_text: r.ref_text || null, flag: r.flag || null, date: r.date || null }];
     });
@@ -404,9 +678,9 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
     try {
       const entry = { profile_id: profile.id, collected, lab: lab || null, results };
       let res;
-      if (file && readAs) {
+      if (files.length && (readAs || pages.length)) {
         const form = new FormData();
-        form.append("file", file);
+        for (const f of files) form.append("files", f);
         form.append("entry", JSON.stringify(entry));
         res = await api("/api/labs/report", { method: "POST", form });
       } else {
@@ -421,14 +695,12 @@ export async function openLabEntry(profile, onSaved, { file: given = null, repor
   draw();
   // What the dialog needs to know loads behind it, and fills in without moving anything.
   const ready = Promise.all([get("/api/labs/catalog", { profile: profile.id }), get("/api/ai/config"), get("/api/labs/reader")]).then(([c, a, r]) => {
-    catalog = c; ai = a; reader = r;
-    for (const t of [...catalog.common, ...catalog.yours]) known.set(t.name.toLowerCase(), t);
-    const list = $("#lab-tests", m.el);
-    if (list) mount(list, [...known.values()].map((t) => html`<option value="${t.name}">`));
+    tests = c.tests; short = c.short || {}; ai = a; reader = r;
+    m.el.dataset.loaded = "";
     // Only the words change, not the box: a file picker opened from the box hands its choice to that box, and to a new
     // one in its place the choice would go nowhere.
     mount($("[data-drop-hint]", source), dropHint());
     mount($(".lab-drop-area > .banner.bad", source), failureSays());
   }).catch((err) => { m.close(); toast(err.message, "bad"); });
-  if (given) { await ready; useFile(given); }
+  if (chosenFirst.length) { await ready; useFiles(chosenFirst); }
 }

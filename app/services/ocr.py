@@ -14,6 +14,9 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import Any, NamedTuple, Optional
 
@@ -46,6 +49,7 @@ class Line(NamedTuple):
     bottom: float
     doubtful: frozenset[str]        # words the engine wasn't sure of
     ocr: bool = True                # read from an image, not a text layer
+    row: bool = False               # known to be one result's row, from how the page lays its results out
 
 
 # ---------------------------------------------------------------------------
@@ -228,26 +232,69 @@ def _vision_pass(img: Any, revision: Optional[int] = None, scale: float = 1.0, a
     return words
 
 
+# macOS builds its text recognizer for an app the first time that app uses it, and again after the app or macOS is updated. That
+# takes most of a minute, and until now the first photo of a report waited for it. It's done once the server is up instead.
+WARM_UP_AFTER = 5.0         # seconds, so starting up isn't slowed by it
+WARM_UP_WAIT = 240.0        # a page read meanwhile waits for it this long, and no longer, before going ahead on its own
+_ready = threading.Event()
+_ready.set()
+
+
+def warming() -> bool:
+    """Whether this computer's reader is still being made ready: a photo read now waits for that."""
+    return not _ready.is_set()
+
+
+def warm_up(after: float = WARM_UP_AFTER) -> None:
+    if not _vision_ready() or warming():
+        return
+    _ready.clear()
+
+    def run() -> None:
+        try:
+            from PIL import Image, ImageDraw, ImageFont
+
+            time.sleep(after)
+            img = Image.new("L", (900, 220), 255)
+            ImageDraw.Draw(img).text((40, 70), "Glucose   105   mg/dL   65-99", fill=0, font=ImageFont.load_default(size=44))
+            started = time.monotonic()
+            for revision in (None, 2):          # both recognizers a page is read with
+                _vision_pass(img, revision=revision)
+            log.info("The text recognizer was ready after %.1f s", time.monotonic() - started)
+        except Exception:  # noqa: BLE001 - only a head start: a page read later says what's wrong
+            log.warning("Couldn't make the text recognizer ready ahead of time", exc_info=True)
+        finally:
+            _ready.set()
+
+    threading.Thread(target=run, name="ocr-warm-up", daemon=True).start()
+
+
 def _vision_words(img: Any) -> list[Word]:
     """Several looks at the page, because any one of them can miss a lone short word, or read a range upside down ("15-150" as
     "091-91"): the whole page, smaller, in bands and in side-by-side strips (where a short word is larger against what's around it),
     and with the previous version of the recognizer, which reads units better. Then they vote."""
     from PIL import Image
 
-    passes = [_vision_pass(img), _vision_pass(img, revision=2)]
+    _ready.wait(WARM_UP_WAIT)       # two at once would each build the recognizer
+
     half = img.resize((img.width // 2, img.height // 2), Image.LANCZOS)
-    passes.append(_vision_pass(half, scale=img.width / half.width))
-    bands: list[Word] = []
     step = img.height / 5
-    for i in range(5):
-        top, bottom = max(0, int(i * step - step * 0.15)), min(img.height, int((i + 1) * step + step * 0.15))
-        bands += _vision_pass(img.crop((0, top, img.width, bottom)), down=top)
-    passes.append(bands)
-    strips: list[Word] = []
-    for left, right in ((0.0, 0.6), (0.4, 1.0)):
-        strips += _vision_pass(img.crop((int(img.width * left), 0, int(img.width * right), img.height)), across=int(img.width * left))
-    passes.append(strips)
-    return _vote(passes)
+    tops = [(max(0, int(i * step - step * 0.15)), min(img.height, int((i + 1) * step + step * 0.15))) for i in range(5)]
+    sides = [(int(img.width * left), int(img.width * right)) for left, right in ((0.0, 0.6), (0.4, 1.0))]
+    looks = [lambda: _vision_pass(img), lambda: _vision_pass(img, revision=2), lambda: _vision_pass(half, scale=img.width / half.width),
+             *(lambda top=top, bottom=bottom: _vision_pass(img.crop((0, top, img.width, bottom)), down=top) for top, bottom in tops),
+             *(lambda left=left, right=right: _vision_pass(img.crop((left, 0, right, img.height)), across=left) for left, right in sides)]
+    # Side by side: a page's ten looks take half as long as one after another. One pool for every page being read, so a long scan
+    # doesn't start forty at once.
+    whole, older, smaller, *rest = _look_pool().map(lambda look: look(), looks)
+    bands = [word for found in rest[:5] for word in found]
+    strips = [word for found in rest[5:] for word in found]
+    return _vote([whole, older, smaller, bands, strips])
+
+
+@lru_cache(maxsize=1)
+def _look_pool() -> ThreadPoolExecutor:
+    return ThreadPoolExecutor(max_workers=4, thread_name_prefix="ocr-look")
 
 
 def _overlaps(a: Any, b: Any) -> bool:

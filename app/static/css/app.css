@@ -716,8 +716,12 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .table td.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 /* Lab entry: the test name gets the room, so names read from a report can be checked in full. */
 .lab-table td { padding: 6px 6px; }
-.lab-table td:first-child { width: 38%; min-width: 200px; }
-.lab-table td:not(:first-child):not(:last-child) { min-width: 80px; }
+.lab-table { table-layout: fixed; width: 100%; min-width: 520px; }       /* by the headings: a long name under a box doesn't widen its column */
+.lab-table th:nth-child(2), .lab-table th:nth-child(4), .lab-table th:nth-child(5) { width: 13%; }
+.lab-table th:nth-child(3) { width: 19%; }
+.lab-table th:last-child { width: 44px; }
+.lab-table .input { min-width: 0; }
+.lab-cell-test .small { overflow-wrap: anywhere; }
 .table tr.clickable { cursor: pointer; }
 @media (hover: hover) { .table tr.clickable:hover td { background: var(--surface-2); } }
 
@@ -1953,9 +1957,20 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .lab-pages-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--surface); }
 .lab-pages-head label { position: relative; cursor: pointer; }
 .lab-pages { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
-.lab-page { position: relative; flex: none; width: 100%; background: #fff; box-shadow: 0 0 0 1px var(--border); }
+.lab-page { position: relative; flex: none; width: calc(var(--zoom, 1) * 100%); background: #fff; box-shadow: 0 0 0 1px var(--border); }
+/* Sized at once, also where motion is reduced (which gives every change a token transition): zooming keeps the spot under the pointer by the page's new size. */
+.lab-page { transition: none !important; }
 .lab-page img { display: block; width: 100%; height: 100%; }
-.lab-pages.zoomed .lab-page { width: 220%; }
+.lab-pages-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.lab-zoom { position: absolute; right: 14px; bottom: 14px; display: flex; align-items: center; gap: 1px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-lg); }
+.lab-zoom .btn { border: 0; }
+.lab-zoom-level { min-width: 54px; justify-content: center; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.popover.lab-picker { padding: 6px; overflow-y: auto; overscroll-behavior: contain; animation: none; }
+.lab-pick { display: flex; align-items: baseline; gap: 14px; padding: 7px 10px; border-radius: 8px; font-size: 13.5px; line-height: 1.35; cursor: pointer; }
+.lab-pick .small { flex: none; }
+.lab-pick.active { background: var(--surface-2); }
+@media (hover: hover) { .lab-pick:hover { background: var(--surface-2); } }
+.lab-cell-test .small { margin-top: 3px; }
 .lab-mark { position: absolute; left: 0; right: 0; pointer-events: none; background: color-mix(in srgb, var(--accent) 24%, transparent); outline: 1.5px solid var(--accent); }
 .lab-review .lab-when { margin: 0; }
 .input.lab-unsure { border-color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
@@ -1981,7 +1996,7 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 }
 /* Too narrow for a table of six boxes: each result is a small card of its own. */
 @media (max-width: 1100px) {
-  .lab-table, .lab-table tbody { display: block; }
+  .lab-table, .lab-table tbody { display: block; min-width: 0; }
   .lab-table thead { display: none; }
   .lab-table tr.lab-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 34px; gap: 6px; padding: 10px; }
   .lab-table tr.lab-row:not(:last-child) { border-bottom: 1px solid var(--border); }

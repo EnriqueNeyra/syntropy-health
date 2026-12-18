@@ -439,7 +439,7 @@ function importZones() {
   return html`<div class="src-drops" id="import-card">
       <label class="drop-zone" data-drop="lab">
         ${icon("flask")}<div><b>A lab report</b><div class="small muted">A PDF, photo or scan. You check each value before it's saved.</div></div>
-        <input type="file" id="imp-lab" accept="${REPORT_FILES}"></label>
+        <input type="file" id="imp-lab" accept="${REPORT_FILES}" multiple></label>
       ${embedded ? "" : html`<label class="drop-zone" data-drop="apple">
         ${icon("upload")}<div><b>Apple Health export</b><div class="small muted">Health app → your photo → Export All Health Data.</div></div>
         <input type="file" id="imp-apple" accept=".zip,.xml"></label>`}
@@ -707,7 +707,7 @@ export async function render({ el, params, state, navigate }) {
     try { await uploadApple(file, profile, showImport, refresh, () => gone); } catch (err) { showImport(html`<div class="banner bad">${err.message}</div>`); }
   };
 
-  const importLabReport = (file) => openLabEntry(profile, (address) => navigate(address), { file });
+  const importLabReport = (files) => openLabEntry(profile, (address) => navigate(address), { files });
   const importDocument = (file) => openDocumentEntry(profile, (res) => navigate(`#/records/notes?open=${encodeURIComponent(res.record_id)}`), { file });
 
   const wireUploads = () => {
@@ -715,7 +715,7 @@ export async function render({ el, params, state, navigate }) {
     // The value is cleared each time, so choosing the same file again after a failure counts as a choice.
     $("#imp-apple", el)?.addEventListener("change", (e) => { const file = e.target.files[0]; e.target.value = ""; if (file) importApple(file); });
     $("#imp-fhir", el)?.addEventListener("change", (e) => { const file = e.target.files[0]; e.target.value = ""; if (file) importFhir(file); });
-    $("#imp-lab", el)?.addEventListener("change", (e) => { const file = e.target.files[0]; e.target.value = ""; if (file) importLabReport(file); });
+    $("#imp-lab", el)?.addEventListener("change", (e) => { const files = [...e.target.files]; e.target.value = ""; if (files.length) importLabReport(files); });
     $("#imp-document", el)?.addEventListener("change", (e) => { const file = e.target.files[0]; e.target.value = ""; if (file) importDocument(file); });
     // Drag a file onto a box.
     for (const zone of el.querySelectorAll("[data-drop]")) {
@@ -725,7 +725,7 @@ export async function render({ el, params, state, navigate }) {
         e.preventDefault();
         zone.classList.remove("over");
         const file = e.dataTransfer.files[0];
-        if (file && zone.dataset.drop === "lab") importLabReport(file);
+        if (file && zone.dataset.drop === "lab") importLabReport([...e.dataTransfer.files]);     // a photo of each page
         else if (file && zone.dataset.drop === "document") importDocument(file);
         else if (file) (zone.dataset.drop === "apple" ? importApple : importFhir)(file);
       });

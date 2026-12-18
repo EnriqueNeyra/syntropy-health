@@ -28,6 +28,7 @@ from app.core import private_files, tls
 from app.core.uploads import DecompressUploads
 from app.services import backups as backups_service, imports, network, renormalize, scheduler, updates, wearable_fixes  # noqa: F401 - renormalize and wearable_fixes register data fixes
 from app.services import door as door_module
+from app.services import ocr
 from app.services.door import door
 from app.store import biometrics as biometric_store, profiles as profile_store, sample_counts, search
 from app.simulator import server as simulator
@@ -179,6 +180,7 @@ def _begin_work(app: FastAPI) -> None:
     if config.scheduler_enabled():
         scheduler.start()
         updates.start()
+        ocr.warm_up()
     # Only now can other devices be let in: the data is usable, and the network door's key is kept with it.
     app.state.door_opening = asyncio.get_running_loop().create_task(door.start(app))
 

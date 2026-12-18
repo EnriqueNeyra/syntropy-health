@@ -136,17 +136,27 @@ def test_manual_lab_results(client):
     assert any(c["name"] == "Hemoglobin A1c" for c in client.get("/api/labs/catalog").json()["common"])
 
 
-def test_read_lab_report_with_model(client, fake_model):
+def test_read_lab_report_with_model(client, fake_model, monkeypatch):
+    import io
+
+    from PIL import Image
+
+    from app.services import lab_report
+    monkeypatch.setattr(lab_report, "ocr_available", lambda: False)         # a computer with no reader of its own: the AI is the reader
+    photo = io.BytesIO()
+    Image.new("RGB", (600, 800), "white").save(photo, "JPEG")
     calls, script = fake_model
     client.put("/api/ai/config", json={"provider": "openai", "model": "gpt-test", "api_key": "sk-test", "acknowledged": True})
     script.append({"choices": [{"message": {"content": '```json\n{"collected": "2026-08-30", "lab": "LabCorp", "results": '
                                            '[{"test": "Ferritin", "value": 48, "unit": "ng/mL", "ref_low": 30, "ref_high": 400}]}\n```'}}]})
-    files = {"file": ("report.jpg", b"\xff\xd8\xff fake jpeg", "image/jpeg")}
+    files = {"file": ("report.jpg", photo.getvalue(), "image/jpeg")}
     me = client.get("/api/status").json()["account"]["profile_id"]
     out = client.post("/api/labs/extract", files=files, data={"method": "ai", "profile_id": me}).json()
     assert out["results"][0]["loinc"] == "2276-4" and out["read_as"] == "image"
-    part = calls[0]["body"]["messages"][1]["content"][0]
+    said, part, asked = calls[0]["body"]["messages"][1]["content"]
+    assert said["text"] == "Page 1 is picture 1:" and "Extract every lab test result" in asked["text"]
     assert part["type"] == "image_url" and part["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    assert out["results"][0]["test"] == "Ferritin" and out["collected"] == "2026-08-30" and out["lab"] == "LabCorp" and len(out["pages"]) == 1
     assert client.post("/api/labs/extract", files={"file": ("a.txt", b"hi", "text/plain")}).status_code == 400
 
 

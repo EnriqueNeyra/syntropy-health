@@ -1,5 +1,7 @@
 """Local models, other OpenAI-compatible services, models without tools, agents on this computer and MCP last calls."""
 
+import asyncio
+import base64
 import json
 import os
 import stat
@@ -105,10 +107,13 @@ if args[:1] == ["--help"]:
 prompt = sys.stdin.read()
 instructions = args[args.index("--system-prompt-file") + 1] if "--system-prompt-file" in args else None
 json.dump({"args": args, "prompt": prompt, "cwd": os.getcwd(), "files": sorted(os.listdir(".")),
+           "mcp": json.load(open(args[args.index("--mcp-config") + 1])),
            "instructions": open(instructions).read() if instructions else None}, open(os.environ["FAKE_LOG"], "w"))
 if os.environ.get("FAKE_ERROR"):
     print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": os.environ["FAKE_ERROR"]}))
     sys.exit(1)
+if os.environ.get("FAKE_ANSWER"):
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": os.environ["FAKE_ANSWER"]})); sys.exit(0)
 config = json.load(open(args[args.index("--mcp-config") + 1]))["mcpServers"]["syntropy"]
 # Talk to Syntropy's MCP server the way the real tool would, and ask for another person's records.
 server = subprocess.Popen([config["command"], *config["args"]], env={**os.environ, **config["env"]},
@@ -132,6 +137,8 @@ if "--help" in args:
     print("--ephemeral --ignore-user-config"); sys.exit(0)
 json.dump({"args": args, "prompt": sys.stdin.read()}, open(os.environ["FAKE_LOG"], "w"))
 print(json.dumps({"type": "thread.started", "thread_id": "t"}))
+if os.environ.get("FAKE_ANSWER"):
+    print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": os.environ["FAKE_ANSWER"]}})); sys.exit(0)
 print(json.dumps({"type": "turn.failed", "error": {"message": "401 Unauthorized: please log in"}}))
 """
 
@@ -243,6 +250,74 @@ def test_codex_runs_read_only_and_explains_sign_in(client, fake_tools):
     assert "--ignore-user-config" in args and args[args.index("--model") + 1] == "gpt-5-codex"
 
 
+# Reading a lab report: the app is handed the pages with its question, and has no tools at all, the records' included.
+REPORT_ANSWER = '{"collected": "2026-09-12", "results": [{"page": 1, "test": "Glucose", "value": 92, "unit": "mg/dL"}]}'
+SCAN = [{"number": 1, "text": "Glucose   92   mg/dL", "scan": True, "picture": b"\xff\xd8 a page"}]
+
+
+def _reads_a_report(client, monkeypatch, agent, **more):
+    monkeypatch.setenv("FAKE_ANSWER", REPORT_ANSWER)
+    monkeypatch.setattr(ai_agents, "_help_cache", {})
+    assert client.put("/api/ai/config", json={"provider": "agent", "agent": agent, "acknowledged": True, **more}).json()["configured"]
+    me = client.get("/api/status").json()["account"]["profile_id"]
+    out = asyncio.run(ai.extract_lab_results(SCAN, me))
+    assert out["collected"] == "2026-09-12" and [(r["test"], r["value"], r["unit"], r["page"]) for r in out["results"]] == [("Glucose", 92, "mg/dL", 1)]
+    return out
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
+def test_claude_code_reads_a_report_from_its_picture_with_no_tools_at_all(client, fake_tools, monkeypatch):
+    monkeypatch.setenv("FAKE_HELP", "--system-prompt-file --input-format")
+    _reads_a_report(client, monkeypatch, "claude")
+    run = json.loads(fake_tools.read_text())
+    args = run["args"]
+    # No MCP server, Syntropy's included, and none of its own tools: what a report says can't make it look anything up.
+    assert run["mcp"] == {"mcpServers": {}} and "--allowedTools" not in args and args[args.index("--tools") + 1] == ""
+    assert "--strict-mcp-config" in args and args[args.index("--permission-mode") + 1] == "dontAsk" and "--no-session-persistence" in args
+    assert args[args.index("--input-format") + 1] == "stream-json"
+    # The page's picture comes with the question, on standard input: there's no file for it to open.
+    sent = json.loads(run["prompt"])
+    picture, question = sent["message"]["content"]
+    assert sent["type"] == "user" and picture == {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(b"\xff\xd8 a page").decode()}}
+    assert "Glucose   92   mg/dL" in question["text"] and "Extract every lab test result" in question["text"]
+    assert run["files"] == ["instructions.txt", "mcp.json"] and "You have no tools" in run["instructions"]
+    # Nobody is named: it isn't told whose report it is.
+    assert "Alex" not in run["instructions"] and "Alex" not in run["prompt"]
+    assert not any(e["actor"].startswith("agent:") for e in client.get("/api/audit").json()["events"])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
+def test_a_claude_code_too_old_to_be_given_a_picture_says_so(client, fake_tools, monkeypatch):
+    monkeypatch.setenv("FAKE_ANSWER", REPORT_ANSWER)
+    monkeypatch.setattr(ai_agents, "_help_cache", {})
+    client.put("/api/ai/config", json={"provider": "agent", "agent": "claude", "acknowledged": True})
+    me = client.get("/api/status").json()["account"]["profile_id"]
+    with pytest.raises(ai.AIError, match="claude update"):
+        asyncio.run(ai.extract_lab_results(SCAN, me))
+    assert not fake_tools.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
+def test_codex_reads_a_report_from_its_text_with_no_tools_at_all(client, fake_tools, monkeypatch):
+    _reads_a_report(client, monkeypatch, "codex", model="gpt-5-codex")
+    run = json.loads(fake_tools.read_text())
+    overrides = [run["args"][i + 1] for i, a in enumerate(run["args"]) if a == "-c"]
+    assert not any(o.startswith("mcp_servers") for o in overrides)
+    assert {"features.shell_tool=false", "features.view_image=false", 'web_search="disabled"'} <= set(overrides)
+    assert "Glucose   92   mg/dL" in run["prompt"] and "You have no tools" in run["prompt"] and "Alex" not in run["prompt"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
+def test_antigravity_cli_reads_a_report_from_its_text_with_no_tools_at_all(client, fake_agy, fake_tools, monkeypatch):
+    _reads_a_report(client, monkeypatch, "antigravity")
+    run = json.loads(fake_tools.read_text())
+    assert run["mcp"] == {"mcpServers": {}} and run["settings"]["permissions"]["allow"] == []
+    assert "command(*)" in run["settings"]["permissions"]["deny"] and all(run["refuses"][name] for name in ("search_web", "call_mcp_tool", "run_command", "mcp_notion_search"))
+    assert "Glucose   92   mg/dL" in run["sent"]["message"]["content"] and "Alex" not in run["sent"]["message"]["content"]
+    # Nothing of the report stays in what Antigravity CLI saves.
+    assert _kept(fake_agy) == {place: [OWN] for place in ("index", "brain", "conversations", "summaries", "listed", "last")}
+
+
 def test_agents_need_a_known_agent(client):
     assert client.put("/api/ai/config", json={"provider": "agent", "agent": "hal"}).status_code == 400
 
@@ -309,6 +384,8 @@ if os.environ.get("FAKE_SLOW"):
 def step(**fields):
     print(json.dumps({"event": "step_update", "step_update": {"conversation_id": cid, **fields}}), flush=True)
 print(json.dumps({"event": "init", "conversation_id": cid, "init": {"cwd": here, "tools": []}}), flush=True)
+if os.environ.get("FAKE_ANSWER"):
+    print(json.dumps({"event": "result", "result": {"conversation_id": cid, "status": "SUCCESS", "response": os.environ["FAKE_ANSWER"]}})); sys.exit(0)
 step(step_index=1, state="ACTIVE", step_type="agent_response", text_delta="Let me look.")
 step(step_index=2, state="ACTIVE", step_type="tool", tool_name=os.environ.get("FAKE_TOOL", "mcp_syntropy_get_lab_trend"),
      tool_info={"name": os.environ.get("FAKE_TOOL", "mcp_syntropy_get_lab_trend"), "parameters": {"test": "A1c"}})

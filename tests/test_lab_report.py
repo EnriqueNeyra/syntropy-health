@@ -7,6 +7,7 @@ import io
 import json
 import os
 import sys
+import threading
 import zipfile
 
 import httpx
@@ -15,7 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from app.api import labs as lab_report_api
 from app.core.db import db
-from app.services import lab_report
+from app.services import lab_report, ocr
 
 needs_ocr = pytest.mark.skipif(not lab_report.ocr_available(), reason="No OCR engine on this computer")
 JPEG = b"\xff\xd8\xff jpeg bytes"
@@ -483,10 +484,80 @@ def test_reports_that_cant_be_kept_are_refused(client):
         assert conn.execute("SELECT count(*) FROM record_files").fetchone()[0] == 0
 
 
+# ---- A report in several files: a photo of each page
+
+def photo(shade: int) -> bytes:
+    buf = io.BytesIO()
+    Image.new("L", (60, 80), shade).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+def save_pages(client, pages, results=None, collected="2026-09-12"):
+    entry = {"collected": collected, "lab": "Labcorp", "results": results or [{"test": "Glucose", "loinc": "2345-7", "value": 83, "unit": "mg/dL"},
+                                                                             {"test": "RDW", "loinc": "788-0", "value": 13, "unit": "%"}]}
+    return client.post("/api/labs/report", files=[("files", (name, data, "image/jpeg")) for name, data in pages], data={"entry": json.dumps(entry)})
+
+
+def test_every_page_of_a_report_is_kept_with_its_results(client):
+    saved = save_pages(client, [("page 1.jpg", photo(200)), ("page 2.jpg", photo(100))]).json()
+    assert saved["records"] == 2
+    report = client.get(f"/api/records/{saved['report_id']}").json()
+    assert report["title"] == "Lab report: page 1.jpg and 1 more"
+    assert [f["name"] for f in report["files"]] == ["page 1.jpg", "page 2.jpg"]
+    for row in labs(client).values():           # a result opens either page, whichever it was printed on
+        assert len(client.get(f"/api/records/{row['id']}").json()["files"]) == 2
+
+
+def test_the_same_pages_saved_again_in_any_order_are_the_same_report(client):
+    first = save_pages(client, [("a.jpg", photo(200)), ("b.jpg", photo(100))]).json()
+    again = save_pages(client, [("b.jpg", photo(100)), ("a.jpg", photo(200))]).json()
+    assert again["report_id"] == first["report_id"] and len(labs(client)) == 2
+    with db() as conn:
+        assert conn.execute("SELECT count(*) FROM record_files").fetchone()[0] == 2
+
+
+def test_a_page_chosen_twice_is_kept_once(client):
+    saved = save_pages(client, [("a.jpg", photo(200)), ("a copy.jpg", photo(200))]).json()
+    assert len(client.get(f"/api/records/{saved['report_id']}").json()["files"]) == 1
+
+
+def test_one_page_alone_is_the_report_it_always_was(client):
+    """Saved as ``file`` or as the only one of ``files``: the same report, so a correction still updates it."""
+    one = save_report(client).json()
+    entry = {"collected": "2026-09-12", "results": [{"test": "Glucose", "loinc": "2345-7", "value": 105, "unit": "mg/dL"}]}
+    same = client.post("/api/labs/report", files=[("files", ("quest.pdf", two_columns(), "application/pdf"))], data={"entry": json.dumps(entry)}).json()
+    assert same["report_id"] == one["report_id"]
+
+
+def test_a_report_in_too_many_or_too_large_files_is_refused(client, monkeypatch):
+    monkeypatch.setattr(lab_report, "MAX_FILES", 2)
+    r = save_pages(client, [(f"{i}.jpg", photo(40 * i)) for i in range(1, 4)])
+    assert r.status_code == 400 and "up to 2 files" in r.json()["detail"]
+    monkeypatch.setattr(lab_report, "MAX_TOTAL_BYTES", len(photo(200)) + 10)
+    r = save_pages(client, [("a.jpg", photo(200)), ("b.jpg", photo(100))])
+    assert r.status_code == 400 and "together" in r.json()["detail"]
+    monkeypatch.setattr(lab_report, "MAX_BYTES", 10)
+    r = save_pages(client, [("a.jpg", photo(200)), ("b.jpg", photo(100))])
+    assert r.status_code == 400 and r.json()["detail"].startswith("a.jpg is larger")
+    assert labs(client) == {}
+
+
+def test_one_file_that_isnt_a_report_refuses_them_all(client):
+    r = client.post("/api/labs/report", files=[("files", ("a.jpg", photo(200), "image/jpeg")), ("files", ("notes.txt", b"hello", "text/plain"))],
+                    data={"entry": json.dumps({"collected": "2026-09-12", "results": [{"test": "Glucose", "value": 83}]})})
+    assert r.status_code == 400 and labs(client) == {}
+
+
+def test_results_without_a_file_arent_a_report(client):
+    r = client.post("/api/labs/report", data={"entry": json.dumps({"collected": "2026-09-12", "results": [{"test": "Glucose", "value": 83}]})})
+    assert r.status_code == 400 and "Choose the report" in r.json()["detail"]
+
+
 def test_a_report_can_be_as_large_as_a_read_one():
     from app.core import uploads
 
-    assert uploads.body_limit("/api/labs/report") == uploads.body_limit("/api/labs/extract") > lab_report.MAX_BYTES
+    assert uploads.body_limit("/api/labs/extract") > lab_report.MAX_BYTES
+    assert uploads.body_limit("/api/labs/report") > lab_report.MAX_TOTAL_BYTES      # every page of it goes up together
 
 
 # ---- What's already on file
@@ -522,20 +593,118 @@ def test_someone_elses_results_arent_on_file(client):
 # ---- Read with AI stays a choice
 
 
-def test_the_pages_are_drawn_here_whoever_reads_it_and_a_heic_goes_as_a_jpeg(client, monkeypatch):
-    sent = {}
+def read_with_ai(client, monkeypatch, data, rows, name="two.pdf", kind="application/pdf", **said):
+    """Reads a file with an AI that answers with these rows; returns what the dialog gets and the pages the AI was given."""
+    given = []
 
-    async def read_it(data, content_type, filename, subject):
-        sent.update(data=data, content_type=content_type, filename=filename)
-        return {"results": [{"test": "Glucose", "value": 92}], "read_as": "image"}
+    async def ready(profile_id=None):
+        return {"label": "Test AI"}
+
+    async def read_it(pages, subject):
+        given.extend(pages)
+        return {"collected": None, "month": None, "lab": None, "notes": [], "read_as": "text", "results": [
+            {"loinc": None, "value_text": None, "unit": None, "ref_low": None, "ref_high": None, "ref_text": None, "flag": None, "date": None, "page": 1, **r}
+            for r in rows], **said}
+    monkeypatch.setattr(lab_report_api.ai, "ready_to_read_reports", ready)
     monkeypatch.setattr(lab_report_api.ai, "extract_lab_results", read_it)
-    monkeypatch.setattr(lab_report, "_heic_to_jpeg", lambda data: JPEG)
-    monkeypatch.setattr(lab_report_api.lab_report, "_open_images", lambda data, kind: [report_image()])
-    heic = b"\0\0\0\x18ftypheic" + b"\0" * 20
     me = client.get("/api/status").json()["account"]["profile_id"]
-    out = client.post("/api/labs/extract", files={"file": ("IMG_1.HEIC", heic, "image/heic")}, data={"method": "ai", "profile_id": me}).json()
-    assert sent == {"data": JPEG, "content_type": "image/jpeg", "filename": "IMG_1.jpg"}
-    assert out["results"][0]["test"] == "Glucose" and len(out["pages"]) == 1
+    r = client.post("/api/labs/extract", files={"file": (name, data, kind)}, data={"method": "ai", "profile_id": me})
+    assert r.status_code == 200, r.text
+    return r.json(), given
+
+
+def test_an_ai_is_given_a_pdfs_printed_text_with_its_columns_and_never_the_file(client, monkeypatch):
+    out, given = read_with_ai(client, monkeypatch, two_columns(), [{"test": "Glucose", "value": 92, "unit": "mg/dL"}])
+    assert [(p["number"], p["scan"], p["picture"]) for p in given] == [(1, False, None)]
+    glucose = next(line for line in given[0]["text"].split("\n") if line.strip().startswith("Glucose"))
+    assert glucose.split() == ["Glucose", "92", "mg/dL", "70-99", "WBC", "5.8", "K/uL", "4.5-11.0"] and "   " in glucose
+    assert len(out["pages"]) == 1 and out["page_count"] == 1
+
+
+def test_an_ais_rows_get_their_place_on_the_page_from_what_this_computer_read(client, monkeypatch):
+    here = by_test(client.post("/api/labs/extract", files={"file": ("two.pdf", two_columns(), "application/pdf")}).json())
+    out, _ = read_with_ai(client, monkeypatch, two_columns(), [
+        {"test": "Glucose", "value": 92, "unit": "mg/dL"}, {"test": "White Blood Cell Count", "value": 5.8, "unit": "K/uL"},
+        {"test": "Sodium 01", "value": 141, "unit": "mmol/L"}, {"test": "Hgb", "value": 14.2, "unit": "g/dL"}], collected="2026-09-12")
+    rows = {r["test"]: r for r in out["results"]}
+    assert rows["Glucose"]["where"] == here["GLUCOSE"]["where"] and rows["White Blood Cell Count"]["where"] == here["WBC"]["where"]
+    assert rows["Sodium"]["where"] == here["SODIUM"]["where"], "a lab's code after the name comes off, as it does here"
+    assert rows["Hgb"]["where"] == here["HEMOGLOBIN"]["where"] and rows["Hgb"]["matched_test"] == "Hemoglobin"
+    assert not any(r["unsure"] or r.get("read_here") for r in out["results"]) and out["notes"] == [] and out["collected"] == "2026-09-12"
+
+
+def test_a_result_the_ai_and_this_computer_read_differently_is_marked_with_both(client, monkeypatch):
+    out, _ = read_with_ai(client, monkeypatch, two_columns(), [
+        {"test": "Glucose", "value": 9.2, "unit": "mg/dL"}, {"test": "WBC", "value": 5.8, "unit": "K/uL", "flag": "H"}, {"test": "Sodium", "value": 141, "unit": "mmol/L"},
+        {"test": "Hemoglobin", "value": 14.2, "unit": "g/dL"}], collected="2026-09-21")
+    rows = {r["test"]: r for r in out["results"]}
+    assert rows["Glucose"]["unsure"] == ["value"] and rows["Glucose"]["read_here"] == "92" and rows["Glucose"]["value"] == 9.2
+    assert rows["Sodium"]["unsure"] == [] and "read_here" not in rows["Sodium"]
+    # No H is printed beside WBC, and printed text is read exactly here: the mark the AI added isn't kept.
+    assert rows["WBC"]["flag"] is None
+    assert out["collected"] == "2026-09-21" and out["notes"] == ["Check the date: this computer read 2026-09-12."]
+
+
+def test_results_an_ai_left_out_are_said_and_a_day_it_alone_found_is_to_be_checked(client, monkeypatch):
+    out, _ = read_with_ai(client, monkeypatch, two_columns(), [{"test": "Glucose", "value": 92, "unit": "mg/dL"}, {"test": "Zonulin", "value": 41.7, "unit": "ng/mL"}])
+    assert out["notes"] == ["Test AI left out 3 that this computer read: WBC, Sodium, Hemoglobin. Read it on this computer to see them."]
+    assert "where" not in out["results"][1] and out["collected"] == "2026-09-12", "the day this computer read stands when the AI gave none"
+    undated = pdf([[(40, 700, "Glucose"), (130, 700, "92"), (170, 700, "mg/dL")]])
+    out, _ = read_with_ai(client, monkeypatch, undated, [{"test": "Glucose", "value": 92}], collected="2026-09-12")
+    assert out["collected"] == "2026-09-12" and out["notes"] == ["Check the date against the report: this computer didn't find the day on it."]
+    out, _ = read_with_ai(client, monkeypatch, undated, [{"test": "Glucose", "value": 92}], month="2026-09")
+    assert out["collected"] is None and out["month"] == "2026-09"
+
+
+def test_a_worded_result_with_its_mark_run_in_is_the_result_alone(client, monkeypatch):
+    page = pdf([[(40, 700, "ANA Screen, IFA"), (200, 700, "Positive"), (260, 700, "A"), (330, 700, "Negative")]])
+    out, _ = read_with_ai(client, monkeypatch, page, [{"test": "ANA Screen, IFA", "value": None, "value_text": "Positive A"}])
+    assert out["results"][0]["value_text"] == "Positive" and out["results"][0]["unsure"] == []
+
+
+def test_a_photo_goes_to_an_ai_as_a_picture_made_here_even_with_no_reader_on_this_computer(client, monkeypatch):
+    monkeypatch.setattr(lab_report, "ocr_available", lambda: False)
+    monkeypatch.setattr(lab_report.ocr, "engine", lambda: None)
+    monkeypatch.setattr(lab_report, "_heic_to_jpeg", lambda data: JPEG)
+    monkeypatch.setattr(lab_report, "_open_images", lambda data, kind: [report_image()])
+    heic = b"\0\0\0\x18ftypheic" + b"\0" * 20
+    out, given = read_with_ai(client, monkeypatch, heic, [{"test": "Glucose", "value": 105}], name="IMG_1.HEIC", kind="image/heic")
+    # A JPEG drawn here from the photo: no AI is sent a HEIC, or anything this computer didn't open itself.
+    assert [(p["number"], p["text"], p["scan"]) for p in given] == [(1, "", True)]
+    assert Image.open(io.BytesIO(given[0]["picture"])).format == "JPEG"
+    assert out["results"][0]["test"] == "Glucose" and len(out["pages"]) == 1 and out["notes"] == [] and out["read_as"] == "text"
+
+
+def test_a_scanned_pdf_goes_to_an_ai_a_page_at_a_time_as_pictures(client, monkeypatch):
+    monkeypatch.setattr(lab_report.ocr, "engine", lambda: None)
+    out, given = read_with_ai(client, monkeypatch, scanned_pdf(), [{"test": "Glucose", "value": 105}], name="scan.pdf")
+    assert len(given) == 1 and given[0]["scan"] and given[0]["text"] == "" and Image.open(io.BytesIO(given[0]["picture"])).format == "JPEG"
+    assert out["notes"] == [] and len(out["pages"]) == 1, "a page no reader here could make out is the AI's to read, not a failure"
+
+
+@needs_ocr
+def test_a_photo_goes_to_an_ai_with_what_this_computer_read_and_the_two_are_compared(client, monkeypatch):
+    buf = io.BytesIO()
+    report_image().save(buf, "PNG")
+    out, given = read_with_ai(client, monkeypatch, buf.getvalue(), [{"test": "GLUCOSE", "value": 105, "flag": "H"}, {"test": "CREATININE", "value": 8.2}],
+                              name="scan.png", kind="image/png")
+    assert given[0]["scan"] and given[0]["picture"] and "GLUCOSE" in given[0]["text"] and "0.82" in given[0]["text"]
+    rows = by_test(out)
+    assert rows["GLUCOSE"]["where"]["page"] == 0 and rows["GLUCOSE"]["unsure"] == [] and rows["GLUCOSE"]["flag"] == "H"
+    assert rows["CREATININE"]["unsure"] == ["value"] and rows["CREATININE"]["read_here"] == "0.82"
+
+
+def test_a_file_thats_no_report_isnt_sent_to_an_ai(client, monkeypatch):
+    async def ready(profile_id=None):
+        return {"label": "Test AI"}
+
+    async def never(*a, **k):
+        raise AssertionError("sent to the AI")
+    monkeypatch.setattr(lab_report_api.ai, "ready_to_read_reports", ready)
+    monkeypatch.setattr(lab_report_api.ai, "extract_lab_results", never)
+    me = client.get("/api/status").json()["account"]["profile_id"]
+    r = client.post("/api/labs/extract", files={"file": ("notes.txt", b"Glucose 92", "text/plain")}, data={"method": "ai", "profile_id": me})
+    assert r.status_code == 400 and "PDF or a photo" in r.json()["detail"]
 
 
 def test_reading_on_this_computer_sends_nothing_anywhere(client, monkeypatch):
@@ -554,6 +723,55 @@ def test_reading_with_ai_without_agreeing_is_refused_and_nothing_is_sent(client,
     me = client.get("/api/status").json()["account"]["profile_id"]
     r = client.post("/api/labs/extract", files={"file": ("two.pdf", two_columns(), "application/pdf")}, data={"method": "ai", "profile_id": me})
     assert r.status_code == 400 and "confirm" in r.json()["detail"]
+
+
+# ---- The reader is made ready before the first photo
+
+@pytest.fixture
+def cold_reader(monkeypatch):
+    """A Mac whose text recognizer hasn't been built yet, which is what a first photo used to wait a minute for."""
+    looked = []
+    monkeypatch.setattr(ocr, "_vision_ready", lambda: True)
+    monkeypatch.setattr(ocr, "_vision_pass", lambda img, revision=None, **k: looked.append(revision) or [])
+    monkeypatch.setattr(ocr, "_ready", threading.Event())
+    ocr._ready.set()
+    return looked
+
+
+def test_the_reader_is_made_ready_ahead_of_the_first_photo(cold_reader):
+    assert not ocr.warming()
+    ocr.warm_up(after=0)
+    assert ocr._ready.wait(30)
+    assert cold_reader == [None, 2] and not ocr.warming()          # both recognizers a page is read with
+
+
+def test_a_photo_read_while_the_reader_gets_ready_waits_for_it_and_no_longer(cold_reader, monkeypatch):
+    ocr._ready.clear()
+    monkeypatch.setattr(ocr, "WARM_UP_WAIT", 0.05)
+    assert ocr.warming()
+    ocr._vision_words(report_image())                              # goes on after the wait: a stuck warm-up can't stop a read
+    assert cold_reader
+
+
+def test_a_reader_that_cant_be_made_ready_doesnt_hold_photos_up(cold_reader, monkeypatch):
+    def broken(*a, **k):
+        raise RuntimeError("no recognizer")
+    monkeypatch.setattr(ocr, "_vision_pass", broken)
+    ocr.warm_up(after=0)
+    assert ocr._ready.wait(30) and not ocr.warming()
+
+
+def test_a_computer_with_another_reader_has_nothing_to_get_ready(monkeypatch):
+    monkeypatch.setattr(ocr, "_vision_ready", lambda: False)
+    monkeypatch.setattr(ocr, "_vision_pass", lambda *a, **k: (_ for _ in ()).throw(AssertionError("not this computer's reader")))
+    ocr.warm_up(after=0)
+    assert not ocr.warming()
+
+
+def test_the_dialog_is_told_while_the_reader_gets_ready(client, cold_reader):
+    assert client.get("/api/labs/reader").json()["warming"] is False
+    ocr._ready.clear()
+    assert client.get("/api/labs/reader").json()["warming"] is True
 
 
 def test_what_a_report_says_stays_factual(client):
@@ -579,7 +797,8 @@ def test_reads_pdf_text_layer(client):
     assert rows["GLUCOSE"]["value"] == 105 and rows["GLUCOSE"]["flag"] == "H" and rows["GLUCOSE"]["loinc"] == "2345-7"
     assert rows["EGFR"]["ref_low"] == 60 and rows["EGFR"]["ref_high"] is None
     assert rows["HEMOGLOBIN A1C"]["ref_high"] == 5.7 and rows["HEMOGLOBIN A1C"]["unit"] == "%"
-    assert rows["VITAMIN D,25-OH,TOTAL,IA"]["loinc"] == "1989-3"
+    assert rows["VITAMIN D,25-OH,TOTAL,IA"]["loinc"] == "62292-8"          # D2 and D3 together, where 1989-3 is D3 alone
+    assert rows["GLUCOSE"]["matched_test"] == "Glucose"
     assert rows["HEPATITIS C ANTIBODY"]["value_text"] == "Non-reactive"
     # The rows save through the normal lab entry endpoint and land in the record.
     results = [{k: v for k, v in r.items() if k != "ref_text"} for r in out["results"]]

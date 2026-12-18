@@ -317,19 +317,30 @@ def _transcript(turns: list[dict[str, Any]]) -> str:
 
 AGENT_NOTE = (f"\n\nYou're answering inside the Syntropy Health app. Your only tools are the {SERVER} tools, which read "
               "this person's records; you have no shell, files or web. Reply with the answer only, in markdown.")
+# For work on what it's handed and nothing else (reading a report into rows): no tools at all, the records included.
+PLAIN_NOTE = "\n\nYou're working inside the Syntropy Health app. You have no tools: no shell, files, web or records. Reply with the answer only."
+# The tools that can be handed a picture with the question, with no tool of their own to open one.
+TAKES_PICTURES = {"claude"}
 
 
-def _claude(binary: str, work: Path, mcp: dict[str, Any], system: str, model: Optional[str]) -> tuple[list[str], bool]:
+def _claude(binary: str, work: Path, mcp: Optional[dict[str, Any]], system: str, model: Optional[str],
+            pictures: bool = False) -> tuple[list[str], bool]:
     """The command line, and whether it carries the instructions. They name the person, so they don't go on a command line
-    anyone on this computer can read: in a private file where the tool can read one, otherwise with the question."""
+    anyone on this computer can read: in a private file where the tool can read one, otherwise with the question.
+    Without ``mcp`` it has no tools at all. With ``pictures`` the question comes as a message that can hold them."""
     help_text = _help(binary)
-    (work / "mcp.json").write_text(json.dumps({"mcpServers": {SERVER: {"type": "stdio", **mcp}}}))
+    if pictures and "--input-format" not in help_text:
+        raise AgentError("This version of Claude Code can't be given a picture. Update it (claude update) and try again.")
+    (work / "mcp.json").write_text(json.dumps({"mcpServers": {SERVER: {"type": "stdio", **mcp}} if mcp else {}}))
     args = [*_command(binary), "-p", "--output-format", "stream-json", "--verbose",
-            "--strict-mcp-config", "--mcp-config", str(work / "mcp.json"),
-            "--allowedTools", f"mcp__{SERVER}"]
+            "--strict-mcp-config", "--mcp-config", str(work / "mcp.json")]
+    if mcp:
+        args += ["--allowedTools", f"mcp__{SERVER}"]
+    if pictures:
+        args += ["--input-format", "stream-json"]
     in_file = "--system-prompt-file" in help_text or "--system-prompt[-file]" in help_text
     if in_file:
-        (work / "instructions.txt").write_text(system + AGENT_NOTE, encoding="utf-8")
+        (work / "instructions.txt").write_text(system + (AGENT_NOTE if mcp else PLAIN_NOTE), encoding="utf-8")
         args += ["--system-prompt-file", str(work / "instructions.txt")]
     if "--tools" in help_text:
         args += ["--tools", ""]          # none of Claude Code's own tools
@@ -363,12 +374,13 @@ CODEX_OWN_TOOLS = ("view_image", "multi_agent", "goals", "image_generation", "ap
                    "skill_mcp_dependency_install")
 
 
-def _codex(binary: str, work: Path, mcp: dict[str, Any], model: Optional[str]) -> list[str]:
+def _codex(binary: str, work: Path, mcp: Optional[dict[str, Any]], model: Optional[str]) -> list[str]:
     help_text = _help(binary, "exec")
-    over = {f"mcp_servers.{SERVER}.command": mcp["command"], f"mcp_servers.{SERVER}.args": mcp["args"],
-            f"mcp_servers.{SERVER}.env": mcp["env"],
-            # exec can't ask for approval, so without this every MCP call is cancelled.
-            f"mcp_servers.{SERVER}.default_tools_approval_mode": "approve",
+    server = {f"mcp_servers.{SERVER}.command": mcp["command"], f"mcp_servers.{SERVER}.args": mcp["args"],
+              f"mcp_servers.{SERVER}.env": mcp["env"],
+              # exec can't ask for approval, so without this every MCP call is cancelled.
+              f"mcp_servers.{SERVER}.default_tools_approval_mode": "approve"} if mcp else {}
+    over = {**server,
             "features.shell_tool": False, "web_search": "disabled",
             # The rest of what Codex offers a model by itself: reading an image file, helper agents, the account's
             # connected apps and plugins, a browser, the screen. A name this version doesn't have is passed over.
@@ -403,7 +415,7 @@ def _runs_quoted_hooks(version_text: str, platform: str = sys.platform) -> bool:
     return bool(found) and tuple(int(n or 0) for n in found.groups()) >= (1, 5, 8)
 
 
-def _antigravity(binary: str, work: Path, mcp: dict[str, Any], model: Optional[str]) -> list[str]:
+def _antigravity(binary: str, work: Path, mcp: Optional[dict[str, Any]], model: Optional[str]) -> list[str]:
     help_text = _help(binary)
     # The question comes on standard input and the limits in a settings file for this run only: without both it doesn't run.
     if ("--input-format" not in help_text or "--settings" not in help_text
@@ -414,7 +426,7 @@ def _antigravity(binary: str, work: Path, mcp: dict[str, Any], model: Optional[s
     # Syntropy's tools are loaded by name at the start. Left to load when wanted, they'd go through the one tool that calls
     # any MCP server, the person's others included.
     (work / ".agents/mcp_config.json").write_text(json.dumps({"mcpServers": {SERVER: {
-        **mcp, "tools": {name: {"eager": True} for name in mcp_server.TOOLS}}}}))
+        **mcp, "tools": {name: {"eager": True} for name in mcp_server.TOOLS}}} if mcp else {}}))
     # Its permission rules cover its shell, files and web pages, but not its web search, images, helpers or schedules.
     # A hook is asked before every tool: this one refuses each that isn't one of Syntropy's.
     (work / "refused.json").write_text(json.dumps({"decision": "deny", "reason": f"Only the {SERVER} tools can be used here."}))
@@ -423,7 +435,7 @@ def _antigravity(binary: str, work: Path, mcp: dict[str, Any], model: Optional[s
         "matcher": _not_starting(ANTIGRAVITY_TOOL),
         "hooks": [{"type": "command", "command": f'{show} "{work / "refused.json"}"', "timeout": 10}]}]}}))
     (work / "settings.json").write_text(json.dumps({"agentMode": "", "permissions": {
-        "allow": [f"mcp({SERVER}/*)"],
+        "allow": [f"mcp({SERVER}/*)"] if mcp else [],
         "deny": ["read_file(*)", "write_file(*)", "command(*)", "read_url(*)", "execute_url(*)"]}}))
     args = [*_command(binary), "--input-format", "stream-json", "--output-format", "stream-json", "-p=",
             "--settings", str(work / "settings.json"), "--print-timeout", f"{RUN_TIMEOUT_S}s"]
@@ -656,26 +668,43 @@ def _parse(agent_id: str, event: dict[str, Any], state: dict[str, Any]) -> list[
     return out
 
 
-def _start(agent_id: str, profile_id: str, system: str, turns: list[dict[str, Any]], model: Optional[str],
-           actor: str) -> tuple[subprocess.Popen, Path, str]:
-    """Starts the tool in a new empty folder: (the process, the folder, what goes on its standard input)."""
+def _picture_message(text: str, pictures: list[bytes]) -> str:
+    """The question with its pictures (JPEGs), as the one line of JSON Claude Code reads a message from."""
+    import base64
+
+    content: list[dict[str, Any]] = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(p).decode()}}
+                                     for p in pictures]
+    return json.dumps({"type": "user", "message": {"role": "user", "content": [*content, {"type": "text", "text": text}]}}) + "\n"
+
+
+def _start(agent_id: str, profile_id: Optional[str], system: str, turns: list[dict[str, Any]], model: Optional[str],
+           actor: str, tools: bool = True, pictures: Optional[list[bytes]] = None) -> tuple[subprocess.Popen, Path, str]:
+    """Starts the tool in a new empty folder: (the process, the folder, what goes on its standard input). With ``tools``
+    off it gets no tools at all, the records' included: only what it's handed."""
     if in_docker():
         raise AgentError(detect()["reason"])
     spec = AGENTS[agent_id]
     binary = find_binary(spec["binary"])
     if not binary:
         raise AgentError(f"{spec['label']} isn't installed on this computer. {spec['install']}")
-    work = Path(tempfile.mkdtemp(prefix=WORK_PREFIX))
-    if not profile_id:
+    if pictures and agent_id not in TAKES_PICTURES:
+        raise AgentError(f"{spec['label']} can't be given a picture.")
+    if tools and not profile_id:
         raise AgentError("Choose whose records to ask about.")
-    mcp = mcp_server.stdio_command(profile_id, actor=actor)
-    mcp["args"] = [*mcp["args"], "--profile", profile_id]       # besides its environment: either limits it to one person
-    prompt = system + AGENT_NOTE + "\n\n" + _transcript(turns)
+    work = Path(tempfile.mkdtemp(prefix=WORK_PREFIX))
+    mcp = None
+    if tools:
+        mcp = mcp_server.stdio_command(profile_id, actor=actor)
+        mcp["args"] = [*mcp["args"], "--profile", profile_id]       # besides its environment: either limits it to one person
+    note = AGENT_NOTE if tools else PLAIN_NOTE
+    prompt = system + note + "\n\n" + _transcript(turns)
     try:
         if agent_id == "claude":
-            args, in_file = _claude(binary, work, mcp, system, model)
+            args, in_file = _claude(binary, work, mcp, system, model, bool(pictures))
             if in_file:
                 prompt = _transcript(turns)
+            if pictures:
+                prompt = _picture_message(prompt, pictures)
         elif agent_id == "codex":
             args = _codex(binary, work, mcp, model)
         else:
@@ -702,10 +731,11 @@ def _stop_unused(agent_id: str, starting: asyncio.Future) -> None:
     threading.Thread(target=_finish, args=(agent_id, proc, work), daemon=True).start()
 
 
-async def run(agent_id: str, profile_id: str, system: str, turns: list[dict[str, Any]],
-              model: Optional[str] = None) -> AsyncIterator[dict[str, Any]]:
+async def run(agent_id: str, profile_id: Optional[str], system: str, turns: list[dict[str, Any]],
+              model: Optional[str] = None, tools: bool = True, pictures: Optional[list[bytes]] = None) -> AsyncIterator[dict[str, Any]]:
     """Asks the agent; yields {"type": "tool", "name", "args"} as it looks things up, {"type": "delta", "text"} (and
-    {"type": "reset"}) as the answer is written, where the tool reports that, then {"type": "answer"}."""
+    {"type": "reset"}) as the answer is written, where the tool reports that, then {"type": "answer"}. With ``tools``
+    off it can look nothing up: it works on what the question holds, and on ``pictures`` where it can be given them."""
     if agent_id not in AGENTS:
         raise AgentError("Unknown agent.")
     if model and not valid_model(model):
@@ -715,7 +745,7 @@ async def run(agent_id: str, profile_id: str, system: str, turns: list[dict[str,
     # Named in the access log, so what was looked up shows to the account that asked.
     actor = f"agent:{agent_id}:{principal.account_id}" if principal and principal.account_id else f"agent:{agent_id}"
     # Beside the server, which keeps answering: finding the tool and reading its --help start other programs.
-    starting = asyncio.ensure_future(asyncio.to_thread(_start, agent_id, profile_id, system, turns, model, actor))
+    starting = asyncio.ensure_future(asyncio.to_thread(_start, agent_id, profile_id, system, turns, model, actor, tools, pictures))
     try:
         proc, work, prompt = await asyncio.shield(starting)
     except asyncio.CancelledError:

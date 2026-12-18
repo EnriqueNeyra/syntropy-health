@@ -5,6 +5,30 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Lab reports are filed under the standard test.** A report's "Lymphs", "EoS", "LDL Chol Calc (NIH)" or "Carbon Dioxide,
+  Total" now lands in the same history as the same test from any other lab or portal, with what the report printed shown
+  under it. The list of tests went from 67 to 139 (a full blood count with its differential, urinalysis, hormones,
+  vitamins, metals), "Neutrophils" is the percent or the count by its unit, and the same test coded two ways is one
+  history. A result nothing matches says it's a custom test.
+- **Several photos or files are one report.** Choose them together or add pages afterwards; every page is kept with the
+  results.
+- **Many more report layouts are read.** Reports that print the value over the month it's from (Mito Health), portal
+  printouts with the value on its own line, the range before the result, British spellings and units, a comma for the
+  decimal point, titers and blood groups. A photo's row whose result couldn't be read is kept, empty and marked, instead
+  of dropped.
+- **The first photo after an update no longer takes a minute or two.** The Mac's text reader is made ready when the app
+  starts, and a page is read about a third faster.
+- **A report that doesn't say its day isn't saved under today.** The date is left for you to fill in.
+- **Choosing a test, and zooming the page.** The list under the Test box is the app's own and knows the short names labs
+  use; the page has zoom out, zoom in and back to fit, and pinch or Ctrl-scroll.
+- **Any connected AI reads a report.** "Read with" now works with Claude Code, Codex CLI and Antigravity CLI as well as
+  an API key or a local model, for photos, scans, PDFs and several files at once. The AI gets each page's text as read
+  on this computer, plus a picture of each scanned page where it can take one, and never the file; an AI app gets no
+  tools while it reads, your records included. A text-only model reads what this computer made of a photo. Long
+  reports are read in parts, so they come back whole. Each row still points at its line on the page, a result the AI
+  and this computer read differently is marked with both, and pages you add are read the same way as the rest.
+- A code an AI gives for a test is kept only if it's one the app knows. A urinalysis' "Glucose: Negative" isn't filed
+  under blood glucose. Total vitamin D is filed as the total and not as D3.
 - **A portal connected here and its copy in Apple Health no longer compete.** An Apple Health export's health records
   now come in as one source per hospital or practice ("Kaiser Permanente (Apple Health)"), instead of all under "Apple
   Health Records". Where a portal is also connected directly, its live connection says what's current: a medicine it

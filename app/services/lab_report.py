@@ -14,9 +14,9 @@ import os
 import re
 import sys
 import threading
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
-from functools import lru_cache
 from typing import Any, NamedTuple, Optional
 
 from app.services import ocr
@@ -26,6 +26,8 @@ from app.store import lab_catalog
 log = logging.getLogger("syntropy.lab_report")
 
 MAX_BYTES = 15 * 1024 * 1024
+MAX_FILES = 30                      # a report photographed a page at a time
+MAX_TOTAL_BYTES = 60 * 1024 * 1024  # all of one report's files together, as they're held while read and when kept
 MAX_PAGES = 30
 OCR_WORKERS = 4
 PREVIEW_WIDTH = 1240        # sharp enough to check a decimal point against, small enough to send to a phone
@@ -179,13 +181,6 @@ def _heic_to_jpeg(data: bytes) -> bytes:
     buf = io.BytesIO()
     img.convert("RGB").save(buf, "JPEG", quality=92)
     return buf.getvalue()
-
-
-def for_ai(data: bytes, content_type: str, filename: str) -> tuple[bytes, str, str]:
-    """What's sent when the person chooses an outside AI, which won't take a HEIC."""
-    if file_type(data, content_type, filename) != "image/heic":
-        return data, content_type, filename
-    return _heic_to_jpeg(data), "image/jpeg", os.path.splitext(filename)[0] + ".jpg"
 
 
 def _open_images(data: bytes, kind: str) -> list[Any]:
@@ -415,24 +410,46 @@ PHONE = re.compile(r"\(?\b\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b")
 ZIP = re.compile(r"\b\d{5}-\d{4}\b")
 NUMBER = re.compile(r"^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$|^-?\d+(?:\.\d+)?$")
 COMPARED = re.compile(r"^(?:<|>|<=|>=|≤|≥)=?\d*\.?\d+$")
+TITER = re.compile(r"^1:\d{1,5}$")                            # how far a sample was diluted: "1:80"
+TITER_AS_TIME = re.compile(r"1:(?:10|16|20|32|40|64|80)")     # the ones that could be a time of day
+BLOOD_GROUP = re.compile(r"^(?:A|B|AB|O)(?:\s?(?:pos(?:itive)?|neg(?:ative)?|[+-]))?$", re.I)
+NAMES_A_GROUP = re.compile(r"\bABO\b|\bblood (?:group|type)\b", re.I)
+# A decimal comma, as most of Europe prints one: "5,4". Two digits at most after it, so "1,250" stays a thousand, and not
+# the "1,25" of "1,25-Dihydroxyvitamin D".
+DECIMAL_COMMA = re.compile(r"(?<![\d,.A-Za-z])(\d+),(\d{1,2})(?![\d,]|-[A-Za-z])")
 LAB_CODE = re.compile(r"^[0Oo°][0-9lI]{1,2}$")                # Labcorp's "01" site code after the test name
 ATTACHED_CODE = re.compile(r"[0O°][1-9lI]$")                  # OCR runs it into the name: "MCV01", "MCVOI"
+CODE_AS_SYMBOL = re.compile(r"\s*[®°º©™][A-Za-z0-9]{0,2}$")   # or reads the small raised "01" as a symbol: "RBC®", "HDL Cholesterol®L"
+# A month and year under each value, on reports made for patients: "Oct'26", "Sep '26". Not a result, and not a day.
+MONTH_MARK = re.compile(r"(?<![A-Za-z])(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s?['’‘](\d{2})(?!\d)")
+GRADE = re.compile(r"^[A-F][+-]?$")                           # a grade such a report gives each result, before its name
+ZERO_READ_AS_O = re.compile(r"(?<=\s\s)[Oo](?=\s{2,}(?:%|\d|\S*/))")   # a result of 0 read as a letter, in its column
 STUCK_FLAG = re.compile(r"^(\d+(?:\.\d+)?)(H|L|HH|LL)$")      # "105H"
-FLAGS = {"H": "H", "HH": "H", "HIGH": "H", "H*": "H", "L": "L", "LL": "L", "LOW": "L", "L*": "L",
+FLAGS = {"H": "H", "HH": "H", "HIGH": "H", "H*": "H", "L": "L", "LL": "L", "LOW": "L", "L*": "L", "↑": "H", "▲": "H", "↓": "L", "▼": "L",
          "A": None, "ABN": None, "ABNORMAL": None, "CRIT": None, "*": None}
+# How a result compares with its range, said in words between the two on reports written for patients. Not a test's name.
+STATUS = re.compile(r"^(?:(?:in|out of|within|outside(?: of)?|above|below|over|under)\b.*\brange|optimal|normal|abnormal|borderline|elevated|"
+                    r"desirable|sufficient|insufficient|deficient|good|fair|poor|at risk|needs attention)$", re.I)
 QUALITATIVE = {"negative", "positive", "reactive", "nonreactive", "non-reactive", "detected", "undetected", "equivocal", "indeterminate",
                "normal", "abnormal", "trace", "none", "clear", "cloudy", "hazy", "yellow", "amber", "straw", "pending"}
-# Only a result after "not", "non" or "no": a "Not Provided" isn't one.
+# Only a result after "not", "non", "no" or "none": a "Not Provided" isn't one.
 AFTER_NOT = {"negative", "positive", "reactive", "detected", "growth", "seen", "found", "isolated"}
+NOT_WORDS = ("not", "non", "no", "none")
 # Only a result in a column of their own: they begin plenty of test names.
 IN_COLUMN = {"few", "rare", "moderate", "many", "occasional", "small", "large"}
 RANGE = re.compile(r"(-?\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)")
 RANGE_CELL = re.compile(r"^-?\d+(?:\.\d+)?\s*(?:-|–|to)\s*\d")
-BELOW = re.compile(r"(?:<=?|≤|less than)\s*(?:or\s*=\s*)?(\d*\.?\d+)", re.I)
-ABOVE = re.compile(r"(?:>=?|≥|greater than)\s*(?:or\s*=\s*)?(\d*\.?\d+)", re.I)
+RANGE_ONLY = re.compile(r"^[\[(]?-?\d+(?:\.\d+)?\s*(?:-|–|to)\s*\d+(?:\.\d+)?[\])]?$")
+BELOW = re.compile(r"(?:<=?|≤|less than|below|under|up to)\s*(?:or\s*=\s*)?(\d*\.?\d+)", re.I)
+ABOVE = re.compile(r"(?:>=?|≥|greater than|above|over|at least)\s*(?:or\s*=\s*)?(\d*\.?\d+)", re.I)
 UNITS = {u.lower(): u for u in ("mg/dL", "g/dL", "ng/mL", "pg/mL", "ng/dL", "ug/dL", "mcg/dL", "U/L", "IU/L", "mmol/L",
                                 "umol/L", "nmol/L", "pmol/L", "mEq/L", "mIU/L", "uIU/mL", "mIU/mL", "mg/L", "g/L", "fL", "pg", "K/uL", "M/uL",
-                                "x10E3/uL", "x10E6/uL", "Thousand/uL", "Million/uL", "cells/uL", "mL/min/1.73m2", "mL/min/1.73", "mm/hr", "U/mL")}
+                                "x10E3/uL", "x10E6/uL", "Thousand/uL", "Million/uL", "cells/uL", "mL/min/1.73m2", "mL/min/1.73", "mm/hr", "U/mL",
+                                "ug/L", "ug/mL", "mm/h", "mOsm/kg", "kg/m2", "/HPF", "/LPF")}
+# The micro sign, written three ways, and a raised 2: "µg/dL" is ug/dL, "mL/min/1.73m²" is mL/min/1.73m2.
+_PLAIN = str.maketrans({"µ": "u", "μ": "u", "²": "2"})
+# What a unit is measured per. A name can have a slash too ("BUN/Creatinine", "LDL/HDL"), and isn't a unit.
+PER = {"l", "dl", "ml", "ul", "fl", "h", "hr", "min", "s", "sec", "kg", "g", "mg", "m2", "hpf", "lpf", "cmm", "mm3", "1.73m2", "1.73", "day", "24h"}
 UNIT_WORDS = {"%", "fl", "pg", "sec", "seconds", "ratio", "mm/hr", "index", "iu", "u"}
 # What OCR confuses in a unit: l, I, i, 1 and |. "mmo1/1" and "mg/dI" are mmol/L and mg/dL.
 _ONE_STROKE = str.maketrans("1i|", "lll")
@@ -445,12 +462,17 @@ UNIT = re.compile(r"^\(?[a-zµμ%*0-9^.]*[a-zµμ][a-zµμ0-9^.*]*/[a-zµμ0-9^.
 NOT_TESTS = re.compile(r"^(page|phone|fax|dob|date|age|sex|gender|patient|name|account|acct|specimen|collected|received|"
                        r"reported|resulted|printed|npi|mrn|id|client|physician|doctor|ordering|ordered|referring|provider|address|suite|ste|"
                        r"street|city|zip|time|final|report|control|requisition|lab director|director|result|reference|test|tests|units|"
-                       r"flag|comment|note|please|your|fasting|clia|medical)\b", re.I)
-REF_LINE = re.compile(r"^\s*(?:reference (?:range|interval)|ref\.? range)\s*:?\s*(.+)$", re.I)
+                       r"flag|comment|note|please|your|fasting|clia|medical|"
+                       # Measured with a scale and a tape, not by a lab: these belong with the vital signs.
+                       r"height|weight|bmi|body mass index|blood pressure|waist|pulse)\b", re.I)
+REF_LINE = re.compile(r"^\s*(?:reference (?:range|interval|values?)|ref\.? range|(?:normal|standard) (?:range|values?))\s*:?\s*(.+)$", re.I)
+# A patient portal's printout (MyChart) gives each result a few lines: the name, its range, then the value on a line of its own.
+VALUE_LINE = re.compile(r"^\s*(?:your (?:value|result)(?: is| was)?|value|result)\s*:?\s+(\S.*)$", re.I)
+VALUE_LABEL = re.compile(r"^\s*(?:your (?:value|result)|value|result)\s*:?\s*$", re.I)
 LABS = [(re.compile(p, re.I), name) for p, name in (
     (r"quest\s+diagnostics", "Quest Diagnostics"), (r"lab\s*corp|laboratory corporation of america", "Labcorp"),
     (r"bio-?reference", "BioReference"), (r"sonora quest", "Sonora Quest"), (r"\barup\b", "ARUP Laboratories"),
-    (r"mayo clinic lab", "Mayo Clinic Laboratories"), (r"kaiser permanente", "Kaiser Permanente"),
+    (r"mayo clinic lab", "Mayo Clinic Laboratories"), (r"kaiser permanente", "Kaiser Permanente"), (r"mito health", "Mito Health"),
 )]
 
 
@@ -458,15 +480,8 @@ def _key(name: str) -> str:
     return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
-@lru_cache(maxsize=1)
-def _known_keys() -> frozenset[str]:
-    return frozenset(_key(n) for t in lab_catalog.common_labs() for n in (t["name"], *t.get("aliases", [])))
-
-
 def _known(name: str) -> bool:
-    names = _known_keys()
-    k = _key(name)
-    return k in names or _key(re.sub(r"\(.*?\)", "", name)) in names
+    return lab_catalog.known(name)
 
 
 def _date(m: re.Match) -> Optional[str]:
@@ -515,12 +530,18 @@ def _word(token: str) -> str:
     return token.lower().strip(".,")
 
 
+def _flag(token: str) -> Optional[str]:
+    """A flag the way FLAGS spells it, or None for a word that isn't one: "(H)" and "[L]" are H and L."""
+    t = token.strip("()[]").upper()
+    return t if t in FLAGS else None
+
+
 def _says_result(tokens: list[str], i: int) -> bool:
     token = tokens[i]
-    if NUMBER.match(token) or COMPARED.match(token) or STUCK_FLAG.match(token):
+    if NUMBER.match(token) or COMPARED.match(token) or STUCK_FLAG.match(token) or TITER.match(token):
         return True
-    if _word(token) in ("not", "non", "no"):
-        return i + 1 < len(tokens) and _word(tokens[i + 1]) in AFTER_NOT
+    if _word(token) in NOT_WORDS and i + 1 < len(tokens) and _word(tokens[i + 1]) in AFTER_NOT:
+        return True
     return _word(token) in QUALITATIVE
 
 
@@ -529,12 +550,15 @@ def _clean(line: str) -> str:
     of a photographed page that OCR reads as "|" or "__". Spacing stays, for the columns."""
     line = EDGE_MARKS.sub(lambda m: " " * len(m.group()), line.replace("|", " "))
     for pattern in (DATE, TIME, PHONE, ZIP):
-        line = pattern.sub(lambda m: " " * len(m.group()), line)
+        line = pattern.sub(lambda m: m.group() if pattern is TIME and TITER_AS_TIME.fullmatch(m.group()) else " " * len(m.group()), line)
+    line = DECIMAL_COMMA.sub(r"\1.\2", line)
+    line = re.sub(r"(?<!\S)[1l](?=U/L\b)", "I", line)        # "1U/L" is IU/L, not a 1 and then U/L
     return STUCK_UNIT.sub(" ", line)
 
 
 def _without_code(name: str) -> str:
     """A test's name without the lab's site code after it, spaced off or run in."""
+    name = CODE_AS_SYMBOL.sub("", name)
     words = name.split()
     if len(words) > 1 and LAB_CODE.match(words[-1]):
         name = " ".join(words[:-1])
@@ -544,7 +568,7 @@ def _without_code(name: str) -> str:
 
 def _read_unit(token: str) -> tuple[Optional[str], bool]:
     """A unit as it's normally written, and whether that took a guess at what OCR misread."""
-    t = re.sub(r"^TU/", "IU/", re.sub(r"^9/", "g/", token.strip("()")))
+    t = re.sub(r"^TU/", "IU/", re.sub(r"^9/", "g/", token.strip("()"))).translate(_PLAIN)
     if t.lower() in UNITS:
         return UNITS[t.lower()], False
     if t.lower().translate(_ONE_STROKE) in UNITS_READ:
@@ -564,8 +588,96 @@ def _closest_unit(token: str) -> Optional[str]:
 
 
 def _is_unit(token: str) -> bool:
-    t = token.rstrip(".,;:")
-    return bool(UNIT.match(t)) or t.lower() in UNIT_WORDS
+    t = token.rstrip(".,;:").translate(_PLAIN)
+    return bool(UNIT.match(t)) or t.lower() in UNIT_WORDS or t.lower() in UNITS
+
+
+def _unit_after_name(name: str) -> tuple[str, Optional[str]]:
+    """Some reports print the unit straight after the name, before the value: "Hemoglobin g/dL ..... 15.8". The name without
+    it, and the unit. "ratio" and "index" stay: they end plenty of names."""
+    words = name.split()
+    if len(words) > 2 and words[-1].lower() == "creat" and "/" in words[-2]:       # "mg/mg creat"
+        words[-2:] = [words[-2]]
+    if len(words) < 2:
+        return name, None
+    last = words[-1].translate(_PLAIN)
+    per = last.lower().rsplit("/", 1)[-1]
+    if last.lower() in UNITS or last in ("%", "fL", "pg") or ("/" in last and per in PER and (UNIT.match(last) or last.startswith("/"))):
+        return " ".join(words[:-1]), last
+    return name, None
+
+
+def _cells(text: str) -> list[re.Match]:
+    return list(re.finditer(r"\S+(?: \S+)*", text))
+
+
+def _stacked(lines: list[Line]) -> tuple[list[Line], Optional[str]]:
+    """Reports written for patients (Mito Health) print each value large with the month it's from under it, and the test's name
+    and unit beside the month or beside the value, sometimes two results across the page:
+
+                                          80          Vitamin D ng/mL       37
+        A   LDL-Cholesterol mg/dL       Oct'26                            Oct'26
+
+    Each becomes a line the way a lab prints one, "LDL-Cholesterol    80    mg/dL", and the month most of them name is returned:
+    such a report doesn't say the day."""
+    if sum(len(MONTH_MARK.findall(line.text)) for line in lines) < 3:
+        return lines, None
+    lines = list(lines)
+    for i in range(len(lines) - 1, 0, -1):         # a month wrapped onto two lines: "Oct", with "'26" under it
+        if re.fullmatch(r"\s*['’‘]\d{2}\s*", lines[i].text) and lines[i - 1].page == lines[i].page \
+                and re.search(r"(?<![A-Za-z])(?:%s)\s*$" % "|".join(MONTHS), lines[i - 1].text, re.I):
+            lines[i - 1] = lines[i - 1]._replace(text=lines[i - 1].text.rstrip() + lines[i].text.strip())
+            del lines[i]
+
+    def named(cells: list[re.Match], more: bool) -> tuple[str, Optional[str]]:
+        words = [c.group() for c in cells]
+        if words and GRADE.match(words[0]) and (len(words) > 1 or more):
+            words = words[1:]
+        return _unit_after_name(" ".join(" ".join(words).split()))
+
+    months: Counter = Counter()
+    taken: dict[int, list[tuple[int, int]]] = {}
+    made: dict[int, list[Line]] = {}
+    for j, line in enumerate(lines):
+        marks = list(MONTH_MARK.finditer(line.text))
+        if not marks:
+            continue
+        above = lines[j - 1] if j and lines[j - 1].page == line.page and line.top - lines[j - 1].bottom < line.bottom - line.top else None
+        over = _cells(above.text) if above else []
+        beside = _cells(line.text)
+        edge = edge_above = 0
+        for mark in marks:
+            months[(mark.group(1).lower(), mark.group(2))] += 1
+            taken.setdefault(j, []).append(mark.span())
+            value = [c for c in over if c.start() >= edge_above and c.end() > mark.start() - 4 and c.start() < mark.end() + 4]
+            name_here = [c for c in beside if c.start() >= edge and c.end() <= mark.start()]
+            edge = mark.end()
+            said = " ".join(c.group() for c in value).split()
+            # The value isn't above the month when it's on the month's own line, or when what's above is the month before.
+            if not said or not _says_result(said, 0) or MONTH_MARK.search(" ".join(said)) or any(_says_result(c.group().split(), 0) for c in name_here):
+                continue
+            name_above = [c for c in over if c.start() >= edge_above and c.end() <= value[0].start()]
+            edge_above = value[-1].end()
+            (first, unit_first), (second, unit_second) = named(name_above, bool(name_here)), named(name_here, bool(name_above))
+            name = " ".join(n for n in (first, second) if n)
+            if not name:
+                continue
+            unit = unit_first or unit_second
+            text = f"{name}    {' '.join(said)}" + (f"    {unit.translate(_PLAIN)}" if unit else "")
+            made.setdefault(j, []).append(Line(text, line.page, min(above.top, line.top), max(above.bottom, line.bottom),
+                                               above.doubtful | line.doubtful, line.ocr, True))
+            taken.setdefault(j - 1, []).extend(c.span() for c in (*name_above, *value))
+            taken[j].extend(c.span() for c in name_here)
+    out: list[Line] = []
+    for i, line in enumerate(lines):
+        out.extend(made.get(i, ()))
+        text = line.text
+        for a, b in taken.get(i, ()):
+            text = text[:a] + " " * (b - a) + text[b:]
+        if text.strip():
+            out.append(line._replace(text=text))
+    (month, year), _ = months.most_common(1)[0]
+    return out, f"20{year}-{MONTHS[month]:02d}"
 
 
 def _segments(line: str) -> list[str]:
@@ -577,9 +689,11 @@ def _segments(line: str) -> list[str]:
     for n, cell in enumerate(cells):
         tokens = cell.group().split()
         if seen and n and re.match(r"[A-Za-z]", tokens[0]) and not _is_unit(tokens[0]) and _word(tokens[0]) not in (*QUALITATIVE, "not", "non", "no", "high", "low") \
-                and tokens[0].upper() not in FLAGS:
+                and tokens[0].upper() not in FLAGS and not STATUS.match(cell.group()):
             after = tokens[1:] + (cells[n + 1].group().split() if n + 1 < len(cells) else [])
-            if any(_says_result(after, i) for i in range(len(after))):
+            first = next((i for i in range(len(after)) if _says_result(after, i)), None)
+            # A result of its own, and not the range of the one before: "In Range   65 - 99".
+            if first is not None and not (first + 1 < len(after) and after[first + 1] in ("-", "–", "to")):
                 starts.append(cell.start())
                 seen = False
         if any(_says_result(tokens, i) for i in range(len(tokens))) or RANGE.search(cell.group()):
@@ -595,7 +709,9 @@ def _name_and_rest(line: str) -> tuple[str, list[str], bool]:
         second = cells[1].split()
         first_cell = cells[0].split()
         code_only = LAB_CODE.match(cells[1]) and len(cells) > 2
-        looks = _says_result(second, 0) or _word(second[0]) in IN_COLUMN or code_only
+        if len(cells) > 2 and GRADE.match(cells[0]) and re.match(r"[A-Za-z]", cells[1]):
+            return _name_and_rest(line.strip()[len(cells[0]):])       # a grade in a column of its own, before the name
+        looks = _says_result(second, 0) or _word(second[0]) in IN_COLUMN or code_only or (BLOOD_GROUP.match(cells[1]) and NAMES_A_GROUP.search(cells[0]))
         # A number at the end of the first column is part of the name when the second column has the result: unless what's before it is a
         # test already, as in "Glucose 105   98", where the second column is the previous result.
         holds_result = (_says_result(first_cell, len(first_cell) - 1) and not _known(cells[0]) and not LAB_CODE.match(first_cell[-1])
@@ -607,8 +723,36 @@ def _name_and_rest(line: str) -> tuple[str, list[str], bool]:
     return " ".join(tokens[:i]), tokens[i:], False
 
 
-def _parse_line(line: str) -> tuple[Optional[dict[str, Any]], list[str]]:
-    """One result, and the printed words each part came from (name words, the value, then what followed it)."""
+def _value_lost(line: str) -> Optional[dict[str, Any]]:
+    """A row OCR read all of but its value: Labcorp's "Basos   0   %   Not Estab." with the lone "0" gone. A known test's name,
+    then its unit, where the value would be. The row is kept with no value, for the person to type in from the page."""
+    cells = re.split(r"\s{2,}", line.strip())
+    if len(cells) < 2 or len(cells[1].split()) != 1 or not _is_unit(cells[1]):
+        return None
+    name = _without_code(cells[0].strip(" .:,-"))
+    if not _known(name):
+        return None
+    unit, _ = _read_unit(cells[1].rstrip(".,;:"))
+    return {"test": name, "loinc": None, "value": None, "value_text": None, "unit": unit, "ref_low": None, "ref_high": None,
+            "ref_text": None, "flag": None, "date": None, "unsure": ["value"]}
+
+
+def _result_first(line: str) -> str:
+    """Some reports print the range before the result: "Glucose   70-99   mg/dL   95". The same line the usual way round."""
+    cells = re.split(r"\s{2,}", line.strip())
+    if len(cells) < 3 or not re.match(r"[A-Za-z]", cells[0]) or not RANGE_ONLY.match(cells[1]):
+        return line
+    for i in range(len(cells) - 1, 1, -1):
+        said = cells[i].split()
+        if len(said) <= 2 and _says_result(said, 0) and not RANGE_ONLY.match(cells[i]):
+            return "    ".join([cells[0], cells[i], *cells[1:i], *cells[i + 1:]])
+    return line
+
+
+def _parse_line(line: str, row: bool = False) -> tuple[Optional[dict[str, Any]], list[str]]:
+    """One result, and the printed words each part came from (name words, the value, then what followed it). ``row`` says the
+    page's layout already showed this to be a result, whatever its name."""
+    line = _result_first(line)
     tokens = line.split()
     if len(tokens) < 2:
         return None, []
@@ -616,11 +760,14 @@ def _parse_line(line: str) -> tuple[Optional[dict[str, Any]], list[str]]:
     if raw_name.rstrip().endswith(":") and not _known(raw_name):       # "Prediabetes: 5.7 - 6.4", "Total Volume: Not Provided"
         return None, []
     name = _without_code(raw_name.strip(" .:,-"))
+    name, unit_in_name = _unit_after_name(name)
     while rest and LAB_CODE.match(rest[0]) and len(rest) > 1:
         rest = rest[1:]
-    if not name or not rest or len(name) > 60 or len(name.split()) > 8 or not re.match(r"[A-Za-z]", name) or NOT_TESTS.match(name):
-        return None, []
     known = _known(name)
+    # "Sex: Male" and "Fasting: Yes" aren't results. "Sex Hormone Binding Globulin" and "Fasting glucose" are tests.
+    if not name or not rest or len(name) > (90 if known else 60) or len(name.split()) > (12 if known else 8) or not re.match(r"[A-Za-z]", name) \
+            or (NOT_TESTS.match(name) and not known):
+        return None, []
     printed = rest
 
     value: Any = None
@@ -632,15 +779,15 @@ def _parse_line(line: str) -> tuple[Optional[dict[str, Any]], list[str]]:
         value, flag = _num(stuck.group(1)), stuck.group(2)[0]
     elif NUMBER.match(first):
         value = _num(first)
-    elif COMPARED.match(first):
+    elif COMPARED.match(first) or TITER.match(first):
         value_text = first
     else:
         words = [first]
-        while rest and _word(words[-1]) in ("not", "non", "no") and _word(rest[0]) in AFTER_NOT:
-            words.append(rest.pop(0))                                  # "Not Detected", "Non Reactive", "No growth"
+        while rest and _word(words[-1]) in NOT_WORDS and _word(rest[0]) in AFTER_NOT:
+            words.append(rest.pop(0))                                  # "Not Detected", "Non Reactive", "No growth", "None seen"
         value_text = " ".join(words).strip(".,").capitalize()
-    if rest and rest[0].upper() in FLAGS:
-        flag = FLAGS[rest[0].upper()] or flag
+    if rest and _flag(rest[0]):
+        flag = FLAGS[_flag(rest[0])] or flag
         rest = rest[1:]
 
     tail = " ".join(rest)
@@ -649,24 +796,28 @@ def _parse_line(line: str) -> tuple[Optional[dict[str, Any]], list[str]]:
     rng = RANGE.search(tail)
     if rng and _num(rng.group(1)) <= _num(rng.group(2)):
         ref_low, ref_high, ref_text = _num(rng.group(1)), _num(rng.group(2)), rng.group(0)
-    elif value_text and rest and (_word(rest[0]) in QUALITATIVE or _word(rest[0]) in ("not", "non", "no")):
-        ref_text = " ".join(rest[:2] if _word(rest[0]) in ("not", "non", "no") else rest[:1])   # "Negative", "Not Detected"
+    elif value_text and rest and re.fullmatch(r"(?:<|>|<=|>=)?1:\d+", rest[0]):
+        ref_text = rest[0]                                             # a titer's: "<1:40"
+    elif value_text and rest and (_word(rest[0]) in QUALITATIVE or _word(rest[0]) in NOT_WORDS):
+        ref_text = " ".join(rest[:2] if _word(rest[0]) in NOT_WORDS and len(rest) > 1 and _word(rest[1]) in AFTER_NOT else rest[:1])   # "Negative", "Not Detected"
     elif m := BELOW.search(tail):
         ref_high, ref_text = _num(m.group(1)), m.group(0)
     elif m := ABOVE.search(tail):
         ref_low, ref_text = _num(m.group(1)), m.group(0)
-    unit = next((t.strip("()") for t in (re.sub(r"^9/", "g/", t.rstrip(".,;:")) for t in rest)
-                 if (UNIT.match(t) and not QUALITATIVE & set(t.lower().split("/"))) or t.lower() in UNIT_WORDS), None)
+    unit = next((t.strip("()") for t in (re.sub(r"^9/", "g/", t.rstrip(".,;:")).translate(_PLAIN) for t in rest)
+                 if (UNIT.match(t) and not QUALITATIVE & set(t.lower().split("/"))) or t.lower() in UNIT_WORDS or t.lower() in UNITS), None)
     unit, guessed = _read_unit(unit) if unit else (None, False)
+    if not unit and unit_in_name:
+        unit, guessed = _read_unit(unit_in_name)
     if not unit:        # read too badly to look like one, and where one goes: "KJUL"
         unit = next((u for u in (_closest_unit(t) for t in rest[:1] if t.isalpha() and 3 <= len(t) <= 6) if u), None)
         guessed = bool(unit)
 
-    if not known:
+    if not known and not row:
         # Unknown names need more evidence, so addresses and page numbers don't become results.
         said = (value_text or "").split()
         worded = bool(said) and not COMPARED.match(said[0])
-        if worded and not in_columns and (_word(said[0]) not in (*QUALITATIVE, "not", "non", "no") or len(tokens) > 6):
+        if worded and not in_columns and (_word(said[0]) not in (*QUALITATIVE, *NOT_WORDS) or len(tokens) > 6):
             return None, []
         # "<0.012" in a column of its own is a result whatever its name, even when the rest of its line didn't come through.
         if not worded and ref_text is None and unit is None and not (in_columns and value_text):
@@ -681,6 +832,13 @@ def _parse_line(line: str) -> tuple[Optional[dict[str, Any]], list[str]]:
 
 def parse_line(line: str) -> Optional[dict[str, Any]]:
     return _parse_line(_clean(line))[0]
+
+
+def _could_be_name(text: str) -> bool:
+    """Whether a line of its own could be a test's name, with its result on the lines under it."""
+    words = text.split()
+    return bool(re.match(r"[A-Za-z]", text)) and len(text) <= 60 and len(words) <= 8 and "  " not in text and not text.endswith((":", ".")) \
+        and not any(_says_result(words, i) for i in range(len(words))) and (_known(text) or not NOT_TESTS.match(text))
 
 
 def _restore_point(row: dict[str, Any]) -> bool:
@@ -724,9 +882,43 @@ def parse_lines(lines: list[Line]) -> dict[str, Any]:
     results: list[dict[str, Any]] = []
     seen: set[Any] = set()
     last: Optional[dict[str, Any]] = None
+    lines, month = _stacked(lines)
+    alone: Optional[Line] = None        # a name printed on a line of its own, its result still to come
+    alone_range: Optional[str] = None   # the range printed under it
+    waited = 0
     for line in lines:
         cleaned = _clean(line.text)
+        # OCR reads a lone 0 in the value's column as the letter: "Immature Granulocytes   O   %".
+        cleaned, zeros = ZERO_READ_AS_O.subn("0", cleaned) if line.ocr else (cleaned, 0)
         note = REF_LINE.match(cleaned)
+        if note and alone:
+            alone_range, waited = note.group(1).strip(), 0
+            continue
+        if alone and not line.row:
+            # A portal's printout: the name, its range, then the value on a line of its own, after the two ends of a drawn scale.
+            said = VALUE_LINE.match(cleaned)
+            value = (said.group(1) if said else cleaned).split()
+            if VALUE_LABEL.match(cleaned):
+                continue
+            ends = RANGE.search(alone_range or "")
+            if ends and value and all(NUMBER.match(v) for v in value) and {_num(v) for v in value} <= {_num(ends.group(1)), _num(ends.group(2))} \
+                    and (len(value) > 1 or not said):
+                waited += 1
+                if waited <= 1:
+                    continue
+            if value and len(value) <= 4 and _says_result(value, 0) and (said or alone_range is not None):
+                row, printed = _parse_line(f"{alone.text.strip()}    {' '.join(value)}" + (f"    {alone_range}" if alone_range else ""), True)
+                if row:
+                    row["unsure"] = _unsure(row, printed, alone.doubtful | line.doubtful, line.ocr)
+                    if line.bottom > line.top and alone.page == line.page:
+                        row["where"] = {"page": line.page, "top": round(min(alone.top, line.top), 4), "bottom": round(max(alone.bottom, line.bottom), 4)}
+                    key = (_key(row["test"]), row["value"], row["value_text"], None)
+                    if key not in seen:
+                        seen.add(key)
+                        results.append(row)
+                        last = row
+                    alone = alone_range = None
+                    continue
         if note:
             if last and last["ref_low"] is None and last["ref_high"] is None and not last["value_text"]:
                 said = note.group(1)
@@ -739,22 +931,38 @@ def parse_lines(lines: list[Line]) -> dict[str, Any]:
                 elif above:
                     last["ref_low"], last["ref_text"] = _num(above.group(1)), above.group(0)
             continue
-        for segment in _segments(cleaned):
-            row, printed = _parse_line(segment)
+        found = False
+        for segment in [cleaned] if line.row else _segments(cleaned):
+            row, printed = _parse_line(segment, line.row)
+            if not row and line.ocr:
+                row = _value_lost(segment)
             if not row:
                 continue
-            key = (_key(row["test"]), row["value"], row["value_text"])
+            # A long name wrapped: "Thyroid Stimulating" on the line above "Hormone (TSH)   2.31". Only when together they're a test.
+            if not found and alone and not waited and alone_range is None and not _known(row["test"]) and _known(f"{alone.text.strip()} {row['test']}"):
+                row["test"] = f"{alone.text.strip()} {row['test']}"
+            found = True
+            key = (_key(row["test"]), row["value"], row["value_text"], row["unit"] if row["value"] is None and not row["value_text"] else None)
             if key in seen:               # reports often repeat out-of-range results in a summary
                 continue
             seen.add(key)
             restored = line.ocr and _restore_point(row)
             row["unsure"] = _unsure(row, printed, line.doubtful, line.ocr)
-            if restored and "value" not in row["unsure"]:
+            if (restored or (zeros and row["value"] == 0)) and "value" not in row["unsure"]:
                 row["unsure"].append("value")
             if line.bottom > line.top:
                 row["where"] = {"page": line.page, "top": round(line.top, 4), "bottom": round(line.bottom, 4)}
             results.append(row)
             last = row
+        name = cleaned.strip()
+        if found or (alone and alone_range is not None and waited < 3):
+            waited += 1
+            alone = None if found else alone
+            alone_range = None if found else alone_range
+        elif _could_be_name(name):
+            alone, alone_range, waited = line._replace(text=name), None, 0
+        elif name:
+            alone = alone_range = None
     text = "\n".join(line.text for line in lines)
     lab = next((name for pattern, name in LABS if pattern.search(text)), None)
     collected = collected_date(text)
@@ -765,7 +973,7 @@ def parse_lines(lines: list[Line]) -> dict[str, Any]:
             for r in results:
                 if r.get("where", {}).get("page") == number:
                     r["date"] = own
-    return {"collected": collected, "lab": lab, "results": results}
+    return {"collected": collected, "month": None if collected else month, "lab": lab, "results": results}
 
 
 def parse_text(text: str) -> dict[str, Any]:
@@ -779,9 +987,12 @@ def _correct_ocr_names(results: list[dict[str, Any]]) -> None:
     for t in lab_catalog.common_labs():
         for n in (t["name"], *t.get("aliases", [])):
             canonical.setdefault(_key(n), t["name"])
+    for t in lab_catalog.common_labs():
+        for n in t.get("by_unit", []):          # "Neutrophils" is a share or a count by its unit: the name stays as printed
+            canonical.setdefault(_key(n), n)
     for r in results:
         k = _key(r["test"])
-        if len(k) >= 5 and not lab_catalog.loinc_codes(r["test"]):
+        if len(k) >= 5 and not _known(r["test"]):
             # Letters misread, not letters different: "BUN/Creatinine Ratio" is close to "Albumin/creatinine ratio", and another test.
             close = [c for c in difflib.get_close_matches(k, canonical, n=3, cutoff=0.9) if abs(len(c) - len(k)) <= 1]
             if close:
@@ -796,21 +1007,18 @@ def _fill_missing_units(results: list[dict[str, Any]]) -> None:
     for r in results:
         if r["unit"] or r["value"] is None:
             continue
-        unit = re.sub(r"\{[^}]*\}", "", (lab_catalog.matched_test(r["test"]) or {}).get("unit") or "")
+        unit = re.sub(r"\{[^}]*\}", "", (lab_catalog.matched_test(r["test"]) or {}).get("unit") or "")      # a name that needs its unit to say which test gets none
         if unit:
             r["unit"] = unit
             if "unit" not in r["unsure"]:
                 r["unsure"].append("unit")
 
 
-def read(data: bytes, content_type: str, filename: str) -> dict[str, Any]:
-    pages, total, used = _read_pages(data, content_type, filename)
+def _made_of(pages: list[_Page], total: int, used: Optional[str]) -> dict[str, Any]:
+    """The rows, date and lab this computer makes of pages it has read, and the pages to show beside them."""
+    lines = [line for p in pages for line in p.lines]
+    out = parse_lines(lines) if lines else {"collected": None, "month": None, "lab": None, "results": []}
     unread = [i + 1 for i, p in enumerate(pages) if p.unread]
-    if len(unread) == len(pages) and not used:
-        _require_ocr()
-    if len(unread) == len(pages):
-        raise ReportError("Couldn't read any page of that file. Try a sharper copy, or enter the results by hand.")
-    out = parse_lines([line for p in pages for line in p.lines])
     scanned = any(p.scan and not p.unread for p in pages)
     if scanned:
         _correct_ocr_names(out["results"])
@@ -822,3 +1030,131 @@ def read(data: bytes, content_type: str, filename: str) -> dict[str, Any]:
         notes.append(f"This file has {total} pages. The first {len(pages)} were read.")
     return {**out, "read_as": "ocr" if scanned else "text", "engine": used if scanned else None, "page_count": total,
             "pages": [p.preview for p in pages if p.preview], "notes": notes}
+
+
+def read(data: bytes, content_type: str, filename: str) -> dict[str, Any]:
+    pages, total, used = _read_pages(data, content_type, filename)
+    unread = sum(p.unread for p in pages)
+    if unread == len(pages) and not used:
+        _require_ocr()
+    if unread == len(pages):
+        raise ReportError("Couldn't read any page of that file. Try a sharper copy, or enter the results by hand.")
+    return _made_of(pages, total, used)
+
+
+# ---------------------------------------------------------------------------
+# Reading with the person's AI
+# ---------------------------------------------------------------------------
+
+_MARK = re.compile(r"(?:\*+|[AHL]|high|low|abnormal)", re.I)
+
+
+class ForAI(NamedTuple):
+    pages: list[dict[str, Any]]     # {"number": from 1, "text": what's printed, "scan": read off a picture, "picture": a JPEG of a scanned page}
+    lines: list[Line]
+    here: dict[str, Any]            # what this computer made of the file itself, as ``read`` gives it
+
+
+def for_ai(data: bytes, content_type: str, filename: str) -> ForAI:
+    """What an AI is given to read a report from, all of it made here: each page's text, with its columns kept by spacing
+    (a text layer as it is; a photo or scan as this computer's reader made it out), and a picture of each page that had
+    to be read off one. No AI is handed the file. A computer with no reader of its own still gives the pictures."""
+    kind = file_type(data, content_type, filename)
+    if kind and kind != "application/pdf" and not ocr_available():
+        if len(data) > MAX_BYTES:
+            raise ReportError("That file is larger than 15 MB.")
+        pages, used = [_Page([], _preview(img), True, True) for img in _open_images(data, kind)], None
+        total = len(pages)
+    else:
+        pages, total, used = _read_pages(data, content_type, filename)
+    here = _made_of(pages, total, used)
+    # A page no reader here could make out is no failure now: the AI reads its picture.
+    here["notes"] = [n for n in here["notes"] if "couldn't be read" not in n]
+    given = []
+    for number, p in enumerate(pages, 1):
+        picture = base64.b64decode(p.preview["image"].split(",", 1)[1]) if p.scan and p.preview else None
+        given.append({"number": number, "text": "\n".join(line.text.rstrip() for line in p.lines), "scan": p.scan, "picture": picture})
+    return ForAI(given, [line for p in pages for line in p.lines], here)
+
+
+def _same_test(row: dict[str, Any]) -> str:
+    """What two readings of one printed result share: the common test it is, or its name."""
+    worded = row.get("value") is None and bool(row.get("value_text")) and str(row["value_text"])[:1] not in "<>"
+    test = lab_catalog.test_for_result(row["test"], row.get("unit"), worded)
+    return test["loinc"] if test else _key(row["test"])
+
+
+def _printed(row: dict[str, Any]) -> str:
+    value = row.get("value")
+    return f"{value:g}" if isinstance(value, (int, float)) else str(row.get("value_text") or "")
+
+
+def _agree(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    if isinstance(a.get("value"), (int, float)) and isinstance(b.get("value"), (int, float)):
+        return math.isclose(a["value"], b["value"], rel_tol=1e-9, abs_tol=1e-12)
+    one, other = (re.sub(r"[\s-]+", "", _printed(r)).casefold() for r in (a, b))
+    return one == other or (bool(one) and bool(other) and (one.startswith(other) or other.startswith(one)))
+
+
+def _line_of(row: dict[str, Any], lines: list[Line]) -> Optional[Line]:
+    """The line a result was printed on, for one this computer's own reading didn't find: it names the test and holds the value."""
+    words = [w for w in re.findall(r"[a-z0-9]+", row["test"].casefold()) if len(w) > 1]
+    value = _printed(row).casefold()
+    if not words or not value:
+        return None
+    holds = re.compile(r"(?<![\w.])" + re.escape(value) + r"(?![\w.]*\d)")
+    page = row.get("page")
+    for line in lines:
+        text = line.text.casefold()
+        if (page is None or line.page == page - 1) and line.bottom > line.top and all(w in text for w in words) and holds.search(text):
+            return line
+    return None
+
+
+def beside_this_computers_reading(read_by_ai: dict[str, Any], given: ForAI, reader: str) -> dict[str, Any]:
+    """An AI's rows, set beside what this computer read from the same pages: each row gets its place on the page, a result
+    the two read differently is marked for the person to check, and so is a date. The pages shown are drawn here."""
+    here = given.here
+    found: dict[str, list[dict[str, Any]]] = {}
+    for row in here["results"]:
+        found.setdefault(_same_test(row), []).append(row)
+    by_line = {(r["where"]["page"], r["where"]["top"]): r for r in here["results"] if r.get("where")}
+    scanned = {p["number"] - 1 for p in given.pages if p["scan"]}
+    results, used = [], set()
+    for row in read_by_ai["results"]:
+        row = {**row, "test": _without_code(row["test"]).strip() or row["test"], "unsure": []}
+        page = row.pop("page", None)
+        same = [r for r in found.get(_same_test(row), []) if id(r) not in used]
+        same.sort(key=lambda r: (page is not None and (r.get("where") or {}).get("page") != page - 1, not _agree(row, r)))
+        twin = same[0] if same else None
+        if not twin:
+            # Named another way than this computer read it (a letter misread, a code left on): the same line is the same result.
+            line = _line_of({**row, "page": page}, given.lines)
+            if line:
+                row["where"] = {"page": line.page, "top": round(line.top, 4), "bottom": round(line.bottom, 4)}
+                twin = by_line.get((row["where"]["page"], row["where"]["top"]))
+                twin = None if twin is None or id(twin) in used else twin
+        if twin:
+            used.add(id(twin))
+            if twin.get("where"):
+                row["where"] = twin["where"]
+            if _printed(twin) and not _agree(row, twin):
+                # Two readers, two answers: one of them is wrong, and which is for the person to see on the page.
+                row["unsure"], row["read_here"] = ["value"], _printed(twin)
+            elif row.get("value") is None and _MARK.fullmatch(_printed(row)[len(_printed(twin)):].strip()):
+                row["value_text"] = twin.get("value_text")      # "Positive A": the mark beside a worded result isn't part of it
+            elif twin.get("where") and twin["where"]["page"] not in scanned:
+                row["flag"] = twin.get("flag")      # printed text is read exactly here: a mark is the one on the page, never a guess
+        results.append(row)
+    notes = [*here["notes"], *read_by_ai.get("notes", [])]
+    missed = [r["test"] for r in here["results"] if id(r) not in used and r.get("value") is not None and lab_catalog.matched_test(r["test"], r.get("unit"))]
+    if missed and results:
+        notes.append(f"{reader} left out {len(missed)} that this computer read: {', '.join(missed[:6])}{f' and {len(missed) - 6} more' if len(missed) > 6 else ''}. "
+                     "Read it on this computer to see them.")
+    collected = read_by_ai.get("collected") or here["collected"]
+    if read_by_ai.get("collected") and here["collected"] != read_by_ai["collected"]:
+        notes.append(f"Check the date: this computer read {here['collected']}." if here["collected"]
+                     else "Check the date against the report: this computer didn't find the day on it.")
+    return {"collected": collected, "month": None if collected else read_by_ai.get("month") or here["month"],
+            "lab": read_by_ai.get("lab") or here["lab"], "results": results, "read_as": read_by_ai.get("read_as") or "image",
+            "page_count": here["page_count"], "pages": here["pages"], "notes": notes}
