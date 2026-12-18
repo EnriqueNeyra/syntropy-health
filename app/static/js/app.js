@@ -50,6 +50,8 @@ export const embedded = document.documentElement.hasAttribute("data-embedded");
 // ...in its companion mode, which draws native navigation: a tab bar, title bars and back buttons. The page shows only
 // its content, and going to another section opens it as a new screen in the app (see nativeShell below).
 export const nativeNav = document.documentElement.hasAttribute("data-native-nav");
+/** About as many characters as a phone app's title bar shows beside its back button and actions. */
+const LONG_APP_TITLE = 24;
 
 // Asks the iPhone app to do something the web view can't (e.g. print). Returns false outside the app.
 export function appBridge(message) {
@@ -665,7 +667,13 @@ async function route(opts) {
     if (newSection && !nativeNav && seq === renderSeq && !next.contains(document.activeElement) && !document.querySelector(".overlay")) focusPage();
     // The app shows the page's heading as its title (the page hides its own; see [data-native-nav] in app.css).
     if (nativeNav && seq === renderSeq) {
-      const title = next.dataset.appTitle || next.querySelector(".page-head h1")?.textContent.trim() || def.label;
+      const head = next.querySelector(".page-head");
+      let title = next.dataset.appTitle || head?.querySelector("h1")?.textContent.trim() || def.label;
+      // A heading the app's title bar would cut short (a medication's full name) stays on the page, under the section's name.
+      if (!def.tab && !next.dataset.appTitle && head && title.length > LONG_APP_TITLE) {
+        head.dataset.longTitle = "";
+        title = def.label;
+      }
       appBridge({ type: "page", route: name, hash: location.hash || "#/overview", title, label: def.label });
     }
   }

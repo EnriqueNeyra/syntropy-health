@@ -128,7 +128,7 @@ function wearableSection(m, topic) {
   if (m.group === "mobility") return "Mobility";
   if (topic === "activity") return "Daily activity";
   if (topic === "more") return GROUP_LABEL[m.group] || "Other";
-  return "From wearables & iPhone";
+  return "From your devices";
 }
 
 function isFlagged(interp) { return interp && interp !== "normal"; }
