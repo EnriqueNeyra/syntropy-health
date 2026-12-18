@@ -164,14 +164,17 @@ def test_a_lab_read_from_a_report_is_saved_under_the_name_the_dialog_promised(br
     c = seed(fresh_server, simulated=False)
     s = Session(browser, fresh_server)
     page = s.open("#/records/labs")
-    read = {"results": [{"test": "GLUCOSE", "value": 95, "unit": "mg/dL", "loinc": "2345-7", "matched_test": "Glucose"},
+    read = {"results": [{"test": "GLUCOSE, SERUM", "value": 95, "unit": "mg/dL", "loinc": "2345-7", "matched_test": "Glucose"},
                         {"test": "ODD THING", "value": 7, "unit": "U/L"}], "collected": "2026-02-03", "method": "local"}
     page.route("**/api/labs/extract", lambda route: route.fulfill(json=read))
     page.locator("[data-action=add-labs]").first.click()
     page.locator("[data-mode=report]").click()
     page.locator("#lab-file").set_input_files({"name": "report.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4"})
-    page.wait_for_selector("[data-matched-note]")
-    assert page.locator("[data-matched-note]").inner_text() == "Filed as Glucose"
+    # The box holds the name it's saved under, and what the report printed is under it.
+    page.wait_for_selector(".lab-row[data-loinc='2345-7']")
+    row = page.locator(".lab-row").first
+    assert row.locator("[data-k=test]").input_value() == "Glucose" and "Printed as GLUCOSE, SERUM" in row.inner_text()
+    assert "Custom test" in page.locator(".lab-row").nth(1).inner_text()
     page.locator(".modal .btn-primary", has_text="Save").click()
     page.wait_for_selector(".modal", state="detached")
     labs = c.get("/api/records", params={"category": "labs", "q": ""}).json()["items"]

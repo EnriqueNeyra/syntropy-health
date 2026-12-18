@@ -26,7 +26,10 @@
   "aliases": [
    "WBC",
    "Leukocytes",
-   "White blood cell count"
+   "White blood cell count",
+   "WBC count",
+   "White cell count",
+   "TWC"
   ]
  },
  {
@@ -37,7 +40,9 @@
   "aliases": [
    "RBC",
    "Red blood cell count",
-   "Erythrocytes"
+   "Erythrocytes",
+   "RBC count",
+   "Red cell count"
   ]
  },
  {
@@ -54,37 +59,187 @@
   "name": "MCV",
   "loinc": "787-2",
   "unit": "fL",
-  "panel": "Complete blood count"
+  "panel": "Complete blood count",
+  "aliases": [
+   "Mean corpuscular volume"
+  ]
  },
  {
   "name": "MCH",
   "loinc": "785-6",
   "unit": "pg",
-  "panel": "Complete blood count"
+  "panel": "Complete blood count",
+  "aliases": [
+   "Mean corpuscular hemoglobin"
+  ]
  },
  {
   "name": "MCHC",
   "loinc": "786-4",
   "unit": "g/dL",
-  "panel": "Complete blood count"
+  "panel": "Complete blood count",
+  "aliases": [
+   "Mean corpuscular hemoglobin concentration"
+  ]
  },
  {
   "name": "RDW",
   "loinc": "788-0",
   "unit": "%",
-  "panel": "Complete blood count"
+  "panel": "Complete blood count",
+  "aliases": [
+   "Red cell distribution width",
+   "RDW-CV"
+  ]
+ },
+ {
+  "name": "MPV",
+  "loinc": "32623-1",
+  "unit": "fL",
+  "panel": "Complete blood count",
+  "aliases": [
+   "Mean platelet volume"
+  ]
  },
  {
   "name": "Neutrophils (absolute)",
   "loinc": "751-8",
   "unit": "10*3/uL",
-  "panel": "Complete blood count"
+  "panel": "Complete blood count",
+  "aliases": [
+   "ANC"
+  ],
+  "by_unit": [
+   "Neutrophils",
+   "Segmented neutrophils",
+   "Polys",
+   "Segs"
+  ]
+ },
+ {
+  "name": "Neutrophils %",
+  "loinc": "770-8",
+  "unit": "%",
+  "panel": "Complete blood count",
+  "by_unit": [
+   "Neutrophils",
+   "Segmented neutrophils",
+   "Polys",
+   "Segs"
+  ]
  },
  {
   "name": "Lymphocytes (absolute)",
   "loinc": "731-0",
   "unit": "10*3/uL",
-  "panel": "Complete blood count"
+  "panel": "Complete blood count",
+  "aliases": [
+   "ALC"
+  ],
+  "by_unit": [
+   "Lymphocytes"
+  ]
+ },
+ {
+  "name": "Lymphocytes %",
+  "loinc": "736-9",
+  "unit": "%",
+  "panel": "Complete blood count",
+  "by_unit": [
+   "Lymphocytes"
+  ]
+ },
+ {
+  "name": "Monocytes (absolute)",
+  "loinc": "742-7",
+  "unit": "10*3/uL",
+  "panel": "Complete blood count",
+  "by_unit": [
+   "Monocytes"
+  ]
+ },
+ {
+  "name": "Monocytes %",
+  "loinc": "5905-5",
+  "unit": "%",
+  "panel": "Complete blood count",
+  "by_unit": [
+   "Monocytes"
+  ]
+ },
+ {
+  "name": "Eosinophils (absolute)",
+  "loinc": "711-2",
+  "unit": "10*3/uL",
+  "panel": "Complete blood count",
+  "by_unit": [
+   "Eosinophils"
+  ]
+ },
+ {
+  "name": "Eosinophils %",
+  "loinc": "713-8",
+  "unit": "%",
+  "panel": "Complete blood count",
+  "by_unit": [
+   "Eosinophils"
+  ]
+ },
+ {
+  "name": "Basophils (absolute)",
+  "loinc": "704-7",
+  "unit": "10*3/uL",
+  "panel": "Complete blood count",
+  "by_unit": [
+   "Basophils"
+  ]
+ },
+ {
+  "name": "Basophils %",
+  "loinc": "706-2",
+  "unit": "%",
+  "panel": "Complete blood count",
+  "by_unit": [
+   "Basophils"
+  ]
+ },
+ {
+  "name": "Immature granulocytes (absolute)",
+  "loinc": "53115-2",
+  "unit": "10*3/uL",
+  "panel": "Complete blood count",
+  "by_unit": [
+   "Immature granulocytes"
+  ]
+ },
+ {
+  "name": "Immature granulocytes %",
+  "loinc": "71695-1",
+  "unit": "%",
+  "panel": "Complete blood count",
+  "by_unit": [
+   "Immature granulocytes"
+  ]
+ },
+ {
+  "name": "Reticulocytes (absolute)",
+  "loinc": "60474-4",
+  "unit": "10*3/uL",
+  "panel": "Complete blood count",
+  "by_unit": [
+   "Reticulocytes",
+   "Retic"
+  ]
+ },
+ {
+  "name": "Reticulocytes %",
+  "loinc": "17849-1",
+  "unit": "%",
+  "panel": "Complete blood count",
+  "by_unit": [
+   "Reticulocytes",
+   "Retic"
+  ]
  },
  {
   "name": "Glucose",
@@ -115,7 +270,8 @@
   "aliases": [
    "BUN",
    "Urea nitrogen",
-   "Blood urea nitrogen"
+   "Blood urea nitrogen",
+   "BUN (urea)"
   ]
  },
  {
@@ -149,7 +305,20 @@
    "GFR",
    "Estimated GFR",
    "GFR, estimated",
-   "Glomerular filtration rate"
+   "Glomerular filtration rate",
+   "eGFRcr",
+   "Estimated glomerular filtration rate",
+   "Estimated glomerular filtration rate creatinine",
+   "eGFR creatinine"
+  ]
+ },
+ {
+  "name": "BUN/creatinine ratio",
+  "loinc": "3097-3",
+  "panel": "Metabolic panel",
+  "aliases": [
+   "BUN/creat ratio",
+   "Urea nitrogen/creatinine ratio"
   ]
  },
  {
@@ -186,14 +355,31 @@
    "Bicarbonate",
    "Carbon dioxide",
    "Carbon dioxide, total",
-   "Total CO2"
+   "Total CO2",
+   "HCO3"
   ]
+ },
+ {
+  "name": "Anion gap",
+  "loinc": "33037-3",
+  "unit": "mmol/L",
+  "panel": "Metabolic panel"
  },
  {
   "name": "Calcium",
   "loinc": "17861-6",
   "unit": "mg/dL",
   "panel": "Metabolic panel"
+ },
+ {
+  "name": "Phosphorus",
+  "loinc": "2777-1",
+  "unit": "mg/dL",
+  "panel": "Metabolic panel",
+  "aliases": [
+   "Phosphate",
+   "Phosphorus, inorganic"
+  ]
  },
  {
   "name": "Protein, total",
@@ -206,6 +392,21 @@
   "loinc": "1751-7",
   "unit": "g/dL",
   "panel": "Metabolic panel"
+ },
+ {
+  "name": "Globulin",
+  "loinc": "10834-0",
+  "unit": "g/dL",
+  "panel": "Metabolic panel"
+ },
+ {
+  "name": "Albumin/globulin ratio",
+  "loinc": "1759-0",
+  "panel": "Metabolic panel",
+  "aliases": [
+   "A/G ratio",
+   "Alb/glob ratio"
+  ]
  },
  {
   "name": "Bilirubin, total",
@@ -228,6 +429,17 @@
   ]
  },
  {
+  "name": "Bilirubin, indirect",
+  "loinc": "1971-1",
+  "unit": "mg/dL",
+  "panel": "Metabolic panel",
+  "aliases": [
+   "Indirect bilirubin",
+   "Unconjugated bilirubin",
+   "Bilirubin, unconjugated"
+  ]
+ },
+ {
   "name": "Alkaline phosphatase (ALP)",
   "loinc": "6768-6",
   "unit": "U/L",
@@ -235,7 +447,8 @@
   "aliases": [
    "ALP",
    "Alk phos",
-   "Alkaline phosphatase"
+   "Alkaline phosphatase",
+   "Alk phosphatase"
   ]
  },
  {
@@ -246,7 +459,8 @@
   "aliases": [
    "SGPT",
    "Alanine aminotransferase",
-   "ALT (SGPT)"
+   "ALT (SGPT)",
+   "Alanine transaminase"
   ]
  },
  {
@@ -257,7 +471,8 @@
   "aliases": [
    "SGOT",
    "Aspartate aminotransferase",
-   "AST (SGOT)"
+   "AST (SGOT)",
+   "Aspartate transaminase"
   ]
  },
  {
@@ -266,8 +481,46 @@
   "unit": "U/L",
   "panel": "Metabolic panel",
   "aliases": [
-   "Gamma-glutamyl transferase"
+   "Gamma-glutamyl transferase",
+   "Gamma-glutamyl transpeptidase",
+   "GGTP",
+   "Gamma GT"
   ]
+ },
+ {
+  "name": "Lactate dehydrogenase (LDH)",
+  "loinc": "2532-0",
+  "unit": "U/L",
+  "panel": "Metabolic panel",
+  "aliases": [
+   "LDH",
+   "Lactate dehydrogenase",
+   "LD"
+  ]
+ },
+ {
+  "name": "Creatine kinase (CK)",
+  "loinc": "2157-6",
+  "unit": "U/L",
+  "panel": "Metabolic panel",
+  "aliases": [
+   "CK",
+   "CPK",
+   "Creatine kinase",
+   "Creatine phosphokinase"
+  ]
+ },
+ {
+  "name": "Amylase",
+  "loinc": "1798-8",
+  "unit": "U/L",
+  "panel": "Metabolic panel"
+ },
+ {
+  "name": "Lipase",
+  "loinc": "3040-3",
+  "unit": "U/L",
+  "panel": "Metabolic panel"
  },
  {
   "name": "Uric acid",
@@ -282,10 +535,29 @@
   "panel": "Metabolic panel"
  },
  {
+  "name": "Magnesium, RBC",
+  "loinc": "26746-8",
+  "unit": "mg/dL",
+  "panel": "Metabolic panel",
+  "aliases": [
+   "RBC magnesium",
+   "Magnesium, red blood cell"
+  ]
+ },
+ {
   "name": "Cystatin C",
   "loinc": "33863-2",
   "unit": "mg/L",
   "panel": "Metabolic panel"
+ },
+ {
+  "name": "Osmolality",
+  "loinc": "2692-2",
+  "unit": "mosm/kg",
+  "panel": "Metabolic panel",
+  "aliases": [
+   "Osmolality, serum"
+  ]
  },
  {
   "name": "Cholesterol, total",
@@ -351,6 +623,34 @@
   ]
  },
  {
+  "name": "VLDL cholesterol",
+  "loinc": "13458-5",
+  "unit": "mg/dL",
+  "panel": "Lipids",
+  "aliases": [
+   "VLDL",
+   "VLDL-C",
+   "VLDL cholesterol cal"
+  ]
+ },
+ {
+  "name": "Cholesterol/HDL ratio",
+  "loinc": "9830-1",
+  "panel": "Lipids",
+  "aliases": [
+   "Chol/HDL ratio",
+   "T. Chol/HDL ratio",
+   "Chol/HDLC ratio",
+   "TC/HDL ratio",
+   "Cholesterol/high density lipoprotein"
+  ]
+ },
+ {
+  "name": "LDL/HDL ratio",
+  "loinc": "11054-4",
+  "panel": "Lipids"
+ },
+ {
   "name": "Apolipoprotein B",
   "loinc": "1884-6",
   "unit": "mg/dL",
@@ -358,6 +658,18 @@
   "aliases": [
    "ApoB",
    "Apo B"
+  ]
+ },
+ {
+  "name": "Apolipoprotein A1",
+  "loinc": "1869-7",
+  "unit": "mg/dL",
+  "panel": "Lipids",
+  "aliases": [
+   "ApoA1",
+   "Apo A1",
+   "Apolipoprotein A-1",
+   "Apo A-1"
   ]
  },
  {
@@ -380,7 +692,19 @@
    "A1c",
    "Glycated hemoglobin",
    "Glycohemoglobin",
-   "Hemoglobin A1c (HbA1c)"
+   "Hemoglobin A1c (HbA1c)",
+   "HgbA1c",
+   "Glycosylated hemoglobin"
+  ]
+ },
+ {
+  "name": "Estimated average glucose",
+  "loinc": "27353-2",
+  "unit": "mg/dL",
+  "panel": "Blood sugar",
+  "aliases": [
+   "eAG",
+   "Mean plasma glucose"
   ]
  },
  {
@@ -392,6 +716,21 @@
    "Insulin, fasting",
    "Fasting insulin"
   ]
+ },
+ {
+  "name": "C-peptide",
+  "loinc": "1986-9",
+  "unit": "ng/mL",
+  "panel": "Blood sugar",
+  "aliases": [
+   "C peptide"
+  ]
+ },
+ {
+  "name": "Fructosamine",
+  "loinc": "15069-8",
+  "unit": "umol/L",
+  "panel": "Blood sugar"
  },
  {
   "name": "TSH",
@@ -412,7 +751,9 @@
    "FT4",
    "Free thyroxine",
    "T4, free",
-   "T4, free (direct)"
+   "T4, free (direct)",
+   "Thyroxine, free",
+   "FT4 (free thyroxine)"
   ]
  },
  {
@@ -423,19 +764,103 @@
   "aliases": [
    "FT3",
    "T3, free",
-   "Triiodothyronine, free"
+   "Triiodothyronine, free",
+   "Free triiodothyronine"
+  ]
+ },
+ {
+  "name": "T4, total",
+  "loinc": "3026-2",
+  "unit": "ug/dL",
+  "panel": "Thyroid",
+  "aliases": [
+   "T4",
+   "Thyroxine",
+   "Thyroxine (T4)"
+  ]
+ },
+ {
+  "name": "T3, total",
+  "loinc": "3053-6",
+  "unit": "ng/dL",
+  "panel": "Thyroid",
+  "aliases": [
+   "T3",
+   "Triiodothyronine",
+   "Triiodothyronine (T3)"
+  ]
+ },
+ {
+  "name": "Reverse T3",
+  "loinc": "3052-8",
+  "unit": "ng/dL",
+  "panel": "Thyroid",
+  "aliases": [
+   "rT3",
+   "T3, reverse"
+  ]
+ },
+ {
+  "name": "Thyroid peroxidase antibodies",
+  "loinc": "8099-4",
+  "unit": "[IU]/mL",
+  "panel": "Thyroid",
+  "aliases": [
+   "TPO antibodies",
+   "TPO Ab",
+   "Anti-TPO",
+   "Anti-TPO antibodies",
+   "Thyroid peroxidase Ab",
+   "Thyroid peroxidase antibody",
+   "TPO antibody"
+  ]
+ },
+ {
+  "name": "Thyroglobulin antibodies",
+  "loinc": "8098-6",
+  "unit": "[IU]/mL",
+  "panel": "Thyroid",
+  "aliases": [
+   "Thyroglobulin Ab",
+   "Thyroglobulin antibody",
+   "Anti-thyroglobulin",
+   "TgAb"
   ]
  },
  {
   "name": "Vitamin D, 25-hydroxy",
-  "loinc": "1989-3",
+  "loinc": "62292-8",
   "unit": "ng/mL",
   "panel": "Vitamins and iron",
   "aliases": [
    "Vitamin D",
    "25-OH vitamin D",
    "25(OH)D",
-   "Vitamin D, 25-OH"
+   "Vitamin D, 25-OH",
+   "25-hydroxyvitamin D",
+   "Vitamin D, total"
+  ]
+ },
+ {
+  "name": "Vitamin D3, 25-hydroxy",
+  "loinc": "1989-3",
+  "unit": "ng/mL",
+  "panel": "Vitamins and iron",
+  "aliases": [
+   "25-hydroxyvitamin D3",
+   "Vitamin D, 25-hydroxy, D3",
+   "Vitamin D3"
+  ]
+ },
+ {
+  "name": "Vitamin D2, 25-hydroxy",
+  "loinc": "49054-0",
+  "unit": "ng/mL",
+  "panel": "Vitamins and iron",
+  "aliases": [
+   "25-hydroxyvitamin D2",
+   "Vitamin D, 25-hydroxy, D2",
+   "Vitamin D2"
   ]
  },
  {
@@ -452,7 +877,13 @@
   "name": "Folate",
   "loinc": "2284-8",
   "unit": "ng/mL",
-  "panel": "Vitamins and iron"
+  "panel": "Vitamins and iron",
+  "aliases": [
+   "Folic acid",
+   "Vitamin B9",
+   "Folate (vitamin B9)",
+   "Folate (folic acid)"
+  ]
  },
  {
   "name": "Ferritin",
@@ -480,14 +911,54 @@
   ]
  },
  {
+  "name": "Unsaturated iron binding capacity (UIBC)",
+  "loinc": "2501-5",
+  "unit": "ug/dL",
+  "panel": "Vitamins and iron",
+  "aliases": [
+   "UIBC",
+   "Unsaturated iron binding capacity"
+  ]
+ },
+ {
   "name": "Transferrin saturation",
   "loinc": "2502-3",
   "unit": "%",
   "panel": "Vitamins and iron",
   "aliases": [
    "TSAT",
-   "Iron saturation"
+   "Iron saturation",
+   "Iron % saturation",
+   "% saturation"
   ]
+ },
+ {
+  "name": "Transferrin",
+  "loinc": "3034-6",
+  "unit": "mg/dL",
+  "panel": "Vitamins and iron"
+ },
+ {
+  "name": "Methylmalonic acid",
+  "loinc": "13964-2",
+  "unit": "nmol/L",
+  "panel": "Vitamins and iron",
+  "aliases": [
+   "MMA",
+   "Methylmalonate"
+  ]
+ },
+ {
+  "name": "Zinc",
+  "loinc": "5763-8",
+  "unit": "ug/dL",
+  "panel": "Vitamins and iron"
+ },
+ {
+  "name": "Copper",
+  "loinc": "5631-7",
+  "unit": "ug/dL",
+  "panel": "Vitamins and iron"
  },
  {
   "name": "C-reactive protein, high sensitivity",
@@ -498,7 +969,9 @@
    "hs-CRP",
    "hsCRP",
    "HS CRP",
-   "C-reactive protein, cardiac"
+   "C-reactive protein, cardiac",
+   "CRP, high sensitivity",
+   "Cardio CRP"
   ]
  },
  {
@@ -517,7 +990,9 @@
   "panel": "Inflammation",
   "aliases": [
    "ESR",
-   "Sed rate"
+   "Sed rate",
+   "Erythrocyte sedimentation rate",
+   "Sedimentation rate"
   ]
  },
  {
@@ -540,6 +1015,15 @@
   "loinc": "2991-8",
   "unit": "pg/mL",
   "panel": "Hormones"
+ },
+ {
+  "name": "Testosterone, bioavailable",
+  "loinc": "2990-0",
+  "unit": "ng/dL",
+  "panel": "Hormones",
+  "aliases": [
+   "Bioavailable testosterone"
+  ]
  },
  {
   "name": "Estradiol",
@@ -572,7 +1056,8 @@
   "panel": "Hormones",
   "aliases": [
    "DHEA-S",
-   "DHEAS"
+   "DHEAS",
+   "Dehydroepiandrosterone sulfate"
   ]
  },
  {
@@ -582,6 +1067,76 @@
   "panel": "Hormones",
   "aliases": [
    "Prostate specific antigen"
+  ]
+ },
+ {
+  "name": "PSA, free",
+  "loinc": "10886-0",
+  "unit": "ng/mL",
+  "panel": "Hormones",
+  "aliases": [
+   "Free PSA",
+   "Prostate specific antigen, free"
+  ]
+ },
+ {
+  "name": "Luteinizing hormone (LH)",
+  "loinc": "10501-5",
+  "unit": "m[IU]/mL",
+  "panel": "Hormones",
+  "aliases": [
+   "LH",
+   "Luteinizing hormone",
+   "Lutropin"
+  ]
+ },
+ {
+  "name": "Follicle-stimulating hormone (FSH)",
+  "loinc": "15067-2",
+  "unit": "m[IU]/mL",
+  "panel": "Hormones",
+  "aliases": [
+   "FSH",
+   "Follicle stimulating hormone",
+   "Follitropin"
+  ]
+ },
+ {
+  "name": "Prolactin",
+  "loinc": "2842-3",
+  "unit": "ng/mL",
+  "panel": "Hormones"
+ },
+ {
+  "name": "Progesterone",
+  "loinc": "2839-9",
+  "unit": "ng/mL",
+  "panel": "Hormones"
+ },
+ {
+  "name": "IGF-1",
+  "loinc": "2484-4",
+  "unit": "ng/mL",
+  "panel": "Hormones",
+  "aliases": [
+   "Insulin-like growth factor 1",
+   "IGF-I",
+   "Somatomedin C",
+   "IGF 1"
+  ]
+ },
+ {
+  "name": "Parathyroid hormone (PTH)",
+  "loinc": "2731-8",
+  "unit": "pg/mL",
+  "panel": "Hormones",
+  "aliases": [
+   "PTH",
+   "Parathyroid hormone",
+   "PTH, intact",
+   "Intact parathyroid hormone",
+   "Parathyroid hormone, intact",
+   "Intact parathyroid hormone (PTH)"
   ]
  },
  {
@@ -606,6 +1161,198 @@
    "Urine microalbumin",
    "Microalbumin, urine",
    "Albumin, urine"
+  ]
+ },
+ {
+  "name": "Creatinine (urine)",
+  "loinc": "2161-8",
+  "unit": "mg/dL",
+  "panel": "Urine",
+  "aliases": [
+   "Urine creatinine",
+   "Creatinine, urine"
+  ]
+ },
+ {
+  "name": "Urine color",
+  "loinc": "5778-6",
+  "panel": "Urinalysis",
+  "aliases": [
+   "Urine colour",
+   "Color, urine",
+   "Colour, urine"
+  ]
+ },
+ {
+  "name": "Urine clarity",
+  "loinc": "32167-9",
+  "panel": "Urinalysis",
+  "aliases": [
+   "Urine appearance",
+   "Appearance, urine",
+   "Clarity, urine"
+  ]
+ },
+ {
+  "name": "Urine specific gravity",
+  "loinc": "5811-5",
+  "panel": "Urinalysis",
+  "aliases": [
+   "Specific gravity, urine",
+   "Specific gravity"
+  ]
+ },
+ {
+  "name": "Urine pH",
+  "loinc": "5803-2",
+  "panel": "Urinalysis",
+  "aliases": [
+   "pH, urine"
+  ]
+ },
+ {
+  "name": "Urine protein",
+  "loinc": "20454-5",
+  "panel": "Urinalysis",
+  "aliases": [
+   "Protein, urine"
+  ]
+ },
+ {
+  "name": "Urine glucose",
+  "loinc": "25428-4",
+  "panel": "Urinalysis",
+  "aliases": [
+   "Glucose, urine"
+  ]
+ },
+ {
+  "name": "Urine ketones",
+  "loinc": "2514-8",
+  "panel": "Urinalysis",
+  "aliases": [
+   "Ketones, urine",
+   "Ketones"
+  ]
+ },
+ {
+  "name": "Urine bilirubin",
+  "loinc": "5770-3",
+  "panel": "Urinalysis",
+  "aliases": [
+   "Bilirubin, urine"
+  ]
+ },
+ {
+  "name": "Urine blood",
+  "loinc": "5794-3",
+  "panel": "Urinalysis",
+  "aliases": [
+   "Blood, urine",
+   "Occult blood, urine",
+   "Occult blood",
+   "Urine erythrocytes",
+   "Hemoglobin, urine",
+   "Urine hemoglobin"
+  ]
+ },
+ {
+  "name": "Urine nitrite",
+  "loinc": "5802-4",
+  "panel": "Urinalysis",
+  "aliases": [
+   "Nitrite, urine",
+   "Nitrite"
+  ]
+ },
+ {
+  "name": "Urine leukocyte esterase",
+  "loinc": "5799-2",
+  "panel": "Urinalysis",
+  "aliases": [
+   "Leukocyte esterase",
+   "Leukocyte esterase, urine",
+   "WBC esterase",
+   "Urine leukocytes"
+  ]
+ },
+ {
+  "name": "Urobilinogen",
+  "loinc": "20405-7",
+  "unit": "mg/dL",
+  "panel": "Urinalysis",
+  "aliases": [
+   "Urobilinogen, urine",
+   "Urine urobilinogen"
+  ]
+ },
+ {
+  "name": "Urine white blood cells",
+  "loinc": "5821-4",
+  "unit": "/[HPF]",
+  "panel": "Urinalysis",
+  "aliases": [
+   "WBC, urine",
+   "Urine WBC"
+  ]
+ },
+ {
+  "name": "Urine red blood cells",
+  "loinc": "13945-1",
+  "unit": "/[HPF]",
+  "panel": "Urinalysis",
+  "aliases": [
+   "RBC, urine",
+   "Urine RBC"
+  ]
+ },
+ {
+  "name": "Urine squamous epithelial cells",
+  "loinc": "11277-1",
+  "unit": "/[HPF]",
+  "panel": "Urinalysis",
+  "aliases": [
+   "Squamous epithelial cells",
+   "Epithelial cells, squamous",
+   "Squamous epithelial cells, urine"
+  ]
+ },
+ {
+  "name": "Urine hyaline casts",
+  "loinc": "5796-8",
+  "unit": "/[LPF]",
+  "panel": "Urinalysis",
+  "aliases": [
+   "Hyaline casts",
+   "Hyaline cast",
+   "Hyaline casts, urine"
+  ]
+ },
+ {
+  "name": "Urine bacteria",
+  "loinc": "25145-4",
+  "panel": "Urinalysis",
+  "aliases": [
+   "Bacteria, urine",
+   "Bacteria"
+  ]
+ },
+ {
+  "name": "Mercury, blood",
+  "loinc": "5685-3",
+  "unit": "ug/L",
+  "panel": "Metals",
+  "aliases": [
+   "Mercury"
+  ]
+ },
+ {
+  "name": "Lead, blood",
+  "loinc": "5671-3",
+  "unit": "ug/dL",
+  "panel": "Metals",
+  "aliases": [
+   "Lead"
   ]
  }
 ]

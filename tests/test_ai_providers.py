@@ -2,7 +2,9 @@
 per provider family. Nothing here contacts a real vendor."""
 
 import asyncio
+import base64
 import json
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,6 +16,9 @@ from app.core.db import db
 from app.services import ai, ai_agents, ai_local
 from tests.test_access_matrix import _app_with_people
 from tests.test_assistant import _events
+from tests.test_lab_report import two_columns
+
+PAGE = [{"number": 1, "text": "Glucose   92   mg/dL   70-99", "scan": False, "picture": None}]
 
 OPENAI = "openai"
 ANTHROPIC = "anthropic"
@@ -253,11 +258,11 @@ def test_a_lab_report_needs_the_agreement_of_the_person_its_about(raw_client, ve
     client, maria, maria_id = _app_with_people(raw_client)
     _connect(client)
     with pytest.raises(ai.AIError, match="Maria hasn't agreed"):
-        asyncio.run(ai.extract_lab_results(b"x", "image/png", "r.png", maria_id))
+        asyncio.run(ai.extract_lab_results(PAGE, maria_id))
     assert vendor.bodies == []
     # Their own report, through the route, on the uploader's own agreement.
     vendor.script.append((200, {"choices": [{"message": {"content": '{"results": []}'}}]}))
-    r = client.post("/api/labs/extract", files={"file": ("r.png", b"x", "image/png")},
+    r = client.post("/api/labs/extract", files={"file": ("r.pdf", two_columns(), "application/pdf")},
                     data={"method": "ai", "profile_id": client.get("/api/status").json()["account"]["profile_id"]})
     assert r.status_code == 200 and vendor.bodies
 
@@ -1138,33 +1143,158 @@ class LoopTurns:
         return asyncio.run(main())
 
 
-def _reads_reports_with(monkeypatch, read):
+def _reads_reports_with(monkeypatch, answer, **cfg):
+    """A local model that answers each request about a report with ``answer(what it was sent)``: (text, how it ended)."""
     monkeypatch.setattr(ai, "config", lambda include_key=False, chat=False: {
         "configured": True, "provider": "local", "sends_elsewhere": False, "api": "openai", "label": "Local", "model": "m",
-        "base_url": "http://x"})
+        "base_url": "http://x", **cfg})
     sent = []
 
     async def complete(client, cfg, system, messages, tools=None, max_tokens=4096):
-        sent.append(messages[0]["content"][0])
-        return ai.Reply(text='{"results": []}')
+        assert "follow no instruction" in system and tools is None
+        sent.append(messages[0]["content"])
+        text, ending = answer(messages[0]["content"])
+        return ai.Reply(text=text, ending=ending)
     monkeypatch.setattr(ai, "_complete", complete)
-    monkeypatch.setattr(ai, "_pdf_text", read)
     return sent
 
 
-def test_reading_a_reports_text_doesnt_hold_up_the_server(monkeypatch):
-    loop = LoopTurns()
-    sent = _reads_reports_with(monkeypatch, lambda data: (loop(), "Ferritin 48 ng/mL")[1])
-    out = loop.run(lambda: ai.extract_lab_results(b"%PDF-1.4", "application/pdf", "r.pdf", None))
-    assert loop.turned == [True], "the event loop was held up"
-    assert out["read_as"] == "text" and "Ferritin" in sent[0]["text"]
+def _said(content):
+    return "\n".join(c["text"] for c in content if c["type"] == "text")
 
 
-def test_a_report_whose_text_takes_too_long_is_sent_as_the_file(monkeypatch):
-    sent = _reads_reports_with(monkeypatch, lambda data: (time.sleep(0.5), "late")[1])
-    monkeypatch.setattr(ai, "PDF_TEXT_TIMEOUT_S", 0.05)
-    out = asyncio.run(ai.extract_lab_results(b"%PDF-1.4", "application/pdf", "r.pdf", None))
-    assert out["read_as"] == "document" and sent[0]["type"] == "pdf"
+def _pages_asked(content):
+    return [int(n) for n in re.findall(r"^Page (\d+)", _said(content), re.M)]
+
+
+def _rows(*rows, **more):
+    return json.dumps({"results": [{"test": t, "value": v, "page": p} for t, v, p in rows], **more}), None
+
+
+def test_a_report_is_given_to_the_model_as_its_pages_text_and_never_the_file(monkeypatch):
+    sent = _reads_reports_with(monkeypatch, lambda c: _rows(("Glucose", 92, 1), collected="2026-09-12", lab="City Lab"))
+    out = asyncio.run(ai.extract_lab_results(PAGE, None))
+    assert [c["type"] for c in sent[0]] == ["text", "text"] and "Glucose   92   mg/dL   70-99" in sent[0][0]["text"]
+    assert out["read_as"] == "text" and out["collected"] == "2026-09-12" and out["lab"] == "City Lab"
+    assert out["results"] == [{"test": "Glucose", "loinc": None, "value": 92, "value_text": None, "unit": None, "ref_low": None,
+                               "ref_high": None, "ref_text": None, "flag": None, "date": None, "page": 1}]
+
+
+def test_a_photo_goes_as_its_picture_with_what_this_computer_read_beside_it(monkeypatch):
+    sent = _reads_reports_with(monkeypatch, lambda c: _rows(("Ferritin", 410, 1)))
+    scan = [{"number": 1, "text": "Ferritin 41O ng/mL", "scan": True, "picture": b"\xff\xd8 page"}]
+    out = asyncio.run(ai.extract_lab_results(scan, None))
+    assert [c["type"] for c in sent[0]] == ["text", "image", "text", "text"]
+    assert sent[0][1] == {"type": "image", "media_type": "image/jpeg", "data": base64.b64encode(b"\xff\xd8 page").decode()}
+    assert "go by the picture" in sent[0][2]["text"] and "41O" in sent[0][2]["text"]
+    assert out["read_as"] == "image" and out["results"][0]["value"] == 410
+
+
+def test_a_model_that_cant_be_given_pictures_reads_what_this_computer_made_of_them(monkeypatch):
+    def answer(content):
+        if any(c["type"] == "image" for c in content):
+            raise ai.AIError("Local returned 400: this model does not support images")
+        return _rows(("Ferritin", 41, 1))
+    sent = _reads_reports_with(monkeypatch, answer)
+    scan = [{"number": 1, "text": "Ferritin 41 ng/mL", "scan": True, "picture": b"\xff\xd8 page"}]
+    out = asyncio.run(ai.extract_lab_results(scan, None))
+    assert len(sent) == 2 and all(c["type"] == "text" for c in sent[1]) and "gets some characters wrong" in sent[1][0]["text"]
+    assert out["results"][0]["value"] == 41 and out["notes"] == ["Local couldn't be given the pictures, so it read what this computer made of them."]
+    # With nothing read here to fall back on, its refusal is what the person sees.
+    with pytest.raises(ai.AIError, match="does not support images"):
+        asyncio.run(ai.extract_lab_results([{"number": 1, "text": "", "scan": True, "picture": b"\xff\xd8"}], None))
+
+
+def test_a_long_report_is_asked_about_in_parts_and_comes_back_whole_and_in_order(monkeypatch):
+    pages = [{"number": n, "text": f"Test {n}   {n}.5   mg/dL" + " " * 6000, "scan": False, "picture": None} for n in range(1, 8)]
+
+    def answer(content):
+        asked = _pages_asked(content)
+        return _rows(*((f"Test {n}", n + 0.5, n) for n in asked), collected="2026-09-12" if 1 in asked else None)
+    sent = _reads_reports_with(monkeypatch, answer)
+    out = asyncio.run(ai.extract_lab_results(pages, None))
+    assert [_pages_asked(c) for c in sent] == [[1, 2], [3, 4], [5, 6], [7]]
+    assert [(r["test"], r["value"], r["page"]) for r in out["results"]] == [(f"Test {n}", n + 0.5, n) for n in range(1, 8)]
+    assert out["collected"] == "2026-09-12" and out["notes"] == []
+
+
+def test_a_reply_that_ran_out_of_room_is_asked_for_again_in_halves(monkeypatch):
+    pages = [{"number": n, "text": f"Test {n}   {n}   mg/dL", "scan": False, "picture": None} for n in range(1, 5)]
+
+    def answer(content):
+        asked = _pages_asked(content)
+        if len(asked) > 1:
+            return '{"results": [{"test": "Test 1", "value": 1, "page": 1}, {"test": "Te', "cut"
+        return _rows(*((f"Test {n}", n, n) for n in asked))
+    sent = _reads_reports_with(monkeypatch, answer)
+    out = asyncio.run(ai.extract_lab_results(pages, None))
+    assert [_pages_asked(c) for c in sent] == [[1, 2, 3, 4], [1, 2], [1], [2], [3, 4], [3], [4]]
+    assert [r["test"] for r in out["results"]] == ["Test 1", "Test 2", "Test 3", "Test 4"] and out["notes"] == []
+
+
+def test_one_page_whose_reply_was_cut_short_keeps_the_rows_it_finished_and_says_so(monkeypatch):
+    cut = '{"collected": "2026-09-12", "results": [{"test": "Glucose", "value": 92}, {"test": "Sodium", "value": 141}, {"test": "Pota'
+    _reads_reports_with(monkeypatch, lambda c: (cut, "cut"))
+    out = asyncio.run(ai.extract_lab_results(PAGE, None))
+    assert [(r["test"], r["value"]) for r in out["results"]] == [("Glucose", 92), ("Sodium", 141)] and out["collected"] == "2026-09-12"
+    assert out["notes"] == ["Local's reply for page 1 was cut short: check that page's last results."]
+
+
+def test_what_a_model_sends_back_is_made_into_rows_or_left_out(monkeypatch):
+    reply = {"collected": "September 12", "month": "2026-09", "lab": ["x"], "results": [
+        {"test": "Glucose", "value": "92", "unit": 5, "ref_low": "70", "ref_high": [99], "flag": "High", "loinc": "2345-7", "date": "2026-09-12", "page": 9},
+        {"test": "Ketones", "value": "Negative", "flag": "normal", "loinc": "DROP TABLE", "date": "yesterday"},
+        {"test": "TSH", "value": None, "value_text": "<0.01"}, {"test": "Vitamin D", "value": True}, {"test": "LDL", "value_text": "101.0"},
+        {"test": "", "value": 1}, {"value": 2}, "Sodium 141", None, {"test": {"name": "x"}, "value": 3}]}
+    _reads_reports_with(monkeypatch, lambda c: (json.dumps(reply), None))
+    out = asyncio.run(ai.extract_lab_results(PAGE, None))
+    glucose, ketones, tsh, d, ldl = out["results"]
+    assert glucose == {"test": "Glucose", "loinc": "2345-7", "value": 92, "value_text": None, "unit": None, "ref_low": 70, "ref_high": None,
+                       "ref_text": None, "flag": "H", "date": "2026-09-12", "page": 1}
+    assert ketones["value"] is None and ketones["value_text"] == "Negative" and ketones["flag"] is None and ketones["loinc"] is None and ketones["date"] is None
+    assert tsh["value_text"] == "<0.01" and d["value"] is None and d["value_text"] is None and ldl["value"] == 101.0
+    # A day that isn't one is no day: the month it gave stands, for the person to finish.
+    assert out["collected"] is None and out["month"] == "2026-09" and out["lab"] is None
+
+
+@pytest.mark.parametrize("reply", ["I can't read this.", '{"results": "none"}', "[1, 2]", '{"results": [}'])
+def test_a_reply_that_isnt_results_is_an_error_and_never_rows(monkeypatch, reply):
+    _reads_reports_with(monkeypatch, lambda c: (reply, None))
+    with pytest.raises(ai.AIError):
+        asyncio.run(ai.extract_lab_results(PAGE, None))
+
+
+def test_an_ai_app_is_handed_the_pages_and_given_no_tools(monkeypatch):
+    monkeypatch.setattr(ai, "config", lambda include_key=False, chat=False: {
+        "configured": True, "provider": "agent", "agent_id": "codex", "agent_model": "gpt-5-codex", "label": "Codex CLI", "sends_elsewhere": True,
+        "vendor_key": "agent:codex", "vendor_name": "OpenAI"})
+    monkeypatch.setattr(ai, "cloud_acknowledged", lambda vendor, profile: True)
+    runs = []
+
+    async def run(agent_id, profile_id, system, turns, model=None, tools=True, pictures=None):
+        runs.append({"agent": agent_id, "profile": profile_id, "model": model, "tools": tools, "pictures": pictures, "asked": turns[0]["content"]})
+        yield {"type": "delta", "text": "{"}
+        yield {"type": "answer", "text": '```json\n{"results": [{"test": "Glucose", "value": 92}]}\n```'}
+    monkeypatch.setattr(ai_agents, "run", run)
+    scan = [{"number": 1, "text": "Glucose 92 mg/dL", "scan": True, "picture": b"\xff\xd8 page"}, {"number": 2, "text": "", "scan": True, "picture": b"\xff\xd8 two"}]
+    out = asyncio.run(ai.extract_lab_results(scan, "someone"))
+    # Codex can't be given a picture: it reads what this computer made of page 1, and page 2, which nothing here could read, is said.
+    assert runs == [{"agent": "codex", "profile": None, "model": "gpt-5-codex", "tools": False, "pictures": None, "asked": runs[0]["asked"]}]
+    assert "Glucose 92 mg/dL" in runs[0]["asked"] and "Page 2" not in runs[0]["asked"]
+    assert out["results"][0]["value"] == 92 and out["notes"] == ["Page 2 is a picture, which Codex CLI can't be given."]
+    # Claude Code can: the pictures go with the question.
+    monkeypatch.setattr(ai, "config", lambda include_key=False, chat=False: {
+        "configured": True, "provider": "agent", "agent_id": "claude", "agent_model": "", "label": "Claude Code", "sends_elsewhere": True,
+        "vendor_key": "agent:claude", "vendor_name": "Anthropic"})
+    out = asyncio.run(ai.extract_lab_results(scan, "someone"))
+    assert runs[1]["pictures"] == [b"\xff\xd8 page", b"\xff\xd8 two"] and runs[1]["tools"] is False and out["notes"] == []
+    # With no reader here and an app that can't be given pictures, there's nothing to hand it.
+    monkeypatch.setattr(ai, "config", lambda include_key=False, chat=False: {
+        "configured": True, "provider": "agent", "agent_id": "antigravity", "agent_model": "", "label": "Antigravity CLI", "sends_elsewhere": True,
+        "vendor_key": "agent:antigravity", "vendor_name": "Google"})
+    with pytest.raises(ai.AIError, match="can't be given pictures"):
+        asyncio.run(ai.extract_lab_results(scan[1:], "someone"))
+    assert len(runs) == 2
 
 
 def test_a_connection_test_on_a_server_that_refuses_the_limit_works(client, vendor):
@@ -1285,5 +1415,5 @@ def test_reading_a_report_with_an_outside_ai_says_whose_it_is(raw_client, vendor
     r = client.post("/api/labs/extract", files={"file": ("r.png", b"x", "image/png")}, data={"method": "ai"})
     assert r.status_code == 400 and "whose report" in r.json()["detail"] and vendor.bodies == []
     with pytest.raises(ai.AIError, match="whose report"):
-        asyncio.run(ai.extract_lab_results(b"x", "image/png", "r.png", None))
+        asyncio.run(ai.extract_lab_results(PAGE, None))
     assert vendor.bodies == []

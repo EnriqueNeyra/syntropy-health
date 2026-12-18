@@ -7,7 +7,7 @@ import json
 import pytest
 
 from tests.e2e.conftest import CSRF, Session, seed
-from tests.test_lab_report import two_columns
+from tests.test_lab_report import pdf, two_columns
 
 REPORT = two_columns()
 
@@ -44,7 +44,9 @@ def test_a_report_dropped_on_sources_ends_up_everywhere_and_stays_with_its_resul
     assert page.locator("#lab-date").input_value() == "2026-09-12"
 
     # Choosing a row points out its line on the page.
-    row = page.locator(".lab-row", has=page.locator("[data-k=test][value='WBC']"))
+    # A name the lab shortens is shown as the test it's filed under, with what was printed under it.
+    row = page.locator(".lab-row", has=page.locator("[data-k=test][value='White blood cells']"))
+    assert "Printed as WBC" in row.inner_text()
     value = row.locator("[data-k=value]")
     value.click()
     assert page.locator(".lab-mark").count() == 1
@@ -62,7 +64,7 @@ def test_a_report_dropped_on_sources_ends_up_everywhere_and_stays_with_its_resul
 
     # In the record, in Trends and on the Overview, with the correction, without a reload.
     saved = {r["title"]: r for r in c.get("/api/records", params={"category": "labs", "since": "2026-09-12", "until": "2026-09-12"}).json()["items"]}
-    assert saved["White blood cells"]["value_num"] == 5.9 if "White blood cells" in saved else saved["WBC"]["value_num"] == 5.9
+    assert saved["White blood cells"]["value_num"] == 5.9 and saved["White blood cells"]["code"] == "6690-2"
     page.evaluate("location.hash = '#/trends/labs'")
     page.wait_for_selector("#tr-list .list-item")
     listed = page.locator("#tr-list").inner_text()
@@ -152,7 +154,7 @@ def test_a_file_chosen_while_the_dialog_loads_is_read(browser, fresh_server):
             break
         page.wait_for_timeout(50)
     held[0].continue_()
-    page.wait_for_selector("#lab-tests option", state="attached")        # loaded
+    page.wait_for_selector(".lab-modal[data-loaded], [data-loaded] .lab-drop", state="attached")        # loaded
     page.evaluate("""(data) => {
       const dt = new DataTransfer();
       dt.items.add(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], "report.pdf", { type: "application/pdf" }));
@@ -161,6 +163,204 @@ def test_a_file_chosen_while_the_dialog_loads_is_read(browser, fresh_server):
     }""", base64.b64encode(REPORT).decode())
     page.wait_for_selector(".lab-panes.lab-both")
     assert page.locator(".lab-row").count() == 4
+    assert s.errors == []
+    s.close()
+    c.close()
+
+
+def rows_pdf(*rows, date="Date Collected: Sep 12, 2026") -> bytes:
+    cells = [(40, 750, date)] if date else []
+    for i, row in enumerate(rows):
+        cells += [(40 + dx, 700 - i * 14, text) for dx, text in zip((0, 150, 200, 280), row)]
+    return pdf([cells])
+
+
+PAGE_ONE = rows_pdf(("Glucose", "92", "mg/dL", "70-99"), ("Sodium", "141", "mmol/L", "136-145"))
+PAGE_TWO = rows_pdf(("Lymphs", "48", "%", "20-45"), ("Lymphs (Absolute)", "2.7", "x10E3/uL", "0.7-3.1"), ("Glucose", "92", "mg/dL", "70-99"), date=None)
+
+
+def open_report_dialog(browser, fresh_server, *files):
+    c = seed(fresh_server, simulated=False)
+    s = Session(browser, fresh_server)
+    page = s.open("#/records/labs")
+    page.locator("[data-action=add-report]").click()
+    page.wait_for_selector(".lab-drop")
+    if files:
+        page.locator("#lab-file").set_input_files([{"name": name, "mimeType": "application/pdf", "buffer": data} for name, data in files])
+        page.wait_for_selector(".lab-panes.lab-both")
+    return c, s, page
+
+
+def shown(page) -> list[str]:
+    return [i.input_value() for i in page.locator(".lab-row [data-k=test]").all()]
+
+
+def test_several_files_chosen_together_are_one_report(browser, fresh_server):
+    c, s, page = open_report_dialog(browser, fresh_server, ("page 1.pdf", PAGE_ONE), ("page 2.pdf", PAGE_TWO))
+    page.locator(".lab-page").nth(1).wait_for()
+    assert "2 files" in page.locator(".lab-pages-head").inner_text()
+    # Every page's rows, each test once: the second page repeats the first's glucose.
+    assert shown(page) == ["Glucose", "Sodium", "Lymphocytes %", "Lymphocytes (absolute)"]
+    assert page.locator("#lab-date").input_value() == "2026-09-12"          # the first page says the day for both
+    # A row from the second file points at the second page.
+    page.locator(".lab-row", has=page.locator("[data-k=test][value='Lymphocytes %']")).locator("[data-k=value]").click()
+    assert page.locator(".lab-page[data-page='1'] .lab-mark").count() == 1
+    page.locator("[data-save]").click()
+    page.wait_for_selector("#rec-added")
+    saved = {r["title"]: r for r in c.get("/api/records", params={"category": "labs", "since": "2026-09-12", "until": "2026-09-12"}).json()["items"]}
+    assert {saved["Lymphocytes %"]["code"], saved["Lymphocytes (absolute)"]["code"]} == {"736-9", "731-0"}
+    one = c.get(f"/api/records/{saved['Sodium']['id']}").json()
+    assert [f["name"] for f in one["files"]] == ["page 1.pdf", "page 2.pdf"]
+    assert s.errors == []
+    s.close()
+    c.close()
+
+
+def test_an_ai_app_on_the_computer_is_offered_to_read_every_file_and_where_it_differs_is_shown(browser, fresh_server):
+    c = seed(fresh_server, simulated=False)
+    here = [c.post("/api/labs/extract", files={"file": (name, data, "application/pdf")}).json() for name, data in (("page 1.pdf", PAGE_ONE), ("page 2.pdf", PAGE_TWO))]
+    s = Session(browser, fresh_server)
+    page = s.open("#/records/labs")
+    asked = []
+
+    def extract(route):
+        body = route.request.post_data_buffer
+        if b'name="method"\r\n\r\nai' not in body:
+            return route.continue_()
+        read = here[1 if b"page 2.pdf" in body else 0]
+        asked.append("page 2.pdf" if read is here[1] else "page 1.pdf")
+        rows = [dict(r) for r in read["results"]]
+        if read is here[0]:
+            # Claude Code read the first page's sodium another way than this computer did.
+            rows[1].update(value=rows[1]["value"] + 100, unsure=["value"], read_here=str(rows[1]["value"]))
+        route.fulfill(json={**read, "results": rows, "read_as": "text"})
+    page.route("**/api/ai/config", lambda route: route.fulfill(json={
+        "configured": True, "provider": "agent", "kind": "agent", "label": "Claude Code", "sends_elsewhere": True, "cloud_ack": True,
+        "vendor_name": "Anthropic", "vendor_key": "agent:claude"}) if route.request.method == "GET" else route.continue_())
+    page.route("**/api/labs/extract", extract)
+    page.locator("[data-action=add-report]").click()
+    page.wait_for_selector(".lab-modal[data-loaded]")
+    assert "Claude Code is usually better with blurry photos" in page.locator(".lab-modal").inner_text()
+    page.locator("#lab-file").set_input_files([{"name": name, "mimeType": "application/pdf", "buffer": data} for name, data in (("page 1.pdf", PAGE_ONE), ("page 2.pdf", PAGE_TWO))])
+    page.wait_for_selector(".lab-panes.lab-both")
+    before = shown(page)
+    page.locator("[data-read=ai]", has_text="Read with Claude Code").click()
+    page.locator("[data-read-here]").wait_for()
+    assert sorted(asked) == ["page 1.pdf", "page 2.pdf"], "every file is read again, not only the first"
+    assert shown(page) == before
+    first = page.locator(".lab-row").nth(1)
+    assert first.locator("[data-read-here]").inner_text().strip() == f"This computer read {here[0]['results'][1]['value']}: check the result."
+    assert "lab-unsure" in first.locator("[data-k=value]").get_attribute("class")
+    assert page.locator("[data-read-here]").count() == 1 and page.locator(".lab-page").count() == 2
+    # Looking at it and correcting it settles it.
+    first.locator("[data-k=value]").fill(str(here[0]["results"][1]["value"]))
+    first.locator("[data-k=unit]").click()
+    assert "lab-unsure" not in first.locator("[data-k=value]").get_attribute("class")
+    assert s.errors == []
+    s.close()
+    c.close()
+
+
+def test_pages_can_be_added_to_what_was_read(browser, fresh_server):
+    c, s, page = open_report_dialog(browser, fresh_server, ("page 1.pdf", PAGE_ONE))
+    row = page.locator(".lab-row", has=page.locator("[data-k=test][value='Glucose']")).locator("[data-k=value]")
+    row.fill("93")                                                          # a correction made before the next page arrives
+    row.press("Tab")
+    page.locator("#lab-more").set_input_files({"name": "page 2.pdf", "mimeType": "application/pdf", "buffer": PAGE_TWO})
+    page.locator(".lab-page").nth(1).wait_for()
+    page.locator(".lab-pages-head", has_text="2 files").wait_for()
+    assert shown(page)[:2] == ["Glucose", "Sodium"] and "Lymphocytes %" in shown(page)
+    assert page.locator(".lab-row", has=page.locator("[data-k=test][value='Glucose']")).first.locator("[data-k=value]").input_value() == "93"
+    # Choosing another starts over.
+    page.locator("#lab-file").set_input_files({"name": "page 2.pdf", "mimeType": "application/pdf", "buffer": PAGE_TWO})
+    page.locator(".lab-pages-head", has_text="page 2.pdf").wait_for()
+    assert "Sodium" not in shown(page)
+    assert s.errors == []
+    s.close()
+    c.close()
+
+
+def test_a_test_is_chosen_from_a_list_that_knows_what_labs_call_it(browser, fresh_server):
+    c, s, page = open_report_dialog(browser, fresh_server)
+    page.locator("[data-mode=type]").click()
+    page.wait_for_selector(".lab-modal[data-loaded], [data-loaded] .lab-row", state="attached")
+    name = page.locator(".lab-row [data-k=test]").first
+    name.click()
+    name.press_sequentially("lymphs")
+    page.wait_for_selector("#lab-picker .lab-pick")
+    assert [o.inner_text().split("\n")[0] for o in page.locator("#lab-picker .lab-pick").all()] == ["Lymphocytes (absolute)", "Lymphocytes %"]
+    # The list is the app's own, one row after another with nothing between them, and inside the window.
+    tops = page.evaluate("[...document.querySelectorAll('#lab-picker .lab-pick')].map((o) => { const r = o.getBoundingClientRect(); return [r.top, r.bottom]; })")
+    assert abs(tops[1][0] - tops[0][1]) < 3
+    assert page.locator("datalist").count() == 0
+    name.press("ArrowDown")
+    name.press("ArrowDown")
+    name.press("Enter")
+    page.wait_for_selector("#lab-picker", state="detached")
+    page.wait_for_selector(".lab-row[data-loinc='736-9']")
+    row = page.locator(".lab-row").first
+    assert row.locator("[data-k=test]").input_value() == "Lymphocytes %" and row.locator("[data-k=unit]").input_value() == "%"
+    assert page.evaluate("document.activeElement.dataset.k") == "value"      # on to the result, in the same row
+    assert page.evaluate("document.activeElement.closest('.lab-row').dataset.i") == "0"
+    # By the mouse, in another row; and Escape closes the list and not the dialog.
+    second = page.locator(".lab-row [data-k=test]").nth(1)
+    second.click()
+    second.press_sequentially("a1c")
+    page.locator("#lab-picker .lab-pick", has_text="Hemoglobin A1c").click()
+    assert second.input_value() == "Hemoglobin A1c"
+    third = page.locator(".lab-row [data-k=test]").nth(2)
+    third.click()
+    third.press_sequentially("chol")
+    page.wait_for_selector("#lab-picker .lab-pick")
+    third.press("Escape")
+    page.wait_for_selector("#lab-picker", state="detached")
+    assert page.locator(".modal.lab-modal").is_visible()
+    # A name that's no common test stays as typed, and says it's the person's own.
+    third.fill("Zonulin")
+    third.press("Tab")
+    page.locator(".lab-row").nth(2).get_by_text("Custom test").wait_for()
+    assert s.errors == []
+    s.close()
+    c.close()
+
+
+def test_the_page_zooms_in_and_back_out(browser, fresh_server):
+    c, s, page = open_report_dialog(browser, fresh_server, ("page 1.pdf", PAGE_ONE))
+    page.wait_for_selector(".lab-page img")
+    # The page's width over the width it has to fit in: a scroll bar that comes and goes with zooming changes the second.
+    scale = """(() => { const box = document.querySelector('.lab-pages'), style = getComputedStyle(box);
+      return document.querySelector('.lab-page').getBoundingClientRect().width / (box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)); })()"""
+    assert abs(page.evaluate(scale) - 1) < 0.01
+    assert page.locator("[data-zoom=out]").is_disabled() and page.locator("[data-zoom=reset]").inner_text() == "100%"
+    page.locator("[data-zoom=in]").click()
+    assert page.locator("[data-zoom=reset]").inner_text() == "150%" and abs(page.evaluate(scale) - 1.5) < 0.01
+    page.locator("[data-zoom=in]").click()
+    page.locator("[data-zoom=out]").click()
+    assert page.locator("[data-zoom=reset]").inner_text() == "150%"
+    page.locator("[data-zoom=reset]").click()
+    assert abs(page.evaluate(scale) - 1) < 0.01 and page.locator("[data-zoom=out]").is_disabled()
+    for _ in range(4):
+        page.locator("[data-zoom=in]").click()
+    assert page.locator("[data-zoom=in]").is_disabled() and page.locator("[data-zoom=reset]").inner_text() == "400%"
+    # The controls stay over the corner of the page however far it's scrolled or zoomed.
+    assert page.locator(".lab-zoom").is_visible()
+    assert s.errors == []
+    s.close()
+    c.close()
+
+
+def test_a_report_that_doesnt_say_its_day_isnt_saved_under_today(browser, fresh_server):
+    c, s, page = open_report_dialog(browser, fresh_server, ("undated.pdf", rows_pdf(("Glucose", "92", "mg/dL", "70-99"), ("Sodium", "141", "mmol/L", "136-145"), date=None)))
+    assert page.locator("#lab-date").input_value() == ""
+    assert "Not found on the report" in page.locator("[data-date-note]").inner_text()
+    page.locator("[data-save]").click()
+    page.wait_for_timeout(300)
+    assert page.locator(".modal.lab-modal").is_visible() and page.evaluate("document.activeElement.id") == "lab-date"
+    assert c.get("/api/records", params={"category": "labs", "q": "Sodium"}).json()["items"] == []
+    page.locator("#lab-date").fill("2026-09-10")
+    page.locator("[data-save]").click()
+    page.wait_for_selector("#rec-added")
+    assert "Sep 10, 2026" in page.locator("#rec-added").inner_text()
     assert s.errors == []
     s.close()
     c.close()

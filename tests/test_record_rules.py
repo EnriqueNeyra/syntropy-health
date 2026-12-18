@@ -557,9 +557,19 @@ def test_a_name_that_can_only_be_blood_still_joins(title, code):
     assert lab_catalog.series_key("LOC", "urn:example:lab", title) == lab_catalog.series_key(code, LOINC, None)
 
 
-@pytest.mark.parametrize("title", ["Glucose, Urine", "Urine Glucose", "Creatinine, 24 hr urine", "UA Glucose"])
-def test_a_name_that_says_urine_stays_apart(title):
-    assert lab_catalog.series_key("LOC", "urn:example:lab", title) == "LOC"
+@pytest.mark.parametrize("title", ["Glucose, Urine", "Urine Glucose", "Creatinine, 24 hr urine", "UA Glucose", "Creatinine, urine", "Protein, urine"])
+def test_a_name_that_says_urine_stays_out_of_the_blood_tests_history(title):
+    blood = {lab_catalog.series_key(code, LOINC, None) for code in ("2345-7", "2160-0", "2885-2")}
+    assert lab_catalog.series_key("LOC", "urn:example:lab", title) not in blood
+
+
+@pytest.mark.parametrize("title", ["Glucose, Urine", "Urine Glucose", "UA Glucose"])
+def test_a_urinalysis_line_under_a_labs_own_code_joins_the_urine_tests_history(title):
+    assert lab_catalog.series_key("LOC", "urn:example:lab", title) == lab_catalog.series_key("25428-4", LOINC, None)
+
+
+def test_a_timed_urine_collection_is_its_own_test():
+    assert lab_catalog.series_key("LOC", "urn:example:lab", "Creatinine, 24 hr urine") == "LOC"
 
 
 def test_two_local_codes_with_one_title_are_two_tests(prof):

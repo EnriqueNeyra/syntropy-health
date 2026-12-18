@@ -1,4 +1,5 @@
-"""Common lab tests with LOINC codes and the names people use for them (HbA1c, LDL, TSH...), and which codes are one test."""
+"""Common lab tests with LOINC codes and the names people and lab reports use for them (HbA1c, LDL, "Lymphs (Absolute)"...),
+and which codes are one test."""
 
 from __future__ import annotations
 
@@ -44,6 +45,28 @@ TEST_GROUPS = (
     ("1751-7", "61151-7"),                                     # albumin
     ("19123-9", "2601-3"),                                     # magnesium
     ("2777-1", "14879-1"),                                     # phosphate
+    ("4544-3", "20570-8", "4545-0"),                           # hematocrit: counted, calculated, spun
+    ("718-7", "20509-6"),                                      # hemoglobin
+    ("6690-2", "26464-8"),                                     # white blood cells: counted by machine, or however
+    ("789-8", "26453-1"),                                      # red blood cells
+    ("777-3", "26515-7"),                                      # platelets
+    ("787-2", "30428-7"),                                      # MCV
+    ("785-6", "28539-5"),                                      # MCH
+    ("786-4", "28540-3"),                                      # MCHC
+    ("788-0", "30385-9"),                                      # RDW
+    ("32623-1", "28542-9"),                                    # MPV
+    # Each white cell as a share of them all, and as a count: by machine, by eye, or however. A share and a count stay apart.
+    ("770-8", "26511-6", "23761-0"), ("751-8", "26499-4", "753-4"),        # neutrophils
+    ("736-9", "26478-8", "737-7"), ("731-0", "26474-7", "732-8"),          # lymphocytes
+    ("5905-5", "26485-3", "744-3"), ("742-7", "26484-6", "743-5"),         # monocytes
+    ("713-8", "26450-7", "714-6"), ("711-2", "26449-9", "712-0"),          # eosinophils
+    ("706-2", "30180-4", "707-0"), ("704-7", "26444-0", "705-4"),          # basophils
+    ("71695-1", "38518-7"), ("53115-2", "51584-1"),                        # immature granulocytes
+    ("4537-7", "30341-2"),                                     # sedimentation rate
+    ("25428-4", "5792-7"),                                     # urine glucose, by test strip: present or not, or how much
+    ("20454-5", "5804-0"),                                     # urine protein, by test strip
+    ("2514-8", "5797-6"),                                      # urine ketones, by test strip
+    ("32167-9", "5767-9"),                                     # how clear urine is
     ("98979-8", "62238-1", "33914-3", "77147-7", "69405-9"),  # eGFR, by any formula that gives one estimate
     # Until 2021 labs gave two estimates of each eGFR, for Black patients and for everyone else, from the same blood. One
     # history held both, so a single draw showed as a change between them, and which one was "latest" was a tie. Each is its own.
@@ -73,51 +96,155 @@ def common_labs() -> list[dict]:
     return json.loads((config.APP_DIR / "data" / "common_labs.json").read_text())
 
 
-def _key(name: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", name.lower())
+# ---------------------------------------------------------------------------
+# Which test a name means
+# ---------------------------------------------------------------------------
+
+# How reports shorten a word or write it another way: Labcorp's "Lymphs (Absolute)", "Immature Grans (Abs)", "LDL Chol Calc".
+SHORT = {
+    "abs": "absolute", "lymph": "lymphocytes", "lymphs": "lymphocytes", "lymphocyte": "lymphocytes", "eos": "eosinophils",
+    "eosinophil": "eosinophils", "baso": "basophils", "basos": "basophils", "basophil": "basophils", "neut": "neutrophils",
+    "neuts": "neutrophils", "neutrophil": "neutrophils", "mono": "monocytes", "monos": "monocytes", "monocyte": "monocytes",
+    "gran": "granulocytes", "grans": "granulocytes", "granulocyte": "granulocytes", "immat": "immature", "retic": "reticulocytes",
+    "reticulocyte": "reticulocytes", "chol": "cholesterol", "trig": "triglycerides", "trigs": "triglycerides",
+    "triglyceride": "triglycerides", "platelet": "platelets", "plt": "platelets", "hgb": "hemoglobin", "hct": "hematocrit",
+    "bili": "bilirubin", "creat": "creatinine", "pct": "percent", "vit": "vitamin", "sat": "saturation", "oh": "hydroxy",
+    "ua": "urine", "colour": "color", "haemoglobin": "hemoglobin", "hb": "hemoglobin", "haematocrit": "hematocrit", "oestradiol": "estradiol",
+    "leucocytes": "leukocytes", "leucocyte": "leukocyte", "cast": "casts", "antibody": "antibodies", "ab": "antibodies", "wbcs": "wbc", "rbcs": "rbc",
+}
+# Notes a report adds to a test's name on how it was measured, which don't make it another test: "VITAMIN D,25-OH,TOTAL,IA",
+# "PLATELETS, AUTOMATED COUNT", "LDL Chol Calc (NIH)". "direct" does when the name is Bilirubin or LDL, so it isn't here.
+NOISE = {"total", "ia", "lcmsms", "calc", "cal", "calculated", "auto", "automated", "count", "ct", "random", "nih", "ms", "lc",
+         "by", "microscopy", "mass", "spectrometry", "equilibrium", "dialysis", "level", "levels", "lvl"}
+# What it was measured in. Not said of a test that's also run on something else: "Blood, urine" is a test of its own.
+_SPECIMEN = {"serum", "plasma", "blood", "whole"}
+_ELSEWHERE = {"urine", "stool", "fecal", "occult", "csf", "saliva"}
+_WHOLE_WORDS = ((re.compile(r"\bwhite (?:blood )?cells?\b"), "wbc"), (re.compile(r"\bred (?:blood )?cells?\b"), "rbc"))
+# A unit in brackets after the name: "Lipoprotein(a) (nmol/L)", "Urine hyaline casts (per LPF)".
+# "(mg/dL)", "(per 100 WBC)", "(%)". Nothing before the first "/" can be another "/": a name of many "/" took far too long.
+_UNIT_IN_BRACKETS = re.compile(r"\((?:[^()/]*/[^()]*|per [^()]*|%)\)", re.I)
+_BRACKETS = re.compile(r"\(([^()]*)\)")     # with no bracket inside: "[^)]*" could also take the "(", which made a name of many "(" take minutes
 
 
-# Method and specimen notes lab reports append to a test name ("VITAMIN D,25-OH,TOTAL,IA"), which don't change the test.
-# "direct" and "total" do when the name is Bilirubin, which has entries of its own and so matches before anything is removed.
-NOISE = {"total", "ia", "serum", "plasma", "blood", "lcmsms", "calc"}
+def _words(name: str) -> list[str]:
+    """A name's words the way the catalog compares them: shortened words written out, and without notes on the method."""
+    text = name.lower().replace("%", " percent ").replace("#", " absolute ")
+    text = re.sub(r"'s\b", "", text)
+    for pattern, word in _WHOLE_WORDS:
+        text = pattern.sub(word, text)
+    words = [SHORT.get(w, w) for w in re.split(r"[^a-z0-9]+", text) if w]
+    drop = NOISE if _ELSEWHERE & set(words) else NOISE | _SPECIMEN
+    return [w for w in words if w not in drop]
+
+
+def _key(words: list[str]) -> str:
+    return " ".join(sorted(set(words)))
+
+
+def _kind(unit: Optional[str]) -> Optional[str]:
+    """Whether a unit is a share or an amount: all that tells "Neutrophils 45 %" from "Neutrophils 2.6 x10E3/uL"."""
+    unit = (unit or "").strip().lower()
+    if not unit:
+        return None
+    return "percent" if "%" in unit or unit in ("percent", "pct") else "amount"
 
 
 @lru_cache(maxsize=1)
-def _by_name() -> dict[str, list[str]]:
-    index: dict[str, list[str]] = {}
+def _index() -> tuple[dict[str, list[str]], dict[str, list[dict]]]:
+    """Every name to its tests' codes, and the names that mean one test or another by the unit."""
+    exact: dict[str, list[str]] = {}
+    by_unit: dict[str, list[dict]] = {}
     for t in common_labs():
-        for name in {_key(n) for n in (t["name"], *t.get("aliases", []))}:
-            index.setdefault(name, []).append(t["loinc"])
-    return index
+        for key in {_key(_words(n)) for n in (t["name"], *t.get("aliases", []))}:
+            exact.setdefault(key, []).append(t["loinc"])
+        for key in {_key(_words(n)) for n in t.get("by_unit", [])}:
+            by_unit.setdefault(key, []).append(t)
+    return exact, by_unit
 
 
-def _match(key: str) -> list[str]:
-    return _by_name().get(key, [])
+@lru_cache(maxsize=1)
+def _by_code() -> dict[str, dict]:
+    return {t["loinc"]: t for t in common_labs()}
 
 
-@lru_cache(maxsize=4096)
-def _codes_for(name: str) -> tuple[str, ...]:
-    if found := _match(_key(name)):
+def _look(words: list[str], unit: Optional[str]) -> tuple[str, ...]:
+    exact, by_unit = _index()
+    if found := exact.get(_key(words)):
         return tuple(found)
-    # Brackets with no bracket inside: "[^)]*" could also take the "(", which made a name of many "(" take minutes.
-    parts = [p for p in re.sub(r"\(([^()]*)\)", r",\1", name).split(",") if p.strip()]
-    while len(parts) > 1 and _key(parts[-1]) in NOISE:
-        parts.pop()
-        if found := _match(_key(",".join(parts))):
-            return tuple(found)
+    said = "percent" if "percent" in words else "amount" if "absolute" in words else _kind(unit)
+    bare = _key([w for w in words if w not in ("percent", "absolute")])
+    if said and bare in by_unit:
+        return tuple(t["loinc"] for t in by_unit[bare] if _kind(t.get("unit") or "1") == said)
+    if said == "percent":       # "HGBA1C%", "Hematocrit %": the unit, said again in the name
+        return tuple(c for c in exact.get(bare, ()) if _by_code()[c].get("unit") == "%")
     return ()
 
 
-def loinc_codes(name: str) -> list[str]:
+@lru_cache(maxsize=4096)
+def _codes_for(name: str, unit: Optional[str] = None) -> tuple[str, ...]:
+    name = _UNIT_IN_BRACKETS.sub(" ", name)
+    if found := _look(_words(name), unit):
+        return found
+    inside = _BRACKETS.findall(name)
+    outside = _look(_words(_BRACKETS.sub(" ", name)), unit) if inside else ()
+    # What's in brackets has to be another name for the same test ("MCV (Mean corpuscular volume)", "AST (SGOT)") or a note on
+    # the method. Anything else may make it another test: "Calcium (ionized)".
+    for said in inside if outside else ():
+        words = _words(said)
+        if words and not set(_look(words, unit)) & set(outside):
+            return ()
+    return outside
+
+
+def loinc_codes(name: str, unit: Optional[str] = None) -> list[str]:
     """LOINC codes of the common tests this name or abbreviation refers to ("LDL" is both the calculated and the
-    directly measured test), most specific first."""
-    return list(_codes_for(name))
+    directly measured test), most specific first. A name that's a share or an amount by its unit ("Neutrophils") needs the unit."""
+    return list(_codes_for(name, (unit or "").strip() or None))
 
 
-def matched_test(name: str) -> Optional[dict]:
+def matched_test(name: str, unit: Optional[str] = None) -> Optional[dict]:
     """The common test a name was matched to, for showing that match to the person before it's saved."""
-    codes = _codes_for(name)
-    return next((t for t in common_labs() if t["loinc"] == codes[0]), None) if codes else None
+    codes = loinc_codes(name, unit)
+    return _by_code()[codes[0]] if codes else None
+
+
+def known(name: str) -> bool:
+    """Whether a common test goes by this name, with any unit."""
+    if _codes_for(name):
+        return True
+    words = [w for w in _words(_BRACKETS.sub(" ", _UNIT_IN_BRACKETS.sub(" ", name))) if w not in ("percent", "absolute")]
+    return _key(words) in _index()[1]
+
+
+def same_name(a: str, b: str) -> bool:
+    """Whether two names are one name written two ways: "LDL-Cholesterol" and "LDL CHOLESTEROL"."""
+    key = _key(_words(a))
+    return bool(key) and key == _key(_words(b))
+
+
+@lru_cache(maxsize=1)
+def codes() -> frozenset[str]:
+    """Every code this catalog knows: the common tests', and the codes other labs use for them."""
+    return frozenset(_by_code()) | frozenset(_GROUP_OF)
+
+
+def test_of_code(code: str) -> Optional[dict]:
+    """The common test a code is one of the codes for."""
+    return _by_code().get(code) or next((_by_code()[c] for c in _MEMBERS.get(_GROUP_OF.get(code, ""), ()) if c in _by_code()), None)
+
+
+_PER_FIELD = re.compile(r"/\s*\[?[hl]pf", re.I)
+
+
+def test_for_result(name: str, unit: Optional[str] = None, worded: bool = False) -> Optional[dict]:
+    """The common test a result read from a report is filed under, or None to leave it under the name printed. A blood test's
+    bare name with words for a result ("Glucose: Negative") or counted per field of a microscope is a urinalysis' row."""
+    test = matched_test(name, unit)
+    if not test or test.get("panel") == "Urinalysis":
+        return test
+    if (worded and test["loinc"] in OTHER_SPECIMENS and not _SAYS_BLOOD.search(name)) or _PER_FIELD.search(unit or ""):
+        return None
+    return test
 
 
 def same_test(code: str) -> str:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 from datetime import date, timedelta
-from typing import Any, Optional
+from typing import Any, NamedTuple, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -26,15 +26,76 @@ OBS_CATEGORY = "http://terminology.hl7.org/CodeSystem/observation-category"
 REPORT_CATEGORY = "http://terminology.hl7.org/CodeSystem/v2-0074"
 INTERPRETATION = "http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation"
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+COMPARED = re.compile(r"^\s*(<=|>=|≤|≥|<|>)\s*(\d+(?:\.\d+)?|\.\d+)\s*$")
+
+
+LOINC_CODE = re.compile(r"\d{1,7}-\d")
+
+
+def _on_record(profile_id: str) -> list[dict[str, Any]]:
+    """The person's own tests that have a standard code, so a new result can continue one's history."""
+    return [{"name": i["title"], "loinc": i["code"], "unit": (i["latest"] or {}).get("unit"), "key": i["key"]}
+            for i in records.observation_catalog(profile_id, "labs")
+            if i.get("code") and i.get("code_system") == lab_catalog.LOINC and LOINC_CODE.fullmatch(i["code"])]
 
 
 @router.get("/catalog")
 def catalog(profile: Optional[str] = None) -> dict:
-    """Common tests with LOINC codes, plus the tests already on record (so new results continue those trends)."""
+    """The tests to choose from: the common ones, each under one name with the other names it goes by, then the tests on this
+    person's record that aren't among them. ``short`` is how a typed word is read ("lymphs" finds Lymphocytes)."""
     prof = resolve_profile(profile)
-    yours = [{"name": i["title"], "loinc": i["code"], "unit": (i["latest"] or {}).get("unit")}
-             for i in records.observation_catalog(prof["id"], "labs") if i.get("code")]
-    return {"common": lab_catalog.common_labs(), "yours": yours}
+    yours = _on_record(prof["id"])
+    on_record = {t["key"] for t in yours}
+    common = lab_catalog.common_labs()
+    series = {lab_catalog.series_key(t["loinc"], lab_catalog.LOINC, None) for t in common}
+    tests = [{"name": t["name"], "loinc": t["loinc"], "unit": re.sub(r"\{[^}]*\}", "", t.get("unit") or "") or None,
+              "names": [*t.get("aliases", []), *t.get("by_unit", [])],
+              "on_record": lab_catalog.series_key(t["loinc"], lab_catalog.LOINC, None) in on_record} for t in common]
+    tests += [{"name": t["name"], "loinc": t["loinc"], "unit": t["unit"], "names": [], "on_record": True} for t in yours if t["key"] not in series]
+    return {"tests": tests, "short": lab_catalog.SHORT, "common": common, "yours": [{k: t[k] for k in ("name", "loinc", "unit")} for t in yours]}
+
+
+def _matcher(profile_id: Optional[str]) -> Any:
+    """Finds the test a name read from a report, or typed, belongs with: a common one, or one already on this person's record
+    under that name. Its history is what the result joins."""
+    mine = _on_record(profile_id) if profile_id else []
+
+    def find(name: str, unit: Optional[str], worded: bool) -> Optional[dict[str, Any]]:
+        test = lab_catalog.test_for_result(name, unit, worded)
+        if test:
+            return {"loinc": test["loinc"], "name": test["name"], "unit": re.sub(r"\{[^}]*\}", "", test.get("unit") or "") or None}
+        if lab_catalog.known(name):      # a common test's name that isn't that test here: a urinalysis' "Glucose", "Neutrophils" with no unit
+            return None
+        same = [t for t in mine if lab_catalog.same_name(t["name"], name)]
+        return {k: same[0][k] for k in ("loinc", "name", "unit")} if len({t["loinc"] for t in same}) == 1 else None
+
+    find.codes = {t["loinc"]: t["name"] for t in mine}     # type: ignore[attr-defined]
+    return find
+
+
+def _worded(value: Any, value_text: Any) -> bool:
+    """Whether a result is words ("Negative") and not a number or a bound ("<0.5")."""
+    return value is None and isinstance(value_text, str) and bool(value_text.strip()) and not COMPARED.match(value_text) \
+        and not re.fullmatch(r"\s*-?\d+(?:\.\d+)?\s*", value_text)
+
+
+class Named(BaseModel):
+    test: str = Field(..., max_length=200)
+    unit: Optional[str] = Field(None, max_length=40)
+    value: Optional[str] = Field(None, max_length=200)
+
+
+class Names(BaseModel):
+    profile_id: Optional[str] = None
+    tests: list[Named] = Field(..., max_length=300)
+
+
+@router.post("/match")
+def match(body: Names) -> dict:
+    """Which test each typed name belongs with, by its name and unit: "Lymphs" in % is Lymphocytes %."""
+    prof = resolve_profile(body.profile_id, "view")
+    find = _matcher(prof["id"])
+    return {"tests": [find(t.test.strip(), (t.unit or "").strip() or None, _worded(None, t.value)) if t.test.strip() else None for t in body.tests]}
 
 
 class LabResult(BaseModel):
@@ -68,9 +129,6 @@ def _check_date(value: str, label: str) -> None:
         raise HTTPException(400, f"{label} isn't a real date.")
     if when > date.today() + timedelta(days=1):
         raise HTTPException(400, f"{label} is in the future. Check the date.")
-
-
-COMPARED = re.compile(r"^\s*(<=|>=|≤|≥|<|>)\s*(\d+(?:\.\d+)?|\.\d+)\s*$")
 
 
 def to_observation(r: LabResult, collected: str, lab: Optional[str]) -> dict:
@@ -138,7 +196,7 @@ def add_results(entry: LabEntry) -> dict:
 
 
 def _report_resources(entry: LabEntry, name: str, digest: str, known_refs: list[str]) -> tuple[str, list[dict]]:
-    """The results, and a report that lists them and that the original file belongs to. Ids come from the file, so saving the same
+    """The results, and a report that lists them and that the original files belong to. Ids come from the files, so saving the same
     report again updates it instead of adding everything a second time."""
     report_id = f"lab-{digest[:16]}"
     seen: dict[str, int] = {}
@@ -163,15 +221,24 @@ def _report_resources(entry: LabEntry, name: str, digest: str, known_refs: list[
     return report_id, [report, *results]
 
 
-def _save_report(entry: LabEntry, data: bytes, kind: str, name: str) -> dict:
+class _File(NamedTuple):
+    data: bytes
+    kind: str
+    name: str
+
+
+def _save_report(entry: LabEntry, files: list[_File]) -> dict:
     prof = resolve_profile(entry.profile_id)
     conn = _manual_connection(prof["id"])
-    digest = hashlib.sha256(data).hexdigest()
+    digests = [hashlib.sha256(f.data).hexdigest() for f in files]
+    # One file is known by what's in it. A report photographed a page at a time is known by its pages, in any order.
+    digest = digests[0] if len(files) == 1 else hashlib.sha256("\n".join(sorted(digests)).encode()).hexdigest()
+    name = files[0].name if len(files) == 1 else f"{files[0].name[:170]} and {len(files) - 1} more"
     existing = records.get_record(records.record_id(conn["id"], "DiagnosticReport", f"lab-{digest[:16]}"))
     known_refs = (existing.get("details") or {}).get("result_refs") or [] if existing else []
     report_id, resources = _report_resources(entry, name, digest, known_refs)
     _, recs = fhir_normalize.normalize_resources(resources)
-    text, _ = record_files.save(prof["id"], conn["id"], "DiagnosticReport", report_id, name, kind, data)
+    text = "\n\n".join(t for t in (record_files.save(prof["id"], conn["id"], "DiagnosticReport", report_id, f.name, f.kind, f.data)[0] for f in files) if t)
     for rec in recs:
         if rec["resource_type"] == "DiagnosticReport":
             record_files.put_text(rec, text)        # so search and the visit summary find what the report says, as with any other PDF
@@ -184,23 +251,35 @@ def _save_report(entry: LabEntry, data: bytes, kind: str, name: str) -> dict:
 
 
 @router.post("/report")
-async def add_report(file: UploadFile = File(...), entry: str = Form(...)) -> dict:
-    """The reviewed rows and the file they were read from, saved together: the results go in, and the original stays with them."""
+async def add_report(file: Optional[UploadFile] = File(None), files: Optional[list[UploadFile]] = File(None), entry: str = Form(...)) -> dict:
+    """The reviewed rows and what they were read from, saved together: the results go in, and the original stays with them.
+    ``files`` is a report in several files, such as a photo of each page."""
     try:
         parsed = LabEntry.model_validate_json(entry)
     except ValidationError as exc:
         raise HTTPException(400, "Those results couldn't be read. Please try again.") from exc
-    data = await file.read(lab_report.MAX_BYTES + 1)
-    if len(data) > lab_report.MAX_BYTES:
-        raise HTTPException(400, "That file is larger than 15 MB.")
-    kind = lab_report.file_type(data, file.content_type or "", file.filename or "")
-    if not kind:
-        raise HTTPException(400, "Upload a PDF or a photo (JPEG, PNG or HEIC).")
+    sent = [*([file] if file else []), *(files or [])]
+    if not sent:
+        raise HTTPException(400, "Choose the report these results are from.")
+    if len(sent) > lab_report.MAX_FILES:
+        raise HTTPException(400, f"A report can be up to {lab_report.MAX_FILES} files.")
+    kept: dict[str, _File] = {}
+    for f in sent:
+        data = await f.read(lab_report.MAX_BYTES + 1)
+        name = (f.filename or "Lab report")[:200]
+        if len(data) > lab_report.MAX_BYTES:
+            raise HTTPException(400, "That file is larger than 15 MB." if len(sent) == 1 else f"{name} is larger than 15 MB.")
+        kind = lab_report.file_type(data, f.content_type or "", f.filename or "")
+        if not kind:
+            raise HTTPException(400, "Upload a PDF or a photo (JPEG, PNG or HEIC).")
+        kept.setdefault(hashlib.sha256(data).hexdigest(), _File(data, kind, name))        # the same page chosen twice is one page
+        if sum(len(k.data) for k in kept.values()) > lab_report.MAX_TOTAL_BYTES:
+            raise HTTPException(400, "Those files are larger than 60 MB together. Save the report in parts.")
     _check_date(parsed.collected, "Collection date")
     for r in parsed.results:
         if r.date and DATE.match(r.date):
             _check_date(r.date, f"The date for {r.test}")
-    return await run_in_threadpool(_save_report, parsed, data, kind, (file.filename or "Lab report")[:200])
+    return await run_in_threadpool(_save_report, parsed, list(kept.values()))
 
 
 class Check(BaseModel):
@@ -271,9 +350,11 @@ def delete_result(record_id: str) -> dict:
 
 @router.get("/reader")
 def reader() -> dict:
-    """Whether photos and scans can be read on this machine (PDFs with a text layer always can)."""
+    """Whether photos and scans can be read on this machine (PDFs with a text layer always can), and whether its reader is
+    still getting ready: the first photo then waits for it."""
     found = lab_report.ocr_available()
-    return {"ocr": found, "engine": lab_report.ocr.engine(), "install": None if found else lab_report.install_advice()}
+    return {"ocr": found, "engine": lab_report.ocr.engine(), "install": None if found else lab_report.install_advice(),
+            "warming": lab_report.ocr.warming()}
 
 
 def _pages_or_none(data: bytes, content_type: str, filename: str) -> list[dict[str, Any]]:
@@ -298,10 +379,12 @@ async def extract(file: UploadFile = File(...), method: str = Form("local"), pro
             if not profile_id:
                 raise HTTPException(400, "Say whose report this is before it's read with an AI.")
             subject = (await run_in_threadpool(resolve_profile, profile_id))["id"]
-            sent, sent_type, sent_name = await run_in_threadpool(lab_report.for_ai, data, content_type, filename)
-            out = await ai.extract_lab_results(sent, sent_type, sent_name, subject)
-            # The pages to check it against are drawn here, whoever did the reading.
-            out["pages"] = await run_in_threadpool(_pages_or_none, data, content_type, filename)
+            reader = (await ai.ready_to_read_reports(subject))["label"]       # before any work: an AI is chosen and agreed to
+            # The AI gets pages made here (their text, and pictures of scanned ones), never the file. What this computer
+            # read from them itself gives each of the AI's rows its place on the page and a second opinion.
+            given = await run_in_threadpool(lab_report.for_ai, data, content_type, filename)
+            out = await ai.extract_lab_results(given.pages, subject)
+            out = await run_in_threadpool(lab_report.beside_this_computers_reading, out, given, reader)
         else:
             out = await run_in_threadpool(lab_report.read, data, content_type, filename)
     except (ai.AIError, lab_report.ReportError) as exc:
@@ -309,13 +392,20 @@ async def extract(file: UploadFile = File(...), method: str = Form("local"), pro
 
     def match_and_record() -> None:
         """Beside the server, which keeps answering: a model can send back hundreds of rows to match."""
+        find = _matcher(resolve_profile(profile_id, "view")["id"] if profile_id else None)
         for r in out["results"]:
-            # Fill in a LOINC code from the common list when the reader didn't give one.
-            codes = lab_catalog.loinc_codes(r["test"]) if not r.get("loinc") and isinstance(r.get("test"), str) else []
-            if codes:
-                r["loinc"] = codes[0]
+            name = r["test"] if isinstance(r.get("test"), str) else ""
+            found = find(name, r["unit"] if isinstance(r.get("unit"), str) else None, _worded(r.get("value"), r.get("value_text")))
+            given = r["loinc"].strip() if isinstance(r.get("loinc"), str) else ""
+            r["loinc"] = None
+            if found:
                 # Shown on the row for review: which test its history joins is the person's to check.
-                r["matched_test"] = lab_catalog.matched_test(r["test"])["name"]
+                r["loinc"], r["matched_test"] = found["loinc"], found["name"]
+            elif given in lab_catalog.codes() or given in find.codes:
+                # A code a model gave is kept only when it's one this server knows: a code made up, or one digit off, would file
+                # the result under another test for good.
+                known = lab_catalog.test_of_code(given)
+                r["loinc"], r["matched_test"] = (known["loinc"], known["name"]) if known else (given, find.codes[given])
         with db() as c:
             audit(c, "user", "labs.report_read", {"method": method, "read_as": out.get("read_as"), "engine": out.get("engine"), "results": len(out["results"])})
     await run_in_threadpool(match_and_record)

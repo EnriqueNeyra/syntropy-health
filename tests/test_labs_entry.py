@@ -20,7 +20,7 @@ def post_labs(client, collected=None, **result):
     ("Bilirubin", "1975-2"), ("Microalbumin", "14957-5"), ("Urine microalbumin", "14957-5"), ("UACR", "9318-7"),
     ("Albumin/creatinine ratio", "9318-7"), ("Urea", "3091-6"), ("BUN", "3094-0"), ("Urea nitrogen", "3094-0"), ("GFR", "69405-9"),
     ("eGFR", "69405-9"), ("eGFR (CKD-EPI 2021)", "98979-8"), ("Insulin", "20448-7"), ("Insulin, fasting", "20448-7"),
-    ("VITAMIN D,25-OH,TOTAL,IA", "1989-3"), ("LDL cholesterol, direct", "18262-6"), ("T4, free (direct)", "3024-7"), ("Testosterone, Total", "2986-8"),
+    ("VITAMIN D,25-OH,TOTAL,IA", "62292-8"), ("LDL cholesterol, direct", "18262-6"), ("T4, free (direct)", "3024-7"), ("Testosterone, Total", "2986-8"),
     ("Glucose, serum", "2345-7"),
 ])
 def test_report_names_mean_the_right_test(name, code):
@@ -28,8 +28,8 @@ def test_report_names_mean_the_right_test(name, code):
 
 
 def test_a_name_it_doesnt_know_is_left_alone():
-    assert lab_catalog.loinc_codes("Bilirubin, indirect") == []
-    assert lab_catalog.matched_test("Bilirubin, indirect") is None
+    assert lab_catalog.loinc_codes("Bilirubin, delta") == []
+    assert lab_catalog.matched_test("Bilirubin, delta") is None
     assert lab_catalog.matched_test("Bilirubin, direct")["name"] == "Bilirubin, direct"
 
 
@@ -63,6 +63,118 @@ def test_the_reader_says_which_test_it_filed_a_row_under(client, monkeypatch):
         out = client.post("/api/labs/extract", files={"file": ("r.pdf", b"x", "application/pdf")}, data={"method": "local"}).json()
     assert out["results"][0]["loinc"] == "1968-7" and out["results"][0]["matched_test"] == "Bilirubin, direct"
     assert "matched_test" not in out["results"][1]
+
+
+# ---- Names as labs print them
+
+@pytest.mark.parametrize("name, unit, test", [
+    ("Neutrophils", "%", "Neutrophils %"), ("Neutrophils", "x10E3/uL", "Neutrophils (absolute)"), ("Lymphs", "%", "Lymphocytes %"),
+    ("Lymphs (Absolute)", "x10E3/uL", "Lymphocytes (absolute)"), ("EoS", "%", "Eosinophils %"), ("Baso (Absolute)", None, "Basophils (absolute)"),
+    ("Immature Grans (Abs)", "x10E3/uL", "Immature granulocytes (absolute)"), ("Immature Granulocytes", "%", "Immature granulocytes %"),
+    ("Monocytes(Absolute)", "x10E3/uL", "Monocytes (absolute)"), ("Basophils", "K/uL", "Basophils (absolute)"),
+])
+def test_a_count_and_its_percent_are_told_apart_by_the_unit(name, unit, test):
+    assert lab_catalog.test_for_result(name, unit, False)["name"] == test
+
+
+def test_a_name_that_could_be_the_count_or_the_percent_waits_for_its_unit():
+    assert lab_catalog.test_for_result("Neutrophils", None, False) is None
+    assert lab_catalog.known("Neutrophils")
+
+
+@pytest.mark.parametrize("name, test", [
+    ("WBC", "White blood cells"), ("RBC", "Red blood cells"), ("Hgb", "Hemoglobin"), ("Haemoglobin", "Hemoglobin"), ("BUN", "Urea nitrogen (BUN)"),
+    ("Carbon Dioxide, Total", "Carbon dioxide (bicarbonate)"), ("Protein, Total", "Protein, total"), ("Globulin, Total", "Globulin"),
+    ("AST (SGOT)", "AST"), ("ALT (SGPT)", "ALT"), ("Cholesterol, Total", "Cholesterol, total"), ("LDL Chol Calc (NIH)", "LDL cholesterol (calculated)"),
+    ("VLDL Cholesterol Cal", "VLDL cholesterol"), ("T. Chol/HDL Ratio", "Cholesterol/HDL ratio"), ("BUN/Creatinine Ratio", "BUN/creatinine ratio"),
+    ("Red cell count", "Red blood cells"), ("RDW (red cell distribution width)", "RDW"), ("MCV (Mean corpuscular volume)", "MCV"),
+    ("Folate (Vitamin B9)", "Folate"), ("Total Iron Binding Capacity (TIBC)", "Iron binding capacity (TIBC)"), ("BUN (Urea)", "Urea nitrogen (BUN)"),
+    ("Estimated Glomerular Filtration Rate Creatinine (eGFRcr)", "eGFR"), ("Erythrocyte sedimentation rate (ESR)", "Sedimentation rate (ESR)"),
+    ("Sex Hormone Binding Globulin (SHBG)", "SHBG"), ("Glucose Level", "Glucose"), ("Serum sodium", "Sodium"), ("Platelet Count", "Platelets"),
+    ("Thyroid Stimulating Hormone (TSH)", "TSH"),
+])
+def test_names_as_labs_print_them_mean_the_common_test(name, test):
+    assert lab_catalog.matched_test(name)["name"] == test
+
+
+@pytest.mark.parametrize("name", ["Calcium (ionized)", "Glucose, CSF", "Protein S", "Bilirubin, delta", "TG:HDL-C ratio", "HOMA-IR", "Corrected Calcium",
+                                  "Fibrosis-4 Index (FIB-4)", "Urine", "Blood", "Total", ""])
+def test_a_test_that_only_shares_words_with_a_common_one_isnt_it(name):
+    assert lab_catalog.loinc_codes(name) == []
+
+
+@pytest.mark.parametrize("name, unit, worded", [("Glucose", None, True), ("Protein", None, True), ("Blood", None, True), ("WBC", "/HPF", False), ("RBC", "/hpf", False)])
+def test_a_urinalysis_line_isnt_filed_under_the_blood_test_of_that_name(name, unit, worded):
+    assert lab_catalog.test_for_result(name, unit, worded) is None
+
+
+def test_a_urinalysis_test_named_as_one_is_found_whatever_its_result():
+    assert lab_catalog.test_for_result("Urine glucose", None, True)["loinc"] == "25428-4"
+    assert lab_catalog.test_for_result("Ketones", None, True)["name"] == "Urine ketones"
+
+
+@pytest.mark.parametrize("one, other", [("4544-3", "20570-8"), ("718-7", "20509-6"), ("6690-2", "26464-8"), ("789-8", "26453-1"), ("777-3", "26515-7"),
+                                        ("788-0", "30385-9"), ("4537-7", "30341-2")])
+def test_one_test_counted_two_ways_is_one_history(one, other):
+    assert lab_catalog.series_key(one, lab_catalog.LOINC, None) == lab_catalog.series_key(other, lab_catalog.LOINC, None)
+
+
+def test_total_vitamin_d_is_filed_as_the_total():
+    assert lab_catalog.matched_test("Vitamin D, 25-Hydroxy")["loinc"] == "62292-8"
+    assert lab_catalog.matched_test("Vitamin D3, 25-Hydroxy")["loinc"] == "1989-3"
+    assert lab_catalog.series_key("62292-8", lab_catalog.LOINC, None) != lab_catalog.series_key("1989-3", lab_catalog.LOINC, None)
+
+
+def test_no_name_means_two_tests_unless_the_unit_tells_them_apart():
+    """Two tests answering to one name would file a result under whichever came first."""
+    seen: dict[str, str] = {}
+    for t in lab_catalog.common_labs():
+        for name in [t["name"], *t.get("aliases", [])]:
+            key = lab_catalog._key(lab_catalog._words(name))
+            assert seen.setdefault(key, t["name"]) == t["name"] or {seen[key], t["name"]} <= {"LDL cholesterol (calculated)", "LDL cholesterol (direct)"}, name
+
+
+def test_the_list_to_choose_from_has_each_test_once_with_its_other_names(client):
+    out = client.get("/api/labs/catalog").json()
+    names = [t["name"] for t in out["tests"]]
+    assert len(names) == len(set(names)) > 100
+    lymphs = next(t for t in out["tests"] if t["name"] == "Lymphocytes %")
+    assert lymphs["loinc"] == "736-9" and lymphs["unit"] == "%" and not lymphs["on_record"]
+    assert out["short"]["lymphs"] == "lymphocytes"
+
+
+def test_a_test_on_the_persons_record_is_marked_and_one_of_their_own_is_offered(client):
+    client.post("/api/labs", json={"collected": "2025-01-01", "results": [
+        {"test": "Ferritin", "loinc": "2276-4", "value": 40, "unit": "ng/mL"}, {"test": "Zonulin", "loinc": "99999-1", "value": 30, "unit": "ng/mL"}]})
+    tests = {t["name"]: t for t in client.get("/api/labs/catalog").json()["tests"]}
+    assert tests["Ferritin"]["on_record"] and not tests["Glucose"]["on_record"]
+    assert tests["Zonulin"] == {"name": "Zonulin", "loinc": "99999-1", "unit": "ng/mL", "names": [], "on_record": True}
+
+
+def test_typed_names_are_matched_with_their_units(client):
+    asked = [{"test": "Lymphs", "unit": "%"}, {"test": "Lymphs", "unit": "x10E3/uL"}, {"test": "Lymphs"}, {"test": "Something else", "unit": "mg/dL"},
+             {"test": "Glucose", "value": "Negative"}, {"test": "Glucose", "value": "92", "unit": "mg/dL"}, {"test": "  "}]
+    found = client.post("/api/labs/match", json={"tests": asked}).json()["tests"]
+    assert [f and f["name"] for f in found] == ["Lymphocytes %", "Lymphocytes (absolute)", None, None, None, "Glucose", None]
+    assert found[0]["loinc"] == "736-9" and found[5]["unit"] == "mg/dL"
+
+
+def test_a_name_already_on_the_persons_record_continues_that_history(client):
+    client.post("/api/labs", json={"collected": "2025-01-01", "results": [{"test": "Zonulin", "loinc": "99999-1", "value": 30, "unit": "ng/mL"}]})
+    found = client.post("/api/labs/match", json={"tests": [{"test": "ZONULIN", "unit": "ng/mL"}]}).json()["tests"]
+    assert found == [{"loinc": "99999-1", "name": "Zonulin", "unit": "ng/mL"}]
+
+
+def test_a_code_a_model_made_up_is_dropped_and_one_it_got_right_is_kept(client, monkeypatch):
+    from app.services import lab_report
+    rows = [{"test": "Zinc protoporphyrin", "value": 40, "unit": "ug/dL", "loinc": "12345-6"},       # not a code this server knows
+            {"test": "Neutrophils", "value": 45, "loinc": "770-8"},                                 # no unit to go by, and the code is a common test's
+            {"test": "Glucose", "value": 92, "unit": "mg/dL", "loinc": "718-7"}]                    # the name says glucose: hemoglobin's code is wrong
+    monkeypatch.setattr(lab_report, "read", lambda *a: {"results": rows, "read_as": "text"})
+    out = client.post("/api/labs/extract", files={"file": ("r.pdf", b"x", "application/pdf")}, data={"method": "local"}).json()["results"]
+    assert out[0]["loinc"] is None and "matched_test" not in out[0]
+    assert (out[1]["loinc"], out[1]["matched_test"]) == ("770-8", "Neutrophils %")
+    assert (out[2]["loinc"], out[2]["matched_test"]) == ("2345-7", "Glucose")
 
 
 # ---- F002, F186: limits and ranges
