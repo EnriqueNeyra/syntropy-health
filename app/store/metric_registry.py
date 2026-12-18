@@ -59,6 +59,8 @@ REGISTRY: dict[str, Metric] = {
     "hrv_rmssd": Metric("HRV (RMSSD)", "ms", "mean", "heart", None, (0, 2000)),
     "recovery_score": Metric("Recovery", "score", "last", "readiness", None, _SCORE),
     "readiness_score": Metric("Readiness", "score", "last", "readiness", None, _SCORE),
+    "body_battery": Metric("Body Battery", "score", "last", "readiness", None, _SCORE),
+    "stress_level": Metric("Stress", "score", "last", "readiness", None, _SCORE),
     "sleep_duration": Metric("Sleep", "h", "sum", "sleep"),
     "sleep_deep": Metric("Deep sleep", "h", "sum", "sleep"),
     "sleep_rem": Metric("REM sleep", "h", "sum", "sleep"),

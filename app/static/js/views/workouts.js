@@ -1,5 +1,5 @@
 // Workouts from the phone apps (Apple Watch and iPhone with routes and heart rate, Health Connect on Android) and from
-// Oura, WHOOP and Google Health: how much you train week by week, whether this week's load is a jump from your usual,
+// Oura, WHOOP, Garmin and Google Health: how much you train week by week, whether this week's load is a jump from your usual,
 // and for one kind of workout how pace and heart rate are changing and what your best efforts are. Daily activity
 // charts are in Trends.
 

@@ -406,7 +406,7 @@ export async function render({ el, state, navigate }) {
         <div class="grid grid-auto">
           ${[
             ["building", "Medical records", "Labs, medications, conditions and visits from your patient portals.", "#/sources?add=ehr", "Find my health system", "btn-primary"],
-            ["watch", "Wearables and phones", "Apple Health, Health Connect, Oura, WHOOP or Google Health.", "#/sources", "Connect a device", ""],
+            ["watch", "Wearables and phones", "Apple Health, Health Connect, Oura, WHOOP, Garmin or Google Health.", "#/sources", "Connect a device", ""],
             ["upload", "Import files", "A lab report, a portal download or an Apple Health export.", "#/sources?add=import", "Import a file", ""],
           ].map(([ic, t, text, href, cta, kind]) => html`
             <div class="card card-pad stack" style="gap:10px">

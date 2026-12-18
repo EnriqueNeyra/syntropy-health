@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from app import directory
-from app.connectors import fhir_normalize, google_health, oura, smart, whoop
+from app.connectors import fhir_normalize, garmin, google_health, oura, smart, whoop
 from app.connectors import wearable_common as wc
 from app.connectors.smart import SmartError
 from app.core import context, security, settings
@@ -324,8 +324,8 @@ async def complete_ehr(pending: dict[str, Any], code: str) -> dict[str, Any]:
 # Wearables
 # ---------------------------------------------------------------------------
 
-WEARABLE_MODULES = {"oura": oura, "whoop": whoop, "google": google_health}
-WEARABLE_NAMES = {"oura": "Oura Ring", "whoop": "WHOOP", "google": "Google Health"}
+WEARABLE_MODULES = {"oura": oura, "whoop": whoop, "google": google_health, "garmin": garmin}
+WEARABLE_NAMES = {"oura": "Oura Ring", "whoop": "WHOOP", "google": "Google Health", "garmin": "Garmin"}
 
 
 def start_wearable(profile_id: str, provider: str, origin: str, mode: str = "live") -> dict[str, Any]:
@@ -341,6 +341,8 @@ def start_wearable(profile_id: str, provider: str, origin: str, mode: str = "liv
             return {"connection_id": existing["id"], "created": False}
         conn = connections.create(profile_id, "wearable", provider, f"{WEARABLE_NAMES[provider]} (simulated)", mode="simulated")
         return {"connection_id": conn["id"], "created": True}
+    if not hasattr(WEARABLE_MODULES[provider], "authorization_url"):
+        raise SmartError(f"{WEARABLE_NAMES[provider]} connects with a key of your own, not a sign-in page.")
     state = smart.make_state(provider, origin)
     redirect = wc.redirect_uri(provider, origin)
     connections.save_pending(state, provider, {"profile_id": profile_id, "provider": provider, "origin": origin,
@@ -359,13 +361,25 @@ async def complete_wearable(pending: dict[str, Any], *, code: Optional[str] = No
         creds = await module.exchange_code(code, pending.get("redirect_uri") or wc.redirect_uri(provider, pending.get("origin", "")))
     else:
         raise SmartError("Missing authorization code.", "auth")
-    existing = next((c for c in connections.list_for_profile(pending["profile_id"], "wearable", include_disconnected=True)
+    return await asyncio.to_thread(_keep_wearable, pending["profile_id"], provider, creds)
+
+
+def _keep_wearable(profile_id: str, provider: str, creds: dict[str, Any]) -> dict[str, Any]:
+    """A wearable's new access: into the one live connection this person has to it, if there is one."""
+    existing = next((c for c in connections.list_for_profile(profile_id, "wearable", include_disconnected=True)
                      if c["provider"] == provider and c["mode"] == "live"), None)
     if existing:
-        await asyncio.to_thread(connections.update, existing["id"], credentials=creds, status="active", last_error=None,
-                                scopes=creds.get("scope"), next_retry_at=None, sync_failures=0)
+        connections.update(existing["id"], credentials=creds, status="active", last_error=None, scopes=creds.get("scope"),
+                           next_retry_at=None, sync_failures=0)
         return {"connection_id": existing["id"], "created": False}
-    conn = await asyncio.to_thread(connections.create, pending["profile_id"], "wearable", provider, WEARABLE_NAMES[provider],
-                                   mode="live", credentials=creds, scopes=creds.get("scope"))
+    conn = connections.create(profile_id, "wearable", provider, WEARABLE_NAMES[provider], mode="live", credentials=creds,
+                              scopes=creds.get("scope"))
     return {"connection_id": conn["id"], "created": True}
+
+
+async def connect_garmin(profile_id: str, api_key: str) -> dict[str, Any]:
+    """Garmin has no sign-in page: the person's own Personal API key, exchanged once here, so a wrong or expired one is
+    said straight away rather than at the first sync. Connecting again with a new key keeps the same source."""
+    creds = await garmin.exchange_key(api_key)
+    return await asyncio.to_thread(_keep_wearable, profile_id, "garmin", creds)
 

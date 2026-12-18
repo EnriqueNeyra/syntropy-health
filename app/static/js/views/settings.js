@@ -160,7 +160,7 @@ export async function render({ el, parts, state, navigate }) {
           html`<div class="input-unit"><input class="input" id="g-ehr" aria-label="Hours between health record checks" data-save="ehr_interval_hours" type="number" min="1" value="${settings.sync.ehr_interval_hours}"><span>hours</span></div>`)}
         ${row("Check wearables every", "",
           html`<div class="input-unit"><input class="input" id="g-wear" aria-label="Hours between wearable fetches" data-save="wearable_interval_hours" type="number" min="0.5" step="0.5" value="${settings.sync.wearable_interval_hours}"><span>hours</span></div>`,
-          "Oura, WHOOP and Google Health. Phones send their data on their own.")}`) : ""}
+          "Oura, WHOOP, Google Health and Garmin (at most every 8 hours). Phones send their data on their own.")}`) : ""}
       ${isOwner() ? section("Updates", "", html`<div id="upd-panel" class="upd-panel"><div class="skeleton" style="height:64px"></div></div>`, "upd-card") : ""}
       ${section("About", "", html`
         ${limited() ? "" : row("Getting started", "",

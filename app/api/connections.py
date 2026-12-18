@@ -135,6 +135,23 @@ def connect_wearable(req: WearableConnectRequest, request: Request, background: 
     return result
 
 
+class GarminConnectRequest(BaseModel):
+    profile_id: Optional[str] = None
+    api_key: str = Field(max_length=4096)
+
+
+@router.post("/api/connections/garmin", dependencies=[user])
+async def connect_garmin(req: GarminConnectRequest, background: BackgroundTasks) -> dict:
+    """Garmin, with the person's own Personal API key: for a first connection, and again with a new key when one runs out."""
+    prof = await run_in_threadpool(resolve_profile, req.profile_id)
+    try:
+        result = await connect.connect_garmin(prof["id"], req.api_key)
+    except SmartError as exc:
+        raise HTTPException(400, str(exc))
+    background.add_task(sync.sync_connection, result["connection_id"], "initial")
+    return result
+
+
 @router.post("/api/connections/{connection_id}/sync", dependencies=[user])
 async def sync_now(connection_id: str) -> dict:
     await run_in_threadpool(_mine, connection_id)

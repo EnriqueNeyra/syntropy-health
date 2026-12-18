@@ -16,8 +16,10 @@ const WEARABLES = [
   ["oura", "Oura Ring", "Sleep, readiness, HRV and activity."],
   ["whoop", "WHOOP", "Recovery, strain, HRV and sleep."],
   ["google", "Google Health", "Fitbit and Pixel Watch."],
+  ["garmin", "Garmin", "HRV, Body Battery, sleep and activities."],
 ];
-const WEARABLE_SHORT = { oura: "Oura", whoop: "WHOOP", google: "Google Health" };
+const WEARABLE_SHORT = { oura: "Oura", whoop: "WHOOP", google: "Google Health", garmin: "Garmin" };
+const GARMIN_KEYS = "https://connect.garmin.com/app/settings/personalApiToken";
 // The Add menu's icons in the web app (the iPhone app shows its own symbols).
 const ADD_ICONS = { "add:phone": "phone", "add:ehr": "building", "add:file": "upload" };
 
@@ -396,6 +398,41 @@ function customServer(m) {
     </div>`);
 }
 
+/** Garmin has no sign-in page: the person's own Personal API key, for a first connection or when the last one ran out. */
+function openGarminKey(profileId, done) {
+  const m = modal({
+    title: "Connect Garmin",
+    body: html`<div class="stack">
+      <div><label class="label" for="garmin-key">Personal API key ${info("Garmin Connect makes one under Settings, Personal API Key. It lasts up to a year; when it runs out, connect again with a new one.", "the Personal API key")}</label>
+        <input class="input" id="garmin-key" type="password" autocomplete="off" spellcheck="false" maxlength="4096"></div>
+      <a class="small" href="${GARMIN_KEYS}" target="_blank" rel="noopener">Make a key in Garmin Connect</a>
+      <p class="small" style="color:var(--bad);margin:0" data-error role="alert" hidden></p>
+    </div>`,
+    footer: html`<button class="btn" type="button" data-no>Cancel</button><button class="btn btn-primary" type="button" data-yes>Connect</button>`,
+  });
+  const field = $("#garmin-key", m.body), go = $("[data-yes]", m.el), error = $("[data-error]", m.body);
+  const send = async () => {
+    const key = field.value.trim();
+    if (!key) { field.focus(); return; }
+    go.disabled = true;
+    error.hidden = true;
+    try {
+      await post("/api/connections/garmin", { profile_id: profileId, api_key: key });
+      m.close();
+      toast("Garmin connected", "good");
+      done();
+    } catch (err) {
+      error.textContent = err.message;
+      error.hidden = false;
+      go.disabled = false;
+    }
+  };
+  field.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(); } });
+  $("[data-no]", m.el).addEventListener("click", () => m.close());
+  go.addEventListener("click", send);
+  field.focus();
+}
+
 // ------------------------------------------------------------------ pairing & imports
 async function openPairing(profile) {
   const m = modal({ title: "Pair a phone", body: loading(2) });
@@ -604,7 +641,7 @@ export async function render({ el, params, state, navigate }) {
           return html`${mine.map((c) => sourceRow(c))}${connected ? "" : offerRow("watch", label, blurb, html`
             <button class="btn btn-sm offer-go" data-action="wearable" data-provider="${provider}" data-mode="live">Connect ${label}</button>
             ${simulated || !state.status?.developer_mode ? "" : html`<button class="btn btn-sm btn-ghost" data-action="wearable" data-provider="${provider}" data-mode="simulated">Try simulated data</button>`}`)}`;
-        })}</div>`, nativeNav ? "" : "These sync from their own cloud every few hours. Signing in to Oura or WHOOP passes through Syntropy Labs' sign-in relay, which keeps nothing.")}
+        })}</div>`, nativeNav ? "" : "These sync from their own cloud every few hours. Signing in to Oura or WHOOP passes through Syntropy Labs' sign-in relay, which keeps nothing; Garmin connects with a key of your own.")}
 
       ${group("Files", nativeNav || embedded ? "" : "Drop a file on a box, or click to choose one.", "",
         html`${importZones()}${files.length ? html`<div class="src-rows">${files.map((c) => sourceRow(c))}</div>` : ""}`)}
@@ -784,6 +821,7 @@ export async function render({ el, params, state, navigate }) {
       if (!gone) await refresh(true);     // the row shows how it went (and the button comes back)
     },
     reconnect: async ({ id }) => {
+      if (shown.all.find((x) => x.id === id)?.provider === "garmin") return openGarminKey(profile.id, () => refresh(true));
       const res = await post(`/api/connections/${id}/reconnect`);
       leaveForSignIn(res.auth_url);
     },
@@ -850,6 +888,7 @@ export async function render({ el, params, state, navigate }) {
       m.el.querySelector("[data-wipe]").addEventListener("click", () => run({ delete_data: true }, "Removed with its data"));
     },
     wearable: async ({ provider, mode }) => {
+      if (provider === "garmin" && mode !== "simulated") return openGarminKey(profile.id, () => refresh(true));
       if (mode === "simulated" && !(await confirmDialog("Add simulated data?", "This adds 90 days of made-up wearable readings, for testing. The record is marked as including simulated data until you remove this source.", { confirmLabel: "Add simulated data" }))) return;
       const res = await post("/api/connections/wearable", { provider, mode, profile_id: profile.id });
       if (res.auth_url) leaveForSignIn(res.auth_url);

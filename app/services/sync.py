@@ -19,7 +19,7 @@ from typing import Any, Iterable, Optional
 
 import httpx
 
-from app.connectors import fhir_normalize, google_health, note_text, oura, smart, whoop
+from app.connectors import fhir_normalize, garmin, google_health, note_text, oura, smart, whoop
 from app.connectors import wearable_common as wc
 from app.connectors.smart import SmartError
 from app.services import ccda, connect
@@ -428,7 +428,7 @@ def _stored_fingerprint(row: Any) -> Optional[str]:
 # Wearables
 # ---------------------------------------------------------------------------
 
-WEARABLE_MODULES = {"oura": oura, "whoop": whoop, "google": google_health}
+WEARABLE_MODULES = {"oura": oura, "whoop": whoop, "google": google_health, "garmin": garmin}
 
 
 async def _sync_wearable(conn: dict[str, Any]) -> dict[str, Any]:
@@ -467,7 +467,8 @@ async def _sync_wearable(conn: dict[str, Any]) -> dict[str, Any]:
         try:
             data = await module.fetch_live(creds, since, today)
         except SmartError as exc:
-            if exc.kind != "auth" or not creds.get("refresh_token"):
+            # A refresh token renews access; so does Garmin's key, the same way.
+            if exc.kind != "auth" or not (creds.get("refresh_token") or creds.get("api_key")):
                 raise
             creds = await renew()
             data = await module.fetch_live(creds, since, today)
@@ -824,6 +825,9 @@ def due_connections(ehr_hours: float, wearable_hours: float) -> list[dict[str, A
                 due.append(c)
             continue
         interval = (ehr_hours if c["kind"] == "ehr" else wearable_hours) * 3600
+        if c["kind"] == "wearable" and c["mode"] == "live":
+            # A provider that allows few requests a day (Garmin) is asked less often, whatever the setting.
+            interval = max(interval, getattr(WEARABLE_MODULES.get(c["provider"]), "MIN_SYNC_HOURS", 0) * 3600)
         last = c.get("last_sync_at") or 0
         # Back off failing connections (retry at most every 6 hours).
         if c["status"] == "error":
