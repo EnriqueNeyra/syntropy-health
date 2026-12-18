@@ -121,7 +121,8 @@ _SPECIMEN = {"serum", "plasma", "blood", "whole"}
 _ELSEWHERE = {"urine", "stool", "fecal", "occult", "csf", "saliva"}
 _WHOLE_WORDS = ((re.compile(r"\bwhite (?:blood )?cells?\b"), "wbc"), (re.compile(r"\bred (?:blood )?cells?\b"), "rbc"))
 # A unit in brackets after the name: "Lipoprotein(a) (nmol/L)", "Urine hyaline casts (per LPF)".
-_UNIT_IN_BRACKETS = re.compile(r"\((?:[^()]*/[^()]*|per [^()]*|%)\)", re.I)
+# "(mg/dL)", "(per 100 WBC)", "(%)". Nothing before the first "/" can be another "/": a name of many "/" took far too long.
+_UNIT_IN_BRACKETS = re.compile(r"\((?:[^()/]*/[^()]*|per [^()]*|%)\)", re.I)
 _BRACKETS = re.compile(r"\(([^()]*)\)")     # with no bracket inside: "[^)]*" could also take the "(", which made a name of many "(" take minutes
 
 

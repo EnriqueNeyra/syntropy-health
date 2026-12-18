@@ -327,16 +327,18 @@ def test_a_test_is_chosen_from_a_list_that_knows_what_labs_call_it(browser, fres
 def test_the_page_zooms_in_and_back_out(browser, fresh_server):
     c, s, page = open_report_dialog(browser, fresh_server, ("page 1.pdf", PAGE_ONE))
     page.wait_for_selector(".lab-page img")
-    width = "document.querySelector('.lab-page').getBoundingClientRect().width"
-    fitted = page.evaluate(width)
+    # The page's width over the width it has to fit in: a scroll bar that comes and goes with zooming changes the second.
+    scale = """(() => { const box = document.querySelector('.lab-pages'), style = getComputedStyle(box);
+      return document.querySelector('.lab-page').getBoundingClientRect().width / (box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)); })()"""
+    assert abs(page.evaluate(scale) - 1) < 0.01
     assert page.locator("[data-zoom=out]").is_disabled() and page.locator("[data-zoom=reset]").inner_text() == "100%"
     page.locator("[data-zoom=in]").click()
-    assert page.locator("[data-zoom=reset]").inner_text() == "150%" and abs(page.evaluate(width) - fitted * 1.5) < 2
+    assert page.locator("[data-zoom=reset]").inner_text() == "150%" and abs(page.evaluate(scale) - 1.5) < 0.01
     page.locator("[data-zoom=in]").click()
     page.locator("[data-zoom=out]").click()
     assert page.locator("[data-zoom=reset]").inner_text() == "150%"
     page.locator("[data-zoom=reset]").click()
-    assert abs(page.evaluate(width) - fitted) < 2 and page.locator("[data-zoom=out]").is_disabled()
+    assert abs(page.evaluate(scale) - 1) < 0.01 and page.locator("[data-zoom=out]").is_disabled()
     for _ in range(4):
         page.locator("[data-zoom=in]").click()
     assert page.locator("[data-zoom=in]").is_disabled() and page.locator("[data-zoom=reset]").inner_text() == "400%"
