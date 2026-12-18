@@ -37,7 +37,7 @@ into one record on your own Mac, PC or home server, and shows it plainly: every 
 standard range.
 
 - **One record for everything.** Labs, medications, conditions, visits and notes from your patient portals sit next to
-  sleep, heart rate, HRV and workouts from Oura, WHOOP and Apple Health. Duplicates are merged, and when your watch and
+  sleep, heart rate, HRV and workouts from Oura, WHOOP, Garmin and Apple Health. Duplicates are merged, and when your watch and
   your ring both measure something, it's counted once.
 - **Private by design.** It runs on hardware you control. Your records go straight from the hospital or device to your
   computer, and Syntropy Labs never receives them. The database is encrypted on disk and sits behind a password.
@@ -88,6 +88,7 @@ Syntropy Health is in beta. It organizes your records; it doesn't diagnose anyth
 | **Any other document**, as a PDF, photo or scan: a dentist's or eye doctor's records, X-rays, letters | Kept as it is under **Records → Add a document**, and read on your own computer so search finds what it says | One import per document |
 | **Apple Health**: iPhone, Apple Watch and the apps that write to it, like Garmin, Withings, Strava and Dexcom | The [iPhone app](https://apps.apple.com/us/app/syntropy-health-export-sync/id6817550646), or an export file | Yes, in the background with the iPhone app |
 | **Oura** and **WHOOP** | Sign in once | Yes |
+| **Garmin** | A Personal API key from Garmin Connect, pasted once. A new key when it runs out (30 days to a year) | Yes, a few times a day |
 | **Fitbit** and **Pixel Watch** (Google Health) | Your own Google Cloud app, in **Settings → Wearables**. For technical users | Yes, with a new sign-in about weekly while the Google project is in testing |
 
 The directory lists about 39,500 health systems and practices. The ones you can connect to today are about 2,700 Epic

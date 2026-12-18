@@ -5,6 +5,10 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Garmin connects directly.** Make a Personal API key in Garmin Connect and paste it under **Sources**: steps,
+  sleep with its stages and score, overnight HRV, resting heart rate, Body Battery, stress, VO2 max, weight and
+  activities come in a few times a day. That's more than Garmin shares with Apple Health or Health Connect. A key lasts
+  30 days to a year; when it runs out, Garmin asks to be reconnected, with a new one.
 - **A portal connected here and its copy in Apple Health no longer compete.** An Apple Health export's health records
   now come in as one source per hospital or practice ("Kaiser Permanente (Apple Health)"), instead of all under "Apple
   Health Records". Where a portal is also connected directly, its live connection says what's current: a medicine it
