@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.e2e.conftest import ROOT, Session
+from tests.e2e.conftest import PASSWORD, ROOT, Session
 
 UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 SyntropyHealthApp/2.1 SyntropyNav/1"
 STAND_IN = """
@@ -62,6 +62,24 @@ def test_visit_shows_a_section_and_says_so(app):
     app.settle()
     assert _sent(page, "page")[-1]["route"] == "journal"
     assert page.evaluate("document.documentElement.hasAttribute('data-native-nav')")
+
+
+def test_a_heading_too_long_for_the_apps_title_bar_stays_on_the_page(app, server):
+    name = "Lisinopril 10 MG Oral Tablet, once daily"
+    with server.client() as c:
+        assert c.post("/api/auth/login", json={"password": PASSWORD}).status_code == 200
+        r = c.post("/api/labs", json={"collected": "2026-02-03", "results": [{"test": name, "value": 1, "unit": "mg"}]})
+        assert r.status_code == 200, r.text
+        items = c.get("/api/records", params={"q": "Lisinopril"}).json()["items"]
+        short = c.get("/api/records", params={"q": "Glucose"}).json()["items"]
+    page = app.open(f"#/_record/{items[0]['id']}")
+    assert _sent(page, "page")[-1]["title"] == "Record"
+    assert page.locator(".page-head h1").is_visible()
+    assert name in page.locator(".page-head h1").inner_text()
+    # A short one is the title, and the page doesn't repeat it.
+    page = app.open(f"#/_record/{short[0]['id']}")
+    assert _sent(page, "page")[-1]["title"] == "Glucose"
+    assert not page.locator(".page-head h1").is_visible()
 
 
 def test_a_link_to_another_section_asks_the_app_to_open_it(app):

@@ -1547,8 +1547,12 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 [data-native-nav] .content { padding: 4px 16px 28px; }
 [data-native-nav] .page-head > :first-child { padding-right: 0; }
 [data-native-nav] .page-head > :first-child > h1, [data-native-nav] .page-head > :first-child > p:not([id]) { display: none; }
-/* A heading with nothing else beside it leaves no gap behind. */
-[data-native-nav] .page-head:not(:has(> :nth-child(2))):not(:has(> :first-child > :not(h1, p:not([id]))))  { display: none; }
+/* A heading too long for the app's title bar stays (app.js gives the bar the section's name instead). */
+[data-native-nav] .page-head[data-long-title] > :first-child > h1 { display: block; font-size: 22px; }
+/* A heading with nothing else beside it (or only what's hidden, as Trends' upload button away from Labs) leaves no gap behind. */
+[data-native-nav] .page-head:not([data-long-title]):not(:has(> :not([hidden]) ~ :not([hidden]))):not(:has(> :first-child > :not(h1, p:not([id]))))  { display: none; }
+/* …except under the simulated-data note, which the page's first line would otherwise touch. */
+[data-native-nav] #sim-note:not(:empty) + #view > .page-head:not([data-long-title]):not(:has(> :not([hidden]) ~ :not([hidden]))):not(:has(> :first-child > :not(h1, p:not([id])))) + * { margin-top: 12px; }
 /* The search and buttons beside a page's heading: search across the screen, the buttons sharing a row below it. */
 [data-native-nav] .page-head .search { flex: 1 1 100%; min-width: 0 !important; }
 [data-native-nav] .page-head > .row.wrap:has(.search) > .btn { flex: 1 1 0; justify-content: center; }
