@@ -29,6 +29,7 @@ TEST_GROUPS = (
     ("2132-9", "14685-2"),                                     # vitamin B12
     ("2284-8", "14732-2"),                                     # folate
     ("17861-6", "2000-8"),                                     # calcium
+    ("46099-8", "29265-6"),                                    # calcium corrected for albumin
     ("1975-2", "14631-6"),                                     # bilirubin, total
     ("1968-7", "14629-0"),                                     # bilirubin, direct
     ("3084-1", "14933-6"),                                     # uric acid
@@ -116,6 +117,10 @@ SHORT = {
 # "PLATELETS, AUTOMATED COUNT", "LDL Chol Calc (NIH)". "direct" does when the name is Bilirubin or LDL, so it isn't here.
 NOISE = {"total", "ia", "lcmsms", "calc", "cal", "calculated", "auto", "automated", "count", "ct", "random", "nih", "ms", "lc",
          "by", "microscopy", "mass", "spectrometry", "equilibrium", "dialysis", "level", "levels", "lvl"}
+# Except "calculated" said of osmolality: worked out from sodium, glucose and BUN, it's another test from the one measured. Labs report
+# the two side by side, and the gap between them is read on its own.
+_CALCULATED = {"calc", "cal", "calculated"}
+_CALCULATED_IS_ANOTHER_TEST = {"osmolality", "osmolarity"}
 # What it was measured in. Not said of a test that's also run on something else: "Blood, urine" is a test of its own.
 _SPECIMEN = {"serum", "plasma", "blood", "whole"}
 _ELSEWHERE = {"urine", "stool", "fecal", "occult", "csf", "saliva"}
@@ -134,6 +139,9 @@ def _words(name: str) -> list[str]:
         text = pattern.sub(word, text)
     words = [SHORT.get(w, w) for w in re.split(r"[^a-z0-9]+", text) if w]
     drop = NOISE if _ELSEWHERE & set(words) else NOISE | _SPECIMEN
+    if _CALCULATED_IS_ANOTHER_TEST & set(words):
+        drop = drop - _CALCULATED
+        words = ["calculated" if w in _CALCULATED else w for w in words]
     return [w for w in words if w not in drop]
 
 

@@ -372,6 +372,19 @@
   "panel": "Metabolic panel"
  },
  {
+  "name": "Calcium, corrected for albumin",
+  "loinc": "46099-8",
+  "unit": "mg/dL",
+  "panel": "Metabolic panel",
+  "aliases": [
+   "Corrected calcium",
+   "Calcium, corrected",
+   "Albumin-corrected calcium",
+   "Adjusted calcium",
+   "Calcium, albumin-adjusted"
+  ]
+ },
+ {
   "name": "Phosphorus",
   "loinc": "2777-1",
   "unit": "mg/dL",
@@ -476,6 +489,19 @@
   ]
  },
  {
+  "name": "FIB-4 index",
+  "loinc": "98488-0",
+  "panel": "Metabolic panel",
+  "aliases": [
+   "FIB-4",
+   "FIB4",
+   "FIB-4 score",
+   "Fibrosis-4 index",
+   "Fibrosis-4 score",
+   "Liver fibrosis score (FIB-4)"
+  ]
+ },
+ {
   "name": "GGT",
   "loinc": "2324-2",
   "unit": "U/L",
@@ -556,7 +582,21 @@
   "unit": "mosm/kg",
   "panel": "Metabolic panel",
   "aliases": [
-   "Osmolality, serum"
+   "Osmolality, serum",
+   "Osmolality, measured",
+   "Measured osmolality"
+  ]
+ },
+ {
+  "name": "Osmolality, calculated",
+  "loinc": "18182-6",
+  "unit": "mosm/kg",
+  "panel": "Metabolic panel",
+  "aliases": [
+   "Calculated osmolality",
+   "Osmolality, serum, calculated",
+   "Osmolarity, calculated",
+   "Calculated osmolarity"
   ]
  },
  {
@@ -651,6 +691,19 @@
   "panel": "Lipids"
  },
  {
+  "name": "Triglyceride/HDL ratio",
+  "loinc": "44733-4",
+  "panel": "Lipids",
+  "aliases": [
+   "Triglycerides/HDL ratio",
+   "Triglyceride/HDL cholesterol ratio",
+   "TG/HDL ratio",
+   "TG/HDL-C ratio",
+   "TG:HDL ratio",
+   "TG:HDL-C ratio"
+  ]
+ },
+ {
   "name": "Apolipoprotein B",
   "loinc": "1884-6",
   "unit": "mg/dL",
@@ -705,6 +758,17 @@
   "aliases": [
    "eAG",
    "Mean plasma glucose"
+  ]
+ },
+ {
+  "name": "HOMA-IR",
+  "loinc": "47214-2",
+  "panel": "Blood sugar",
+  "aliases": [
+   "HOMA IR",
+   "HOMA-IR index",
+   "Homeostasis model assessment",
+   "HOMA insulin resistance"
   ]
  },
  {
