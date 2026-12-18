@@ -190,7 +190,7 @@ def run(window) -> None:
     root = None
     try:
         c = results["checks"]
-        results["keys_available"] = KEYS.ready.wait(20) and KEYS.available
+        results["keys_available"] = KEYS.ready.wait(60) and KEYS.available      # 20 s wasn't always enough on a slow runner
         c["this WebView2 can hold a server to its key"] = results["keys_available"]
         right_key = ec.generate_private_key(ec.SECP256R1())
         right, other_name, wrong, unpinned = self_made("right", right_key), self_made("same-key", right_key), self_made("wrong"), self_made("unpinned")

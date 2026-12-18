@@ -3,6 +3,16 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+### Releases and CI
+
+- A release waits for CI on its commit on main instead of running all of it again, so it needs half the Mac and
+  Windows machines, and it still refuses an old sign-in check.
+- CI needs one Mac fewer per run (the Mac installer check runs in the Mac test job), a test that fails is run again
+  on its own and shows as a warning if it then passes, and jobs GitHub never gives a machine are retried three times,
+  releases included.
+
 ## 1.9.2
 
 - **Lab reports are filed under the standard test.** A report's "Lymphs", "EoS", "LDL Chol Calc (NIH)" or "Carbon Dioxide,

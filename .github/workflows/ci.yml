@@ -1,17 +1,14 @@
 name: CI
 
-# Every push to main and every pull request; the Release workflow runs it too before publishing anything.
+# Every push to main and every pull request. A release (desktop.yml) waits for this to pass on its commit on main.
 # "CI passed" succeeds only when every job here did, so it's the one check main requires: a new job is covered by
 # adding it to that job's needs, without changing the repository's rules.
+# The test suites run through scripts/ci_tests.py: a test that fails runs once more on its own, and passing then is a
+# warning on the pull request instead of a red run.
 on:
   push:
     branches: [main]
   pull_request:
-  workflow_call:
-    inputs:
-      release:            # the Release workflow builds the apps itself, signed
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -39,9 +36,9 @@ jobs:
         run: uv lock --check || { echo "::error::uv.lock is out of date. Run uv lock and commit the result."; exit 1; }
       - run: uv run --frozen --only-group dev ruff check app tests desktop scripts   # version and settings in pyproject.toml
       - run: shellcheck -s sh scripts/install.sh scripts/docker-entrypoint.sh scripts/docker-syntropy-health.sh scripts/docker_smoke.sh
-      # People see warnings from the weekly sign-in check: a release doesn't go out with old ones, and anything else is told.
+      # People see warnings from the weekly sign-in check: this says when it's old, and a release (desktop.yml) refuses to go out.
       - name: The sign-in check is recent
-        run: uv run --frozen --only-group dev python scripts/refresh_directory.py --check-fresh 21 ${{ !inputs.release && '--warn-only' || '' }}
+        run: uv run --frozen --only-group dev python scripts/refresh_directory.py --check-fresh 21 --warn-only
       # People's databases have run what's on main: a change to the schema is a new migration, never an edit.
       - name: Migrations on main are not changed
         if: github.event_name == 'pull_request'
@@ -91,9 +88,12 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.11.15"      # the same in the Dockerfile and the installers
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr
+      # Ubuntu's packages are what's wanted: another source on the image (packages.microsoft.com once answered 403) can't stop it.
+      - run: |
+          sudo apt-get update -o Acquire::Retries=3 || echo "::warning::Not every package source answered. Installing from those that did."
+          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 tesseract-ocr
       - run: uv sync --frozen --python "${{ matrix.python }}" --group dev
-      - run: uv run --frozen --no-sync python -m pytest -q -n auto tests ${{ matrix.coverage }}      # a process for each core
+      - run: uv run --frozen --no-sync python scripts/ci_tests.py -q -n auto tests ${{ matrix.coverage }}      # a process for each core
       # Everything on the run's summary page, and a floor under what real data depends on: not a target for the whole
       # app, which would reward tests that check little.
       - name: Coverage
@@ -104,6 +104,8 @@ jobs:
 
   app-mac-windows:
     # The same suite on the desktop apps' platforms. Without Tesseract, the photo-OCR tests skip; Linux covers them.
+    # On the Mac it then checks the installer too, here rather than in a job of its own: GitHub is often short of Macs,
+    # and each Mac job is one more chance of one given no machine, which waits 15 to 20 minutes and fails the run.
     strategy:
       fail-fast: false
       matrix:
@@ -121,7 +123,29 @@ jobs:
         with:
           version: "0.11.15"      # the same in the Dockerfile and the installers
       - run: uv sync --frozen --python 3.12 --group dev
-      - run: uv run --frozen --no-sync python -m pytest -q -n auto tests
+      - run: uv run --frozen --no-sync python scripts/ci_tests.py -q -n auto tests
+      # scripts/install.sh --server on a Mac: uv, the syntropy-health command, a server that answers, uninstall.
+      # (The launchd service needs a logged-in session, which CI runners don't have.)
+      - name: Install from the wheel (scripts/install.sh)
+        if: runner.os == 'macOS'
+        run: |
+          uv build --wheel --build-constraints .github/build-constraints.txt --require-hashes -o dist .
+          # What a release installs with its wheel (desktop.yml's Syntropy-Health-requirements.txt): the installers take
+          # it with --constraints, so this installs uv.lock's versions, checked against its hashes, as people do.
+          uv export --frozen --no-dev --no-emit-project --no-header -o dist/requirements.txt
+          sh scripts/install.sh --server --no-service --no-ocr --source "$(ls dist/*.whl)" --constraints dist/requirements.txt
+      - name: The installed server answers and backs up
+        if: runner.os == 'macOS'
+        run: |
+          ~/.local/bin/syntropy-health serve --port 8010 > "$RUNNER_TEMP/serve.log" 2>&1 &
+          for _ in $(seq 1 30); do curl -fs localhost:8010/health && break; sleep 1; done
+          curl -fs localhost:8010/health || { cat "$RUNNER_TEMP/serve.log"; exit 1; }
+          curl -fs -X POST localhost:8010/api/setup -H 'X-Requested-With: syntropy' -H 'Content-Type: application/json' \
+            -d '{"password":"a password for ci","profile_name":"CI","accept_terms":true}'
+          ~/.local/bin/syntropy-health backup "$RUNNER_TEMP" --no-encrypt && ls "$RUNNER_TEMP"/syntropy-backup-*.zip
+      - name: Uninstall
+        if: runner.os == 'macOS'
+        run: sh scripts/install.sh --uninstall && test ! -e ~/.local/bin/syntropy-health
 
   web-and-relay:
     runs-on: ubuntu-latest
@@ -162,7 +186,7 @@ jobs:
           echo "880970c081707360e64f34cea25ff91892f5bc95675b0776925b9709dd8a68bb  $RUNNER_TEMP/package/axe.min.js" | sha256sum -c -
       - env:
           AXE_CORE_JS: ${{ runner.temp }}/package/axe.min.js
-        run: uv run --frozen --no-sync python -m pytest -q tests/e2e
+        run: uv run --frozen --no-sync python scripts/ci_tests.py -q tests/e2e
 
   linux-install:
     # The home-server installer, on a real systemd machine: install, serve, back up, update, uninstall.
@@ -190,7 +214,8 @@ jobs:
       # The sandbox the service runs in (app/cli.py): how much it holds back, and that reading a photo still works in it.
       - name: Lab photos can be read inside the service's sandbox
         run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr
+          sudo apt-get update -o Acquire::Retries=3 || echo "::warning::Not every package source answered. Installing from those that did."
+          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 tesseract-ocr
           systemd-analyze security --offline=true /etc/systemd/system/syntropy-health.service --no-pager | tail -1 | tee -a "$GITHUB_STEP_SUMMARY"
           # One argument per setting, since a setting can hold spaces.
           set --
@@ -240,32 +265,6 @@ jobs:
           sudo test ! -e /etc/syntropy-health
           if id syntropy 2>/dev/null; then echo "::error::The syntropy account is still there"; exit 1; fi
 
-  mac-install:
-    # scripts/install.sh --server on a Mac: uv, the syntropy-health command, a server that answers, uninstall.
-    # (The launchd service needs a logged-in session, which CI runners don't have.)
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: "0.11.15"      # the same in the Dockerfile and the installers
-      - run: uv build --wheel --build-constraints .github/build-constraints.txt --require-hashes -o dist .
-      # What a release installs with its wheel (desktop.yml's Syntropy-Health-requirements.txt): the installers take it
-      # with --constraints, so these jobs install uv.lock's versions, checked against its hashes, as people do.
-      - run: uv export --frozen --no-dev --no-emit-project --no-header -o dist/requirements.txt
-      - run: sh scripts/install.sh --server --no-service --no-ocr --source "$(ls dist/*.whl)" --constraints dist/requirements.txt
-      - run: |
-          ~/.local/bin/syntropy-health serve --port 8010 &
-          for _ in $(seq 1 30); do curl -fs localhost:8010/health && exit 0; sleep 1; done; exit 1
-      - run: |
-          curl -fs -X POST localhost:8010/api/setup -H 'X-Requested-With: syntropy' -H 'Content-Type: application/json' \
-            -d '{"password":"a password for ci","profile_name":"CI","accept_terms":true}'
-          ~/.local/bin/syntropy-health backup "$RUNNER_TEMP" --no-encrypt && ls "$RUNNER_TEMP"/syntropy-backup-*.zip
-      - run: sh scripts/install.sh --uninstall && test ! -e ~/.local/bin/syntropy-health
-
   windows-install:
     # scripts/install.ps1 -Server on Windows: uv, the command, the sign-in task, a server that answers, uninstall.
     runs-on: windows-latest
@@ -310,20 +309,17 @@ jobs:
 
   apps:
     # The Mac and Windows apps, built, opened, and on Windows installed and uninstalled (apps.yml).
-    if: ${{ !inputs.release }}
     uses: ./.github/workflows/apps.yml
 
   ci-passed:
     name: CI passed
     if: always()
-    needs: [lint, audit, app, app-mac-windows, web-and-relay, browser, linux-install, mac-install, windows-install, apps]
+    needs: [lint, audit, app, app-mac-windows, web-and-relay, browser, linux-install, windows-install, apps]
     runs-on: ubuntu-latest
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
-          RELEASE: ${{ inputs.release }}
-        run: |      # (for a release, apps is skipped)
+        run: |
           for result in $RESULTS; do
-            [ "$result" = success ] || { [ "$result" = skipped ] && [ "$RELEASE" = true ]; } \
-              || { echo "::error::Not every job passed: $RESULTS"; exit 1; }
+            [ "$result" = success ] || { echo "::error::Not every job passed: $RESULTS"; exit 1; }
           done

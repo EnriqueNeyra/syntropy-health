@@ -135,13 +135,14 @@ def test_an_install_from_source_can_take_the_lock(machine, tmp_path):
 
 
 def test_ci_installs_what_it_builds_with_the_lock_as_a_release_does():
-    """--source alone resolves the wheel's ranges afresh. Each installer job passes the dependency list a release ships."""
+    """--source alone resolves the wheel's ranges afresh. Each installer job passes the dependency list a release ships.
+    (The Mac's installer is checked in the job that runs the suite on a Mac, so that a run needs one Mac fewer.)"""
     exported = "uv export --frozen --no-dev --no-emit-project --no-header -o dist/"
     assert exported + "Syntropy-Health-requirements.txt" in _read(".github/workflows/desktop.yml")
     jobs = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]
-    for name in ("linux-install", "mac-install", "windows-install"):
+    for name in ("linux-install", "app-mac-windows", "windows-install"):
         runs = [s.get("run", "") for s in jobs[name]["steps"]]
-        assert exported + "requirements.txt" in runs, name
+        assert exported + "requirements.txt" in [line.strip() for run in runs for line in run.splitlines()], name
         installs = [line for run in runs for line in run.splitlines() if re.search(r"install\.(sh|ps1) .*-(-s|S)ource ", line)]
         assert installs and all(re.search(r" -(-c|C)onstraints dist/requirements\.txt\b", line) for line in installs), name
     assert '$pinned = @("--constraints", (Resolve-Path $Constraints).Path)' in _read("scripts/install.ps1")
@@ -241,7 +242,7 @@ def test_every_test_that_needs_playwright_runs_in_the_browser_job():
     assert outside == []
     runs = [s.get("run", "") for s in yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]["browser"]["steps"]]
     checked = next(i for i, run in enumerate(runs) if 'python -c "import playwright.sync_api"' in run)
-    assert checked < next(i for i, run in enumerate(runs) if "pytest -q tests/e2e" in run)
+    assert checked < next(i for i, run in enumerate(runs) if "-q tests/e2e" in run)
 
 
 def test_contributing_lists_every_workflow_that_runs_by_itself():
@@ -329,6 +330,31 @@ def test_only_a_tag_on_main_is_released():
     assert check["if"] == "startsWith(github.ref, 'refs/tags/v')"
     assert 'git merge-base --is-ancestor "$GITHUB_SHA" origin/main' in check["run"]
     assert jobs["apps"]["needs"] == "version" and "version" in jobs["release"]["needs"]
+
+
+def test_a_release_waits_for_ci_on_main_rather_than_running_it_again():
+    """Running every CI job again beside main's own run of the same commit needed twice the Macs, which GitHub is often
+    short of. The release waits for main's run instead, and refuses an old sign-in check, which CI only warns about."""
+    jobs = yaml.safe_load(_read(".github/workflows/desktop.yml"))["jobs"]
+    assert "uses" not in jobs["tests"] and jobs["tests"]["permissions"] == {"actions": "read"}
+    wait = jobs["tests"]["steps"][0]["run"]
+    assert "actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main" in wait
+    assert '[ "$status" = completed ] && [ "$conclusion" = success ]' in wait
+    assert "tests" in jobs["release"]["needs"]
+    fresh = next(s for s in jobs["version"]["steps"] if s.get("name") == "The sign-in check is recent")
+    assert fresh["run"].endswith("--check-fresh 21") and fresh["if"] == "startsWith(github.ref, 'refs/tags/v')"
+    ci = yaml.safe_load(_read(".github/workflows/ci.yml"))
+    assert set(ci[True]) == {"push", "pull_request"}      # (YAML reads `on:` as true) nothing calls it now
+    lint = " ".join(s.get("run", "") for s in ci["jobs"]["lint"]["steps"])
+    assert "--check-fresh 21 --warn-only" in lint
+
+
+def test_the_suites_run_a_failing_test_again_on_its_own():
+    jobs = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]
+    for name in ("app", "app-mac-windows", "browser"):
+        suites = [s["run"] for s in jobs[name]["steps"] if "pytest" in s.get("run", "") or "ci_tests.py" in s.get("run", "")]
+        suites = [run for run in suites if "import playwright" not in run]
+        assert suites and all("python scripts/ci_tests.py -q" in run for run in suites), name
 
 
 def test_a_release_publishes_its_own_dependency_list_sboms_and_installers():
