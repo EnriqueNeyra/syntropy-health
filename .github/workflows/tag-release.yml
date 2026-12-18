@@ -2,8 +2,8 @@ name: Tag release
 
 # Releasing is a pull request that sets APP_VERSION in app/core/config.py and moves the changelog's Unreleased entries
 # under that version. When it's merged, this tags vX.Y.Z on the merge commit and starts the Release workflow on the
-# tag, which runs CI again, builds, and publishes. Merges that leave APP_VERSION alone, or set one that's already
-# tagged, release nothing.
+# tag, which builds, waits for CI to pass on that commit on main, and publishes. Merges that leave APP_VERSION alone,
+# or set one that's already tagged, release nothing.
 # A tag made with the workflow's token doesn't start workflows by itself, hence the explicit start. The "Release tags"
 # ruleset has to allow creating v* tags; it still stops anyone moving or deleting one.
 on:

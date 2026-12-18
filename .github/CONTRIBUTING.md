@@ -77,16 +77,16 @@ Add an entry under **Unreleased** in [CHANGELOG.md](../CHANGELOG.md).
 
 | Workflow | When | What |
 |---|---|---|
-| CI | pushes to main, pull requests, and Release on a tag | lint and `uv.lock`'s freshness, an audit of what's locked, the test suite (Python 3.12 and the newest, and on Mac and Windows), the browser tests in Chrome, the relay worker's tests, the installers on real Linux, Mac and Windows machines, and the Mac and Windows apps (apps.yml) |
+| CI | pushes to main, pull requests | lint and `uv.lock`'s freshness, an audit of what's locked, the test suite (Python 3.12 and the newest, and on Mac and Windows; a test that fails is run again on its own, and passing then is a warning rather than a failure), the browser tests in Chrome, the relay worker's tests, the installers on real Linux, Mac and Windows machines, and the Mac and Windows apps (apps.yml) |
 | Docker image | pushes to main, pull requests, releases | builds, runs and scans the image; publishes `:main` from main, and `:latest` and the version for a release (arm64 runs first, under emulation). Publishing needs the `SYNTROPY_RELAY_KEY` repository secret |
 | Docker image refresh | weekly | rebuilds the latest release's code on today's base image and `uv.lock`, once its own tests pass with them, and moves `:latest` and `:1.2`, unless a newer release came out meanwhile. `:1.2.3` stays as released |
 | Directory refresh | weekly | rebuilds the health-system directory from each vendor's published list and checks every sign-in, then opens a pull request that merges by itself unless a person should look. Opening it needs the `DIRECTORY_TOKEN` repository secret |
 | Supply chain | weekly | audits `uv.lock`, scans the published image, and tries the suite on the newest dependencies; anything wrong opens one issue |
 | AI tools | weekly, and pull requests that change how the tools are run | installs the latest Codex CLI and Antigravity CLI on Windows, Mac and Linux and has Ask run them against a stand-in model on the runner (no account, nothing sent out): each tool's own shell, web search and files have to be refused and Syntropy's lookups answered. Not part of "CI passed" |
-| Release | a `v*` tag on a commit on main; by hand | builds and checks the Mac and Windows apps; a tag also runs CI and publishes the release. By hand (Actions → Release → Run workflow), it builds them without releasing anything |
+| Release | a `v*` tag on a commit on main; by hand | builds and checks the Mac and Windows apps; on a tag it also waits for CI to pass on that commit on main and publishes the release. By hand (Actions → Release → Run workflow), it builds them without releasing anything |
 | Tag release | a change to `APP_VERSION` merged into main | tags that version, which starts Release |
 | Relay | changes to `cloudflare-worker/` on main | deploys the OAuth relay to Cloudflare once its tests pass |
-| Runner retry | a CI or AI tools run that failed | when the only jobs that didn't pass are ones GitHub never gave a runner (it happens to macOS jobs when its runners are short), runs those again, at most twice. A job that ran and failed is left for a person to read |
+| Runner retry | a CI, AI tools or Release run that failed | when the only jobs that didn't pass are ones GitHub never gave a runner (it happens to macOS jobs when its runners are short), runs those again, at most three times. A job that ran and failed is left for a person to read |
 | CodeQL | pushes to main, pull requests, weekly | security scanning (public repository only) |
 | CLA | pull requests | checks that whoever opened it, and everyone with commits in it, has signed the CLA (the maintainer and bots need not, in pull requests they opened) |
 
@@ -100,7 +100,7 @@ its version and `.github/build-constraints.txt` its hashes.
 ## Releasing
 
 Open a pull request that sets `APP_VERSION` in `app/core/config.py` to the new version and renames the changelog's
-**Unreleased** heading to it (`## 1.2.0`). Merging it releases: the version is tagged, CI runs again on it, and the Mac
+**Unreleased** heading to it (`## 1.2.0`). Merging it releases: the version is tagged, and once CI passes on it the Mac
 and Windows apps, the Python wheel and the Docker image are built and published, with that changelog section as the
 release notes. Installers, `syntropy-health update`, the apps' update checks and Docker's `:latest` then use it.
 

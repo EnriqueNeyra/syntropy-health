@@ -27,12 +27,40 @@ permissions:
   contents: read
 
 jobs:
-  # A release only goes out when all of CI (tests and installer checks) passes on the tagged commit.
+  # A release only goes out when all of CI (tests, installer checks, the apps) passed on the tagged commit. The tag is
+  # put on a merge commit on main, whose push runs CI: this waits for that run, where running every job again beside it
+  # needed twice the Mac and Windows machines, which GitHub is often short of. A run that fails is given a while to be
+  # run again (runner-retry.yml does that for jobs GitHub never gave a machine) before this gives up.
   tests:
     if: startsWith(github.ref, 'refs/tags/v')
-    uses: ./.github/workflows/ci.yml
-    with:
-      release: true       # the apps are built below, signed
+    runs-on: ubuntu-latest
+    timeout-minutes: 240      # CI takes 20 to 40 minutes, and longer when a job waits for a machine and is run again
+    permissions:
+      actions: read
+    steps:
+      - name: CI passed on this commit on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main"
+          began=$(date +%s) failed='' failed_since=''
+          while :; do
+            now=$(date +%s)
+            run=$(gh api "$runs" --jq '.workflow_runs | sort_by(.created_at) | last | select(.) | "\(.id) \(.status) \(.conclusion) \(.run_attempt)"') \
+              || { sleep 60; continue; }
+            read -r id status conclusion attempt <<< "$run"
+            url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
+            if [ -z "$id" ]; then
+              [ $((now - began)) -lt 600 ] || { echo "::error::No CI run on main for $GITHUB_SHA."; exit 1; }
+            elif [ "$status" = completed ] && [ "$conclusion" = success ]; then
+              echo "CI passed on $GITHUB_SHA: $url"; exit 0
+            elif [ "$status" = completed ]; then
+              [ "$failed" = "$id/$attempt" ] || { failed="$id/$attempt" failed_since=$now; echo "CI ended '$conclusion' (attempt $attempt): $url"; }
+              [ $((now - failed_since)) -lt 900 ] || {
+                echo "::error::CI didn't pass on $GITHUB_SHA: $url. Once it does, re-run this release's failed jobs."; exit 1; }
+            fi
+            sleep 60
+          done
 
   version:
     runs-on: ubuntu-latest
@@ -53,6 +81,10 @@ jobs:
         run: |
           version="$(python3 -c 'from app.core.config import APP_VERSION; print(APP_VERSION)')"
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "::error::The tag is $GITHUB_REF_NAME but APP_VERSION is $version"; exit 1; }
+      # People see warnings from the weekly sign-in check: a release doesn't go out with old ones (CI only says so).
+      - name: The sign-in check is recent
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python3 scripts/refresh_directory.py --check-fresh 21
       - name: The relay key (scripts/release_key.py)
         if: startsWith(github.ref, 'refs/tags/v')
         run: python3 scripts/release_key.py
