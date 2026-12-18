@@ -751,10 +751,12 @@ def _source_of(profile_id: str, group: dict[str, Any], patient: Optional[dict[st
 
 def import_fhir_resources(profile_id: str, display_name: str, resources: list[dict[str, Any]],
                           provider: str = "fhir_file", reuse: Optional[dict[str, Any]] = None,
-                          metadata: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+                          metadata: Optional[dict[str, Any]] = None, updates: bool = False) -> dict[str, Any]:
     """Each source in the file becomes one source here, found again if the same file comes back, and the result says what
     happened to every record. ``reuse`` is the one source an earlier copy of this file is known to have gone into: there, the
-    same resources are updated, and the file can take back what it now says was wrong. What it doesn't mention stays."""
+    same resources are updated, and the file can take back what it now says was wrong. What it doesn't mention stays.
+    ``updates``: the file is a newer copy of every source it names (an Apple Health export, one source per institution), so
+    each one found again is updated the same way."""
     _refuse_several_people([r for r in resources if _take_source_tag(r)[1] is None])
     total: dict[str, Any] = {"resources": len(resources), "records": 0, "inserted": 0, "updated": 0, "unchanged": 0, "kept_both": 0,
                              "not_read": 0, "warnings": []}
@@ -770,6 +772,7 @@ def import_fhir_resources(profile_id: str, display_name: str, resources: list[di
             continue
         conn, origin, name_taken = (reuse, (reuse.get("metadata") or {}).get("origin") or group["origin"], False) if reuse \
             else _source_of(profile_id, group, patient, recs, provider, keys)
+        again = bool(reuse) or (updates and conn is not None)
         info = {"imported_at": time.time(), "resource_count": len(group["resources"]), **(metadata or {}), "origin": origin}
         subjects = {s for s in map(_patient_of, group["resources"]) if s}
         patient_ref = (patient or {}).get("id") or (next(iter(subjects)) if len(subjects) == 1 else None)
@@ -783,7 +786,7 @@ def import_fhir_resources(profile_id: str, display_name: str, resources: list[di
         run_id = connections.start_run(conn["id"], "import")
         if patient:
             records.upsert_identity(conn["id"], profile_id, patient)
-        if not reuse:
+        if not again:
             total["kept_both"] += _keep_both(conn["id"], recs)
         record_files.take_inline(profile_id, conn["id"], recs)
         write = records.upsert_records(profile_id, conn["id"], conn["display_name"], recs)
@@ -791,7 +794,7 @@ def import_fhir_resources(profile_id: str, display_name: str, resources: list[di
         warnings = [f"{rtype}: {n} couldn't be read" for rtype, n in _unread_by_type(problems).items()]
         stats: dict[str, Any] = {"resources": len(group["resources"]), "records": len(recs), **write, "warnings": warnings,
                                  "not_read": _count_unread(problems)}
-        if reuse:
+        if again:
             stored = {f"{r['resource_type']}/{r['resource_id']}" for r in recs}
             keyed = {f"{r['resourceType']}/{r['id']}": r for r in group["resources"] if r.get("id")}
             total["removed"] = stats["removed"] = records.retract(conn["id"], {k for k, r in keyed.items() if k not in stored and _says_taken_back(r)})

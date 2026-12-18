@@ -23,6 +23,7 @@ from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
 from app.connectors import note_text, units
+from app.store import lab_catalog
 
 log = logging.getLogger("syntropy.normalize")
 
@@ -54,7 +55,7 @@ INTERPRETATION_MAP = {
 
 # Short, familiar names for common vital-sign LOINC codes.
 FRIENDLY_TITLES = {
-    "85354-6": "Blood pressure", "55284-4": "Blood pressure", "8867-4": "Heart rate", "9279-1": "Respiratory rate",
+    "85354-9": "Blood pressure", "55284-4": "Blood pressure", "85354-6": "Blood pressure", "8867-4": "Heart rate", "9279-1": "Respiratory rate",
     "2708-6": "Oxygen saturation", "59408-5": "Oxygen saturation", "8310-5": "Body temperature",
     "29463-7": "Weight", "3141-9": "Weight", "8302-2": "Height", "8306-3": "Height", "39156-5": "BMI",
     "8287-5": "Head circumference", "72514-3": "Pain severity",
@@ -810,7 +811,7 @@ def normalize_observation(res: dict[str, Any], person: Optional[dict[str, Any]] 
     rec["value_text"] = reported["text"]
     if not reported["present"] and comps:
         vals = [c for c in comps if c["value"] is not None]
-        is_pressure = code in ("85354-6", "55284-4") or len(vals) == 2 and all(c["unit"] in ("mmHg", "mm[Hg]") for c in vals)
+        is_pressure = code in ("85354-9", "55284-4", "85354-6") or len(vals) == 2 and all(c["unit"] in ("mmHg", "mm[Hg]") for c in vals)
         pressure = _blood_pressure(comps) if is_pressure else None
         if pressure:
             unit = "mmHg"
@@ -883,7 +884,8 @@ def normalize_observation(res: dict[str, Any], person: Optional[dict[str, Any]] 
     # By the normalized number, so spellings of a unit (and a lab's rounding of a conversion, where it agrees) don't split a result.
     key_value = (f"{comparator or ''}{_fmt(value_norm)} {units.unit_key(rec['unit_norm'])}".strip()
                  if value_norm is not None else rec["value_text"] or "")
-    key_name = code or _norm_name(title)
+    # A test's equivalent codes give one key: a DSTU2 portal's blood pressure is 55284-4, the same reading over R4 85354-9.
+    key_name = (lab_catalog.same_test(code) if system == LOINC else code) if code else _norm_name(title)
     rec["dedup_key"] = f"obs|{key_name}|{_minute(rec['effective_at'])}|{key_value}" if code or key_name != "observation" else None
     if value is None and not comps and _is_document(rec["value_text"]):
         # Kept as the record's text, like a note's: everywhere a value is shown has room for a few words, not for pages.
@@ -1408,6 +1410,11 @@ def referenced_resources(resources: list[dict[str, Any]]) -> list[dict[str, Any]
     return [r for r in resources if r.get("resourceType") in REFERENCED_TYPES and r.get("id")]
 
 
+# DSTU2 named a visit's class in words; R4 uses the v3 act codes. The same visit over both has to read the same.
+_DSTU2_CLASSES = {"inpatient": "IMP", "outpatient": "AMB", "ambulatory": "AMB", "emergency": "EMER", "home": "HH", "field": "FLD",
+                  "daytime": "SS", "virtual": "VR"}
+
+
 def _from_dstu2(res: dict[str, Any]) -> dict[str, Any]:
     """Apple Health Records and older portals send FHIR DSTU2, where a few fields have other names or shapes. A copy with the R4
     names: anything already R4 has none of these and comes through unchanged. The stored raw resource is always the original."""
@@ -1443,7 +1450,7 @@ def _from_dstu2(res: dict[str, Any]) -> dict[str, Any]:
             out["status"] = "not-done"
     elif rtype == "Encounter":
         if isinstance(res.get("class"), str):
-            out["class"] = {"code": res["class"]}
+            out["class"] = {"code": _DSTU2_CLASSES.get(res["class"].lower(), res["class"])}
     elif rtype == "DocumentReference":
         out.setdefault("date", res.get("indexed"))
     return out
@@ -1482,6 +1489,27 @@ def normalize_other(res: dict[str, Any]) -> Optional[dict[str, Any]]:
                 narrative=strip_html(prose) if isinstance(prose, str) else None)
     rec["details"] = {"type": kind}
     return rec
+
+
+_FHIR_VERSION = re.compile(r"^(?:dstu2|stu3|r4b?|r5)$", re.I)
+
+
+def server_key(url: Optional[str]) -> Optional[str]:
+    """Which FHIR server a URL is on: the same for its base and for any resource there, whichever FHIR version the path names. An
+    Apple Health copy names a resource on a portal's DSTU2 endpoint, and the live connection to that portal holds its R4 base."""
+    try:
+        parts = urlsplit((url or "").strip())
+        host, port = parts.hostname, parts.port
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not host:
+        return None
+    segments = [s for s in parts.path.split("/") if s and not _FHIR_VERSION.match(s)]
+    if len(segments) >= 2 and segments[-2] == "_history":
+        segments = segments[:-2]
+    if len(segments) >= 2 and _FHIR_TYPE.match(segments[-2]):
+        segments = segments[:-2]
+    return "/".join([f"{host}:{port}" if port else host, *segments]).lower()
 
 
 def normalize_one(res: dict[str, Any], resolve: Callable[[str], Optional[dict[str, Any]]] = lambda r: None,

@@ -265,7 +265,7 @@ class ChartBuilder:
 
         sys_, dia = val("systolic", 0.04), val("diastolic", 0.04)
         out["bp"] = f"{int(round(sys_))}/{int(round(dia))}"
-        obs("85354-6", "Blood pressure panel with all children optional", 0, "", "", components=[
+        obs("85354-9", "Blood pressure panel with all children optional", 0, "", "", components=[
             {"code": {"coding": [{"system": LOINC, "code": "8480-6", "display": "Systolic blood pressure"}]},
              "valueQuantity": {"value": int(round(sys_)), "unit": "mmHg", "system": UCUM, "code": "mm[Hg]"}},
             {"code": {"coding": [{"system": LOINC, "code": "8462-4", "display": "Diastolic blood pressure"}]},

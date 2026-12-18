@@ -24,7 +24,7 @@ const LEFT_OUT_REASON = { range: "Outside what's possible", unit: "In a unit Syn
 const READINGS_SHOWN = 500;
 const CHART_HEIGHT = 280;
 const CLINICAL_PERIODS = [[0, "All"], [1825, "5 years"], [365, "1 year"], [180, "6 months"]];
-const BP_PANEL_CODE = "85354-6";
+const BP_PANEL_CODE = "85354-9";
 const HOME_PRESSURE = [["blood_pressure_systolic", "Home systolic"], ["blood_pressure_diastolic", "Home diastolic"]];
 const readingText = (s) => {
   const m = { metric: s.metric_type, unit: s.shown_unit };
