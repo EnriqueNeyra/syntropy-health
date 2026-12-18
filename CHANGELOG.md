@@ -3,6 +3,19 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **A portal connected here and its copy in Apple Health no longer compete.** An Apple Health export's health records
+  now come in as one source per hospital or practice ("Kaiser Permanente (Apple Health)"), instead of all under "Apple
+  Health Records". Where a portal is also connected directly, its live connection says what's current: a medicine it
+  stopped or a problem it resolved no longer stays active because an older Apple Health copy still listed it. The copy
+  still fills in anything the portal doesn't send. Exports imported before are folded into the new sources at the next
+  import.
+- **The same reading from two sources shows once.** Blood pressure from a portal using FHIR DSTU2 (as Apple Health often
+  does) and from one using R4 had different codes, and showed twice; so did a visit with no visit number, and a result one
+  lab coded differently from another (TSH, ALT, weight and others). Records already here are matched up in the
+  background. Blood pressure was filed under a code that doesn't exist (85354-6); it's now the right one, 85354-9.
+
 ## 1.9.1
 
 - **An owner can't lock themselves out of someone they look after.** Turning your own access to a person down to View, when

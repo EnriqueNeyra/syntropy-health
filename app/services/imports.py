@@ -27,7 +27,7 @@ from app.connectors import apple_health, fhir_normalize
 from app.core import config, data_fixes, private_files
 from app.core.db import db, dumps, new_id, read, rows_to_dicts
 from app.services import ccda, sync
-from app.store import activity, biometrics, connections, record_files, records
+from app.store import activity, biometrics, connections, lab_catalog, record_files, records
 from app.core.sqlite import sqlite3
 
 log = logging.getLogger("syntropy.imports")
@@ -316,6 +316,7 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
         export = apple_health.ExportArchive(path)
         opener, fhir_resources = export.xml_opener(), export.clinical_records()
         result: dict[str, Any] = {}
+        places: dict[str, dict[str, Any]] = {}      # Health Records file -> the institution export.xml says it came from
         if opener is not None:
             conn = next((c for c in connections.list_for_profile(profile_id, "import")
                          if c["provider"] == "apple_health_export"), None) or connections.create(
@@ -352,6 +353,9 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
                         for kind, item in apple_health.iter_items(apple_health.CleanStream(stream), export.route_reader(), tally):
                             if stop.is_set():
                                 raise _Stopped
+                            if kind == "clinical":
+                                places[item["file"]] = item
+                                continue
                             if kind != "sample":
                                 others[kind].append(item)
                                 route_points += len(item.get("route") or ())
@@ -389,11 +393,20 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
             result.update({**stats, "connection_id": conn["id"]})
             _update(job_id, processed=processed, inserted=inserted)
         if fhir_resources:
-            # One source per person, as the export above: a newer export updates what the last one brought in.
-            earlier = next((c for c in connections.list_for_profile(profile_id, "import")
-                            if c["provider"] == "apple_health_records"), None)
-            result["clinical"] = sync.import_fhir_resources(profile_id, "Apple Health Records", fhir_resources,
-                                                            provider="apple_health_records", reuse=earlier)
+            # A source per institution, as the export says where each record came from, so a portal connected here can tell its
+            # own records apart from this copy of them (records.live_copies). A newer export updates what the last one brought in.
+            earlier = [c for c in connections.list_for_profile(profile_id, "import") if c["provider"] == "apple_health_records"]
+            lumped = next((c for c in earlier if not str((c.get("metadata") or {}).get("origin") or "").startswith(records.COPY_ORIGIN)), None)
+            if _tag_places(fhir_resources, export.clinical_files, places):
+                result["clinical"] = sync.import_fhir_resources(profile_id, "Apple Health Records", fhir_resources,
+                                                                provider="apple_health_records", updates=True)
+                if lumped:
+                    # The one source earlier exports went into: what each institution's source now has leaves it.
+                    records.drop_held_elsewhere(lumped["id"], [s["connection_id"] for s in result["clinical"]["sources"]
+                                                               if s["connection_id"] != lumped["id"]])
+            else:
+                result["clinical"] = sync.import_fhir_resources(profile_id, "Apple Health Records", fhir_resources,
+                                                                provider="apple_health_records", reuse=lumped)
         if opener is None and not fhir_resources:
             raise ValueError("No Apple Health export or clinical records were found in the upload.")
         if opener is None:
@@ -439,6 +452,27 @@ def sweep_uploads() -> None:
 # Corrections to what earlier versions stored
 # ---------------------------------------------------------------------------
 
+def _tag_places(resources: list[dict[str, Any]], files: list[str], places: dict[str, dict[str, Any]]) -> bool:
+    """Marks each Health Records resource with the institution it came from, the way a Syntropy export marks its sources, so the
+    import keeps each institution apart. False when the export named none (an older export, or the clinical-records folder alone)."""
+    tagged = False
+    for res, name in zip(resources, files):
+        place = places.get(name)
+        if not place:
+            continue
+        server = fhir_normalize.server_key(place.get("source_url"))
+        label = place.get("source_name") or (server or "").split("/", 1)[0]
+        key = server or (f"name:{label.casefold()}" if label else None)
+        if not key:
+            continue
+        meta = res["meta"] if isinstance(res.get("meta"), dict) else {}
+        tags = [t for t in meta.get("tag") or [] if isinstance(t, dict)]
+        res["meta"] = {**meta, "tag": [*tags, {"system": sync.SOURCE_TAG, "code": records.COPY_ORIGIN + key,
+                                               "display": f"{label} (Apple Health)"}]}
+        tagged = True
+    return tagged
+
+
 def _fill_missing_dedup_keys(conn: Any, cursor: Any, size: int) -> Any:
     """Visits, notes, care teams and plans had no way of being recognised as the same one from another file or source."""
     rows = conn.execute("SELECT rowid, resource_type, raw_json FROM clinical_records WHERE rowid > ? AND dedup_key IS NULL "
@@ -458,10 +492,12 @@ def _fill_missing_dedup_keys(conn: Any, cursor: Any, size: int) -> Any:
 def _fold_apple_health_records(conn: Any, cursor: Any, size: int) -> Any:
     """Every export used to make another "Apple Health Records" source with another copy of everything. Folds them into
     the newest for each person. A record only an older export had stays."""
+    lumped = f"coalesce(json_extract({{t}}.metadata_json, '$.origin'), '') NOT LIKE '{records.COPY_ORIGIN}%'"
     spare = conn.execute(
-        """SELECT c.id, c.profile_id, (SELECT k.id FROM connections k WHERE k.profile_id = c.profile_id AND k.kind = 'import'
-                  AND k.provider = 'apple_health_records' ORDER BY k.created_at DESC, k.id DESC LIMIT 1) AS keeper
-           FROM connections c WHERE c.kind = 'import' AND c.provider = 'apple_health_records' ORDER BY c.created_at, c.id""").fetchall()
+        f"""SELECT c.id, c.profile_id, (SELECT k.id FROM connections k WHERE k.profile_id = c.profile_id AND k.kind = 'import'
+                  AND k.provider = 'apple_health_records' AND {lumped.format(t='k')} ORDER BY k.created_at DESC, k.id DESC LIMIT 1) AS keeper
+           FROM connections c WHERE c.kind = 'import' AND c.provider = 'apple_health_records' AND {lumped.format(t='c')}
+           ORDER BY c.created_at, c.id""").fetchall()
     spare = next((s for s in spare if s["id"] != s["keeper"]), None)
     if spare is None:
         return None
@@ -482,5 +518,29 @@ def _fold_apple_health_records(conn: Any, cursor: Any, size: int) -> Any:
     return (cursor or 0) + 1
 
 
+def _rekey_equivalent_codes(conn: Any, cursor: Any, size: int) -> Any:
+    """One result coded two ways (a DSTU2 portal's blood pressure beside the same reading over R4) and a visit a DSTU2 portal
+    named in words now get one key across sources. Rows stored before that get it too, and what the person said about the
+    fact under its old key follows it."""
+    codes = lab_catalog.equivalent_codes()
+    rows = conn.execute(
+        f"SELECT rowid, profile_id, raw_json, dedup_key FROM clinical_records WHERE rowid > ? AND ((resource_type = 'Observation' "
+        f"AND code IN ({','.join('?' * len(codes))})) OR resource_type = 'Encounter') ORDER BY rowid LIMIT ?",
+        (cursor or 0, *codes, size)).fetchall()
+    for row in rows:
+        try:
+            rec = fhir_normalize.normalize_one(json.loads(row["raw_json"])) if row["raw_json"] else None
+        except Exception:  # noqa: BLE001 - one odd old row stays as it was
+            rec = None
+        new_key = (rec or {}).get("dedup_key")
+        if new_key and new_key != row["dedup_key"]:
+            conn.execute("UPDATE clinical_records SET dedup_key = ? WHERE rowid = ?", (new_key, row["rowid"]))
+            if row["dedup_key"]:
+                conn.execute("UPDATE OR IGNORE record_overrides SET dedup_key = ? WHERE profile_id = ? AND dedup_key = ?",
+                             (new_key, row["profile_id"], row["dedup_key"]))
+    return rows[-1]["rowid"] if rows else None
+
+
 data_fixes.register("imports-fold-apple-health-records", _fold_apple_health_records)
+data_fixes.register("records-rekey-equivalent-codes-and-dstu2-visits", _rekey_equivalent_codes)
 data_fixes.register("records-dedup-keys-visits-notes-teams-plans", _fill_missing_dedup_keys)

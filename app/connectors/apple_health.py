@@ -357,6 +357,15 @@ def iter_items(xml_stream: Any, read_file: Optional[Callable[[str], Optional[byt
             root.clear()
             stream.since_element = parts = 0
         tag = elem.tag
+        if tag == "ClinicalRecord":
+            # Which institution each Health Records file came from: the place, and the FHIR server it was read from.
+            a = elem.attrib
+            name = clinical_file(a.get("resourceFilePath") or "")
+            if name:
+                yield "clinical", {"file": name, "source_name": (a.get("sourceName") or "").strip()[:200] or None,
+                                   "source_url": (a.get("sourceURL") or "").strip()[:2048] or None}
+            elem.clear()
+            continue
         if tag not in ("Record", "Workout"):
             if tag in ("ActivitySummary", "Correlation"):
                 elem.clear()
@@ -490,6 +499,13 @@ def find_export(archive: zipfile.ZipFile) -> Optional[zipfile.ZipInfo]:
     return None
 
 
+def clinical_file(path: str) -> Optional[str]:
+    """A Health Records file by the name export.xml and the zip both give it: '/clinical-records/Observation-1.json' in the one,
+    'apple_health_export/clinical-records/Observation-1.json' in the other."""
+    name = path.replace("\\", "/").rsplit("clinical-records/", 1)[-1] if "clinical-records/" in path else ""
+    return name[:300] or None
+
+
 class ExportArchive:
     """An Apple Health upload (the export's zip, or its export.xml alone), open while it's imported. Close it before
     deleting the file: Windows won't delete one that's still open."""
@@ -499,6 +515,7 @@ class ExportArchive:
         self._file = private_files.open_read(path)
         self.zip = zipfile.ZipFile(self._file) if zipfile.is_zipfile(self._file) else None
         self.skipped: list[str] = []
+        self.clinical_files: list[str] = []     # beside clinical_records(): the file each came from (see clinical_file)
 
     def close(self) -> None:
         if self.zip:
@@ -550,6 +567,7 @@ class ExportArchive:
             parts += held
             if isinstance(res, dict) and res.get("resourceType"):
                 out.append(res)
+                self.clinical_files.append(clinical_file(name) or "")
         return out
 
     def route_reader(self) -> Optional[Callable[[str], Optional[bytes]]]:

@@ -148,8 +148,9 @@ def _passes(r: dict[str, Any], n: Narrowing, skip: str = "") -> bool:
 def _facts(rows: Iterable[dict[str, Any]], n: Narrowing, skip: str = "") -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
     """The facts left, each with the row that speaks for it and the rows behind it."""
     found = []
+    copies = records.live_copies()
     for key, group in records._group_rows(records.without_report_text([r for r in rows if _passes(r, n, skip)])).items():
-        lead = records.leading(key, group)[0]
+        lead = records.leading(key, group, copies)[0]
         if skip == "status" or not n.status or _status(lead) in n.status:
             found.append((lead, group))
     return found

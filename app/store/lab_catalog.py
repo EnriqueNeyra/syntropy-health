@@ -53,7 +53,9 @@ TEST_GROUPS = (
     ("29463-7", "3141-9"),                                     # weight
     ("8302-2", "8306-3"),                                      # height
     ("2708-6", "59408-5"),                                     # oxygen saturation
-    ("85354-6", "55284-4"),                                    # blood pressure
+    # Blood pressure: the panel US Core uses, the one DSTU2 portals and Apple Health Records send, and "85354-6", a code this app
+    # once used by mistake (no such LOINC code exists), which older simulated data still carries.
+    ("85354-9", "55284-4", "85354-6"),
 )
 _GROUP_OF = {code: group[0] for group in TEST_GROUPS for code in group}
 _MEMBERS = {group[0]: group for group in TEST_GROUPS}
@@ -116,6 +118,16 @@ def matched_test(name: str) -> Optional[dict]:
     """The common test a name was matched to, for showing that match to the person before it's saved."""
     codes = _codes_for(name)
     return next((t for t in common_labs() if t["loinc"] == codes[0]), None) if codes else None
+
+
+def same_test(code: str) -> str:
+    """The code a test's equivalents share: one result coded two ways by two sources is the same result."""
+    return _GROUP_OF.get(code, code)
+
+
+def equivalent_codes() -> list[str]:
+    """Every code that shares its test with another."""
+    return sorted(_GROUP_OF)
 
 
 def series_key(code: Optional[str], code_system: Optional[str], title: Optional[str]) -> str:

@@ -376,6 +376,69 @@ def _fix_partial_blood_pressure(conn: Any, cursor: Any, size: int) -> Any:
 data_fixes.register("partial-blood-pressure-text", _fix_partial_blood_pressure)
 
 
+# An import that is a copy of a portal's records, made somewhere else: Apple Health's, one source per institution. Its origin
+# names the FHIR server the records were read from (fhir_normalize.server_key), or the institution's name when Apple gave no address.
+COPY_ORIGIN = "apple-health:"
+
+
+def live_copies() -> dict[str, set[str]]:
+    """Each copy of a portal's records, and the live connections to that portal that have synced since the copy came in.
+
+    A copy isn't a second opinion: it's what the portal said when the copy was made. Where it and the live connection report the
+    same fact, the live one says what's current now. A connection that has stopped syncing, or last synced before the copy
+    arrived, doesn't outrank it."""
+    with read() as conn:
+        rows = rows_to_dicts(conn.execute(
+            """SELECT c.id, c.kind, c.provider, c.status, c.fhir_base_url, c.metadata_json,
+                      (SELECT MAX(s.started_at) FROM sync_runs s WHERE s.connection_id = c.id AND s.status IN ('success', 'partial')) AS synced_at
+               FROM connections c WHERE (c.kind = 'ehr' AND c.fhir_base_url IS NOT NULL) OR c.kind = 'import'""").fetchall())
+    live: dict[str, list[dict[str, Any]]] = {}
+    copies: list[tuple[dict[str, Any], str, float]] = []
+    for r in rows:
+        meta = json.loads(r.get("metadata_json") or "{}") or {}
+        origin = str(meta.get("origin") or "")
+        if r["kind"] == "ehr" and r["status"] != "disconnected" and r.get("synced_at"):
+            key = fhir_normalize.server_key(r["fhir_base_url"])
+            if key:
+                live.setdefault(key, []).append(r)
+        elif r["kind"] == "import" and origin.startswith(COPY_ORIGIN):
+            copies.append((r, origin[len(COPY_ORIGIN):].split("~", 1)[0], float(meta.get("imported_at") or 0)))
+    out: dict[str, set[str]] = {}
+    for copy, key, arrived in copies:
+        newer = {c["id"] for c in live.get(key, []) if c["synced_at"] >= arrived}
+        if newer:
+            out[copy["id"]] = newer
+    return out
+
+
+def drop_held_elsewhere(connection_id: str, others: list[str]) -> int:
+    """Removes one source's records that other sources now hold, resource for resource: an Apple Health Records source from
+    before exports were kept apart by institution, whose records each institution's source now has, newer where they changed.
+    What only it has stays. Emptied, the source goes."""
+    if not others:
+        return 0
+    marks = ",".join("?" * len(others))
+    with db() as conn:
+        held = {(r[0], r[1]) for r in conn.execute(
+            f"SELECT resource_type, resource_id FROM clinical_records WHERE connection_id IN ({marks})", others).fetchall()}
+        rows = conn.execute("SELECT id, resource_type, resource_id FROM clinical_records WHERE connection_id = ?", (connection_id,)).fetchall()
+        gone = [r for r in rows if (r["resource_type"], r["resource_id"]) in held]
+        for i in range(0, len(gone), 200):
+            chunk = gone[i:i + 200]
+            ids = [r["id"] for r in chunk]
+            conn.execute(f"DELETE FROM clinical_records WHERE id IN ({','.join('?' * len(ids))})", ids)
+            conn.execute(f"DELETE FROM record_search_ids WHERE record_id IN ({','.join('?' * len(ids))})", ids)
+            for r in chunk:
+                conn.execute("DELETE FROM record_files WHERE connection_id = ? AND resource_type = ? AND resource_id = ?",
+                             (connection_id, r["resource_type"], r["resource_id"]))
+        if rows and len(gone) == len(rows):
+            conn.execute("DELETE FROM patient_identities WHERE connection_id = ?", (connection_id,))
+            conn.execute("DELETE FROM connections WHERE id = ?", (connection_id,))
+    if gone:
+        note_deleted()
+    return len(gone)
+
+
 def delete_record(record_id_: str) -> None:
     with db() as conn:
         conn.execute("DELETE FROM clinical_records WHERE id = ?", (record_id_,))
@@ -587,17 +650,25 @@ def _group_rows(records: list[dict[str, Any]]) -> "OrderedDict[str, list[dict[st
     return groups
 
 
-def leading(key: str, rows: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[str, Any]], Optional[str]]:
-    """The row that speaks for one group, with what each source says and a note where they disagree."""
+def leading(key: str, rows: list[dict[str, Any]], copies: Optional[dict[str, set[str]]] = None
+            ) -> tuple[dict[str, Any], list[dict[str, Any]], Optional[str]]:
+    """The row that speaks for one group, with what each source says and a note where they disagree. A copy of a portal's records
+    has no say beside that portal's live connection (see live_copies): ``copies`` is live_copies(), read once for many groups."""
     kind = key.split("|", 1)[0]
-    return _settled(rows, kind) if len(rows) > 1 and kind in ("cond", "alg", "med") else (rows[0], [], None)
+    if len(rows) < 2 or kind not in ("cond", "alg", "med"):
+        return rows[0], [], None
+    copies = live_copies() if copies is None else copies
+    here = {r["connection_id"] for r in rows}
+    outranked = {c for c in here if copies.get(c, set()) & here}
+    return _settled([r for r in rows if r["connection_id"] not in outranked] if outranked else rows, kind)
 
 
 def _dedupe(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Collapses records describing the same fact from multiple sources, keeping the newest, or the row that keeps the person safe."""
     out = []
+    copies = live_copies()
     for key, rows in _group_rows(records).items():
-        lead, votes, note = leading(key, rows)
+        lead, votes, note = leading(key, rows, copies)
         sources: dict[str, dict[str, Any]] = {}
         for r in rows:
             sources.setdefault(r["connection_id"], {"connection_id": r["connection_id"], "source_name": r.get("source_name"), "record_id": r["id"],
