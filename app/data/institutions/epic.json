@@ -251,6 +251,20 @@
 ]
 },
 {
+"id": "epic-al-aqsa-community-clinic",
+"name": "Al-Aqsa Community Clinic",
+"platform": "epic",
+"fhir_base_url": "https://epsoap.conehealth.com/FHIRProxy/api/FHIR/R4",
+"network": "The Moses H. Cone Memorial Hospital Operating Corporation d/b/a Cone Health"
+},
+{
+"id": "epic-alamance-county-health-department",
+"name": "Alamance County Health Department",
+"platform": "epic",
+"fhir_base_url": "https://epsoap.conehealth.com/FHIRProxy/api/FHIR/R4",
+"network": "The Moses H. Cone Memorial Hospital Operating Corporation d/b/a Cone Health"
+},
+{
 "id": "epic-alameda-health-system",
 "name": "Alameda Health System",
 "location": "CA",
@@ -372,6 +386,13 @@
 ]
 },
 {
+"id": "epic-alliance-medical-associates",
+"name": "Alliance Medical Associates",
+"platform": "epic",
+"fhir_base_url": "https://epsoap.conehealth.com/FHIRProxy/api/FHIR/R4",
+"network": "The Moses H. Cone Memorial Hospital Operating Corporation d/b/a Cone Health"
+},
+{
 "id": "epic-alliance-medical-center",
 "name": "Alliance Medical Center",
 "location": "Healdsburg, CA",
@@ -454,10 +475,10 @@
 "Devils Lake ND",
 "Langdon ND",
 "Northwood ND",
-"Cloquet MN",
 "Cando ND",
 "McVille ND",
-"Rugby ND"
+"Rugby ND",
+"Larimore ND"
 ]
 },
 {
@@ -876,6 +897,13 @@
 ]
 },
 {
+"id": "epic-authoracare-collective",
+"name": "Authoracare Collective",
+"platform": "epic",
+"fhir_base_url": "https://epsoap.conehealth.com/FHIRProxy/api/FHIR/R4",
+"network": "The Moses H. Cone Memorial Hospital Operating Corporation d/b/a Cone Health"
+},
+{
 "id": "epic-avancecare",
 "name": "AvanceCare",
 "location": "NC",
@@ -1070,8 +1098,8 @@
 "Southaven MS",
 "Starkville MS",
 "Meridian MS",
-"Columbus MS",
 "Oxford MS",
+"Columbus MS",
 "Jackson MS"
 ]
 },
@@ -1757,17 +1785,6 @@
 ]
 },
 {
-"id": "epic-butte-native-wellness",
-"name": "Butte Native Wellness",
-"location": "Butte, MT",
-"platform": "epic",
-"fhir_base_url": "https://haikuwa.providence.org/fhirproxy/api/FHIR/R4",
-"network": "Providence Health & Services",
-"places": [
-"Butte MT"
-]
-},
-{
 "id": "epic-caldera-family-medicine",
 "name": "Caldera Family Medicine",
 "location": "Bend, OR",
@@ -2056,6 +2073,13 @@
 ]
 },
 {
+"id": "epic-carolinas-nephrology-and-hypertension-associates",
+"name": "Carolinas Nephrology and Hypertension Associates",
+"platform": "epic",
+"fhir_base_url": "https://epsoap.conehealth.com/FHIRProxy/api/FHIR/R4",
+"network": "The Moses H. Cone Memorial Hospital Operating Corporation d/b/a Cone Health"
+},
+{
 "id": "epic-caromont-health",
 "name": "CaroMont Health",
 "location": "NC, SC",
@@ -2239,6 +2263,17 @@
 ]
 },
 {
+"id": "epic-celebration",
+"name": "Celebration",
+"location": "Celebration, FL",
+"platform": "epic",
+"fhir_base_url": "https://epicproxy.et1434.epichosted.com/APIPROXYPRD/api/FHIR/R4",
+"network": "Delta Dental of California",
+"places": [
+"Celebration FL"
+]
+},
+{
 "id": "epic-cempa-community-care",
 "name": "Cempa Community Care",
 "location": "Chattanooga, TN",
@@ -2377,10 +2412,10 @@
 "Elmira NY",
 "Cortland NY",
 "Corning NY",
-"Syracuse NY",
 "Montour Falls NY",
-"East Syracuse NY",
-"Bath NY"
+"Bath NY",
+"Watkins Glen NY",
+"Trumansburg NY"
 ]
 },
 {
@@ -3050,9 +3085,13 @@
 {
 "id": "epic-cmh",
 "name": "CMH",
+"location": "Cloquet, MN",
 "platform": "epic",
 "fhir_base_url": "https://epicproxy.et0714.epichosted.com/APIProxyPRD/api/FHIR/R4",
-"network": "Altru Health System"
+"network": "Altru Health System",
+"places": [
+"Cloquet MN"
+]
 },
 {
 "id": "epic-cnmri",
@@ -3886,10 +3925,10 @@
 "network": "Covenant Medical Center, Inc.",
 "places": [
 "Saginaw MI",
-"Caro MI",
 "Bay City MI",
-"Marlette MI",
+"Caro MI",
 "Frankenmuth MI",
+"Marlette MI",
 "Midland MI",
 "Tawas City MI",
 "Flint MI"
@@ -3983,12 +4022,18 @@
 {
 "id": "epic-crouse-health",
 "name": "Crouse Health",
-"location": "Syracuse, NY",
+"location": "NY",
 "platform": "epic",
 "fhir_base_url": "https://epicrpprd.xtensys.com/oauth2-prd/api/FHIR/R4",
 "network": "Community Health System Services, LLC d/b/a Xtensys",
 "places": [
-"Syracuse NY"
+"Syracuse NY",
+"East Syracuse NY",
+"Liverpool NY",
+"New Hartford NY",
+"Camillus NY",
+"Fayeteville NY",
+"Manlius NY"
 ]
 },
 {
@@ -5387,6 +5432,13 @@
 ]
 },
 {
+"id": "epic-free-clinic-of-rockingham-county",
+"name": "Free Clinic of Rockingham County",
+"platform": "epic",
+"fhir_base_url": "https://epsoap.conehealth.com/FHIRProxy/api/FHIR/R4",
+"network": "The Moses H. Cone Memorial Hospital Operating Corporation d/b/a Cone Health"
+},
+{
 "id": "epic-freeman-health",
 "name": "Freeman Health",
 "location": "MO, KS, OK",
@@ -5621,7 +5673,7 @@
 "name": "Golden Valley Health Centers",
 "location": "CA",
 "platform": "epic",
-"fhir_base_url": "https://ep-rps.gvhc.org/FHIR-PRD/api/FHIR/R4",
+"fhir_base_url": "https://ep-rps.gvhc.org/FHIR-PRD/HOME/api/FHIR/R4",
 "places": [
 "Modesto CA",
 "Turlock CA",
@@ -5893,8 +5945,7 @@
 "network": "Delta Dental of California",
 "places": [
 "Oakland CA",
-"Kissimmee FL",
-"Celebration FL"
+"Kissimmee FL"
 ]
 },
 {
@@ -6521,6 +6572,13 @@
 "platform": "epic",
 "fhir_base_url": "https://epicproxy.et1326.epichosted.com/FHIRProxy/MHCC/api/FHIR/R4",
 "network": "Memorial Hermann Health System"
+},
+{
+"id": "epic-hospice-of-the-piedmont",
+"name": "Hospice of the Piedmont",
+"platform": "epic",
+"fhir_base_url": "https://epsoap.conehealth.com/FHIRProxy/api/FHIR/R4",
+"network": "The Moses H. Cone Memorial Hospital Operating Corporation d/b/a Cone Health"
 },
 {
 "id": "epic-hospital-for-special-surgery",
@@ -7319,9 +7377,9 @@
 "places": [
 "Sacramento CA",
 "Santa Rosa CA",
+"Fresno CA",
 "San Rafael CA",
 "Modesto CA",
-"Fresno CA",
 "Oakland CA",
 "Elk Grove CA",
 "San Bruno CA"
@@ -8267,8 +8325,8 @@
 "network": "Fairview Health Services",
 "places": [
 "Minneapolis MN",
-"Burnsville MN",
 "Edina MN",
+"Burnsville MN",
 "Saint Paul MN",
 "Maplewood MN",
 "Woodbury MN",
@@ -8699,10 +8757,10 @@
 "Jamaica NY",
 "Flushing NY",
 "Brooklyn NY",
+"Elmhurst NY",
 "Hollis NY",
 "Forest Hills NY",
 "Richmond Hill NY",
-"Elmhurst NY",
 "Melville NY"
 ]
 },
@@ -9649,6 +9707,13 @@
 ]
 },
 {
+"id": "epic-mustard-seed-community-health",
+"name": "Mustard Seed Community Health",
+"platform": "epic",
+"fhir_base_url": "https://epsoap.conehealth.com/FHIRProxy/api/FHIR/R4",
+"network": "The Moses H. Cone Memorial Hospital Operating Corporation d/b/a Cone Health"
+},
+{
 "id": "epic-my-dr-now",
 "name": "MY DR NOW",
 "location": "AZ, TX",
@@ -9874,6 +9939,13 @@
 "places": [
 "Portland OR"
 ]
+},
+{
+"id": "epic-neighborhood-health-center-2",
+"name": "Neighborhood Health Center",
+"platform": "epic",
+"fhir_base_url": "https://webprd.ochin.org/prd-fhir/api/FHIR/R4",
+"network": "OCHIN, Inc."
 },
 {
 "id": "epic-neighborhood-health-clinic",
@@ -10327,6 +10399,13 @@
 "platform": "epic",
 "fhir_base_url": "https://webprd.ochin.org/prd-fhir/api/FHIR/R4",
 "network": "OCHIN, Inc."
+},
+{
+"id": "epic-nova-medical-associates",
+"name": "Nova Medical Associates",
+"platform": "epic",
+"fhir_base_url": "https://epsoap.conehealth.com/FHIRProxy/api/FHIR/R4",
+"network": "The Moses H. Cone Memorial Hospital Operating Corporation d/b/a Cone Health"
 },
 {
 "id": "epic-novant-health",
@@ -10860,8 +10939,8 @@
 "network": "Orlando Health, Inc.",
 "places": [
 "Orlando FL",
-"Tampa FL",
 "Clermont FL",
+"Tampa FL",
 "St Petersburg FL",
 "Kissimmee FL",
 "Lake Mary FL",
@@ -11573,6 +11652,13 @@
 ]
 },
 {
+"id": "epic-pioneer-ambulatory-surgery-center",
+"name": "Pioneer Ambulatory Surgery Center",
+"platform": "epic",
+"fhir_base_url": "https://epsoap.conehealth.com/FHIRProxy/api/FHIR/R4",
+"network": "The Moses H. Cone Memorial Hospital Operating Corporation d/b/a Cone Health"
+},
+{
 "id": "epic-pioneer-memorial-hospital",
 "name": "Pioneer Memorial Hospital",
 "location": "SD",
@@ -11597,15 +11683,15 @@
 "name": "Planned Parenthood",
 "location": "NY, OH, WI, CA and more",
 "platform": "epic",
-"fhir_base_url": "https://epicproxy.et1154.epichosted.com/FHIRProxy/api/FHIR/R4",
+"fhir_base_url": "https://epicproxy.et1154.epichosted.com/FHIRProxy/MYCHARTPP/api/FHIR/R4",
 "network": "BetterHealth: A Planned Parenthood Partnership",
 "places": [
 "San Diego CA",
 "Chicago IL",
 "Houston TX",
 "Philadelphia PA",
-"Milwaukee WI",
 "Columbus OH",
+"Milwaukee WI",
 "Seattle WA",
 "Phoenix AZ"
 ]
@@ -11796,6 +11882,13 @@
 "places": [
 "Des Moines IA"
 ]
+},
+{
+"id": "epic-prime-health-medical-clinic-p-a",
+"name": "Prime Health Medical Clinic, P.A.",
+"platform": "epic",
+"fhir_base_url": "https://epsoap.conehealth.com/FHIRProxy/api/FHIR/R4",
+"network": "The Moses H. Cone Memorial Hospital Operating Corporation d/b/a Cone Health"
 },
 {
 "id": "epic-prime-health-plus",
@@ -12188,6 +12281,13 @@
 "network": "WellSpan Health"
 },
 {
+"id": "epic-quileute-tribe",
+"name": "Quileute Tribe",
+"platform": "epic",
+"fhir_base_url": "https://webprd.ochin.org/prd-fhir/api/FHIR/R4",
+"network": "OCHIN, Inc."
+},
+{
 "id": "epic-radiant-health-centers",
 "name": "Radiant Health Centers",
 "location": "Irvine, CA",
@@ -12227,6 +12327,13 @@
 "International Falls MN",
 "Littlefork MN"
 ]
+},
+{
+"id": "epic-randolph-primary-care",
+"name": "Randolph Primary Care",
+"platform": "epic",
+"fhir_base_url": "https://epsoap.conehealth.com/FHIRProxy/api/FHIR/R4",
+"network": "The Moses H. Cone Memorial Hospital Operating Corporation d/b/a Cone Health"
 },
 {
 "id": "epic-ravenswood-family-health-network",
@@ -12811,7 +12918,7 @@
 "name": "Saint Francis Healthcare System",
 "location": "MO",
 "platform": "epic",
-"fhir_base_url": "https://reverseproxy.sfmc.net/fhirproxyprd/api/FHIR/R4",
+"fhir_base_url": "https://reverseproxy.sfmc.net/fhirproxyprd/HOME/api/FHIR/R4",
 "places": [
 "Cape Girardeau MO",
 "Poplar Bluff MO",
@@ -12822,6 +12929,12 @@
 "Piedmont MO",
 "Scott City MO"
 ]
+},
+{
+"id": "epic-saint-francis-healthcare-system-manual-2",
+"name": "Saint Francis Healthcare System (Manual)",
+"platform": "epic",
+"fhir_base_url": "https://reverseproxy.sfmc.net/fhirproxyprd/api/FHIR/R4/"
 },
 {
 "id": "epic-saint-james-health",
@@ -13174,8 +13287,8 @@
 "places": [
 "Pigeon MI",
 "Harbor Beach MI",
-"Sebewaing MI",
 "Bad Axe MI",
+"Sebewaing MI",
 "Port Hope MI",
 "Ubly MI",
 "Caro MI",
@@ -13694,11 +13807,11 @@
 "Las Vegas NV",
 "San Diego CA",
 "Henderson NV",
+"Sacramento CA",
 "Tucson AZ",
 "Phoenix AZ",
 "San Antonio TX",
-"Mesa AZ",
-"Denver CO"
+"Mesa AZ"
 ]
 },
 {
@@ -14001,9 +14114,13 @@
 {
 "id": "epic-southwest-mississippi-regional-medical-center",
 "name": "Southwest Mississippi Regional Medical Center",
+"location": "Baton Rouge, LA",
 "platform": "epic",
 "fhir_base_url": "https://epicproxy.et0830.epichosted.com/FHIRProxy/api/FHIR/R4",
-"network": "Franciscan Missionaries of Our Lady Health System, Inc."
+"network": "Franciscan Missionaries of Our Lady Health System, Inc.",
+"places": [
+"Baton Rouge LA"
+]
 },
 {
 "id": "epic-spartanburg-regional-health-systems",
@@ -15798,6 +15915,13 @@
 ]
 },
 {
+"id": "epic-uncg-school-of-nursing-minerva-s-mobile-health",
+"name": "UNCG School of Nursing Minerva's Mobile Health",
+"platform": "epic",
+"fhir_base_url": "https://epsoap.conehealth.com/FHIRProxy/api/FHIR/R4",
+"network": "The Moses H. Cone Memorial Hospital Operating Corporation d/b/a Cone Health"
+},
+{
 "id": "epic-und-center-for-family-medicine",
 "name": "UND Center for Family Medicine",
 "location": "Grand Forks, ND",
@@ -16891,7 +17015,7 @@
 "Stratford NJ",
 "Moorestown NJ",
 "Medford NJ",
-"Hammonton NJ"
+"Camden NJ"
 ]
 },
 {
