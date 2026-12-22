@@ -62,8 +62,9 @@ def hidden_insights(profile: Optional[str] = None) -> dict:
 
 @router.post("/api/insights/hidden", dependencies=[user])
 def hide_insights(req: HiddenIn, profile: Optional[str] = None) -> dict:
-    """Keeps hidden insights hidden on every device. Only the most recent ids are kept."""
-    prof = resolve_profile(profile)
+    """Keeps hidden insights hidden on every device. Only the most recent ids are kept. It's the account's own view, so seeing
+    the person is enough."""
+    prof = resolve_profile(profile, "view")
     new = {i[:300] for i in req.ids if i}
     ids = [i for i in _hidden(prof["id"]) if i not in new] + sorted(new)
     settings.set(_hidden_key(prof["id"]), ids[-HIDDEN_IDS_KEPT:])

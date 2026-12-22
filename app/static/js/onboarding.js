@@ -4,6 +4,7 @@ import { networkStatus, renderNetworkPanel } from "./network.js";
 import { $, EASE_OUT, busy, html, icon, info, mount, onAction, prefersStill, toast, wordmark } from "./ui.js";
 import { termsCheckbox } from "./consent.js";
 import { restoreSteps } from "./backup.js";
+import { openSample } from "./sample.js";
 
 const STEPS = 5;
 
@@ -310,6 +311,7 @@ export function renderOnboarding(status, onDone) {
         ${tile("iphone", "phone", "Your phone and watch", "Apple Health, through the iPhone app")}
         ${tile("wearables", "watch", "Oura, WHOOP, Garmin or Google Health", "Connect once and they keep syncing")}
         ${tile("import", "upload", "Files", "A lab report, a portal download or an Apple Health export")}
+        ${owner ? tile("sample", "eye", "Look around with sample data", "A made-up person. Remove it any time.") : ""}
       </div>
       <div class="onboard-foot">${owner ? html`<button class="btn" data-action="back">Back</button>` : ""}<span class="grow"></span>
         <button class="btn" data-action="next">Skip for now</button></div>`);
@@ -319,6 +321,12 @@ export function renderOnboarding(status, onDone) {
       wearables: () => finish("#/sources?add=wearable"),
       ehr: () => finish("#/sources?add=ehr"),
       import: () => finish("#/sources?add=import"),
+      sample: async (_, button) => {
+        await busy(button, async () => {
+          try { await openSample(); } catch (err) { toast(err.message, "bad"); return; }
+          await finish("#/overview");
+        });
+      },
     });
   };
 

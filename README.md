@@ -139,8 +139,9 @@ steps. A server with no screen of its own is set up from another computer: `synt
 setup code, which pairs the Mac or Windows app there (*Join your household's Syntropy Health*) or a browser at
 the server's `https://…:8443` address.
 
-No accounts handy? Turn on developer mode in **Settings → Developer** to connect the built-in **EHR simulator** and
-simulated Oura or WHOOP data, and explore everything with made-up records.
+No accounts handy? Choose **Look around with sample data** while setting up (or later, from **Settings → General → Show the
+setup steps**): a made-up person, kept apart from your own record and removed with one button. To test connecting itself,
+developer mode in **Settings → Developer** has the built-in **EHR simulator** and simulated Oura or WHOOP data.
 
 > [!NOTE]
 > The Mac app is signed and notarized by Apple. The Windows installer isn't code-signed yet, so a download may show

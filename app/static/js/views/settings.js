@@ -9,6 +9,7 @@ import { addressList, networkStatus, renderNetworkPanel } from "../network.js";
 import { renderUpdates } from "../updates.js";
 import { importArchive, openBackupDialog, openRestoreDialog, openScheduleDialog, scheduleText } from "../backup.js";
 import { PRIVACY_URL, SOURCE_URL, TERMS_URL } from "../consent.js";
+import { isSample, removeSample } from "../sample.js";
 import {
   $, busy, capitalize, confirmDialog, fmtDateTime, html, icon, info, initials, loading, modal, mount, onAction, plural, raw, toast,
 } from "../ui.js";
@@ -551,7 +552,8 @@ function personBadges(p) {
   if (p.is_self) b.push(html`<span class="badge">You</span>`);
   if (p.owner) b.push(html`<span class="badge">Owner</span>`);
   if (!p.is_self && p.signs_in) b.push(html`<span class="badge info">Signs in</span>`);
-  if (p.access === "view") b.push(html`<span class="badge">View only</span>`);
+  if (isSample(p)) b.push(html`<span class="badge warn">Sample data</span>`);
+  else if (p.access === "view") b.push(html`<span class="badge">View only</span>`);
   if (p.invited_until) b.push(html`<span class="badge warn">Invited</span>`);
   return b;
 }
@@ -679,12 +681,13 @@ async function renderPeople(body, { redraw }) {
       <div class="list">${profiles.map((p) => html`<div class="list-item people-row">
         <span class="avatar" style="--c:${p.color || "var(--accent)"};width:34px;height:34px;font-size:12.5px">${initials(p.name)}</span>
         <div class="grow" style="min-width:0"><div class="row wrap" style="gap:6px"><b>${p.name}</b>${personBadges(p)}</div>
-          <div class="meta">${capitalize(p.relationship)} · ${plural(p.connection_count, "source")} · ${plural(p.record_count, "record")}</div></div>
+          <div class="meta">${isSample(p) ? "Made up" : capitalize(p.relationship)} · ${plural(p.connection_count, "source")} · ${plural(p.record_count, "record")}</div></div>
         <div class="row wrap people-actions">
           ${p.access === "manage" && !p.signs_in && !limited ? html`<button class="btn btn-sm" data-action="invite" data-id="${p.id}">${icon("ticket")} ${p.invited_until ? "Invitation" : "Invite"}</button>` : ""}
           ${p.access === "manage" && !p.is_self && !p.signs_in && !limited ? html`<button class="btn btn-sm" data-action="share" data-id="${p.id}">${icon("users")} Access</button>` : ""}
           ${p.access === "manage" ? html`<button class="btn btn-sm btn-ghost" data-action="edit-profile" data-id="${p.id}">Edit</button>` : ""}
           ${canRemove(p) ? html`<button class="btn btn-sm btn-ghost btn-danger" data-action="delete-profile" data-id="${p.id}">Remove</button>` : ""}
+          ${isSample(p) ? html`<button class="btn btn-sm btn-ghost btn-danger" data-action="remove-sample">Remove</button>` : ""}
         </div></div>`)}</div>
       ${limited ? "" : html`<div class="set-foot"><button class="btn btn-sm btn-primary" data-action="add-profile">${icon("plus")} Add person</button></div>`}`, "flush",
       "Each person has their own sources, records and devices. Someone who signs in sees only their own data and what's shared with them. Someone who doesn't, like a child, is looked after by whoever added them.")}
@@ -747,6 +750,7 @@ async function renderPeople(body, { redraw }) {
     "edit-profile": ({ id }) => openForm(profiles.find((p) => p.id === id)),
     share: ({ id }) => openSharing(profiles.find((p) => p.id === id), redraw),
     invite: ({ id }) => openInvite(profiles.find((p) => p.id === id), redraw),
+    "remove-sample": (_, button) => removeSample(button, async () => { await refreshProfiles(); redraw(); }),
     "delete-profile": async ({ id }) => {
       const p = profiles.find((x) => x.id === id);
       const text = p.signs_in
