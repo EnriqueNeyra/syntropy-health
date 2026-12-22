@@ -159,9 +159,20 @@ def test_another_ai_isnt_given_it_among_the_people_here(owner):
     everyone = _token(owner)["token"]
     assert [p["name"] for p in _ok(_rpc(owner, everyone, "list_profiles"))["people"]] == ["Alex"]
     assert _rpc(owner, everyone, "get_health_summary", {"profile": sample})["isError"]
+    with db.read() as conn:
+        record = conn.execute("SELECT id FROM clinical_records WHERE profile_id = ?", (sample,)).fetchone()[0]
+    assert _rpc(owner, everyone, "get_record", {"record_id": record})["isError"]
     # Limited to it on purpose, it can be read, and says what it is.
     only = _token(owner, "Trying it", sample)["token"]
     assert _ok(_rpc(owner, only, "get_health_summary"))["simulated"] is True
+    assert _ok(_rpc(owner, only, "get_record", {"record_id": record}))["person"] == sample_data.NAME
+
+
+def test_it_never_becomes_the_default_person(owner):
+    first = _ids(owner)["Alex"]["id"]
+    sample, leo = _sample(owner), _person(owner, "Leo")
+    profiles.delete_profile(first)
+    assert profiles.default_profile()["id"] == leo != sample
 
 
 def test_it_goes_on_having_recent_days(owner):

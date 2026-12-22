@@ -5,9 +5,10 @@ import pytest
 
 from tests.e2e.conftest import CSRF, PASSWORD, Session
 
-PAGES = ("overview", "trends", "workouts", "journal", "timeline", "records", "ask", "sources", "report", "prepare", "people", "settings/general")
+PAGES = ("overview", "trends", "trends/sleep?metric=sleep_duration", "workouts", "journal", "timeline", "records", "ask", "sources", "report", "prepare", "people", "settings/general")
 ADDS = ", ".join(f'#view [data-action="{a}"]' for a in ("new", "add", "add-ehr", "add-labs", "add-report", "add-document", "add-own", "pair",
-                                                        "wearable", "import", "sync", "reconnect", "menu"))
+                                                        "wearable", "import", "sync", "reconnect", "menu",
+                                                        "goal", "max-hr")) + ", #view [data-to-change]"
 
 
 @pytest.mark.parametrize("width", ["desktop", "phone"])

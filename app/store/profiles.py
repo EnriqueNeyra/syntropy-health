@@ -173,7 +173,8 @@ def delete_profile(profile_id: str) -> None:
         conn.execute("UPDATE audit_log SET detail = NULL WHERE profile_id = ?", (profile_id,))
         audit(conn, "user", "profile.removed")      # that it happened and who did it, not their name: they're gone from the file
         conn.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
-        remaining = conn.execute("SELECT id FROM profiles ORDER BY created_at LIMIT 1").fetchone()
+        # Never the sample person while there's anyone real: what isn't about someone in particular goes to the default.
+        remaining = conn.execute("SELECT id FROM profiles ORDER BY relationship = ?, created_at LIMIT 1", (SAMPLE,)).fetchone()
         if remaining and not conn.execute("SELECT 1 FROM profiles WHERE is_default = 1").fetchone():
             conn.execute("UPDATE profiles SET is_default = 1 WHERE id = ?", (remaining["id"],))
     if account:     # an owner's password no longer opens the encryption key once they're gone (see security.recover_key)
