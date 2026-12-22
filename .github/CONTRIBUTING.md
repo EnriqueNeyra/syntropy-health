@@ -112,6 +112,8 @@ Settings → Secrets and variables → Actions → Variables, is how far it goes
   what writes runs no model and nothing a model wrote. A change to any of that needs `tests/test_issue_automation.py` to say
   what it stops.
 - `private details removed` means that the text is down but still in the issue's history: `gh issue delete NUMBER` removes both.
+  A run's log can hold what a model made of an issue, so delete its runs too: `gh run list --workflow issues.yml`, then
+  `gh run delete ID` for those named "Issue NUMBER". The same goes for an issue titled "Moved to a private report".
 
 ## Releasing
 

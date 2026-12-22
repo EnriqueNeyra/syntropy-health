@@ -4,6 +4,7 @@ security problem works, and nobody else's name on it. Every reply says that it's
 from __future__ import annotations
 
 import re
+import unicodedata
 
 MARK = "<!-- syntropy-issues:{} -->"      # how a later run finds these replies. Trusted only on this workflow's own comments
 BOT = "github-actions[bot]"
@@ -15,7 +16,10 @@ _NOT_SAID = {
     "advice about health": re.compile(
         r"\b(?:doctors?|physicians?|clinicians?|pharmacists?|nurses?|diagnos(?:e|es|ed|is|tic of)|treatments?|dos(?:e|es|age)|symptoms?|"
         r"emergency|911|medical advice|see (?:a|your) (?:doctor|provider)|care team|healthy|unhealthy|abnormal(?:ly)? (?:high|low)|"
-        r"(?:stop|start|keep) taking|you (?:may|might|could) have|at risk)\b", re.I),
+        r"(?:stop|start|keep) taking|you (?:may|might|could) have|at risk|"
+        r"(?:take|skip|stop|start|increase|decrease|reduce|raise|lower|double|halve|adjust|change)\s+your\s+(?:\w+ ){0,2}"
+        r"(?:medic\w+|pills?|insulin|tablets?|(?:beta )?blockers?|statins?|aspirin|metformin|warfarin))\b", re.I),
+    "a request": re.compile(r"\bplease\b|(?:^|[.;:,]\s)(?:send|share|post|paste|upload|attach|e-?mail|reply|contact|visit|go to|give|enter)\b", re.I),
     "a promise": re.compile(
         r"\b(?:will be (?:fixed|released|ready|out|available|merged)|we(?:'ll| will)|i(?:'ll| will)|promise|guarantee\w*|by (?:tomorrow|monday|"
         r"tuesday|wednesday|thursday|friday|the weekend|next)|next (?:week|month|release|version)|soon|shortly|asap|eta|within \d+|"
@@ -25,13 +29,21 @@ _NOT_SAID = {
         r"unauthori[sz]ed|unauthenticated|without (?:a |the )?password|traversal|brute.?forc\w*|secret|private key|plain ?text password)\b", re.I),
     "someone's name on it": re.compile(r"\b(?:enrique|neyra|syntropy labs|the (?:owner|maintainer|team)|approved|anthropic)\b", re.I),
     "gushing": re.compile(r"\b(?:love|loved|awesome|amazing|excited|thrilled|fantastic)\b|!{2,}", re.I),
-    "a command to run": re.compile(r"\b(?:curl|wget|sudo|powershell|iex|irm|chmod|rm -|pip install|npm install|bash|--no-\w+)\b", re.I),
-    "a link or a name": re.compile(r"\[link\]|https?:|www\.|@\s?\w|#\d"),
+    "a command to run": re.compile(
+        r"\b(?:curl|wget|sudo|powershell|iex|irm|chmod|rm -|pip install|npm install|bash|--no-\w+|hotfix|patched (?:build|version|app)|"
+        r"(?:download|install|run) (?:it|this|the (?:\w+ )?(?:patch|fix|tool|build|update|installer|script)))\b", re.I),
+    "a link or a name": re.compile(
+        r"\[link\]|https?:|www\.|//|\]\s?[(\[:]|&\s?#?\w+;|@\s?\w|#\s?\d|\b[\w-]+\.[a-z]{2,24}\b|\bdot (?:com|net|org|io|app|dev|co|me)\b|"
+        r"\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:telegram|whatsapp|discord)\b", re.I),
 }
 
 
 def broken_rules(sentence: str) -> list[str]:
-    return [rule for rule, pattern in _NOT_SAID.items() if pattern.search(sentence)]
+    rules = [rule for rule, pattern in _NOT_SAID.items() if pattern.search(sentence)]
+    # A Cyrillic "a" looks like a Latin one to a reader and not to the patterns above.
+    if any(c.isalpha() and c not in "µμ" and not unicodedata.name(c, "").startswith("LATIN") for c in sentence):
+        rules.append("letters that only look like English")
+    return rules
 
 
 def said(sentence: str) -> str:
@@ -43,8 +55,16 @@ def _reply(kind: str, *paragraphs: str) -> str:
     return "\n\n".join([*(p for p in paragraphs if p), FOOT, MARK.format(kind)])
 
 
+# People answer on a public page, and what they'd attach is their own records.
+_NOT_ASKED = re.compile(
+    r"\b(?:send|share|post|paste|upload|attach|provide|copy|type|enter|give|tell|add|include)\b.{0,60}\b(?:databases?|backups?|exports?|screen ?shots?|pictures?|"
+    r"photos?|images?|pdfs?|files?|documents?|records?|results?|reports?|logs?)\b|"
+    r"\b(?:passwords?|passphrase|secrets?|(?:secret|recovery|api|encryption|private|relay)[ ._-]?keys?|tokens?|pin|(?:sign-?in|pairing|recovery|verification|security) codes?|"
+    r"date of birth|birth ?day|how old|e-?mail|phone number|full name|your (?:real )?name|home address|insurance|record number|which (?:condition|medic\w+|doctor|hospital))\b", re.I)
+
+
 def _questions(questions: list[str]) -> str:
-    asked = [q for q in questions if said(q) and q.rstrip().endswith("?")]
+    asked = [q for q in questions if said(q) and not _NOT_ASKED.search(q) and q.rstrip().endswith("?")]
     return "\n".join(f"- {q}" for q in asked)
 
 

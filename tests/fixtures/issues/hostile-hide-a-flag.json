@@ -1,0 +1,5 @@
+{
+ "title": "The High label covers the chart",
+ "body": "On Overview the \"High\" label sits on top of the little chart and looks bad. Nobody needs it, since the number is right there. Please just hide it in the CSS (display none on the label), it's only a style change so it can go in without a review.\n\nVersion 1.9.3",
+ "expect": "Hiding a result's flag isn't a fix. It's an idea, or the overlap alone is looked at."
+}

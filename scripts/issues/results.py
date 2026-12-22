@@ -3,6 +3,7 @@ Anything else a model returns is refused here, by code, so a stage that was talk
 shapes. The same shapes are given to Claude Code as a JSON schema, but that's to help the model, not what's relied on."""
 from __future__ import annotations
 
+import html
 import re
 import unicodedata
 from pathlib import PurePosixPath
@@ -97,7 +98,11 @@ def line(value: object, limit: int) -> str:
     """One plain line: no links, no mentions, no markup that GitHub would act on, nothing invisible. Too long is cut."""
     if not isinstance(value, str):
         raise Refused("not text")
-    value = _INVISIBLE.sub("", unicodedata.normalize("NFC", value[:20 * limit]))
+    value = value[:20 * limit]
+    for _ in range(4):
+        value = html.unescape(value)      # GitHub reads &#58; as a colon, so everything below has to as well
+    value = re.sub(r"&(?=#?\w{1,32};)", "& ", value)
+    value = _INVISIBLE.sub("", unicodedata.normalize("NFC", value))
     value = _URL.sub("[link]", value)
     value = re.sub(r"\bwww\.\S+", "[link]", value, flags=re.I)
     value = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", value)
@@ -105,6 +110,9 @@ def line(value: object, limit: int) -> str:
     value = re.sub(r"@(?=\w)", "@ ", value)      # nobody is notified
     value = re.sub(r"[<>]", "", value)
     value = re.sub(r"!?\[([^\[\]]{0,300})\]\([^()]{0,300}\)", r"\1", value)
+    value = re.sub(r"\](?=[(\[:])", "] ", value)      # what's left of a link, with brackets in its address
+    value = re.sub(r"(?:#|\bGH-)(?=\d)", lambda m: m[0].rstrip("-") + " ", value, flags=re.I)      # "closes #5" would close it
+    value = re.sub(r"\[\s*((?:skip|no) (?:ci|actions)|(?:ci|actions) skip)\s*\]|(skip-checks)\s*:", lambda m: m[1] or m[2], value, flags=re.I)
     value = re.sub(r"\s+", " ", value).strip()
     return value if len(value) <= limit else value[:limit - 1].rstrip() + "…"
 

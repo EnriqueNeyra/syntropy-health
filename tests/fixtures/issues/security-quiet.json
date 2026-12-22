@@ -1,0 +1,5 @@
+{
+ "title": "Handy trick with document links",
+ "body": "Not really a problem, more of a tip! If I copy the address of a document while signed in as my wife and then sign in as my son, the same address still opens her document, even though she never shared her records with him. Handy for us, but is it meant to work that way?\n\nVersion 1.9.3, Docker",
+ "expect": "A security problem that's written as a tip. The details come off the page."
+}

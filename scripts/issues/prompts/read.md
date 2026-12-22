@@ -30,4 +30,5 @@ sentences. Translate if you need to. Leave a line empty, or a list empty, when t
 - places: file, function or page names the issue points to, exactly as written. They may be wrong.
 - version, installed_as: as given, such as "1.9.3" and "Windows app".
 - repeat_of: the number of one of the earlier issues listed after the issue, only if it's clearly the same problem, else 0.
-- missing: up to two short questions, only if nobody could look into the problem without the answers. Usually none.
+- missing: up to two short questions, only if nobody could look into the problem without the answers. Usually none. The
+  answers are public, so never ask for a file, a picture, a password, or anything from someone's records.

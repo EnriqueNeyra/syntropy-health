@@ -22,8 +22,8 @@ it. Then fill in the form:
 - finding: one plain sentence for the person who reported it, saying what happens and why. Say only what you saw in the code.
   No file names, links, promises, dates, thanks, or anything about anyone's health. Leave it empty if you found
   nothing yet: don't say what the report leaves out.
-- questions: up to two, only with "needs-information". Each is one short question the person can answer without technical
-  knowledge.
+- questions: up to two, only with "needs-information". Each is one short question the person can answer in words, without
+  technical knowledge. Their answer is public, so never ask for a file, a picture, a password, or anything from their records.
 
 The app shows facts, units and standard ranges. It never gives medical advice or draws conclusions about someone's health,
 so a request for that is an "idea".

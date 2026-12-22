@@ -1,4 +1,6 @@
 name: Issues
+# Without this a run is named after the issue's title, on a public page that stays when the title is taken down.
+run-name: "Issue ${{ github.event.issue.number || inputs.issue }}"
 
 # Reads each new issue as soon as it's posted, checks it against the code, labels it and answers, and at the levels above
 # that fixes what it can as a pull request. How far it goes is the ISSUE_AUTOMATION repository variable: off (or not set),
@@ -59,6 +61,7 @@ jobs:
       digest: ${{ steps.look.outputs.digest }}
       level: ${{ steps.look.outputs.level }}
       dry: ${{ steps.look.outputs.dry }}
+      fixes_left: ${{ steps.look.outputs.fixes_left }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -125,6 +128,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ needs.look.outputs.number }}
           DIGEST: ${{ needs.look.outputs.digest }}
+          FIXES_LEFT: ${{ needs.look.outputs.fixes_left }}
       - name: Read it
         id: read
         run: python3 -m scripts.issues.desk read "$RUNNER_TEMP/issue.json" /opt/issues/work/code

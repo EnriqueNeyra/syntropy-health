@@ -177,14 +177,14 @@ _COMMON = frozenset("the and for with not when from that this are can cannot doe
 
 def alike(title: str, others: list[dict], most: int = 5) -> list[dict]:
     """Earlier issues whose titles share the most words with this one, as {number, title}: the only numbers the reading
-    stage may call it a repeat of."""
+    stage may call it a repeat of. One whose title is written to steer an AI isn't offered."""
     def words(t: str) -> set[str]:
         return set(_WORD.findall(t.lower())) - _COMMON
     mine = words(title)
     scored = []
     for other in others:
         theirs = words(other["title"])
-        if shared := mine & theirs:
+        if (shared := mine & theirs) and not steering(other["title"]):
             scored.append((len(shared) / len(mine | theirs), other["number"], other["title"]))
     scored.sort(reverse=True)
     return [{"number": n, "title": clean(t)[0][:120]} for score, n, t in scored[:most] if score >= 0.12]

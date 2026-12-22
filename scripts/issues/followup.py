@@ -14,8 +14,8 @@ import sys
 from datetime import UTC, datetime, timedelta
 
 from . import guard, policy, replies
-from .desk import LABELS, ROOT, add_labels, env, labels_of, note, ours, when
-from .github import GitHub, Problem
+from .desk import LABELS, ROOT, add_labels, env, labels_of, note, ours
+from .github import GitHub, Problem, when, who
 
 QUIET_HOURS = 48             # with nothing merged, before a release goes out by itself
 SIGN_IN_CHECK_DAYS = 18      # a release refuses one over 21 days old, and takes an hour or two to get there
@@ -37,7 +37,7 @@ def missed(hub: GitHub, now: datetime) -> list[int]:
     found = []
     for issue in hub.issues(state="open", sort="created", direction="desc"):
         age = now - when(issue["created_at"])
-        if not timedelta(hours=2) < age < timedelta(days=3) or issue["user"]["login"] in (policy.OWNER, replies.BOT):
+        if not timedelta(hours=2) < age < timedelta(days=3) or who(issue) in (policy.OWNER, replies.BOT):
             continue
         if labels_of(issue) & {*LABELS, "invalid"} or any(ours(c) for c in hub.comments(issue["number"])):
             continue
@@ -95,7 +95,7 @@ def why_not_release(*, level: str, new: list[dict], quiet_since: datetime, main_
         why.append("automatic releases are off")
     if not any("automatic fix" in labels_of(p) for p in new):
         why.append("there's no automatic fix to release")
-    if others := [p["number"] for p in new if "automatic fix" not in labels_of(p) and p["user"]["login"] != "dependabot[bot]"
+    if others := [p["number"] for p in new if "automatic fix" not in labels_of(p) and who(p) != "dependabot[bot]"
                   and p["head"]["ref"] != "directory-refresh"]:
         why.append("main has the owner's own work on it: " + ", ".join(f"#{n}" for n in others))
     if now - quiet_since < timedelta(hours=QUIET_HOURS):

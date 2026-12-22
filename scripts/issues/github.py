@@ -5,10 +5,20 @@ import json
 import os
 import subprocess
 import urllib.parse
+from datetime import datetime
 
 
 class Problem(RuntimeError):
     pass
+
+
+def when(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def who(item: dict) -> str:
+    """Who wrote an issue or a comment. GitHub may name nobody once an account is gone."""
+    return (item.get("user") or {}).get("login") or "ghost"
 
 
 class GitHub:
@@ -32,12 +42,31 @@ class GitHub:
             raise Problem(str(answer["errors"][0].get("message"))[:300])
         return answer["data"]
 
+    def lately(self, path: str, since: datetime, most: int = 5) -> tuple[list[dict], bool]:
+        """What was made since then in a list that's newest first, and whether that's all of it. GitHub gives 100 at a time,
+        and whoever sends more than that would otherwise not be counted."""
+        found: dict[int, dict] = {}
+        for page in range(1, most + 1):
+            got = self.call("GET", f"{path}&per_page=100&page={page}")
+            fresh = [i for i in got if when(i["created_at"]) > since]
+            found |= {i["id"]: i for i in fresh}
+            if len(got) < 100 or len(fresh) < len(got):
+                return list(found.values()), True
+        return list(found.values()), False
+
     # Issues
     def issue(self, number: int) -> dict:
         return self.call("GET", f"issues/{int(number)}")
 
     def comments(self, number: int) -> list[dict]:
-        return self.call("GET", f"issues/{int(number)}/comments?per_page=100")
+        """All of them, up to a thousand, oldest first."""
+        found: list[dict] = []
+        for page in range(1, 11):
+            got = self.call("GET", f"issues/{int(number)}/comments?per_page=100&page={page}")
+            found += got
+            if len(got) < 100:
+                break
+        return found
 
     def issues(self, **query: str) -> list[dict]:
         """Issues and not pull requests, which GitHub lists together."""

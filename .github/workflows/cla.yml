@@ -1,4 +1,6 @@
 name: CLA
+# Not the title, which a run would otherwise be named after for good: someone may have put private details in it.
+run-name: "CLA, number ${{ github.event.pull_request.number || github.event.issue.number }}"
 
 # Sets a "CLA" status on each pull request: it passes when the person who opened it, and everyone with commits in it,
 # has signed the Contributor License Agreement (.github/CLA.md) by posting, on this or any earlier pull request here,

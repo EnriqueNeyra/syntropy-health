@@ -33,7 +33,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import claude, guard, policy, replies, results, text
-from .github import GitHub, Problem
+from .github import GitHub, Problem, when, who
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = "issue-fix"            # the folder that carries a fix from job to job: fix.patch and fix.json
@@ -85,17 +85,13 @@ def run_url() -> str:
     return f"{env('GITHUB_SERVER_URL')}/{env('GITHUB_REPOSITORY')}/actions/runs/{env('GITHUB_RUN_ID')}"
 
 
-def when(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
-
-
 def labels_of(issue: dict) -> set[str]:
     return {label["name"] for label in issue.get("labels", [])}
 
 
 def ours(comment: dict) -> bool:
     """A comment this automation wrote. The mark alone is nothing: anyone can type it."""
-    return (comment.get("user") or {}).get("login") == replies.BOT and "<!-- syntropy-issues:" in (comment.get("body") or "")
+    return who(comment) == replies.BOT and "<!-- syntropy-issues:" in (comment.get("body") or "")
 
 
 def add_labels(hub: GitHub, number: int, names: list[str]) -> None:
@@ -127,10 +123,13 @@ def look(event_name: str, event: dict, setting: str, hub: GitHub, now: datetime)
         issue = hub.issue(number)
         if "pull_request" in issue:
             return {"go": "no", "why": "that's a pull request"}
+        if not dry and (issue["state"] != "open" or "hold" in labels_of(issue)):
+            return {"go": "no", "why": "it's closed, or on hold"}
         sure, _ = text.private_details(f"{issue['title']}\n{issue.get('body') or ''}")
-        if sure:
+        if sure and who(issue) != policy.OWNER:
             return {"go": "private", "where": "issue", "what": sure, "number": number, "level": level, "dry": dry}
-        return {"go": "read", "number": number, "level": level, "dry": dry, "digest": text.digest(issue["title"], issue.get("body") or "")}
+        return {"go": "read", "number": number, "level": level, "dry": dry, "digest": text.digest(issue["title"], issue.get("body") or ""),
+                "fixes_left": came_before(hub, issue, None, now)[0] < policy.FIX_PER_DAY}
 
     if level == "off":
         return {"go": "no", "why": "the automation is off"}
@@ -141,7 +140,7 @@ def look(event_name: str, event: dict, setting: str, hub: GitHub, now: datetime)
 
     comment = event.get("comment")
     written = (comment.get("body") or "") if comment else f"{issue['title']}\n{issue.get('body') or ''}"
-    writer = (comment or issue)["user"]["login"]
+    writer = who(comment or issue)
     if writer != policy.OWNER:
         sure, _ = text.private_details(written)
         if sure:
@@ -150,37 +149,45 @@ def look(event_name: str, event: dict, setting: str, hub: GitHub, now: datetime)
         return {"go": "no", "why": "it's a pull request, closed, or on hold"}
     if event["action"] == "edited":
         return {"go": "no", "why": "an edit is only checked for private details"}
-    if comment and (writer != issue["user"]["login"] or "needs info" not in labels_of(issue)):
+    if comment and (writer != who(issue) or "needs info" not in labels_of(issue)):
         return {"go": "no", "why": "only an answer from whoever reported it, to something they were asked, is read"}
 
     if comment and sum(ours(c) for c in hub.comments(number)) >= policy.ANSWERS_PER_ISSUE:
         return {"go": "owner", "why": f"it's had {policy.ANSWERS_PER_ISSUE} automatic replies already", **base}
-    earlier = earlier_today(hub, issue, now)
-    if len(earlier) >= policy.READ_PER_DAY:
-        return {"go": "owner", "why": f"more than {policy.READ_PER_DAY} issues came in within a day", **base}
-    theirs = sum(i["user"]["login"] == issue["user"]["login"] for i in earlier)
-    if issue["user"]["login"] != policy.OWNER and theirs >= policy.READ_PER_PERSON:
-        return {"go": "owner", "why": f"more than {policy.READ_PER_PERSON} issues came from one person within a day", **base}
-    return {"go": "read", "digest": text.digest(issue["title"], issue.get("body") or ""), **base}
+    everyones, theirs = came_before(hub, issue, comment, now)
+    kind, most, most_theirs, fixes = (("comments", policy.COMMENTS_PER_DAY, policy.COMMENTS_PER_PERSON, policy.FIX_AFTER_ANSWER) if comment else
+                                      ("issues", policy.READ_PER_DAY, policy.READ_PER_PERSON, policy.FIX_PER_DAY))
+    if everyones >= most:
+        return {"go": "owner", "why": f"{most} {kind} or more came in before it within a day", **base}
+    if writer != policy.OWNER and theirs >= most_theirs:
+        return {"go": "owner", "why": f"{most_theirs} {kind} or more came from one person before it within a day", **base}
+    return {"go": "read", "digest": text.digest(issue["title"], issue.get("body") or ""), "fixes_left": everyones < fixes, **base}
 
 
-def earlier_today(hub: GitHub, issue: dict, now: datetime) -> list[dict]:
-    """The issues opened before this one in the last 24 hours. Going by their numbers gives the same count to each of
-    several that arrive at once."""
-    recent = hub.issues(state="all", sort="created", direction="desc")
-    return [i for i in recent if i["number"] < issue["number"] and when(i["created_at"]) > now - timedelta(days=1)]
+def came_before(hub: GitHub, issue: dict, comment: dict | None, now: datetime) -> tuple[int, int]:
+    """How many issues came in before this one in the last 24 hours, everyone's and its writer's own. For an answer, how many
+    comments did, anywhere here, so that many old issues can't all be answered at once. Going by their numbers gives the same
+    count to each of several that arrive together. More of them than can be listed counts as over any limit."""
+    path = "issues/comments?sort=created&direction=desc" if comment else "issues?state=all&sort=created&direction=desc"
+    recent, whole = hub.lately(path, now - timedelta(days=1))
+    if not whole:
+        return 10**6, 10**6
+    number, writer = ("id", who(comment)) if comment else ("number", who(issue))
+    before = [i for i in recent if "pull_request" not in i and i[number] < (comment or issue)[number]
+              and (i.get("user") or {}).get("type") != "Bot" and (not comment or who(i) != policy.OWNER)]
+    return len(before), sum(who(i) == writer for i in before)
 
 
 # ---------------------------------------------------------------------------
 # fetch and read
 # ---------------------------------------------------------------------------
-def fetch(hub: GitHub, number: int, digest: str, now: datetime) -> dict:
+def fetch(hub: GitHub, number: int, digest: str, fixes_left: bool, now: datetime) -> dict:
     issue = hub.issue(number)
     title, body = issue["title"], issue.get("body") or ""
     if text.digest(title, body) != digest:
         raise SystemExit("::error::The issue changed after it was checked for private details. The edit is checked by its own run.")
-    person = issue["user"]["login"]
-    added = [c.get("body") or "" for c in hub.comments(number) if c["user"]["login"] == person][-3:]
+    person = who(issue)
+    added = [c.get("body") or "" for c in hub.comments(number) if who(c) == person][-3:]
     if any(text.private_details(c)[0] for c in added):
         raise SystemExit("::error::A comment has private details in it. Its own run takes it down.")
     everything = hub.issues(state="all", sort="created", direction="desc")
@@ -188,7 +195,7 @@ def fetch(hub: GitHub, number: int, digest: str, now: datetime) -> dict:
     return {
         "number": number, "title": title, "body": body, "added": added,
         "alike": text.alike(title, [{"number": i["number"], "title": i["title"]} for i in everything if i["number"] != number]),
-        "rank": len(earlier_today(hub, issue, now)), "waiting": len(waiting),
+        "fixes_left": fixes_left, "waiting": len(waiting),
         "new_account": person != policy.OWNER and when(hub.person(person)["created_at"]) > now - timedelta(days=policy.NEW_ACCOUNT_DAYS)}
 
 
@@ -262,8 +269,8 @@ def why_not_fix(form: dict, found: dict, issue: dict, level: str, steering: bool
         why.append("no files were named")
     if issue.get("new_account"):
         why.append(f"the account that reported it is under {policy.NEW_ACCOUNT_DAYS} days old")
-    if issue.get("rank", 0) >= policy.FIX_PER_DAY:
-        why.append(f"{policy.FIX_PER_DAY} issues came in before it within a day")
+    if not issue.get("fixes_left", True):
+        why.append("enough came in before it within a day")
     if issue.get("waiting", 0) >= policy.OPEN_FIXES:
         why.append(f"{policy.OPEN_FIXES} automatic fixes are waiting for the owner")
     return why
@@ -278,12 +285,16 @@ MOVED = "The details of this report were moved out of public view."
 
 def take_down(hub: GitHub, looked: dict) -> None:
     number = int(looked["number"])
+    # Whoever posts something private again and again doesn't get a page of replies out of it.
+    told = sum(ours(c) and replies.MARK.format("private") in c["body"] for c in hub.comments(number)) >= policy.TAKE_DOWNS_TOLD
     if looked.get("where") == "comment":
         hub.delete_comment(looked["comment"])      # an edit would leave the old words in its history
-        hub.comment(number, replies.private("comment", looked["what"]))
+        if not told:
+            hub.comment(number, replies.private("comment", looked["what"]))
         return
     hub.edit(number, title="Private details removed", body=TAKEN_DOWN)
-    hub.comment(number, replies.private("issue", looked["what"], advice=looked.get("advice", False)))
+    if not told:
+        hub.comment(number, replies.private("issue", looked["what"], advice=looked.get("advice", False)))
     add_labels(hub, number, ["private details removed", "needs owner"])
     note(f"The text of #{number} is down, but its history isn't. The owner removes both with `gh issue delete {number}`.")
 
@@ -601,7 +612,7 @@ def main(args: list[str]) -> int:
         event = json.loads(Path(env("GITHUB_EVENT_PATH")).read_text(encoding="utf-8"))
         out = look(env("GITHUB_EVENT_NAME"), event, env("ISSUE_AUTOMATION"), hub, now)
         note(f"Go: {out['go']}." + (f" Because {out['why']}." if out.get("why") else ""))
-        output(**{"what": [], "where": "issue", "comment": 0, "digest": "", "number": 0, "level": "off", "dry": False, **out})
+        output(**{"what": [], "where": "issue", "comment": 0, "digest": "", "number": 0, "level": "off", "dry": False, "fixes_left": False, **out})
     elif step == "take-down":
         looked = {"number": env("NUMBER"), "where": env("WHERE"), "comment": env("COMMENT"), "what": json.loads(env("WHAT"))}
         if dry:
@@ -611,7 +622,7 @@ def main(args: list[str]) -> int:
     elif step == "owner":
         add_labels(hub, int(env("NUMBER")), ["needs owner"])
     elif step == "fetch":
-        Path(rest[0]).write_text(json.dumps(fetch(hub, int(env("NUMBER")), env("DIGEST"), now)), encoding="utf-8")
+        Path(rest[0]).write_text(json.dumps(fetch(hub, int(env("NUMBER")), env("DIGEST"), env("FIXES_LEFT") == "true", now)), encoding="utf-8")
     elif step == "read":
         issue = json.loads(Path(rest[0]).read_text(encoding="utf-8"))
         code = copy_of(ROOT, Path(rest[1]))

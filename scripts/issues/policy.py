@@ -34,9 +34,13 @@ def reaches(current: str, wanted: str) -> bool:
 # ---------------------------------------------------------------------------
 READ_PER_DAY = 15            # new issues read in any 24 hours, everyone's together
 READ_PER_PERSON = 3          # and from one person
+COMMENTS_PER_DAY = 20        # an answer to a question is read only when fewer comments than this came in the 24 hours before it
+COMMENTS_PER_PERSON = 6      # and fewer than this from its writer
 FIX_PER_DAY = 5              # only the first few issues of any 24 hours are fixed without the owner
+FIX_AFTER_ANSWER = 2         # and, after an answer to a question, only when fewer comments than this came before it that day
 OPEN_FIXES = 5               # pull requests from here waiting for the owner, before it stops making more
 ANSWERS_PER_ISSUE = 3        # replies from here on one issue
+TAKE_DOWNS_TOLD = 2          # times one issue is told that something private was taken down. After that it's done without a word
 NEW_ACCOUNT_DAYS = 14        # an account younger than this gets a reply, not a fix
 MOST_TEXT = 20_000           # characters read of one issue
 
@@ -99,10 +103,12 @@ OWNERS_ONLY = {
     "the database's tests": ("tests/test_migrations.py", "tests/test_data_fixes.py", "tests/test_database_*.py"),
     "sign-in with health systems and wearables": (
         "app/connectors/smart.py", "app/services/connect.py", "app/api/connections.py", "app/store/connections.py",
-        "app/directory.py", "app/directory_search.py", "app/api/directory.py", "app/data/*"),
+        "app/directory.py", "app/directory_search.py", "app/api/directory.py", "app/data/*", "app/static/js/views/sources.js",
+        "app/connectors/wearable_common.py", "app/connectors/google_health.py", "app/connectors/oura.py", "app/connectors/whoop.py"),
     "what an AI can reach": (
         "app/mcp_server.py", "app/api/agents.py", "app/store/agents.py", "app/services/ai*.py", "app/services/ocr.py",
-        "app/api/assistant.py", "app/static/js/views/settings*.js", "tests/test_mcp*.py", "tests/test_real_ai_tools.py",
+        "app/api/assistant.py", "app/store/chats.py", "app/static/js/ask-panel.js", "app/static/js/model-picker.js",
+        "app/static/js/views/ask.js", "app/static/js/views/settings*.js", "tests/test_mcp*.py", "tests/test_real_ai_tools.py",
         "tests/test_no_medical_advice.py"),
 }
 
