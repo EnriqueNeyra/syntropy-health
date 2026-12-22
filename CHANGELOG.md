@@ -3,6 +3,11 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **Practices that left eClinicalWorks are no longer offered.** Its list keeps them, marked "Cancelled": 1,138 of them came
+  up in the search for a health system, and nobody could sign in there.
+
 ## 1.9.3
 
 ### Lab reports

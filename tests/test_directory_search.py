@@ -219,7 +219,30 @@ def test_hidden_and_platform_filters_apply():
     assert all(r["platform"] != "healow" for r in directory.search("clinic", limit=50, hidden=frozenset({"healow"}))["results"])
 
 
+def test_practices_that_cancelled_are_not_offered():
+    """eClinicalWorks keeps them in its list, marked in the name, which it cuts off at 60 characters."""
+    gone = [i for i in directory._institutions() if directory._CANCELLED.search(i["name"])]
+    assert len(gone) > 1000 and {i["platform"] for i in gone} == {"healow"}
+    assert not any("cancel" in n.lower() for n in names("cancelled", 200) + names("salem health hospitals and clinics", 200))
+    assert directory.stats()["healow"] == sum(i["platform"] == "healow" for i in directory._institutions()) - len(gone)
+    assert directory.search(None, "healow", 1)["total"] == directory.stats()["healow"]
+    # A connection made before the practice left still knows its name.
+    assert directory.get_institution(gone[0]["id"])["name"] == gone[0]["name"]
+
+
+@pytest.mark.parametrize("name, gone", [
+    ("Salem Health Hospitals and Clinics - Cancelled", True), ("CANCELLED Evergreen, Family Health", True),
+    ("LLC-Cancelled", True), ("Las Colinas Orthopedic Surgery and Sports Medicine - Cancell", True),
+    ("Advocate - Northwest Associates For Womens Healthcare - Canc", True),
+    ("Diabetes Endocrine Associates of Tarrant County, LLP - Can", True),
+    ("Atlanta Skin Cancer Specialists", False), ("Lighthouse Pediatrics - CA", False), ("Canyon Family Health", False),
+])
+def test_what_counts_as_cancelled(name, gone):
+    assert bool(directory._CANCELLED.search(name)) is gone
+
+
 def test_no_search_takes_long():
+    directory._index()          # built once, which isn't what this times
     for q in ("clinic", "a", "health", "medical center", "st", "kiaser", "cleaveland clinic", "family medicine tx", "mychart"):
         start = time.monotonic()
         find(q)
@@ -673,7 +696,7 @@ def test_a_word_only_on_a_hidden_platform_is_still_corrected(practices):
 
 
 def test_every_name_spelled_right_finds_itself_on_the_first_page():
-    rows = [r for r in directory._institutions() if r["platform"] in CONNECTABLE]
+    rows = [r for r in directory._listed() if r["platform"] in CONNECTABLE]
     for row in rows[::37]:
         found = find(row["name"])
         assert "corrected" not in found, row["name"]
