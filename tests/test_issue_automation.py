@@ -7,6 +7,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -215,6 +216,15 @@ def test_a_comment_with_private_details_is_deleted_whoever_wrote_it_and_wherever
     assert ("delete comment", 77, None) in hub.did and not hub.of("edit")
 
 
+@pytest.mark.parametrize("unit", ["[a](", "![a](", "[", "<!-- a ", "<a ", "<img ", "password=", "password=a", "MRN 1A-", "1.", "my a ", "eyJa", "https:", "@"])
+def test_a_text_written_to_be_slow_to_check_isnt(unit):
+    """GitHub takes 65,536 characters. A check that ran out of time would leave private details up."""
+    words = (unit * 65_536)[:65_536]
+    began = time.monotonic()
+    text.private_details(words), text.steering(words), text.clean(words), results.line(words, 100)
+    assert time.monotonic() - began < 20      # a second or two, on a slow machine too
+
+
 def test_credentials_are_found_and_made_up_examples_are_not():
     token = "gh" + "p_" + "a1B2" * 9      # put together here, so that nothing takes this file for a leak
     assert text.private_details(f"I ran it with {token}")[0] == ["an access token"]
@@ -401,7 +411,8 @@ def test_spam_gets_no_reply_and_a_failed_reading_isnt_announced():
 # ---------------------------------------------------------------------------
 
 @pytest.fixture
-def checkout(tmp_path):
+def checkout(tmp_path, monkeypatch):
+    monkeypatch.setattr(desk, "run_lint", lambda folder: (0, ""))
     folder = tmp_path / "checkout"
     for name, content in {"app/static/js/range.js": "const top = true;\n", "app/core/auth.py": "CHECK = True\n", "tests/test_ranges.py": "def test_old():\n    assert True\n",
                           "app/store/labs.py": "UNIT = 'mg/dL'\n", ".github/workflows/ci.yml": "name: CI\n", "scripts/ci_tests.py": "",
@@ -507,6 +518,13 @@ def test_a_fix_gets_another_try_with_what_the_tests_said_and_not_a_fourth(checko
     said, patch, why = desk.fix(_result(), checkout, tmp_path / "code", ask, lambda folder, *tests: tries.append(tests) or (1, "E assert 1 == 2"))
     assert patch == b"" and why == ["its tests didn't pass"] and tries == [("tests/test_ranges.py",)] * 3
     assert "E assert 1 == 2" in ask.shown["fix"]
+
+
+def test_a_fix_ci_would_turn_down_gets_another_try(checkout, tmp_path):
+    said = iter([(1, "F401 unused import"), (0, "")])
+    ask = model(fix=lambda copy: good_fix(copy) or SAID)
+    _, patch, why = desk.fix(_result(), checkout, tmp_path / "code", ask, lambda *_: (0, ""), lambda folder: next(said))
+    assert patch and not why and "F401 unused import" in ask.shown["fix"]
 
 
 def test_a_fix_that_reaches_for_the_owners_files_gets_no_second_try(checkout, tmp_path):
@@ -667,6 +685,14 @@ def test_whoever_reported_it_hears_when_its_merged_and_when_its_out():
     assert followup.tell_reporters(hub) == [(120, "v1.9.4")] and "1.9.4, which is out now" in hub.of("comment")[0]
     hub = Hub(recent=[opened("x", "", labels=[{"name": "fix ready"}])], pulls=[_pull(labels=())])      # an outsider's branch of that name
     assert followup.tell_reporters(hub) == [] and not hub.did
+
+
+def test_an_issue_whose_run_broke_isnt_forgotten():
+    ago = NOW - timedelta(hours=5)
+    answered = {"user": {"login": replies.BOT}, "body": replies.MARK.format("answer")}
+    recent = [opened("x", "", at=ago), opened("x", "", 121, at=NOW), opened("x", "", 122, at=NOW - timedelta(days=9)), opened("x", "", 123, who="EnriqueNeyra", at=ago),
+              opened("x", "", 124, at=ago, labels=[{"name": "needs info"}]), opened("x", "", 125, at=ago, labels=[{"name": "bug"}])]
+    assert followup.missed(Hub(recent=recent), NOW) == [120, 125] and followup.missed(Hub(recent=recent, comments=[answered]), NOW) == []
 
 
 def test_a_release_makes_itself_only_when_everything_new_came_from_here():

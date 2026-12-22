@@ -336,11 +336,18 @@ def reset(checkout: Path) -> None:
 def run_tests(folder: Path, *args: str) -> tuple[int, str]:
     """pytest in a folder, where it can reach neither the network nor anything outside. What it says is only as true as the
     code it ran, so nothing rests on it alone: GitHub's own checks run again on the pull request."""
-    pytest = ["-m", "pytest", "-q", "-rfE", "--tb=short", "-p", "no:cacheprovider", *(["-n", "auto"] if args == ("tests",) else []), *args]
+    return shut_in(folder, "-m", "pytest", "-q", "-rfE", "--tb=short", "-p", "no:cacheprovider", *(["-n", "auto"] if args == ("tests",) else []), *args)
+
+
+def run_lint(folder: Path) -> tuple[int, str]:
+    return shut_in(folder, "-m", "ruff", "check", "--no-cache", "app", "tests")
+
+
+def shut_in(folder: Path, *python: str) -> tuple[int, str]:
     if env("GITHUB_ACTIONS") == "true":
-        call = ["bash", str(ROOT / "scripts/issues/sandbox.sh"), "tests", str(folder), "2400", "/opt/issues/venv/bin/python", *pytest]
+        call = ["bash", str(ROOT / "scripts/issues/sandbox.sh"), "tests", str(folder), "2400", "/opt/issues/venv/bin/python", *python]
     else:
-        call = [*local_sandbox(folder), env("ISSUES_PYTHON") or sys.executable, *pytest]
+        call = [*local_sandbox(folder), env("ISSUES_PYTHON") or sys.executable, *python]
     clean = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "TMPDIR")}
     try:
         done = subprocess.run(call, cwd=folder, env=clean, capture_output=True, timeout=2500)
@@ -379,9 +386,9 @@ def local_sandbox(folder: Path) -> list[str]:
     return ["/usr/bin/sandbox-exec", "-p", profile]
 
 
-def fix(result: dict, checkout: Path, work: Path, ask=None, test=None) -> tuple[dict | None, bytes, list[str]]:
+def fix(result: dict, checkout: Path, work: Path, ask=None, test=None, lint=None) -> tuple[dict | None, bytes, list[str]]:
     """Tries a fix in a copy, and tries again with what the tests said. Returns its form, the patch, and why there's none."""
-    ask, test = ask or claude.run, test or run_tests
+    ask, test, lint = ask or claude.run, test or run_tests, lint or run_lint
     copy, tested = copy_of(checkout, work), work.with_name(work.name + "-tested")
     base = {k: result["finding"][k] for k in ("cause", "files", "plan", "area")} | {"problem": result["form"]["summary"], "steps": result["form"]["steps"]}
     said, why = None, ["it wasn't tried"]
@@ -401,10 +408,12 @@ def fix(result: dict, checkout: Path, work: Path, ask=None, test=None) -> tuple[
             continue
         shutil.rmtree(tested, ignore_errors=True)
         shutil.copytree(copy, tested, symlinks=True)      # so that nothing the tests leave behind gets into the fix
-        code, tail = test(tested, *tests)
-        if code == 0:
+        for name, (code, tail) in (("ruff", lint(tested)), ("pytest", test(tested, *tests))):
+            if code:
+                why = [f"{name} ended with {code}:", tail[-5000:]]
+                break
+        else:
             return said, guard.patch(checkout), []
-        why = [f"pytest ended with {code}:", tail[-5000:]]
     return said, b"", ["its tests didn't pass"]
 
 

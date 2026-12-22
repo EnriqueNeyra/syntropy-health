@@ -1,7 +1,8 @@
 name: Issues follow-up
 
-# What's left after the Issues workflow has answered: reading again an issue that Claude couldn't be reached for, telling
-# whoever reported a fault when its fix is merged and when a release has it, and at the level "release", making that release.
+# What's left after the Issues workflow has answered: reading again an issue that Claude couldn't be reached for, giving the
+# owner one that got no answer because its run broke, telling whoever reported a fault when its fix is merged and when a
+# release has it, and at the level "release", making that release.
 # No model runs here and no issue's text is read. scripts/issues/followup.py.
 on:
   schedule:

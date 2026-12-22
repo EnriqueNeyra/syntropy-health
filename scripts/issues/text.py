@@ -12,13 +12,16 @@ from . import policy
 
 REPOSITORY = "github.com/enriqueneyra/syntropy-health"
 
+# Every repeat in the patterns here has a limit: an unlimited one can be made to take minutes by a text written for it, and
+# the check for private details would run out of time with it.
+
 # Characters a person reading the page can't see: zero-width ones, ones that reorder text, and "tag" letters.
 _INVISIBLE = re.compile("[\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\ufff9-\ufffb"
                         "\U000e0000-\U000e0fff]")
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 _COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.S)
-_IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)|<img\b[^>]*>", re.I | re.S)
-_LINK = re.compile(r"\[([^\]\n]{0,300})\]\(\s*<?([^)\s>]+)[^)]*\)")
+_IMAGE = re.compile(r"!\[[^\[\]]{0,500}\]\([^()]{0,2000}\)|<img\b[^<>]{0,4000}>", re.I | re.S)
+_LINK = re.compile(r"\[([^\[\]\n]{0,300})\]\(\s{0,9}<?([^()\s>]{1,2000})(?:[>\s][^()\n]{0,300})?\)")
 _TAG = re.compile(r"</?[a-z][^<>]{0,2000}>", re.I)
 _URL = re.compile(r"\b(?:https?|ftp|file|data|javascript|ssh|git)\s?:\s?(?://)?[^\s<>\"'`)\]]+", re.I)
 _FILE = re.compile(r"https://github\.com/(?:user-attachments/files|[\w.-]+/[\w.-]+/files)/\d+/([^\s)\"'<>]+)", re.I)
@@ -91,14 +94,14 @@ _CREDENTIAL = {
     "a sign-in header": re.compile(r"\bauthorization\s*:\s*(?:bearer|basic)\s+[\w.+/=~-]{16,}", re.I),
     "a token or password": re.compile(
         r"[\"']?\b(?:access_token|refresh_token|id_token|client_secret|api[_-]?key|passw(?:or)?d|passphrase|secret[._]key)\b[\"']?"
-        r"\s*[:=]\s*[\"']?(?!your\b|xxx|\*\*|<|\[|none\b|null\b|true\b|false\b|redacted)(?=[^\s\"']*\d)[^\s\"',;]{10,}", re.I),
+        r"\s*[:=]\s*[\"']?(?!your\b|xxx|\*\*|<|\[|none\b|null\b|true\b|false\b|redacted)(?=[^\s\"']{0,200}\d)[^\s\"',;]{10,200}", re.I),
 }
 _DATE = r"(?:\d{1,2}[/.-]\d{1,2}[/.-](?:19|20)?\d{2}|(?:19|20)\d{2}-\d{2}-\d{2}|[A-Z][a-z]{2,8}\.? \d{1,2},? (?:19|20)\d{2})"
 _IDENTITY = {
     "a social security number": re.compile(r"\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b"),
     "a record or member number": re.compile(
         r"\b(?:MRN|medical record (?:number|no\.?|#)|member (?:id|number)|policy (?:id|number)|patient (?:id|number)|NHS (?:number|no\.?))"
-        r"\s*[:#=]?\s*(?=[A-Z0-9-]*\d{4})[A-Z0-9-]{6,}", re.I),
+        r"\s*[:#=]?\s*(?=[A-Z0-9-]{0,30}\d{4})[A-Z0-9-]{6,40}", re.I),
     "a date of birth": re.compile(rf"\b(?:DOB|D\.O\.B\.?|date of birth|birth ?date|born(?: on)?)\b[\"']?\s*[:=]?\s*[\"']?{_DATE}", re.I),
     "a patient's name": re.compile(r"\b[Pp]atient(?:'s)?(?: [Nn]ame)?\s*[:=]\s*(?!Name\b|Unknown\b)[A-Z][a-z'-]+,? [A-Z][a-z'-]+"),
 }

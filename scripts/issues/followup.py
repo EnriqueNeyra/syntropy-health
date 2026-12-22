@@ -1,6 +1,7 @@
 """What's left after a reply, a few times a day (.github/workflows/issues-followup.yml). Plain code, no model:
 
     an issue that Claude couldn't be reached for is read once more
+    an issue that got no answer at all, because its run broke, is given to the owner
     whoever reported a fault is told when its fix is merged, and again when a release has it
     at the level "release", main is released when all that's new on it came from here, or from Dependabot
 """
@@ -13,7 +14,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 
 from . import guard, policy, replies
-from .desk import ROOT, add_labels, env, labels_of, note, when
+from .desk import LABELS, ROOT, add_labels, env, labels_of, note, ours, when
 from .github import GitHub, Problem
 
 QUIET_HOURS = 48             # with nothing merged, before a release goes out by itself
@@ -31,16 +32,30 @@ def try_again(hub: GitHub) -> list[int]:
     return numbers
 
 
+def missed(hub: GitHub, now: datetime) -> list[int]:
+    """Issues from the last three days that nothing was done about, which is what a broken run looks like from outside."""
+    found = []
+    for issue in hub.issues(state="open", sort="created", direction="desc"):
+        age = now - when(issue["created_at"])
+        if not timedelta(hours=2) < age < timedelta(days=3) or issue["user"]["login"] in (policy.OWNER, replies.BOT):
+            continue
+        if labels_of(issue) & {*LABELS, "invalid"} or any(ours(c) for c in hub.comments(issue["number"])):
+            continue
+        add_labels(hub, issue["number"], ["needs owner"])
+        found.append(issue["number"])
+    return found
+
+
 def tell_reporters(hub: GitHub) -> list[tuple[int, str]]:
     told = []
     for issue in hub.issues(state="all", labels="fix ready"):
         number = issue["number"]
         pulls = hub.call("GET", "pulls?state=closed&sort=updated&direction=desc&per_page=100")
-        ours = [p for p in pulls if "automatic fix" in labels_of(p) and (m := BRANCH.fullmatch(p["head"]["ref"])) and int(m[1]) == number]
-        if not ours:
+        from_here = [p for p in pulls if "automatic fix" in labels_of(p) and (m := BRANCH.fullmatch(p["head"]["ref"])) and int(m[1]) == number]
+        if not from_here:
             continue
         hub.unlabel(number, "fix ready")
-        if merged := next((p for p in ours if p["merged_at"]), None):
+        if merged := next((p for p in from_here if p["merged_at"]), None):
             hub.comment(number, replies.merged())
             add_labels(hub, number, ["fixed on main"])
             told.append((number, f"merged in #{merged['number']}"))
@@ -141,7 +156,7 @@ def main(args: list[str]) -> int:
     elif args == ["release"]:
         note("Release: " + release(hub, GitHub(env("GITHUB_REPOSITORY"), env("WRITER_TOKEN")) if env("WRITER_TOKEN") else None, level, now))
     else:
-        note(f"Read again: {try_again(hub) or 'none'}.", f"Told: {tell_reporters(hub) or 'none'}.")
+        note(f"Missed: {missed(hub, now) or 'none'}.", f"Read again: {try_again(hub) or 'none'}.", f"Told: {tell_reporters(hub) or 'none'}.")
     return 0
 
 

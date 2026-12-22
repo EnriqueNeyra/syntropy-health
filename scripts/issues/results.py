@@ -97,14 +97,14 @@ def line(value: object, limit: int) -> str:
     """One plain line: no links, no mentions, no markup that GitHub would act on, nothing invisible. Too long is cut."""
     if not isinstance(value, str):
         raise Refused("not text")
-    value = _INVISIBLE.sub("", unicodedata.normalize("NFC", value))
+    value = _INVISIBLE.sub("", unicodedata.normalize("NFC", value[:20 * limit]))
     value = _URL.sub("[link]", value)
     value = re.sub(r"\bwww\.\S+", "[link]", value, flags=re.I)
     value = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]+", " ", value)
     value = value.replace("```", "`").replace("<!--", "").replace("-->", "").replace("::", ": :")      # :: starts a runner command
     value = re.sub(r"@(?=\w)", "@ ", value)      # nobody is notified
     value = re.sub(r"[<>]", "", value)
-    value = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", value)
+    value = re.sub(r"!?\[([^\[\]]{0,300})\]\([^()]{0,300}\)", r"\1", value)
     value = re.sub(r"\s+", " ", value).strip()
     return value if len(value) <= limit else value[:limit - 1].rstrip() + "…"
 
