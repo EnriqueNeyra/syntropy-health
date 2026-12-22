@@ -5,7 +5,8 @@ name: Docker image refresh
 # security fixes, and :latest and :1.2 move to it. Its own tests have to pass with those versions first. :1.2.3 stays as
 # it was released, so a version number keeps meaning one thing; each refresh also gets its own :1.2.3-refreshed-DATE.
 # What's published is the packaging that was tested, and only while that release is still the latest: a release that
-# came out meanwhile moves :latest itself, and the two publishes take turns (the docker-latest concurrency group).
+# everyone was offered meanwhile has moved :latest (rollout.yml), so
+# :latest only moves here, at the very end, if that hasn't happened.
 on:
   schedule:
     - cron: "23 4 * * 2"
@@ -69,9 +70,6 @@ jobs:
 
   publish:
     needs: check
-    concurrency:      # with docker.yml's publish of a release, the other thing that moves :latest
-      group: docker-latest
-      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -94,19 +92,11 @@ jobs:
         run: python3 scripts/release_key.py
         env:
           SYNTROPY_RELAY_KEY: ${{ secrets.SYNTROPY_RELAY_KEY }}
-      - name: Which tags move
+      - name: This refresh's own tag
         id: tags
         env:
           TAG: ${{ needs.check.outputs.tag }}
-        run: |
-          version="${TAG#v}"
-          {
-            echo "tags<<END"
-            echo "$IMAGE:latest"
-            echo "$IMAGE:${version%.*}"
-            echo "$IMAGE:$version-refreshed-$(date -u +%Y%m%d)"
-            echo "END"
-          } >> "$GITHUB_OUTPUT"
+        run: echo "own=$IMAGE:${TAG#v}-refreshed-$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build for arm64
@@ -129,7 +119,7 @@ jobs:
           if [ "$latest" = "$TAG" ]; then
             echo "latest=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::$latest came out after $TAG was checked. Its own publish moves :latest, so this one publishes nothing."
+            echo "::notice::$latest was offered after $TAG was checked, and has moved :latest, so this one publishes nothing."
             echo "latest=false" >> "$GITHUB_OUTPUT"
           fi
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -147,7 +137,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           no-cache: true
           push: true
-          tags: ${{ steps.tags.outputs.tags }}
+          tags: ${{ steps.tags.outputs.own }}
           labels: |
             org.opencontainers.image.title=Syntropy Health
             org.opencontainers.image.description=The open-source, self-hosted personal health record
@@ -161,3 +151,14 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.publish.outputs.digest }}
           push-to-registry: true
+      # Building takes half an hour, in which the release can be held back or a newer one offered (rollout.yml).
+      - name: Move :latest and :1.2 to it, while the release is still the latest
+        if: steps.current.outputs.latest == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          OWN: ${{ steps.tags.outputs.own }}
+        run: |
+          latest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          [ "$latest" = "$TAG" ] || { echo "::notice::$latest is the latest now, so :latest stays."; exit 0; }
+          docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"${TAG#v}")" "$OWN"

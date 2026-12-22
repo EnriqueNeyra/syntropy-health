@@ -147,6 +147,30 @@ jobs:
         if: runner.os == 'macOS'
         run: sh scripts/install.sh --uninstall && test ! -e ~/.local/bin/syntropy-health
 
+  upgrade:
+    # What everyone with the app is about to go through: the last release, full of made-up records, taken over by this
+    # code, with every record compared before and after, and then put back (scripts/upgrade_trial.py).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.15"      # the same in the Dockerfile and the installers
+      - run: uv sync --frozen --python 3.12 --no-dev
+      - name: The last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo EnriqueNeyra/syntropy-health --dir "$RUNNER_TEMP/files" --pattern '*.whl' --pattern SHA256SUMS --pattern Syntropy-Health-requirements.txt
+          cd "$RUNNER_TEMP/files"
+          sed -n 's|^\([0-9a-f]*\) [ *]\(.*\.whl\)$|./\2 --hash=sha256:\1|p' SHA256SUMS > wheel.txt
+          uv venv --python 3.12 "$RUNNER_TEMP/old"
+          uv pip install --python "$RUNNER_TEMP/old" --require-hashes -r Syntropy-Health-requirements.txt -r wheel.txt
+      - run: python3 scripts/upgrade_trial.py --old "$RUNNER_TEMP/old" --new ".venv@$PWD"
+
   web-and-relay:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -314,7 +338,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [lint, audit, app, app-mac-windows, web-and-relay, browser, linux-install, windows-install, apps]
+    needs: [lint, audit, app, app-mac-windows, upgrade, web-and-relay, browser, linux-install, windows-install, apps]
     runs-on: ubuntu-latest
     steps:
       - env:

@@ -271,18 +271,15 @@ def test_nothing_goes_unwatched_between_releases():
         workflow = yaml.safe_load(_read(f".github/workflows/{name}"))
         assert workflow[True]["schedule"], name      # (YAML reads `on:` as true)
     refresh = yaml.safe_load(_read(".github/workflows/docker-refresh.yml"))
-    tags = next(s for s in refresh["jobs"]["publish"]["steps"] if s.get("id") == "tags")["run"]
-    assert "$IMAGE:latest" in tags and "$IMAGE:$version\"" not in tags      # a version number keeps meaning one thing
+    own = next(s for s in refresh["jobs"]["publish"]["steps"] if s.get("id") == "tags")["run"]
+    assert "$IMAGE:${TAG#v}-refreshed-" in own      # a version number keeps meaning one thing
     assert "--ignore=tests/test_deployment_files.py" in _read(".github/workflows/docker-refresh.yml")
 
 
-def test_latest_moves_one_publish_at_a_time_and_only_to_what_was_tested():
+def test_latest_only_moves_to_what_was_tested_and_is_still_offered():
     """The weekly refresh publishes half an hour after its check. It used to take main's packaging again then, untested, and
     could push the release it checked over a newer one that came out meanwhile."""
     refresh = yaml.safe_load(_read(".github/workflows/docker-refresh.yml"))["jobs"]
-    release = yaml.safe_load(_read(".github/workflows/docker.yml"))["jobs"]["publish"]
-    assert refresh["publish"]["concurrency"]["group"] == "docker-latest"
-    assert release["concurrency"]["group"].startswith("${{ startsWith(github.ref, 'refs/tags/v') && 'docker-latest' ||")
     assert refresh["check"]["outputs"]["main"] == "${{ steps.packaging.outputs.main }}"
     steps = refresh["publish"]["steps"]
     packaging = next(s for s in steps if "$PACKAGING" in s.get("run", ""))
@@ -293,6 +290,9 @@ def test_latest_moves_one_publish_at_a_time_and_only_to_what_was_tested():
                or "attest-build-provenance" in s.get("uses", "")]
     assert len(pushing) == 3 and min(pushing) > current
     assert all(steps[i]["if"] == "steps.current.outputs.latest == 'true'" for i in pushing)
+    published = next(s for s in steps if s.get("id") == "publish")
+    assert published["with"]["tags"] == "${{ steps.tags.outputs.own }}"
+    assert "$IMAGE:latest" in steps[-1]["run"] and steps[-1]["run"].index("gh release view") < steps[-1]["run"].index("$IMAGE:latest")
 
 
 def test_the_cla_check_rests_on_who_opened_the_pull_request():

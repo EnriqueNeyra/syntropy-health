@@ -13,6 +13,8 @@ import re
 import sys
 from datetime import UTC, datetime, timedelta
 
+from scripts import rollout
+
 from . import guard, policy, replies
 from .desk import LABELS, ROOT, add_labels, env, labels_of, note, ours
 from .github import GitHub, Problem, when, who
@@ -115,8 +117,12 @@ def next_version(current: str) -> str:
 
 
 def release(hub: GitHub, writer: GitHub | None, level: str, now: datetime) -> str:
-    latest = hub.call("GET", "releases/latest")
-    compared = hub.call("GET", f"compare/{latest['tag_name']}...main")
+    releases = hub.call("GET", "releases?per_page=50")
+    on_trial, public = rollout.newest(releases, trial=True), rollout.newest(releases, trial=False)
+    last = max((r for r in (on_trial, public) if r), key=lambda r: rollout.number(r["tag_name"]))
+    if last is on_trial:
+        return f"{last['tag_name']} is on trial, or held back, and what's next waits for it"
+    compared = hub.call("GET", f"compare/{last['tag_name']}...main")
     shas = {c["sha"] for c in compared["commits"]}
     new = [p for p in hub.call("GET", "pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100")
            if p["merged_at"] and p["merge_commit_sha"] in shas]

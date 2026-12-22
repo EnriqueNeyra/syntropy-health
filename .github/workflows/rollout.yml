@@ -1,0 +1,153 @@
+name: Rollout
+
+# A release starts on trial (desktop.yml publishes it as a pre-release), where no app, installer or :latest image is
+# offered it. This tries its published files on Linux, a Mac and Windows, and a day later offers it to everyone, unless
+# the trial failed or someone held it back. scripts/rollout.py decides.
+# By hand (Actions → Rollout → Run workflow, on main), with a tag:
+#   hold     nobody is offered it any more. If everyone already was, the release before it is the latest again. Whoever
+#            has installed it keeps it: databases only go forward, so what's wrong is put right in a new release
+#   now      offers it to everyone without the wait, for a fix that people are waiting for. The trial still has to pass
+#   trial    tries it again
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [hold, now, trial]
+        required: true
+      tag:
+        description: Which release, like v1.2.3
+        required: true
+
+run-name: ${{ inputs.action == 'trial' && format('Trial {0}', inputs.tag) || format('Rollout {0} {1}', inputs.action, inputs.tag) }}
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/enriqueneyra/syntropy-health     # registry names are lowercase
+
+jobs:
+  trial:
+    if: inputs.action == 'trial' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      attestations: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.15"      # the same in the Dockerfile and the installers
+          enable-cache: false
+      - name: The published files are the ones this repository built
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::The tag has to be like v1.2.3"; exit 1; }
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir new
+          cd new
+          uv run --no-project --python 3.12 python - <<'PY'
+          import hashlib, pathlib, sys
+          listed = dict(reversed(line.split(maxsplit=1)) for line in pathlib.Path("SHA256SUMS").read_text().splitlines())
+          files = {p.name for p in pathlib.Path(".").iterdir()} - {"SHA256SUMS", "SHA256SUMS.sig"}
+          listed = {name.strip().lstrip("*"): digest for name, digest in listed.items()}
+          wrong = sorted(n for n in files | set(listed) if n not in files or hashlib.sha256(pathlib.Path(n).read_bytes()).hexdigest() != listed.get(n))
+          sys.exit(f"::error::Not what SHA256SUMS says: {wrong}" if wrong else 0)
+          PY
+          for file in *.whl *.dmg *-setup.exe Syntropy-Health-requirements.txt; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/desktop.yml" --source-ref "refs/tags/$TAG"
+          done
+      - name: They take over the last release's data, and it can go back
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --dir old --pattern '*.whl' --pattern SHA256SUMS --pattern Syntropy-Health-requirements.txt
+          for version in old new; do
+            (cd "$version"
+            sed -n 's|^\([0-9a-f]*\) [ *]\(.*\.whl\)$|./\2 --hash=sha256:\1|p' SHA256SUMS > wheel.txt
+            uv venv --python 3.12 "$RUNNER_TEMP/$version"
+            uv pip install --python "$RUNNER_TEMP/$version" --require-hashes -r Syntropy-Health-requirements.txt -r wheel.txt)
+          done
+          uv run --no-project --python 3.12 python scripts/upgrade_trial.py --old "$RUNNER_TEMP/old" --new "$RUNNER_TEMP/new"
+
+  # Waits for nothing, so that stopping a release takes a minute whatever else is running.
+  hold:
+    if: inputs.action == 'hold' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write       # to change what the latest release is
+      packages: write       # and the image's :latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: back
+        run: python3 -m scripts.rollout before "$TAG"
+      # The apps and installers first: they're most people, and this is one call.
+      - run: python3 -m scripts.rollout hold "$TAG"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.back.outputs.back
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: The image's :latest goes back too
+        if: steps.back.outputs.back
+        env:
+          TO: ${{ steps.back.outputs.back }}
+        run: docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"${TO#v}")" "$IMAGE:${TO#v}"
+
+  offer:
+    if: (github.event_name == 'schedule' || inputs.action == 'now') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: rollout-offer
+      cancel-in-progress: false
+    permissions:
+      contents: write       # to change what the latest release is
+      packages: write       # and the image's :latest
+      actions: read         # how the trial went
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: due
+        run: if [ -n "$TAG" ]; then python3 -m scripts.rollout now "$TAG"; else python3 -m scripts.rollout decide; fi
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.due.outputs.promote
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # A release whose image isn't there yet stops here, before anyone is offered it, and is tried again in an hour.
+      - name: The image's :latest and :1.2
+        if: steps.due.outputs.promote
+        env:
+          TO: ${{ steps.due.outputs.promote }}
+        run: docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"${TO#v}")" "$IMAGE:${TO#v}"
+      - name: Offer it to everyone
+        if: steps.due.outputs.promote
+        env:
+          TO: ${{ steps.due.outputs.promote }}
+        run: python3 -m scripts.rollout promote "$TO"

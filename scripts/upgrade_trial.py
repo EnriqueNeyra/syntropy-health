@@ -2,7 +2,7 @@
 
     python scripts/upgrade_trial.py --old PYTHON[@FOLDER] --new PYTHON[@FOLDER]
 
-PYTHON is an interpreter that has that version installed, or can import it from FOLDER. CI runs this on every pull request with
+PYTHON is an interpreter, or a virtual environment, that has that version installed, or can import it from FOLDER. CI runs this on every pull request with
 the last published release as the old one (.github/workflows/ci.yml), and rollout.yml with a release's own published files before
 anyone is offered it. It works in a temporary folder with its own key, and touches nothing else on the computer.
 
@@ -46,7 +46,8 @@ WATCHED = {
     "connections": ["id", "profile_id", "kind", "provider"],
 }
 KEYS = {"biometric_daily": 4, "profile_access": 2}
-# {the version that does it: {"table.column", ...}}. Only for the release that first has the change.
+# {the last release without the change: {"table.column", ...}}, or "table" for rows that are added. Once there's a newer
+# release it no longer counts, so a line here excuses one upgrade and never the next.
 EXPECTED: dict[str, set[str]] = {}
 
 _CHARTS = """
@@ -120,7 +121,10 @@ def compare(before: dict, after: dict, expected: set[str] = frozenset()) -> list
 class Version:
     def __init__(self, given: str, data: Path):
         python, _, folder = given.partition("@")
-        self.python, self.folder = str(Path(python).absolute()), folder or str(data.parent)
+        at = Path(python).absolute()
+        if at.is_dir():
+            at = next(p for p in (at / "bin/python", at / "Scripts/python.exe") if p.exists())
+        self.python, self.folder = str(at), folder or str(data.parent)
         self.data = data
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("SYNTROPY_", "PYTHONPATH"))} | {
             "SYNTROPY_DATA_DIR": str(data), "SYNTROPY_KEY_FILE": str(data.parent / "key"), "SYNTROPY_NO_DOTENV": "1", "PYTHONDONTWRITEBYTECODE": "1"}
@@ -197,6 +201,9 @@ def fill(old: Version) -> None:
         rows = "\n".join(f'<Record type="HKQuantityTypeIdentifier{kind}" sourceName="Watch" unit="{unit}" creationDate="2026-01-{day:02} 09:00:00 -0800" '
                          f'startDate="2026-01-{day:02} {hour:02}:00:00 -0800" endDate="2026-01-{day:02} {hour:02}:05:00 -0800" value="{value + day + hour}"/>'
                          for kind, unit, value in (("HeartRate", "count/min", 50), ("StepCount", "count", 300), ("BodyMass", "lb", 150)) for day in range(1, 31) for hour in range(6, 22, 3))
+        rows += "\n".join(f'<Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="{20 + day}" durationUnit="min" totalDistance="{day}" '
+                          f'totalDistanceUnit="mi" sourceName="Watch" creationDate="2026-01-{day:02} 19:00:00 -0800" startDate="2026-01-{day:02} 18:00:00 -0800" '
+                          f'endDate="2026-01-{day:02} 18:{20 + day}:00 -0800"/>' for day in range(1, 21))
         packed = io.BytesIO()
         with zipfile.ZipFile(packed, "w") as z:
             z.writestr("apple_health_export/export.xml", _EXPORT.replace("{rows}", rows))
@@ -230,7 +237,7 @@ def trial(old_given: str, new_given: str, folder: Path) -> dict:
     before = old.look()
     counts = {table: len(t["rows"]) for table, t in before["tables"].items()}
     print(f"{before['version']}, schema {before['schema']}: {counts}", flush=True)
-    if min(counts.get(t, 0) for t in ("clinical_records", "biometric_samples", "biometric_daily", "profiles")) < 2:
+    if min(counts.get(t, 0) for t in ("clinical_records", "biometric_samples", "biometric_daily", "workouts", "profiles")) < 2:
         raise Wrong("too little was put in for this to prove anything")
 
     began = time.time() - 1
@@ -238,7 +245,7 @@ def trial(old_given: str, new_given: str, folder: Path) -> dict:
     for start in ("first", "second"):
         with new.serve():
             after = settle(new)
-        wrong += [f"after the {start} start, {w}" for w in compare(before, after, EXPECTED.get(after["version"], set()))]
+        wrong += [f"after the {start} start, {w}" for w in compare(before, after, EXPECTED.get(before["version"], set()))]
     print(f"{after['version']}, schema {after['schema']}: {'the same' if not wrong else wrong}", flush=True)
 
     if after["schema"] != before["schema"]:

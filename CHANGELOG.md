@@ -10,6 +10,11 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - A new issue on GitHub can be read, checked against the code and answered as soon as it's posted, and fixed as a pull
   request, by a workflow that treats every word of it as hostile. It's off until the maintainer turns it on, and private
   details someone pastes by mistake are taken down before anything reads them.
+- A release is on trial for a day before the apps, installers and Docker's `:latest` are offered it. In that time its
+  published files take over the last release's data on Linux, a Mac and Windows, and it can be held back, during the day
+  or afterwards.
+- Every pull request is tried as an upgrade: the last release is filled with made-up records, the new code takes them
+  over, each one is compared, and the old version is put back.
 
 ## 1.9.3
 
