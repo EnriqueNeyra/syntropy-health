@@ -260,3 +260,15 @@ def problems() -> list[dict[str, str]]:
         return [{"id": "backups-stopped", "title": "Scheduled backups have stopped", "text": f"{newest} {why}"}]
     return []
 
+
+REMIND_AFTER = 86400        # not in the first minutes, while someone is still finding their way around
+
+
+def never_made() -> bool:
+    """Whether there are records here that no backup has ever been made of, and none is planned. Demo data doesn't count."""
+    if _settings() or backups.last():
+        return False
+    before = time.time() - REMIND_AFTER
+    with db.read() as conn:
+        return any(conn.execute(f"SELECT 1 FROM {where} AND created_at < ? LIMIT 1", (before,)).fetchone()
+                   for where in ("connections WHERE mode != 'simulated'", "health_events WHERE manual = 1"))

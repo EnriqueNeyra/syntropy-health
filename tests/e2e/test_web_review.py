@@ -341,3 +341,37 @@ def test_a_visit_question_that_couldnt_be_saved_stays_in_the_box_to_try_again(br
     assert page.locator("#prep-questions li", has_text="iron").count() == 1
     c.close()
     s.close()
+
+
+def test_a_missing_backup_is_mentioned_once_and_stays_dismissed(browser, two_people):
+    """It's about the server, so it's with the owner's own alerts and isn't said again for each person looked after."""
+    server, _, sam = two_people
+    s = Session(browser, server)
+
+    def never_backed_up(route):
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), "never_backed_up": True})
+
+    s.ctx.route("**/api/status", never_backed_up)
+    page = s.open("#/overview")
+    page.wait_for_selector(".topbar .alerts-btn .count-badge:not([hidden])")
+    page.click(".topbar .alerts-btn")
+    item = page.locator(".alert-item", has_text="No backup yet")
+    item.locator("a").click()
+    page.wait_for_function("""() => { const r = document.querySelector('[data-action=backup]')?.getBoundingClientRect();
+                                      return r && r.top >= 0 && r.bottom <= innerHeight; }""")
+    page.click(".topbar .alerts-btn")
+    item.locator("[data-dismiss]").click()
+    item.wait_for(state="detached")
+    page.keyboard.press("Escape")
+    s.settle()
+    page.reload()
+    page.wait_for_selector("#view:not([aria-busy])")
+    s.settle()
+    left = _bell(page)
+    assert "Potassium" in left and "No backup yet" not in left
+    _switch_to(page, sam)
+    s.settle()
+    assert "No backup yet" not in _bell(page)
+    assert s.errors == []
+    s.close()

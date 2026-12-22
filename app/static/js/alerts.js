@@ -122,6 +122,11 @@ function collect({ profile, summary, connections, status }) {
     // Dismissing one lasts the day: it's still true tomorrow, and matters more than anything else here.
     out.push({ id: `problem:${p.id}:${new Date().toISOString().slice(0, 10)}`, level: "bad", icon: "alert", title: p.title, text: p.text, href: "#/settings/general", action: "Open Settings" });
   }
+  // About the whole server, not a person: with the owner's own alerts only, so dismissing it once is the end of it.
+  if (status?.never_backed_up && profile.id === status.account?.profile_id) {
+    out.push({ id: "backup:never", level: "info", icon: "download", title: "No backup yet",
+               text: "If this computer is lost or fails, a backup brings your records back.", href: "#/settings/data/backup", action: "Set up backups" });
+  }
   if (status?.update) {
     out.push({ id: `update:${status.update.version}`, level: "info", icon: "download", title: `Syntropy Health ${status.update.version} is available`,
                text: status.update.installs ? "Install it from Settings." : "Settings shows how to update this installation.",

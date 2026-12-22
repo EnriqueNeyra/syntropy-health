@@ -103,6 +103,12 @@ function encryptionSection(state) {
     ${state.plain_copies?.length ? row("Still unencrypted", html`${plural(state.plain_copies.length, "copy", "copies")} from before, encrypted or removed shortly. <span class="muted">${state.plain_copies.join(", ")}</span>`, "") : ""}`);
 }
 
+/** From an alert: once the page is shown (and scrolled to the top), brings the section it's about into view. */
+function reveal(node, frames = 120) {
+  if (node.isConnected) requestAnimationFrame(() => node.scrollIntoView({ block: "start" }));
+  else if (frames) requestAnimationFrame(() => reveal(node, frames - 1));
+}
+
 export async function render({ el, parts, state, navigate }) {
   if (RENAMED[parts[0]]) return navigate(`#/settings/${RENAMED[parts[0]]}`);
   const SECTIONS = sectionsFor();
@@ -177,11 +183,6 @@ export async function render({ el, parts, state, navigate }) {
     </div>`);
     const updPanel = $("#upd-panel", body);
     if (updPanel) {
-      // From the alert: once the page is shown (and scrolled to the top), bring the section into view.
-      const reveal = (node, frames = 120) => {
-        if (node.isConnected) requestAnimationFrame(() => node.scrollIntoView({ block: "start" }));
-        else if (frames) requestAnimationFrame(() => reveal(node, frames - 1));
-      };
       renderUpdates(updPanel, { askPassword: () => askPassword("Install the update?", "Syntropy Health restarts to install it.", { confirmLabel: "Install and restart" }) }).then(() => { if (parts[1] === "updates") reveal(updPanel.closest("section")); });
     }
     const save = async (e) => {
@@ -408,6 +409,7 @@ export async function render({ el, parts, state, navigate }) {
       ${p.access !== "manage" || (p.signs_in && !p.is_self) || appState.status?.account?.limited ? "" : section("Delete data", "", row(`Delete all of ${p.name}'s data`, "Permanent. Backups already made still contain it.",
         html`<button class="btn btn-sm btn-danger" data-action="wipe">Delete…</button>`), "danger")}
     </div>`);
+    if (backup && parts[1] === "backup") reveal($("[data-action=backup]", body).closest("section"));
     $("#ar-file", body)?.addEventListener("change", (e) => {
       if (e.target.files[0]) importArchive(e.target.files[0], p.id, $("#ar-status", body), null);
     });
