@@ -1,0 +1,307 @@
+name: Issues
+
+# Reads each new issue as soon as it's posted, checks it against the code, labels it and answers, and at the levels above
+# that fixes what it can as a pull request. How far it goes is the ISSUE_AUTOMATION repository variable: off (or not set),
+# reply, pull-request, merge or release. What it may touch, how often it runs and every other limit is in
+# scripts/issues/policy.py, and what each step does is in scripts/issues/desk.py.
+#
+# Anyone can write an issue, so everything about one is treated as hostile:
+#   - Its text is never in this file's commands, environment or outputs. Python reads it from GitHub's own event file.
+#   - What reads it (`read`) can't do anything: a model with no tools fills in a form, code checks every field of the form,
+#     and only that goes on. No job has both the issue's text and a way to write, but `look`'s plain code comes first.
+#   - The jobs that run a model have Claude's token and nothing of GitHub's that can write. The jobs that write have no
+#     model, and run nothing that a model made.
+#   - Each job starts on a new machine, from main, with only the access listed on it.
+# Changing anything here, in scripts/issues or in the repository's rules is the owner's: a fix that tries is refused.
+#
+# By hand (Actions → Issues → Run workflow) it reads any issue again. As a dry run, the default, it writes nothing and
+# puts what it would have done on the run's page, whatever the level.
+on:
+  issues:
+    types: [opened, edited]
+  issue_comment:
+    types: [created, edited]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: The issue's number
+        required: true
+        type: number
+      dry_run:
+        description: Only show what it would do
+        type: boolean
+        default: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  look:
+    # Seconds, and no model: is there anything to do, and does what was written hold private details?
+    if: github.event_name == 'workflow_dispatch' || (vars.ISSUE_AUTOMATION != '' && vars.ISSUE_AUTOMATION != 'off')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      go: ${{ steps.look.outputs.go }}
+      number: ${{ steps.look.outputs.number }}
+      where: ${{ steps.look.outputs.where }}
+      comment: ${{ steps.look.outputs.comment }}
+      what: ${{ steps.look.outputs.what }}
+      digest: ${{ steps.look.outputs.digest }}
+      level: ${{ steps.look.outputs.level }}
+      dry: ${{ steps.look.outputs.dry }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: look
+        run: python3 -m scripts.issues.desk look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_AUTOMATION: ${{ vars.ISSUE_AUTOMATION }}
+
+  take-down:
+    # Private details come down within a minute of being posted, before any model is given them. In a comment on a pull
+    # request too.
+    needs: look
+    if: needs.look.outputs.go == 'private' || needs.look.outputs.go == 'owner'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m scripts.issues.desk "$STEP"
+        env:
+          STEP: ${{ needs.look.outputs.go == 'private' && 'take-down' || 'owner' }}
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ needs.look.outputs.number }}
+          WHERE: ${{ needs.look.outputs.where }}
+          COMMENT: ${{ needs.look.outputs.comment }}
+          WHAT: ${{ needs.look.outputs.what }}
+          DRY: ${{ needs.look.outputs.dry }}
+
+  read:
+    needs: look
+    if: needs.look.outputs.go == 'read'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: issue-model      # only main can use it, and it holds only Claude's token
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    concurrency:
+      group: issues-read-${{ needs.look.outputs.number }}
+      cancel-in-progress: false
+    outputs:
+      result: ${{ steps.read.outputs.result }}
+      fix: ${{ steps.read.outputs.fix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Shut the model away
+        run: bash scripts/issues/sandbox.sh setup
+      - name: Install Claude Code
+        run: bash scripts/issues/install_claude.sh
+      - run: bash scripts/issues/sandbox.sh self-check claude
+      - name: Fetch the issue
+        run: python3 -m scripts.issues.desk fetch "$RUNNER_TEMP/issue.json"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ needs.look.outputs.number }}
+          DIGEST: ${{ needs.look.outputs.digest }}
+      - name: Read it
+        id: read
+        run: python3 -m scripts.issues.desk read "$RUNNER_TEMP/issue.json" /opt/issues/work/code
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          LEVEL: ${{ needs.look.outputs.level }}
+          DRY: ${{ needs.look.outputs.dry }}
+
+  answer:
+    # Also when `read` failed: the issue is then tried once more later, and after that given to the owner.
+    needs: [look, read]
+    if: ${{ !cancelled() && needs.look.outputs.go == 'read' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m scripts.issues.desk answer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ needs.look.outputs.number }}
+          RESULT: ${{ needs.read.outputs.result }}
+          LEVEL: ${{ needs.look.outputs.level }}
+          DRY: ${{ needs.look.outputs.dry }}
+
+  fix:
+    needs: [look, read]
+    if: needs.read.outputs.fix == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: issue-model
+    permissions:
+      contents: read
+    outputs:
+      made: ${{ steps.fix.outputs.made }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Shut the model and the tests away
+        run: bash scripts/issues/sandbox.sh setup
+      - name: Install Claude Code
+        run: bash scripts/issues/install_claude.sh
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.15"      # the same in the Dockerfile and the installers
+          enable-cache: false
+      - name: Install what the tests need, from main's lock
+        run: uv sync --frozen --python 3.12 --group dev --no-install-project
+        env:
+          UV_PROJECT_ENVIRONMENT: /opt/issues/venv
+          UV_PYTHON_INSTALL_DIR: /opt/issues/python
+          UV_PYTHON_PREFERENCE: only-managed
+      - run: bash scripts/issues/sandbox.sh self-check claude
+      - run: bash scripts/issues/sandbox.sh self-check tests
+      - name: Try a fix
+        id: fix
+        run: python3 -m scripts.issues.desk fix /opt/issues/work/code
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          RESULT: ${{ needs.read.outputs.result }}
+      - if: steps.fix.outputs.made == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: issue-fix
+          path: issue-fix
+          if-no-files-found: error
+          retention-days: 14
+
+  check:
+    # Runs what a model wrote, so it has nothing worth taking and its word isn't taken for anything: the tests are shut
+    # away from the step's outputs too, and only their exit codes count.
+    needs: fix
+    if: needs.fix.outputs.made == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      checked: ${{ steps.check.outputs.checked }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/issues/sandbox.sh setup
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.15"      # the same in the Dockerfile and the installers
+          enable-cache: false
+      - name: Install what the tests need, from main's lock
+        run: uv sync --frozen --python 3.12 --group dev --no-install-project
+        env:
+          UV_PROJECT_ENVIRONMENT: /opt/issues/venv
+          UV_PYTHON_INSTALL_DIR: /opt/issues/python
+          UV_PYTHON_PREFERENCE: only-managed
+      - run: bash scripts/issues/sandbox.sh self-check tests
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: issue-fix
+          path: issue-fix
+      - name: The tests, with the fix and without it
+        id: check
+        run: python3 -m scripts.issues.desk check /opt/issues/work
+
+  review:
+    needs: [read, fix, check]
+    if: needs.fix.outputs.made == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: issue-model
+    permissions:
+      contents: read
+    outputs:
+      review: ${{ steps.review.outputs.review }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/issues/sandbox.sh setup
+      - name: Install Claude Code
+        run: bash scripts/issues/install_claude.sh
+      - run: bash scripts/issues/sandbox.sh self-check claude
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: issue-fix
+          path: issue-fix
+      - name: A second model looks for reasons to stop it
+        id: review
+        run: python3 -m scripts.issues.desk review /opt/issues/work/code
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          RESULT: ${{ needs.read.outputs.result }}
+
+  propose:
+    # Holds the key that can push, so it installs nothing and runs nothing but this repository's own code from main: the
+    # patch only ever goes into git's index, is looked at again there, and is sent to GitHub as data. The key is a GitHub
+    # App's and not the owner's, so main's rules hold for it, and it can't change workflows whatever it's sent.
+    # When there's no fix that held up, this says so on the issue instead.
+    needs: [look, read, fix, check, review]
+    if: ${{ !cancelled() && needs.read.outputs.fix == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: issue-writer
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: needs.fix.outputs.made == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: issue-fix
+          path: issue-fix
+      - id: app
+        if: needs.look.outputs.dry != 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.ISSUE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.ISSUE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write      # GitHub keeps a pull request's labels under issues
+      - run: python3 -m scripts.issues.desk propose
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WRITER_TOKEN: ${{ steps.app.outputs.token }}
+          RESULT: ${{ needs.read.outputs.result }}
+          CHECKED: ${{ needs.check.outputs.checked }}
+          REVIEW: ${{ needs.review.outputs.review }}
+          LEVEL: ${{ needs.look.outputs.level }}
+          DRY: ${{ needs.look.outputs.dry }}

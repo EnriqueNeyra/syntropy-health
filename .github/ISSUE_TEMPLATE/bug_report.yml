@@ -8,6 +8,8 @@ body:
         Thanks for taking the time to report this. **Never paste real health information, tokens, passwords or your
         `secret.key` here**: issues are public. Screenshots of the simulator's synthetic patients are fine.
 
+        The first reply may be automatic: an AI reads new issues and checks them against the code. It says so when it's one.
+
         A security problem? Please don't open an issue: follow [SECURITY.md](https://github.com/EnriqueNeyra/syntropy-health/blob/main/.github/SECURITY.md) instead.
   - type: textarea
     id: what

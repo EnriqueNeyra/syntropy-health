@@ -3,6 +3,14 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+### Releases and CI
+
+- A new issue on GitHub can be read, checked against the code and answered as soon as it's posted, and fixed as a pull
+  request, by a workflow that treats every word of it as hostile. It's off until the maintainer turns it on, and private
+  details someone pastes by mistake are taken down before anything reads them.
+
 ## 1.9.3
 
 ### Lab reports

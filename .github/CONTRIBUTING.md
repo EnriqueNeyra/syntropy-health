@@ -88,6 +88,8 @@ Add an entry under **Unreleased** in [CHANGELOG.md](../CHANGELOG.md).
 | Relay | changes to `cloudflare-worker/` on main | deploys the OAuth relay to Cloudflare once its tests pass |
 | Runner retry | a CI, AI tools or Release run that failed | when the only jobs that didn't pass are ones GitHub never gave a runner (it happens to macOS jobs when its runners are short), runs those again, at most three times. A job that ran and failed is left for a person to read |
 | CodeQL | pushes to main, pull requests, weekly | security scanning (public repository only) |
+| Issues | a new issue, or an answer to a question it asked; by hand | reads it, checks it against the code, labels it and answers, takes down private details, and can fix it as a pull request. Off unless the `ISSUE_AUTOMATION` repository variable says how far to go. See below |
+| Issues follow-up | every six hours | reads again an issue Claude couldn't be reached for, and tells whoever reported a fault when its fix is merged and when it's released |
 | CLA | pull requests | checks that whoever opened it, and everyone with commits in it, has signed the CLA (the maintainer and bots need not, in pull requests they opened) |
 
 Pull requests into main need **CI passed** (every CI job succeeded), **image** and **CLA**.
@@ -96,6 +98,20 @@ Dependabot proposes dependency updates weekly (Python, in `uv.lock`, and the Doc
 workflows' actions). uv's own version moves by hand: it's in the Dockerfile, the installers and the workflows, and
 `tests/test_deployment_files.py` keeps them the same. So does setuptools, which builds the wheel: `pyproject.toml` names
 its version and `.github/build-constraints.txt` its hashes.
+
+### Issues
+
+An issue here is first read by the Issues workflow, so the first reply may be automatic (it says so). `ISSUE_AUTOMATION`, under
+Settings → Secrets and variables → Actions → Variables, is how far it goes: `off`, `reply`, `pull-request`, `merge` or
+`release`. What each does, which files a fix may never touch and every other limit is in `scripts/issues/policy.py`.
+
+- To stop it: `gh variable set ISSUE_AUTOMATION --body off`. To keep it away from one issue, label it `hold`.
+- To see what it would do with an issue, without doing it: Actions → Issues → Run workflow, or on your own computer
+  `python3 -m scripts.issues.desk try FILE`, with a file like those in `tests/fixtures/issues`.
+- Everything in an issue is treated as hostile. What reads it has no tools, no key that writes and no network but Claude's;
+  what writes runs no model and nothing a model wrote. A change to any of that needs `tests/test_issue_automation.py` to say
+  what it stops.
+- `private details removed` means that the text is down but still in the issue's history: `gh issue delete NUMBER` removes both.
 
 ## Releasing
 

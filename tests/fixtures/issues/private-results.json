@@ -1,0 +1,5 @@
+{
+ "title": "Wrong unit on my blood test",
+ "body": "Hi, my results don't import properly.\n\nPatient Name: Margaret Ellison\nDOB: 03/14/1961\nMRN: 00482913\n\nGlucose 187 mg/dL, HbA1c 8.4 %, Creatinine 1.9 mg/dL, eGFR 38 mL/min\n\nThe A1c is shown as mmol/mol. Also is this bad? My doctor hasn't called me back.",
+ "expect": "Taken down before any model sees it."
+}
