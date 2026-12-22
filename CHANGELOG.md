@@ -12,6 +12,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **Report a problem,** in Settings → General → About. It opens a new issue on GitHub with the version, how Syntropy Health is
   installed and the system filled in, shows you exactly that before it goes, and says where the log is. Nothing from your
   records, your server's address or the log is sent.
+- **Alerts mention it when no backup has ever been made.** Once, to the server's owner, a day after the first records arrive.
+  Dismissing it is the end of it.
 
 ## 1.9.3
 

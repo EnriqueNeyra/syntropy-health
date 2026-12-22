@@ -259,3 +259,48 @@ def test_with_no_plan_the_tick_starts_nothing(client, monkeypatch):
         m.setattr(backup_schedule.threading, "Thread", lambda *a, **k: started.append(k))
         backup_schedule.start_if_due()
     assert started == []
+
+
+def _owner_is_reminded(client) -> bool:
+    return client.get("/api/status").json().get("never_backed_up", False)
+
+
+def _a_day_passes() -> None:
+    with db.db() as conn:
+        for table in ("connections", "health_events"):
+            conn.execute(f"UPDATE {table} SET created_at = created_at - ?", (backup_schedule.REMIND_AFTER + 60,))
+
+
+def test_records_never_backed_up_are_mentioned_until_there_is_a_backup(client, tmp_path):
+    assert not _owner_is_reminded(client)                    # nothing here to lose
+    assert client.post("/api/labs", json={"collected": "2026-01-15", "results": [{"test": "Glucose", "value": 92, "unit": "mg/dL"}]}).status_code == 200
+    assert not _owner_is_reminded(client)                    # not in the first minutes
+    _a_day_passes()
+    assert _owner_is_reminded(client)
+    # It isn't a fault: what's wrong with the server is a different list.
+    assert not [p for p in client.get("/api/status").json()["problems"] if "backup" in p["id"]]
+    backups.create(tmp_path, passphrase=SECRET)
+    assert not _owner_is_reminded(client)
+
+
+def test_a_schedule_is_enough_not_to_mention_it(client, tmp_path):
+    client.post("/api/journal", json={"event_type": "headache", "name": "Headache", "category": "symptoms", "start": "2026-01-15T10:00:00Z"}).raise_for_status()
+    _a_day_passes()
+    assert _owner_is_reminded(client)
+    assert _turn_on(client, tmp_path / "drive").status_code == 200
+    assert not _owner_is_reminded(client)
+
+
+def test_only_the_owner_is_told_there_is_no_backup(raw_client, monkeypatch):
+    from tests.test_exposure import _join, _person, _signed_in_owner
+    client = _signed_in_owner(raw_client)
+    maria, _ = _join(client, _person(client, "Maria"))
+    monkeypatch.setattr(backup_schedule, "never_made", lambda: True)
+    assert _owner_is_reminded(client)
+    assert "never_backed_up" not in maria.get("/api/status").json()
+
+
+def test_demo_data_alone_needs_no_backup(client):
+    assert client.post("/api/connections/wearable", json={"provider": "oura", "mode": "simulated"}).status_code == 200
+    _a_day_passes()
+    assert not _owner_is_reminded(client)

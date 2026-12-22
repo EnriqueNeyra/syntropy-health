@@ -111,6 +111,8 @@ def status(request: Request) -> dict:
                 out["update"] = {"version": update["latest"]["version"], "installs": update["method"]["installs"]}
         if principal.owner:
             out["problems"] = maintenance.problems() + updates.problems() + backup_schedule.problems() + directory.problems() + network.problems()
+            if backup_schedule.never_made():
+                out["never_backed_up"] = True
     return out
 
 
