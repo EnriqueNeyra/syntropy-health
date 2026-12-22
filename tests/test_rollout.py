@@ -130,7 +130,8 @@ def test_whatever_stops_halfway_is_finished_later():
         rollout.promote(hub, "v1.10.0")
     assert hub.latest == "v1.9.9" and not hub.releases[1100]["prerelease"]
     hub.fail_after = None
-    assert _due(hub) == "v1.10.0"
+    # Or someone made 1.9.9 the latest by hand. Nothing here undoes that: it says so, and `now` offers it again.
+    assert rollout.decide(hub.all(), [], hub.latest, NOW)[::2] == ("", True) and rollout.decide(hub.all(), [], hub.latest, NOW, hurry="v1.10.0")[0] == "v1.10.0"
     rollout.promote(hub, "v1.10.0")
     assert hub.latest == "v1.10.0" and not _due(hub)
 
@@ -155,12 +156,16 @@ def test_only_a_release_that_exists_is_held(tag):
 
 
 CHANGES = "# C\n\n## Unreleased\n\n### A\n\n- One.\n\n## 1.9.9\n\n- Old.\n"
+STOPPED = _release("v1.10.0", trial=True, name="v1.10.0 (taken back)")
 DUE = dict(releases=[OLD], merged=[NOW - timedelta(hours=9)], main_passed=True, sign_in_checked=NOW - timedelta(days=5), changelog=CHANGES, underway=[], now=NOW, expected={})
 
 
 @pytest.mark.parametrize("change, says", [
     ({}, None),
-    ({"releases": [_release("v1.10.0", trial=True, hours=30, name="v1.10.0 (held back)"), OLD]}, None),      # what comes next puts it right
+    ({"releases": [STOPPED, OLD]}, "nothing under Unreleased says"),                     # what was wrong is still on main
+    ({"releases": [STOPPED, OLD], "changelog": CHANGES.replace("One.", "Puts right v1.10.01.")}, "nothing under Unreleased says"),
+    ({"releases": [STOPPED, OLD], "changelog": CHANGES.replace("One.", "Puts right v1.10.0: the units.")}, None),
+    ({"releases": [STOPPED, OLD], "changelog": CHANGES.replace("One.", "Puts right v1.10.0."), "expected": {"1.10.0": {"clinical_records.unit"}}}, "the owner says when"),
     ({"releases": [NEW, OLD]}, "on trial"),
     ({"releases": [_release("v1.9.9", hours=5)]}, "in the last day"),
     ({"merged": []}, "nothing new"),
@@ -198,7 +203,7 @@ def test_nothing_offers_a_release_before_its_trial():
     offer = jobs["offer"]["steps"]
     runs = [s.get("run", "") for s in offer]
     assert next(i for i, r in enumerate(runs) if "imagetools" in r) < next(i for i, r in enumerate(runs) if "rollout promote" in r)
-    assert all("steps.due.outputs.promote" in s["if"] for s in offer[2:]) and offer[-1]["if"].startswith("failure()")
+    assert all(s["if"] == "steps.due.outputs.promote" for s in offer[2:-1]) and offer[-1]["if"] == "failure() && steps.image.outcome == 'success'"
     assert jobs["next"]["if"] == "github.event_name == 'schedule' && vars.AUTO_RELEASE == 'on'"
 
 
@@ -210,6 +215,13 @@ def test_the_rollout_only_runs_from_main_and_puts_no_input_in_a_command():
     assert "write" not in jobs["trial"]["permissions"].values()
     assert "concurrency" not in jobs["hold"], "stopping a release waits for nothing"
     assert re.search(r"^permissions: \{\}$", text, re.M)
+
+
+def test_a_trial_of_nothing_fails():
+    for name, job in (("ci.yml", "upgrade"), ("rollout.yml", "trial")):
+        run = _workflow(name)["jobs"][job]["steps"][-1]["run"]
+        assert run.index('versions="$(python') < run.index('[ -n "$versions" ] ||') < run.index("for from in $versions"), name
+    assert "*.sh text eol=lf" in (ROOT / ".gitattributes").read_text(encoding="utf-8"), "Windows machines run install_release.sh"
 
 
 def test_ci_tries_the_upgrade():
@@ -300,6 +312,8 @@ def _pull(**over):
     (_pull(draft=True, updated_at="2026-12-19T01:00:00Z"), "session", "4 days"),
     (_pull(needs_a_person="it adds 'left-pad'"), "owner", "it adds"),
     (_pull(user={"login": "dependabot[bot]"}), "session", "passed"),
+    (_pull(labels=[{"name": "needs owner"}]), "owner", "(new) "),
+    (_pull(labels=[{"name": "needs owner"}], updated_at="2026-12-20T01:00:00Z"), "owner", "pull request 7 'A thing': waits for the owner's yes"),
     (_pull(user={"login": "stranger"}), "owner", "outside the project"),          # passing is no reason to merge it
     (_pull(user=None), "owner", "outside the project"),
     (_pull(user={"login": "an-app[bot]"}, head={"ref": "release-1.9.4", "repo": {"id": 1}}), "session", "passed"),

@@ -55,7 +55,9 @@ def decide(releases: list[dict], runs: list[dict], latest: str, now: datetime, *
     """The release to offer to everyone, or "", why, and whether it needs someone to look at it."""
     on_trial, public = newest(releases, trial=True), newest(releases, trial=False)
     if public and public["tag_name"] != latest:
-        return public["tag_name"], f"{public['tag_name']} was being offered and that stopped halfway.", False
+        # Offering it stopped halfway, or someone made an older one the latest by hand, and only they know which.
+        why = f"{public['tag_name']} is for everyone, and {latest} is the latest. Hold it, or offer it again with `now`"
+        return (public["tag_name"], "It's offered again.", False) if hurry == public["tag_name"] else ("", why, True)
     if not on_trial or (public and number(public["tag_name"]) > number(on_trial["tag_name"])):
         return "", "Nothing is on trial.", bool(hurry)
     tag, age = on_trial["tag_name"], now - when(on_trial["published_at"])
@@ -88,13 +90,14 @@ def named(releases: list[dict], tag: str) -> dict:
 
 def make_latest(hub: GitHub, release: dict) -> None:
     # Two calls: GitHub doesn't let a pre-release be the latest, so it has to have stopped being one. If the second fails,
-    # `decide` finds a release that everyone may have and that isn't the latest, and does this again.
+    # `decide` says that a release is for everyone and isn't the latest.
     if release["prerelease"]:
         hub.call("PATCH", f"releases/{release['id']}", {"prerelease": False, "make_latest": "false"})
     hub.call("PATCH", f"releases/{release['id']}", {"make_latest": "true"})
 
 
-def hold(hub: GitHub, tag: str) -> None:
+def hold(hub: GitHub, tag: str) -> bool:
+    """Stops a release, and says whether anyone had been offered it, which is when :latest has to follow."""
     releases = hub.call("GET", "releases?per_page=50")
     release, public = named(releases, tag), newest(releases, trial=False)
     name = release["name"] or tag
@@ -104,6 +107,7 @@ def hold(hub: GitHub, tag: str) -> None:
         raise Problem(f"There's no release before {tag} to go back to.")
     hub.call("PATCH", f"releases/{release['id']}", {"prerelease": True, "name": name.removesuffix(HELD).removesuffix(TAKEN) + (TAKEN if offered else HELD)})
     make_latest(hub, back)      # the newest that everyone may have, whichever was held: the same again when it already is
+    return offered
 
 
 def promote(hub: GitHub, tag: str) -> None:
@@ -154,7 +158,7 @@ def main(args: list[str]) -> int:
     elif what == "promote":
         promote(hub, tag)
     elif what == "hold":
-        hold(hub, tag)
+        out = "offered=yes" if hold(hub, tag) else "offered="
     elif what == "image":
         print(out := f"image={image(hub, hub.call('GET', 'releases?per_page=50'))}")
     elif what == "from":

@@ -53,12 +53,12 @@ WATCHED = {
     "record_overrides": ["profile_id", "dedup_key", "state", "note"],
 }
 KEYS = {"biometric_daily": 4, "profile_access": 2, "record_overrides": 2}
-# What each person is shown: a page's data, and what names one thing on it.
+# What each person is shown: a page's data, and what has to be the same about each thing on it.
 SHOWN = {
-    "/api/records?limit=1000": ("items", ("category", "id")),
-    "/api/observations?category=labs": ("items", ("title",)),
-    "/api/timeline?limit=500": ("items", ("id",)),
-    "/api/biometrics/workouts?days=0": ("workouts", ("id",)),
+    "/api/records?limit=1000": ("items", ("category", "id", "value_num", "value_text", "unit", "effective_at", "status", "interpretation")),
+    "/api/observations?category=labs": ("items", ("title", "latest.value_num", "latest.unit", "latest.effective_at")),
+    "/api/timeline?limit=500": ("items", ("id", "effective_at")),
+    "/api/biometrics/workouts?days=0": ("workouts", ("id", "start_date", "duration_s", "distance_m")),
     "/api/biometrics/metrics": ("metrics", ("metric_type",)),
     "/api/connections": ("connections", ("id",)),
 }
@@ -199,6 +199,12 @@ class Version:
         return Server(self)
 
 
+def _at(item: dict, name: str) -> object:
+    for part in name.split("."):
+        item = (item or {}).get(part)
+    return item
+
+
 class Server:
     """A version running, as `syntropy-health serve` runs it, on this computer only."""
 
@@ -267,7 +273,7 @@ class Server:
                     answer = self.call("GET", f"{page}{'&' if '?' in page else '?'}profile={profile}")
                 except OSError as problem:
                     raise Wrong(f"{page} doesn't open for {person}: {problem}") from problem
-                seen[person, page] = {" ".join(str(i.get(n)) for n in names) for i in answer[items]}
+                seen[person, page] = {" ".join(str(_at(i, n)) for n in names) for i in answer[items]}
         return seen
 
 

@@ -164,7 +164,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for from in $(python3 -m scripts.rollout from); do
+          versions="$(python3 -m scripts.rollout from)"
+          [ -n "$versions" ] || { echo "::error::There's nothing to try it on."; exit 1; }
+          for from in $versions; do
             sh scripts/install_release.sh "$from" "$RUNNER_TEMP/$from"
             python3 scripts/upgrade_trial.py --old "$RUNNER_TEMP/$from/venv" --new ".venv@$PWD"
           done

@@ -5,7 +5,8 @@
 A release is a pull request that moves the version and the changelog's Unreleased heading: once its checks pass it merges
 itself, tag-release.yml tags it, desktop.yml publishes it on trial, and rollout.yml offers it to everyone a day later.
 Everything merged since the last one goes out together, at most once a day. `why_not` is everything that stops it.
-To hold off, put `<!-- not yet: why -->` under Unreleased. A bigger version (1.10.0) is a pull request made by hand.
+To hold off, put `<!-- not yet: why -->` under Unreleased. After a release that was held or taken back, nothing goes out until
+something there says what was put right, naming it ("Puts right v1.2.3: ..."): what was wrong is still on main until then. A bigger version (1.10.0) is a pull request made by hand.
 """
 from __future__ import annotations
 
@@ -49,6 +50,8 @@ def why_not(*, releases: list[dict], merged: list[datetime], main_passed: bool, 
         why.append("one is underway: " + ", ".join(underway))
     if last["prerelease"] and not rollout.held(last):
         why.append(f"{last['tag_name']} is on trial")
+    if rollout.held(last) and not re.search(re.escape(last["tag_name"]) + r"(?![\d.]*\d)", unreleased(changelog)):
+        why.append(f"{last['tag_name']} was stopped, and nothing under Unreleased says that it's put right")
     if now - when(last["published_at"]) < APART and not rollout.held(last):
         why.append(f"{last['tag_name']} came out in the last day")
     if merged and now - max(merged) < QUIET:
@@ -57,8 +60,7 @@ def why_not(*, releases: list[dict], merged: list[datetime], main_passed: bool, 
         why.append("CI hasn't passed on main")
     if now - sign_in_checked > SIGN_IN_CHECK:
         why.append("the sign-in check is too old for a release")
-    public = rollout.newest(releases, trial=False)
-    if public and (upgrade_trial.EXPECTED if expected is None else expected).get(public["tag_name"].lstrip("v")):
+    if any((upgrade_trial.EXPECTED if expected is None else expected).get(tag.lstrip("v")) for tag in rollout.come_from(releases, "")):
         why.append("it changes what people's saved records say (EXPECTED in scripts/upgrade_trial.py), so the owner says when")
     return why
 
@@ -79,7 +81,7 @@ def make(hub: GitHub, writer: GitHub | None, now: datetime) -> str:
     pulls = hub.call("GET", "pulls?state=open&per_page=100")
     why = why_not(releases=releases, merged=[when(c["commit"]["committer"]["date"]) for c in commits], changelog=changelog, now=now,
                   main_passed=any(r["conclusion"] == "success" for r in runs), sign_in_checked=when(checked + "T00:00:00Z" if len(checked) == 10 else checked),
-                  underway=[f"#{p['number']}" for p in pulls if re.match(r"release[-/ ]", p["head"]["ref"], re.I) or re.match(r"Release \d", p["title"])])
+                  underway=[f"#{p['number']}" for p in pulls if p["head"]["repo"] == p["base"]["repo"] and (re.match(r"release[-/ ]", p["head"]["ref"], re.I) or re.match(r"Release \d", p["title"]))])
     if why or not writer:
         return "; ".join(why) or "a release is due, and there's no token to make it with"
     current = re.search(r'^APP_VERSION = "([\d.]+)"$', config, re.M)[1]
@@ -103,7 +105,7 @@ def make(hub: GitHub, writer: GitHub | None, now: datetime) -> str:
 
 if __name__ == "__main__":
     try:
-        repository, token = os.environ["GITHUB_REPOSITORY"], os.environ.get("WRITER_TOKEN")
+        repository, token = os.environ.get("GITHUB_REPOSITORY") or "EnriqueNeyra/syntropy-health", os.environ.get("WRITER_TOKEN")
         print("Release: " + make(GitHub(repository), GitHub(repository, token) if token else None, datetime.now(UTC)))
     except Problem as problem:
         sys.exit(f"::error::{problem}")

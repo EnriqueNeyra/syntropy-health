@@ -3,7 +3,9 @@
     python -m scripts.upkeep [OWNER/REPOSITORY ...]        (this one, when none is named)
 
 Whoever keeps the project going, a person or a scheduled session, starts from this list and does nothing that isn't on it.
-"session" is work anyone trusted with the project can finish. "owner" needs the owner, for the reason it gives.
+"session" is work anyone trusted with the project can finish. "owner" needs the owner, for the reason it gives, and says so
+when it's new: since yesterday, so a daily look at this tells them of it once. A pull request that waits for the owner's yes
+has the label "needs owner".
 """
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ from scripts.issues.policy import OWNER
 HERE = "EnriqueNeyra/syntropy-health"
 SETTLED = timedelta(hours=3)        # before this, whoever started something is probably still at it
 UNRELEASED = timedelta(days=3)      # finished work goes out within a day (scripts/release.py), so after this something's in the way
+NEW = timedelta(hours=24) + SETTLED
 YOUNG = timedelta(days=5)           # a bad version of a package is usually caught within days (.github/dependabot.yml waits as long)
 # What stops working on a day that's known. (what, the day, how many days before to say so, who renews it)
 RUNS_OUT = [
@@ -74,11 +77,13 @@ def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
         if now - when(pull["updated_at"]) < SETTLED:
             continue
         by, labels, state = who(pull), {n["name"] for n in pull["labels"]}, pull["checks"]
-        name = f"pull request {pull['number']} {plain(pull['title'])}"
+        name = f"{'(new) ' if now - when(pull['updated_at']) < NEW else ''}pull request {pull['number']} {plain(pull['title'])}"
         if "automatic fix" in labels:
             out.append(("owner", f"{name}: a fix for someone's issue, for the owner to merge or close"))
         elif by not in (OWNER, "dependabot[bot]", "github-actions[bot]") and not re.fullmatch(r"release-[\d.]+", pull["head"]["ref"]) or pull["head"]["repo"] != pull["base"]["repo"]:
             out.append(("owner", f"{name}: from {plain(by)}, outside the project. Its code hasn't been trusted by anyone"))
+        elif "needs owner" in labels:
+            out.append(("owner", f"{name}: waits for the owner's yes, and its description says to what"))
         elif pull["needs_a_person"]:
             out.append(("owner", f"{name}: {pull['needs_a_person']}"))
         elif pull["mergeable_state"] == "dirty":
@@ -157,10 +162,10 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
             needs = "its workflow left it for a person, because of what changed in where people sign in"
         found.append(pull | {"needs_a_person": needs})
     out += pulls(found, now)
-    out += [("owner", f"issue {i['number']} {plain(i['title'])}, from {plain(who(i))}, is waiting for the owner") for i in hub.issues(state="open", labels="needs owner")]
+    out += [("owner", f"{'(new) ' if now - when(i['updated_at']) < NEW else ''}issue {i['number']} {plain(i['title'])}, from {plain(who(i))}, is waiting for the owner") for i in hub.issues(state="open", labels="needs owner")]
     if repository == HERE:
         out += releases(*rollout.look(hub), [t["name"] for t in hub.call("GET", "tags?per_page=30")], text("CHANGELOG.md", main), now)
-        out += [(whose, f"{what} runs out on {day:%d %B %Y}") for what, day, early, whose in RUNS_OUT if day - now.date() <= timedelta(days=early)]
+        out += [(whose, f"{'(new) ' if day - now.date() == timedelta(days=early) else ''}{what} runs out on {day:%d %B %Y}") for what, day, early, whose in RUNS_OUT if day - now.date() <= timedelta(days=early)]
     return out
 
 

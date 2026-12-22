@@ -107,7 +107,9 @@ jobs:
       - name: It takes over the data of every version people may come from
         run: |
           python() { uv run --no-project --python 3.12 python "$@"; }
-          for from in $(python -m scripts.rollout from "$TAG" | tr -d '\r'); do
+          versions="$(python -m scripts.rollout from "$TAG" | tr -d '\r')"
+          [ -n "$versions" ] || { echo "::error::There's nothing to try it on."; exit 1; }
+          for from in $versions; do
             sh scripts/install_release.sh "$from" "$RUNNER_TEMP/$from"
             python scripts/upgrade_trial.py --old "$RUNNER_TEMP/$from/venv" --new "$RUNNER_TEMP/new/venv" --app "${APP:-}"
           done
@@ -128,15 +130,19 @@ jobs:
         with:
           persist-credentials: false
       # The apps and installers first: they're most people.
-      - run: python3 -m scripts.rollout hold "$TAG"
+      - id: held
+        run: python3 -m scripts.rollout hold "$TAG"
       - id: to
+        if: steps.held.outputs.offered
         run: python3 -m scripts.rollout image
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.held.outputs.offered
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: The image's :latest follows
+        if: steps.held.outputs.offered
         env:
           TO: ${{ steps.to.outputs.image }}
         run: docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"${TO#v}")" "$IMAGE:${TO#v}"
@@ -169,6 +175,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       # A release whose image isn't there yet stops here, before anyone is offered it, and is tried again in two hours.
       - name: The image's :latest and :1.2
+        id: image
         if: steps.due.outputs.promote
         env:
           TO: ${{ steps.due.outputs.promote }}
@@ -180,7 +187,7 @@ jobs:
         run: python3 -m scripts.rollout promote "$TO"
       # Someone held it back meanwhile, say: the image goes to whatever is right now.
       - name: The image goes back if that failed
-        if: failure() && steps.due.outputs.promote
+        if: failure() && steps.image.outcome == 'success'
         run: |
           TO="$(python3 -m scripts.rollout image | sed -n 's/^image=//p')"
           docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"${TO#v}")" "$IMAGE:${TO#v}"
