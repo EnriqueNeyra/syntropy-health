@@ -14,6 +14,7 @@ from app.connectors import smart
 from app.connectors import wearable_common
 from app.core import auth, config, context, encryption, settings
 from app.core.db import db
+from app.services import problem_report
 from app.store import accounts, biometrics
 
 # Anyone signed in can read these; changing them (they affect everyone on the server) is for owners. Units are each
@@ -59,8 +60,10 @@ def _snapshot() -> dict:
         "adult_age": settings.get("people.adult_age"),
         "auth_required": auth.auth_required(),
         # Usually names the owner's account on this computer: for them only.
-        **({"data_dir": str(config.data_dir())} if _is_owner() else {}),
+        **({"data_dir": str(config.data_dir()), "log": problem_report.log_location()} if _is_owner() else {}),
         "version": config.APP_VERSION,
+        "install": problem_report.install(),
+        "system": problem_report.system(),
     }
 
 

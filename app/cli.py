@@ -79,6 +79,7 @@ class _RotatingLog(io.TextIOBase):
     encoding = "utf-8"
 
     def __init__(self, path: Path):
+        self.log_file = path
         self._handler = _LogFile(path, maxBytes=LOG_BYTES, backupCount=LOG_KEEP, encoding="utf-8", errors="backslashreplace", delay=True)
         self._handler.terminator = ""
 
