@@ -1409,7 +1409,7 @@
 {
 "id": "modmed-advanced-foot-and-wound-care-pllc",
 "name": "Advanced Foot and Wound Care, PLLC",
-"location": "Angier, NC",
+"location": "Fuquay Varina, NC",
 "platform": "modmed",
 "fhir_base_url": "https://afwc.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -2522,7 +2522,6 @@
 {
 "id": "modmed-alissa-m-irons",
 "name": "ALISSA M IRONS",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://blinknm.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -2648,7 +2647,6 @@
 {
 "id": "modmed-allegheny-pain-management-pc",
 "name": "Allegheny Pain Management PC",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://apm.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -6914,13 +6912,6 @@
 "location": "Friendswood, TX",
 "platform": "modmed",
 "fhir_base_url": "https://byaa.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
-"id": "modmed-blessing-corporate-services-inc",
-"name": "Blessing Corporate Services, INC",
-"location": "Quincy, IL",
-"platform": "modmed",
-"fhir_base_url": "https://blessing.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
 "id": "modmed-bling-eyewear",
@@ -11504,7 +11495,6 @@
 {
 "id": "modmed-clear-vision-solutions-inc",
 "name": "Clear Vision Solutions Inc",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://clearvisionsolutions.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -11950,17 +11940,13 @@
 "fhir_base_url": "https://coastalskinsurgery.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
-"id": "modmed-coastal-valley-dermatology-associates",
-"name": "Coastal Valley Dermatology Associates",
-"location": "Monterey, CA",
-"platform": "modmed",
-"fhir_base_url": "https://coastalvalley.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
 "id": "modmed-coastal-valley-dermatology-associates-2",
 "name": "Coastal Valley Dermatology Associates",
 "platform": "modmed",
-"fhir_base_url": "https://coastalcarolina.mmi.prod.fhir.ema-api.com/fhir/r4/"
+"fhir_base_url": "https://coastalcarolina.mmi.prod.fhir.ema-api.com/fhir/r4/",
+"former_ids": [
+"modmed-coastal-valley-dermatology-associates"
+]
 },
 {
 "id": "modmed-coastal-vision-center",
@@ -12789,7 +12775,6 @@
 {
 "id": "modmed-consultants-in-ophthalmology-pc-2",
 "name": "Consultants in Ophthalmology PC",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://consultantsinophthalmologypc.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -17303,13 +17288,6 @@
 "fhir_base_url": "https://tristatefamilyeye.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
-"id": "modmed-donnelley-dermatology-pllc",
-"name": "Donnelley Dermatology, PLLC",
-"location": "New York, NY",
-"platform": "modmed",
-"fhir_base_url": "https://donnelleyderm.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
 "id": "modmed-dorlon-optical",
 "name": "Dorlon Optical",
 "location": "Branson, MO",
@@ -18166,13 +18144,6 @@
 "fhir_base_url": "https://den.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
-"id": "modmed-dr-donna-a-serure-dermatology-cosmetic-laser-surgery-pc",
-"name": "Dr. Donna A. Serure, Dermatology & Cosmetic Laser Surgery, PC",
-"location": "Detroit, MI",
-"platform": "modmed",
-"fhir_base_url": "https://laserderm.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
 "id": "modmed-dr-dorene-dermatology",
 "name": "Dr. Dorene Dermatology",
 "location": "Miami, FL",
@@ -18844,7 +18815,6 @@
 {
 "id": "modmed-dudak",
 "name": "Dudak",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://dudak.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -19418,7 +19388,6 @@
 {
 "id": "modmed-easy-eye-care-llc",
 "name": "Easy Eye Care LLC",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://easyeyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -21068,7 +21037,6 @@
 {
 "id": "modmed-evan-m-brinton-od",
 "name": "Evan M. Brinton, OD",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://evanmbrintonod.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -22462,7 +22430,6 @@
 {
 "id": "modmed-eyecare-center-2",
 "name": "Eyecare Center",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://eyecarecenterok.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -22857,7 +22824,6 @@
 {
 "id": "modmed-eyes-studio-ny-2",
 "name": "Eyes Studio NY",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://eyesstudiony.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -23342,7 +23308,6 @@
 {
 "id": "modmed-family-foot-and-ankle-care-p-c",
 "name": "Family Foot and Ankle Care, P.C.",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://drdoran.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -24481,7 +24446,6 @@
 {
 "id": "modmed-foot-specialists-of-tyler-pa-2",
 "name": "Foot Specialists of Tyler PA",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://xxx.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -30344,7 +30308,6 @@
 {
 "id": "modmed-jabaley-eye-care",
 "name": "Jabaley Eye Care",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://jabaley.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -30553,7 +30516,6 @@
 {
 "id": "modmed-james-eye-care",
 "name": "James Eye Care",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://jameseyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -32430,7 +32392,6 @@
 {
 "id": "modmed-katy-vision-associates-p-a-2",
 "name": "Katy Vision Associates, P.A.",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://katyvisioncenter.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -33232,7 +33193,6 @@
 {
 "id": "modmed-korver-eye-care",
 "name": "Korver Eye Care",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://korvereyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -33727,7 +33687,6 @@
 {
 "id": "modmed-lake-mary-eye-care",
 "name": "Lake Mary Eye Care",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://lakemaryeyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -36465,7 +36424,6 @@
 {
 "id": "modmed-mario-genovese-dpm-pc",
 "name": "Mario Genovese, DPM PC",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://drgenovese.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -42798,7 +42756,6 @@
 {
 "id": "modmed-o-meara-rosado-dpm-pllc",
 "name": "O'Meara Rosado, DPM PLLC",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://epfootandankle.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -43701,7 +43658,6 @@
 {
 "id": "modmed-optical-land-llc",
 "name": "Optical Land LLC",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://slcopticalland.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -43722,7 +43678,6 @@
 {
 "id": "modmed-opticore-optometry-group-pc-2",
 "name": "Opticore Optometry Group, PC",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://opticoreoptometry.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -47846,7 +47801,7 @@
 {
 "id": "modmed-premium-eye-centers",
 "name": "Premium Eye Centers",
-"location": "Pembroke Pines, FL",
+"location": "Weston, FL",
 "platform": "modmed",
 "fhir_base_url": "https://preschel.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -51484,7 +51439,6 @@
 {
 "id": "modmed-ruth-e-bonander-od",
 "name": "Ruth E Bonander OD",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://drruthbonander.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -56056,7 +56010,6 @@
 {
 "id": "modmed-stanford-health-at-san-diego",
 "name": "Stanford Health at San Diego",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://stanfordhealthsandiego.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -56070,7 +56023,6 @@
 {
 "id": "modmed-stanford-health-at-san-jose-2",
 "name": "Stanford Health at San Jose",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://stanfordhealthsanjose.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -63164,7 +63116,6 @@
 {
 "id": "modmed-wesley-eye-care",
 "name": "Wesley Eye Care",
-"location": "Union City, TN",
 "platform": "modmed",
 "fhir_base_url": "https://wesleyeye.ef.prod.fhir.ema-api.com/fhir/r4/"
 },

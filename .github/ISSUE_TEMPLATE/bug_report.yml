@@ -33,17 +33,12 @@ body:
       placeholder: "1.0.0"
     validations:
       required: true
-  - type: dropdown
+  # A text box, not a list: Settings → Report a problem fills this in from the address, which GitHub can't do to a list.
+  - type: input
     id: install
     attributes:
       label: How it's installed
-      options:
-        - Mac app
-        - Windows app
-        - Linux installer (systemd service)
-        - Docker
-        - uv / pipx
-        - From a clone (./run.sh)
+      placeholder: "Mac app, Windows app, Linux installer, Docker, uv or pipx, or from a clone (./run.sh)"
     validations:
       required: true
   - type: input
@@ -56,6 +51,7 @@ body:
     attributes:
       label: Server log
       description: |
-        The lines around the error, if there are any (Docker: `docker compose logs`; Linux: `journalctl -u syntropy-health`;
-        Mac and Windows apps: `server.log` in the data folder). Check them for personal details first.
+        The lines around the error, if there are any. Settings → General → Report a problem says where the log is (Docker:
+        `docker compose logs`; Linux: `journalctl -u syntropy-health`; Mac and Windows apps: `desktop.log` in the data
+        folder). Check them for personal details first.
       render: text

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from collections import Counter, defaultdict
 from datetime import date
@@ -235,6 +236,16 @@ def _institutions() -> tuple[dict[str, Any], ...]:
     return _loaded()[0]
 
 
+# A practice that left eClinicalWorks stays in its list, with the word added to its name ("… - Cancelled") and cut short
+# when the name is long ("… - Cancell", "… - Canc"). Nobody can sign in there, so it isn't searched or counted. It still
+# resolves by its id, for a connection made before it left.
+_CANCELLED = re.compile(r"\bcancel|-\s*canc?$", re.I)
+
+
+def _listed() -> Iterator[dict[str, Any]]:
+    return (i for i in _institutions() if not _CANCELLED.search(i["name"]))
+
+
 def problems() -> list[dict[str, str]]:
     """What the server's owner should hear about, for Alerts. Asked on every page load, so it doesn't load the list, which
     takes tens of MB and may never be wanted: a missing file shows now, a damaged one once something has read it."""
@@ -352,7 +363,7 @@ def sign_in_problem(inst: dict[str, Any]) -> Optional[dict[str, Any]]:
 
 @lru_cache(maxsize=1)
 def _built_index() -> Index:
-    return Index(list(_institutions()), _facilities(), _aliases(), _SEARCH_WORDS)
+    return Index(list(_listed()), _facilities(), _aliases(), _SEARCH_WORDS)
 
 
 def _index() -> Index:
@@ -418,7 +429,7 @@ def search(q: Optional[str] = None, platform: Optional[str] = None, limit: int =
 
 
 def featured(limit: int = 12, available: Optional[set[str]] = None) -> list[dict[str, Any]]:
-    picks = [i for i in _institutions() if i.get("featured") and (available is None or i["platform"] in available)]
+    picks = [i for i in _listed() if i.get("featured") and (available is None or i["platform"] in available)]
     # Put a mix of vendors first so the grid shows breadth.
     seen, first, rest = set(), [], []
     for inst in picks:
@@ -429,7 +440,7 @@ def featured(limit: int = 12, available: Optional[set[str]] = None) -> list[dict
 
 def stats(hidden: frozenset[str] = frozenset()) -> dict[str, int]:
     out: dict[str, int] = {}
-    for i in _institutions():
+    for i in _listed():
         if i["platform"] in hidden:
             continue
         out[i["platform"]] = out.get(i["platform"], 0) + 1

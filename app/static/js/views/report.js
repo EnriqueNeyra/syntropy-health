@@ -3,6 +3,7 @@ import { get, put } from "../api.js";
 import { appBridge, nativeNav, setToolbar } from "../app.js";
 import { labStatusText, metricUnit, metricValue } from "./overview.js";
 import { fmtMeasure, recordValue } from "../units.js";
+import { isSample } from "../sample.js";
 import { ageText, capitalize, fmtDate, fmtDateTime, html, icon, loading, mount, plural, recordDate, resultStatus, toast } from "../ui.js";
 
 const STALE_METRIC_DAYS = 14;   // a measure with nothing newer than this isn't shown as if it were current
@@ -105,7 +106,7 @@ export async function render({ el, state }) {
       <div class="report-choice-list">${SECTIONS.map((s) => html`<label class="row"><input type="checkbox" data-choice="${s.id}" ${sectionOn(prefs, s) ? "checked" : ""}> ${s.title}</label>`)}</div></details>
     <article class="report card card-pad">
       <div class="report-head">
-        <div><h1>${name}</h1>
+        <div><h1>${name}</h1>${isSample(state.profile) ? html`<div><b>Sample data, not a real person</b></div>` : ""}
           <div class="muted">${[dob ? `Born ${fmtDate(dob)}${years ? ` (${years})` : ""}` : null, identity.gender ? capitalize(identity.gender) : null,
             identity.mrn ? `MRN ${identity.mrn}${identity.source_name ? ` (${identity.source_name})` : ""}` : null].filter(Boolean).join(" · ")}</div></div>
         <div class="small muted" style="text-align:right">Health summary<br>Generated ${fmtDateTime(r.generated_at)}</div>

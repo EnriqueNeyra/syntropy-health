@@ -244,7 +244,7 @@ svg.ic { width: 16px; height: 16px; flex: none; vertical-align: -3px; }
 .view-only-note > svg { width: 16px; height: 16px; flex: none; color: var(--text-3); }
 :root[data-view-only] :is([data-action="new"], [data-action="add-labs"], [data-action="add"], [data-action="add-ehr"],
   [data-action="pair"], [data-action="wearable"], [data-action="sync"], [data-action="menu"], [data-action="reconnect"],
-  [data-action="import"], [data-delete], a.btn[href^="#/sources"], [data-action="edit"], #jr-checkin, [data-action="add-own"], [data-correction-form], #prep-form, [data-remove-question], .report-choices) { display: none !important; }
+  [data-action="import"], [data-delete], a.btn[href^="#/sources"], [data-action="edit"], #jr-checkin, [data-action="add-own"], [data-action="add-report"], [data-action="add-document"], [data-correction-form], #prep-form, [data-remove-question], .report-choices, [data-action="goal"], [data-action="max-hr"], [data-to-change]) { display: none !important; }
 .sim-note { background: color-mix(in srgb, var(--warn, #b45309) 12%, var(--surface)); }
 .sim-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 :root[data-dialogs-held] .overlay { display: none; }
@@ -1202,6 +1202,7 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
   .sidebar, .topbar, .mobile-nav, .no-print, .toasts { display: none !important; }
   .app { display: block; }
   .content { padding: 0; max-width: none; }
+  .view-only-note { margin: 0 0 10px; }
   .card { box-shadow: none; border: 0; }
   .report .table-wrap { overflow: visible; }
   .report section { break-inside: auto; margin-bottom: 12px; }

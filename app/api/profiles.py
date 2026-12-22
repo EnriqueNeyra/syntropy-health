@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.api.deps import check_access, phone_origin, resolve_profile
 from app.core import auth, context, settings, tls
 from app.core.db import db
-from app.services import network
+from app.services import network, sample_data
 from app.services.qr import pairing_qr
 from app.store import accounts, biometrics, connections, profiles, records
 
@@ -128,6 +128,22 @@ def create_profile(req: ProfileIn) -> dict:
     if principal and principal.account_id:
         accounts.grant(principal.account_id, prof["id"], "manage")
     return prof
+
+
+@router.post("/sample", dependencies=[Depends(auth.require_owner)])
+async def add_sample_person() -> dict:
+    """The made-up person to look around with, made if there isn't one yet (app.services.sample_data)."""
+    try:
+        return await sample_data.add()
+    except sample_data.SampleDataProblem as exc:
+        raise HTTPException(500, str(exc)) from exc
+
+
+@router.delete("/sample", dependencies=[Depends(auth.require_owner)])
+def remove_sample_person() -> dict:
+    """All of the sample data. Nothing real can be in it, so this asks for no password, from a phone or anywhere."""
+    sample_data.remove()
+    return {"ok": True}
 
 
 @router.patch("/{profile_id}")

@@ -78,6 +78,7 @@ epic-acumen-physician-solutions-llc	Associates In Nephrology, S.C. Northshore	Hi
 epic-acumen-physician-solutions-llc	Associates In Nephrology, S.C. Park Ridge	Park Ridge	IL
 epic-acumen-physician-solutions-llc	Associates In Nephrology, S.C. Polk CKD	Chicago	IL
 epic-acumen-physician-solutions-llc	Associates In Nephrology, S.C. Portage Park CKD	Chicago	IL
+epic-acumen-physician-solutions-llc	Associates In Nephrology, S.C. Post Discharge	Chicago	IL
 epic-acumen-physician-solutions-llc	Associates In Nephrology, S.C. S Michigan	Chicago	IL
 epic-acumen-physician-solutions-llc	Associates In Nephrology, S.C. S Pulaski	Chicago	IL
 epic-acumen-physician-solutions-llc	Associates In Nephrology, S.C. Schaumburg	Schaumburg	IL
@@ -257,6 +258,7 @@ epic-acumen-physician-solutions-llc	Dallas Nephrology Associates Prosper	Prosper
 epic-acumen-physician-solutions-llc	Dallas Nephrology Associates Rockwall	Rockwall	TX
 epic-acumen-physician-solutions-llc	Dallas Nephrology Associates Southlake	Southlake	TX
 epic-acumen-physician-solutions-llc	Dallas Nephrology Associates TX Health Dallas	Dallas	TX
+epic-acumen-physician-solutions-llc	Dallas Nephrology Associates Tele Saturday CL	Dallas	TX
 epic-acumen-physician-solutions-llc	Dallas Nephrology Associates Waxahachie	Waxahachie	TX
 epic-acumen-physician-solutions-llc	Dallas Nephrology Associates Weatherford	Weatherford	TX
 epic-acumen-physician-solutions-llc	Delaware Valley Nephrology - Lansdale	Lansdale	PA
@@ -282,6 +284,7 @@ epic-acumen-physician-solutions-llc	Desert Kidney Associates PLLC Ironwood	Queen
 epic-acumen-physician-solutions-llc	Desert Kidney Associates PLLC Ironwood 2	San Tan Valley	AZ
 epic-acumen-physician-solutions-llc	Desert Kidney Associates PLLC Maricopa	Maricopa	AZ
 epic-acumen-physician-solutions-llc	Desert Kidney Associates PLLC Maricopa 2	Maricopa	AZ
+epic-acumen-physician-solutions-llc	Desert Kidney Associates PLLC Maricopa 3	Maricopa	AZ
 epic-acumen-physician-solutions-llc	Desert Kidney Associates PLLC Papago Plaza	Phoenix	AZ
 epic-acumen-physician-solutions-llc	Desert Kidney Associates PLLC Prescott	Prescott	AZ
 epic-acumen-physician-solutions-llc	Desert Kidney Associates PLLC Safford	Safford	AZ
@@ -3939,6 +3942,7 @@ epic-advocate-aurora-health	GURBAX SAINI MD	Island Lake	IL
 epic-advocate-aurora-health	Gericare, LTD	Park Ridge	IL
 epic-advocate-aurora-health	Gma Park City 401 S Greenleaf	Park City	IL
 epic-advocate-aurora-health	Green Bay ER & Hospital	Ashwaubenon	WI
+epic-advocate-aurora-health	Greenfield House	Milwaukee	WI
 epic-advocate-aurora-health	Greenleaf Medical Associates	Park City	IL
 epic-advocate-aurora-health	Greenleaf Medical Associates SC	Park City	IL
 epic-advocate-aurora-health	Gurbax Saini MD	Island Lake	IL
@@ -5466,7 +5470,6 @@ epic-altru	Coal Country Community Health Center - Beulah School	Beulah	ND
 epic-altru	Coal Country Community Health Center - Center Clinic	Center	ND
 epic-altru	Coal Country Community Health Center - Hazen Clinic	Hazen	ND
 epic-altru	Coal Country Community Health Center - Killdeer Clinic	Killdeer	ND
-epic-altru	Community Memorial Hospital	Cloquet	MN
 epic-altru	Community Memorial Specialty Clinic	Cloquet	MN
 epic-altru	Dakota Regional Medical Center (Formerly: Cooperstown Medical Center)	Cooperstown	ND
 epic-altru	Dakota Regional Medical Center - Lakota Clinic	Lakota	ND
@@ -5529,6 +5532,7 @@ epic-anmed-health	AnMed Cosmetic & Plastic Surgery	Anderson	SC
 epic-anmed-health	AnMed Diabetes Education	Anderson	SC
 epic-anmed-health	AnMed ENT - Anderson	Anderson	SC
 epic-anmed-health	AnMed ENT - Voice Clinic	Anderson	SC
+epic-anmed-health	AnMed ENT - Windsor Place	Anderson	SC
 epic-anmed-health	AnMed ENT – Clemson	Clemson	SC
 epic-anmed-health	AnMed Emergency Department - Cannon	Pickens	SC
 epic-anmed-health	AnMed Emergency Department - Medical Center	Anderson	SC
@@ -5606,6 +5610,7 @@ epic-anmed-health	Anderson Free Clinic	Anderson	SC
 epic-anmed-health	Anderson Heart	Anderson	SC
 epic-anmed-health	Anmed Cardiology - Clemson	Clemson	SC
 epic-anmed-health	Anmed Cardiology - Pickens	Pickens	SC
+epic-anmed-health	Anmed ENT - Windsor Place - Voice Clinic	Anderson	SC
 epic-anmed-health	Anmed Emergency Dept - Piedmont	Piedmont	SC
 epic-anmed-health	Anmed Gastroenterology - Mcconnell Springs Road	Anderson	SC
 epic-anmed-health	Anmed Gastroenterology - Perpetual Square	Anderson	SC
@@ -6143,10 +6148,12 @@ epic-aspen-valley-hospital	Aspen Valley Health | Willits	Basalt	CO
 epic-aspire	ASPH Aspire Psychiatry Clinic	Cass City	MI
 epic-aspire	ASPM Mayville Family Healthcare	Mayville	MI
 epic-aspire	Asph Diabetic and Nutrition Education	Cass City	MI
+epic-aspire	Aspire Bad Axe RHC	Bad Axe	MI
 epic-aspire	Aspire Bad Axe Rapid Care	Bad Axe	MI
 epic-aspire	Aspire Bad Axe Specialty Clinic	Bad Axe	MI
 epic-aspire	Aspire Bad Axe XRAY	Bad Axe	MI
 epic-aspire	Aspire Cardiology Cass City	Cass City	MI
+epic-aspire	Aspire Caro Medical Center	Caro	MI
 epic-aspire	Aspire Caro Primary Care	Caro	MI
 epic-aspire	Aspire Community Education Marlette	Marlette	MI
 epic-aspire	Aspire Deckerville Healthcare Clinic	Deckerville	MI
@@ -6185,6 +6192,8 @@ epic-aspire	Aspire Rural Health	Cass City	MI
 epic-aspire	Aspire Rural Health Clinic Deckerville	Deckerville	MI
 epic-aspire	Aspire Sandusky Family Practice	Sandusky	MI
 epic-aspire	Aspire Specialty Clinic Caro	Caro	MI
+epic-aspire	Aspire Specialty Clinic Marlette	Marlette	MI
+epic-aspire	Aspire Tuscola Jail Healthcare Services	Caro	MI
 epic-aspire	Aspire Urology Clinic	Marlette	MI
 epic-aspire	Aspire Wound Healing Services	Marlette	MI
 epic-aspire	Aspire at Bad Axe	Bad Axe	MI
@@ -10510,6 +10519,7 @@ epic-baptist-memorial-health-care	BMG Elm Lake	Columbus	MS
 epic-baptist-memorial-health-care	BMG Endocrine Clinic Oxford	Oxford	MS
 epic-baptist-memorial-health-care	BMG Finn Medical Associates	Memphis	TN
 epic-baptist-memorial-health-care	BMG Forest Hill Family Practice	Memphis	TN
+epic-baptist-memorial-health-care	BMG GI Clinic Oxford	Oxford	MS
 epic-baptist-memorial-health-care	BMG GI Clinic-Madison	Madison	MS
 epic-baptist-memorial-health-care	BMG GT - Oncology Columbus	Columbus	MS
 epic-baptist-memorial-health-care	BMG GT Columbus Cardiovascular Care	Columbus	MS
@@ -13515,7 +13525,6 @@ epic-buffalo-medical-group	Buffalo Medical Group Transit RD. North	Lockport	NY
 epic-buffalo-medical-group	Buffalo Medical Group Williamsville	Williamsville	NY
 epic-buffalo-medical-group	Buffalo Medical Group Williamsville South	Williamsville	NY
 epic-burnsville-family-physicians	Burnsville Family Physicians, P.A.	Burnsville	MN
-epic-butte-native-wellness		Butte	MT
 epic-caldera-family-medicine		Bend	OR
 epic-cambridge-health-alliance	CHA Birth Center	Cambridge	MA
 epic-cambridge-health-alliance	CHA Broadway Care Center	Somerville	MA
@@ -13612,6 +13621,8 @@ epic-cape-cod-healthcare	Cape Cod Healthcare Vascular and Vein Center - Hyannis	
 epic-cape-cod-healthcare	Cape Cod Healthcare Wound center	Hyannis	MA
 epic-cape-cod-healthcare	Cape Cod Hospital	Hyannis	MA
 epic-cape-cod-healthcare	Cape Cod Hospital CT Interventional Rad	Hyannis	MA
+epic-cape-cod-healthcare	Cape Cod Hospital Cancer Wellness Program - Yarmouth	South Yarmouth	MA
+epic-cape-cod-healthcare	Cape Cod Hospital Cardiac Rehabilitation Services - Yarmouth	South Yarmouth	MA
 epic-cape-cod-healthcare	Cape Cod Hospital Cardiac and Vascular Service - Hyannis	Hyannis	MA
 epic-cape-cod-healthcare	Cape Cod Hospital Pain Center	Hyannis	MA
 epic-cape-cod-healthcare	Cape Cod Hospital Rehab Golf Program	Hyannis	MA
@@ -15068,6 +15079,8 @@ epic-catholic-health-long-island-ny	Family Medicine, West Sayville	West Sayville
 epic-catholic-health-long-island-ny	Farmingdale Cardiovascular Services - Massapequa	N Massapequa	NY
 epic-catholic-health-long-island-ny	Farmingdale Cardiovascular and Family Medicine Services	Farmingdale	NY
 epic-catholic-health-long-island-ny	Frank R Vezza Md	Glen Cove	NY
+epic-catholic-health-long-island-ny	GI Doctors, Garden City	Garden City	NY
+epic-catholic-health-long-island-ny	GI Doctors, Mineola	Mineola	NY
 epic-catholic-health-long-island-ny	GSCH Concuss Mgmt Melv	Melville	NY
 epic-catholic-health-long-island-ny	GSCH Rehab Centereach	Centereach	NY
 epic-catholic-health-long-island-ny	GSCH Rehab Commack	Commack	NY
@@ -15442,6 +15455,7 @@ epic-catholic-health-long-island-ny	Sports Medicine, Commack	Commack	NY
 epic-catholic-health-long-island-ny	Sports Medicine, East Hills	East Hills	NY
 epic-catholic-health-long-island-ny	Sports Medicine, Garden City	Garden City	NY
 epic-catholic-health-long-island-ny	Sports Medicine, Lake Success	Lake Success	NY
+epic-catholic-health-long-island-ny	Sports Medicine, Long Beach	Long Beach	NY
 epic-catholic-health-long-island-ny	Sports Medicine, Port Jefferson	Port Jefferson Station	NY
 epic-catholic-health-long-island-ny	St Francis Surgical - North Coast	Sea Cliff	NY
 epic-catholic-health-long-island-ny	St. Catherine Diagnostic Imaging, Ambulatory Care at Commack	Commack	NY
@@ -15905,6 +15919,7 @@ epic-ceenta	Charlotte Eye Ear Nose & Throat - University Office	Charlotte	NC
 epic-ceenta	Charlotte Eye Ear Nose & Throat - Uptown Office	Charlotte	NC
 epic-ceenta	Charlotte Eye Ear Nose &Throat - Winston Salem Office	Winston Salem	NC
 epic-ceenta	Charlotte Eye Ear Nose and Throat	Matthews	NC
+epic-celebration	Celebration Dental Group Front Street	Celebration	FL
 epic-cempa-community-care		Chattanooga	TN
 epic-centracare	Aazhoomog Clinic (Lake Lena)	Sandstone	MN
 epic-centracare	Alexandria Clinic	Alexandria	MN
@@ -16350,6 +16365,7 @@ epic-centralus-health	AH Southport Office	Elmira	NY
 epic-centralus-health	AH Urology	Elmira	NY
 epic-centralus-health	AH Watkins Glen Medical Office	Watkins Glen	NY
 epic-centralus-health	AOMC Psychiatry	Elmira	NY
+epic-centralus-health	Arnot Health Urogynecology	Elmira	NY
 epic-centralus-health	Arnot Ogden Medical Center	Elmira	NY
 epic-centralus-health	CARS Men's Residential Rehabilitation	Trumansburg	NY
 epic-centralus-health	CARS Outpatient Treatment Cortland	Cortland	NY
@@ -16378,20 +16394,6 @@ epic-centralus-health	Cayuga Wellness Center	Ithaca	NY
 epic-centralus-health	Cayuga Women's Health	Cortland	NY
 epic-centralus-health	Centralus Health Eye Care Auburn	Auburn	NY
 epic-centralus-health	Centralus Health Eye Care Ithaca	Ithaca	NY
-epic-centralus-health	Crouse Brittonfield	East Syracuse	NY
-epic-centralus-health	Crouse CNY Medical Center	Syracuse	NY
-epic-centralus-health	Crouse Hospital	Syracuse	NY
-epic-centralus-health	Crouse Madison-Irving	Syracuse	NY
-epic-centralus-health	Crouse Medical Office Building Buckley Road	Syracuse	NY
-epic-centralus-health	Crouse Medical Practice Camillus	Camillus	NY
-epic-centralus-health	Crouse Medical Practice Clay	Liverpool	NY
-epic-centralus-health	Crouse Medical Practice Manlius	Manlius	NY
-epic-centralus-health	Crouse Medical Practice Neuroscience Brittonfield	East Syracuse	NY
-epic-centralus-health	Crouse Medical Practice OBGYN Fayetteville	Fayeteville	NY
-epic-centralus-health	Crouse Medical Practice Taft	Liverpool	NY
-epic-centralus-health	Crouse Medical Practice UroGynecology East Syracuse	East Syracuse	NY
-epic-centralus-health	Crouse Medical Practice Utica	New Hartford	NY
-epic-centralus-health	Crouse Physicians' Office Building	Syracuse	NY
 epic-centralus-health	Falck Cancer Center	Elmira	NY
 epic-centralus-health	Ira Davenport Memorial Hospital	Bath	NY
 epic-centralus-health	Joseph F. Meade Jr. Outpatient Rehab Center	Bath	NY
@@ -19037,6 +19039,7 @@ epic-clinica-sierra-vista	Clinica Sierra Vista - West Delano Dental Center	Delan
 epic-clinica-sierra-vista	Clinica Sierra Vista - West Fresno Community Health Center	Fresno	CA
 epic-clinica-sierra-vista	Clinica Sierra Vista - West Shaw Community Health Center	Fresno	CA
 epic-clinica-sierra-vista	WestPoint Community Health Center	Bakersfield	CA
+epic-cmh	Community Memorial Hospital	Cloquet	MN
 epic-cnmri	CNMRI 2.0 Milford	Milford	DE
 epic-cnmri	CNMRI Dover	Dover	DE
 epic-cnmri	CNMRI Milford	Milford	DE
@@ -19059,7 +19062,7 @@ epic-coastal-carolina-health-care	CCHC Pulmonary and Sleep Medicine	New Bern	NC
 epic-coastal-carolina-health-care	CCHC Southern Gastroenterology Associates Morehead City	Morehead City	NC
 epic-coastal-carolina-health-care	CCHC Southern Gastroenterology Associates New Bern	New Bern	NC
 epic-cody-regional-health	Cody Regional Health (CRH)	Cody	WY
-epic-coeur-obgyn	Coeur Obstetrics and Gynecology, PLLC	Coeur D Alene	ID
+epic-coeur-obgyn	Coeur Obstetrics and Gynecology	Coeur D Alene	ID
 epic-columbia-basin-hospital	Columbia Basin Family Medicine	Ephrata	WA
 epic-columbia-physicians	COLUMBIA CARDIOLOGY 1041 3rd Avenue	New York	NY
 epic-columbia-physicians	COLUMBIA CARDIOLOGY 2152 Starling Ave	Bronx	NY
@@ -19742,6 +19745,7 @@ epic-commonspirit-mountain-region	Brain & Spine Salt Lake City	Salt Lake City	UT
 epic-commonspirit-mountain-region	Brain & Spine West Jordan	West Jordan	UT
 epic-commonspirit-mountain-region	Breast Care Penrose	Colorado Springs	CO
 epic-commonspirit-mountain-region	CHPG Medical Oncology Summit	Frisco	CO
+epic-commonspirit-mountain-region	CHPG Neuroscience Longmont	Longmont	CO
 epic-commonspirit-mountain-region	CMG Internal Medicine Longmont	Longmont	CO
 epic-commonspirit-mountain-region	Centura Health Orthotics and Prosthetics	Colorado Springs	CO
 epic-commonspirit-mountain-region	Colorado ENT & Allergy Audubon	Colorado Springs	CO
@@ -21135,7 +21139,6 @@ epic-complete-cardiovascular-care	Our Lady of the Lake Physician Group	Baton Rou
 epic-complete-cardiovascular-care	Our Lady of the Lake Physician Group Ascension	Gonzales	LA
 epic-complete-cardiovascular-care	Our Lady of the Lake Regional Medical Center	Baton Rouge	LA
 epic-complete-cardiovascular-care	Pediatric Cardiology of Louisiana	Baton Rouge	LA
-epic-complete-cardiovascular-care	Pediatric Surgery of Louisiana	Baton Rouge	LA
 epic-complete-cardiovascular-care	Pointe Coupee General Hospital	New Roads	LA
 epic-complete-cardiovascular-care	Southwest Mississippi Regional Medical Center	McComb	MS
 epic-complete-cardiovascular-care	Specialty Hospital Monroe	Monroe	LA
@@ -22025,7 +22028,6 @@ epic-corewell-health	BISHR AL UJAYLI MD	Rochester Hills	MI
 epic-corewell-health	BMS Integrated Health PLC	Farmington Hills	MI
 epic-corewell-health	Badhwar Associates MD PC	Brownstown Twp	MI
 epic-corewell-health	Basmit Medical Center	Sterling Heights	MI
-epic-corewell-health	Beaumont Behavioral Health	Dearborn	MI
 epic-corewell-health	Beaumont Health	Troy	MI
 epic-corewell-health	Beaumont Health Medical Group - 1109 W Long Lake Rd - Bloomfield Hills	Bloomfield Hills	MI
 epic-corewell-health	Beaumont Health Medical Group - 15101 Ford Rd - Dearborn	Dearborn	MI
@@ -22775,7 +22777,7 @@ epic-corewell-health	Kidney Specialists of Michigan	Southfield	MI
 epic-corewell-health	Klein MD, Hug MD, Sabin MD, Maddens MD and Khogali-Jakary DO PC	Troy	MI
 epic-corewell-health	LEO R MURSKYJ MD	Troy	MI
 epic-corewell-health	LINGAREDDY DEVIREDDY MD PC	Warren	MI
-epic-corewell-health	LMT Rehabilitation Associates PC	Royal Oak	MI
+epic-corewell-health	LMT Rehabilitation Associates PC	Troy	MI
 epic-corewell-health	LMT Rehabilitation Associates, P.C. Pontiac	Pontiac	MI
 epic-corewell-health	LMT Rehabilitation Associates, P.C. RH	Rochester Hills	MI
 epic-corewell-health	LMT Rehabilitation Associates, P.C. Troy	Troy	MI
@@ -22784,7 +22786,7 @@ epic-corewell-health	Laina Feinstein MD PC Faba	Southfield	MI
 epic-corewell-health	Lake Michigan Nephrology, PLC - Coloma, MI	Coloma	MI
 epic-corewell-health	Lake Michigan Nephrology, PLC - Niles Office	Niles	MI
 epic-corewell-health	Lake Michigan Nephrology, PLC Location	Saint Joseph	MI
-epic-corewell-health	Lake Victoria Medical Assoc	Grosse Pte Woods	MI
+epic-corewell-health	Lake Victoria Medical Assoc	Roseville	MI
 epic-corewell-health	Lakeland Regional Health System	Saint Joseph	MI
 epic-corewell-health	Lakeshore Area Radiation Oncology Center	Holland	MI
 epic-corewell-health	Lakeshore Health Partners Neu	Holland	MI
@@ -22832,6 +22834,7 @@ epic-corewell-health	Medcenter Urgent Care Clinton Township	Clinton Township	MI
 epic-corewell-health	Medical Specialists Group of Michigan	St. Clair Shores	MI
 epic-corewell-health	Meijer Heart Center	Grand Rapids	MI
 epic-corewell-health	Merrillwood Pediatrics	Royal Oak	MI
+epic-corewell-health	Metropolitan Behavioral Health	Dearborn	MI
 epic-corewell-health	Metropolitan Nephrologists PC	Warren	MI
 epic-corewell-health	Michael G Marcotte MD PC DBA Family and Pediatric Medicine of Grand Rapids	Grand Rapids	MI
 epic-corewell-health	Michael J Schenden MD PC	Troy	MI
@@ -23244,10 +23247,7 @@ epic-covenant-healthcare	Altimash Amin MD	Saginaw	MI
 epic-covenant-healthcare	Andrew Lafleur MD	Saginaw	MI
 epic-covenant-healthcare	Anwar & Farrukh	Caro	MI
 epic-covenant-healthcare	Arshad Aqil MD	Caro	MI
-epic-covenant-healthcare	Aspire Bad Axe RHC	Bad Axe	MI
-epic-covenant-healthcare	Aspire Caro Medical Center	Caro	MI
-epic-covenant-healthcare	Aspire Specialty Clinic Marlette	Marlette	MI
-epic-covenant-healthcare	Aspire Tuscola Jail Healthcare Services	Caro	MI
+epic-covenant-healthcare	Aspire Millington Clinic	Millington	MI
 epic-covenant-healthcare	Beverly A Jarema DO	Saginaw	MI
 epic-covenant-healthcare	Breast Health Center State Street	Saginaw	MI
 epic-covenant-healthcare	Brent Raap	Pinconning	MI
@@ -23335,6 +23335,7 @@ epic-covenant-healthcare	Healthy Futures Clinic;Dr. Ramani MD	Saginaw	MI
 epic-covenant-healthcare	Hospital Psychiatry, PLLC	Saginaw	MI
 epic-covenant-healthcare	Ideal Medical Center	Saginaw	MI
 epic-covenant-healthcare	Jill Paveglio MD	Saginaw	MI
+epic-covenant-healthcare	Joan Secchia Children's Rehabilitation Hospital	Grand Rapids	MI
 epic-covenant-healthcare	Jorge Plasencia MD	Saginaw	MI
 epic-covenant-healthcare	Joseph Natole MD	Saginaw	MI
 epic-covenant-healthcare	Kevin Roy MD	Saginaw	MI
@@ -23515,7 +23516,20 @@ epic-crossing-rivers-health	Crossing Rivers Health - Fennimore Primary and Speci
 epic-crossing-rivers-health	Crossing Rivers Health - Garden View Place Assisted Living (Emplify Community Connect)	Monona	IA
 epic-crossing-rivers-health	Crossing Rivers Health - Hospital (Emplify Community Connect: Records 11/1/2022 to present)	Prairie du Chien	WI
 epic-crossing-rivers-health	Crossing Rivers Health - Prairie du Chien Primary and Specialty Care (Emplify Community Connect)	Prairie Du Chien	WI
-epic-crouse-health		Syracuse	NY
+epic-crouse-health	Crouse Brittonfield	East Syracuse	NY
+epic-crouse-health	Crouse CNY Medical Center	Syracuse	NY
+epic-crouse-health	Crouse Hospital	Syracuse	NY
+epic-crouse-health	Crouse Madison-Irving	Syracuse	NY
+epic-crouse-health	Crouse Medical Office Building Buckley Road	Syracuse	NY
+epic-crouse-health	Crouse Medical Practice Camillus	Camillus	NY
+epic-crouse-health	Crouse Medical Practice Clay	Liverpool	NY
+epic-crouse-health	Crouse Medical Practice Manlius	Manlius	NY
+epic-crouse-health	Crouse Medical Practice Neuroscience Brittonfield	East Syracuse	NY
+epic-crouse-health	Crouse Medical Practice OBGYN Fayetteville	Fayeteville	NY
+epic-crouse-health	Crouse Medical Practice Taft	Liverpool	NY
+epic-crouse-health	Crouse Medical Practice UroGynecology East Syracuse	East Syracuse	NY
+epic-crouse-health	Crouse Medical Practice Utica	New Hartford	NY
+epic-crouse-health	Crouse Physicians' Office Building	Syracuse	NY
 epic-curry-health-network	Curry Family Medical	Port Orford	OR
 epic-curry-health-network	Curry Family Medical - North	Gold Beach	OR
 epic-curry-health-network	Curry General Hospital	Gold Beach	OR
@@ -28867,6 +28881,7 @@ epic-fairview-health-services	Fairview Masonic Institute For The Developing Brai
 epic-fairview-health-services	Fairview Maternal Fetal Medicine Center Burnsville	Burnsville	MN
 epic-fairview-health-services	Fairview Medical Building	Maplewood	MN
 epic-fairview-health-services	Fairview Medical Weight Loss Clinic - Edina	Edina	MN
+epic-fairview-health-services	Fairview Medication Therapy Management Woodbury	Woodbury	MN
 epic-fairview-health-services	Fairview Midway Clinic	Saint Paul	MN
 epic-fairview-health-services	Fairview Minneapolis Childrens Clinic	Minneapolis	MN
 epic-fairview-health-services	Fairview Minneapolis Clinics and Surgery Center At The University of Minnesota	Minneapolis	MN
@@ -28915,6 +28930,7 @@ epic-fairview-health-services	Fairview Rosemount Clinic	Rosemount	MN
 epic-fairview-health-services	Fairview Rosemount Sports and Physical Therapy	Rosemount	MN
 epic-fairview-health-services	Fairview Smileys Clinic	Minneapolis	MN
 epic-fairview-health-services	Fairview Southdale Hospital	Edina	MN
+epic-fairview-health-services	Fairview Southdale Vascular Center	Edina	MN
 epic-fairview-health-services	Fairview Specialty Pharmacy	Shoreview	MN
 epic-fairview-health-services	Fairview Specialty Services Burnsville Surgery Clinic	Burnsville	MN
 epic-fairview-health-services	Fairview Specialty Services Edina Surgery and Weight Loss Clinic	Edina	MN
@@ -28963,6 +28979,7 @@ epic-fairview-health-services	Surgical Consultants Veinsolutions	Edina	MN
 epic-fairview-health-services	UMP Health NP Clinic	Minneapolis	MN
 epic-fairview-health-services	UMP Sioux Falls Heart	Sioux Falls	SD
 epic-fairview-health-services	University of Minnesota Health Clinic and Surgery Center	Minneapolis	MN
+epic-fairview-health-services	University of Minnesota Physicians Orthopedic and Sports Clinic	Golden Valley	MN
 epic-fairview-range	Fairview Range Hibbing Clinic	Hibbing	MN
 epic-fairview-range	Fairview Range Hospital	Hibbing	MN
 epic-fairview-range	Fairview Range Medical Professional Building	Hibbing	MN
@@ -31691,7 +31708,6 @@ epic-harmony	CC Harmony HC Osceola	Osceola	AR
 epic-harmony	CC Harmony HC Wynne	Wynne	AR
 epic-harmony	Harmony Healthcare Lonoke	Lonoke	AR
 epic-harmony	Harmony Healthcare Osceola	Osceola	AR
-epic-harmony-2	Celebration Dental Group Front Street	Celebration	FL
 epic-harmony-2	Celebration Dental Group Mallory Circle	Kissimmee	FL
 epic-harmony-2	Emerge	Oakland	CA
 epic-harmony-2	Harmony Oral Health	Oakland	CA
@@ -34267,6 +34283,7 @@ epic-healthpoint	TAF at Saghalie School-Based Health Center	Federal Way	WA
 epic-healthpoint	Thomas Jefferson School Based Clinic	Auburn	WA
 epic-healthpoint	Thomas Jefferson School-Based Health Center	Auburn	WA
 epic-healthpoint	Tukwila Clinic	Tukwila	WA
+epic-healthpoint	Tukwila Commons	Tukwila	WA
 epic-healthpoint	Tyee Campus School-Based Health Center	Seatac	WA
 epic-healthpoint	White Center Health Center	Seattle	WA
 epic-healthright-360		San Francisco	CA
@@ -35934,6 +35951,8 @@ epic-hospital-for-special-surgery	Hospital for Special Surgery Westport	Westport
 epic-hospital-sisters-health-system	Cedar Hill Medical	Bark River	MI
 epic-hospital-sisters-health-system	Central Illinois Kidney Dialysis Associates	Springfield	IL
 epic-hospital-sisters-health-system	Chippewa Valley Neurosciences	EAU Claire	WI
+epic-hospital-sisters-health-system	Clinton County Rural Health - Breese Holy Cross Ln	Breese	IL
+epic-hospital-sisters-health-system	Clinton County Rural Health - Carlyle	Carlyle	IL
 epic-hospital-sisters-health-system	Confluence Healthcare S.C.	EAU Claire	WI
 epic-hospital-sisters-health-system	Cormier Physical Therapy	Green Bay	WI
 epic-hospital-sisters-health-system	Door County General Surgery	Sturgeon Bay	WI
@@ -35956,61 +35975,91 @@ epic-hospital-sisters-health-system	HSHS - St. Vincent Hospital	Green Bay	WI
 epic-hospital-sisters-health-system	HSHS Good Shepherd Hospital - Shelbyville	Shelbyville	IL
 epic-hospital-sisters-health-system	HSHS Holy Family Hospital - Greenville	Greenville	IL
 epic-hospital-sisters-health-system	HSHS Home Care Illinois - Belleville	Belleville	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Altamont	Altamont	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Banker St	Effingham	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Breese Holy Cross Ln	Breese	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Breese Jamestown Rd	Breese	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Carlyle	Carlyle	IL
 epic-hospital-sisters-health-system	HSHS Medical Group - Clinton	Clinton	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Decatur 15th St	Decatur	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Decatur Lake Shore Dr	Decatur	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Decatur Mound Rd	Decatur	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Decatur Pershing Rd	Decatur	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Dieterich	Dieterich	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Edwardsville	Edwardsville	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Effingham Medical Park Drive	Effingham	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Effingham Virginia Ave	Effingham	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Fairview Heights	Fairview Heights	IL
 epic-hospital-sisters-health-system	HSHS Medical Group - Forsyth	Forsyth	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Greenville	Greenville	IL
 epic-hospital-sisters-health-system	HSHS Medical Group - Greenville University	Greenville	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Havana	Havana	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Highland	Highland	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Jacksonville	Jacksonville	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Litchfield	Litchfield	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Maryville	Maryville	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Mattoon	Mattoon	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Mt Zion	Mt Zion	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - New Baden	New Baden	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Newton	Newton	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - OFallon Green Mount Road	OFallon	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - OFallon Springfield Ct	O Fallon	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Pana	Pana	IL
 epic-hospital-sisters-health-system	HSHS Medical Group - Rochester	Rochester	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Rushville	Rushville	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Shelbyville	Shelbyville	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Shelbyville Podietry	Shelbyville	IL
 epic-hospital-sisters-health-system	HSHS Medical Group - Sherman	Sherman	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Sparta	Sparta	IL
 epic-hospital-sisters-health-system	HSHS Medical Group - Springfield Leadwell Adlai Stevenson	Springfield	IL
 epic-hospital-sisters-health-system	HSHS Medical Group - Springfield Leadwell Ash Grove	Springfield	IL
 epic-hospital-sisters-health-system	HSHS Medical Group - Springfield Leadwell S. 6th Street	Springfield	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Springfield Legacy Point	Springfield	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Springfield MACARTHUR	Springfield	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Springfield Old Jacksonville	Springfield	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Springfield Panther Creek	Springfield	IL
 epic-hospital-sisters-health-system	HSHS Medical Group - TEUTOPOLIS Leadwell	Teutopolis	IL
-epic-hospital-sisters-health-system	HSHS Medical Group - Troy	Troy	IL
 epic-hospital-sisters-health-system	HSHS Medical Group Adult & Geriatric Medicine - N. Main	Decatur	IL
-epic-hospital-sisters-health-system	HSHS Medical Group Family Health - Effingham	Effingham	IL
-epic-hospital-sisters-health-system	HSHS Medical Group Family Health - Ofallon	O Fallon	IL
-epic-hospital-sisters-health-system	HSHS Medical Group Taylorville	Taylorville	IL
 epic-hospital-sisters-health-system	HSHS Medical Group Vandalia	Vandalia	IL
-epic-hospital-sisters-health-system	HSHS Medical Group- Beardstown	Beardstown	IL
 epic-hospital-sisters-health-system	HSHS Medical Group- Blue Mount	Blue Mound	IL
-epic-hospital-sisters-health-system	HSHS Medical Group- Chatham	Chatham	IL
 epic-hospital-sisters-health-system	HSHS Medical Group- Mattoon	Mattoon	IL
-epic-hospital-sisters-health-system	HSHS Medical Group- Shiloh	Shiloh	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Altamont	Altamont	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Banker St	Effingham	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Beardstown	Beardstown	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Breese Jamestown Rd	Breese	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Chatham	Chatham	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Decatur 15th St	Decatur	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Decatur Lake Shore Dr	Decatur	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Decatur Mound Rd	Decatur	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Decatur Pershing Rd	Decatur	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Dieterich	Dieterich	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Edwardsville	Edwardsville	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Effingham	Effingham	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Effingham Medical Park Drive	Effingham	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Effingham Virginia Ave	Effingham	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Fairview Heights	Fairview Heights	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Greenville University	Greenville	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Havana	Havana	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Highland	Highland	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Jacksonville	Jacksonville	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Litchfield	Litchfield	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Maryville	Maryville	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Mattoon	Mattoon	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Mt Zion	Mt Zion	IL
+epic-hospital-sisters-health-system	HSHS Prairie - New Baden	New Baden	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Newton	Newton	IL
+epic-hospital-sisters-health-system	HSHS Prairie - OFallon Green Mount Road	OFallon	IL
+epic-hospital-sisters-health-system	HSHS Prairie - OFallon Springfield Ct	O Fallon	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Ofallon	O Fallon	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Pana	Pana	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Rushville	Rushville	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Shelbyville	Shelbyville	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Shelbyville Podiatry	Shelbyville	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Sparta	Sparta	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Springfield Legacy Point	Springfield	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Springfield MACARTHUR	Springfield	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Springfield Old Jacksonville	Springfield	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Springfield Panther Creek	Springfield	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Taylorville	Taylorville	IL
+epic-hospital-sisters-health-system	HSHS Prairie - Troy	Troy	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardio Springfield South PCCL	Springfield	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Arthur	Arthur	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Benton	Benton	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Breese	Breese	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Carbondale	Carbondale	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Carlinville	Carlinville	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Carrollton	Carrollton	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Carthage	Carthage	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Clinton	Clinton	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Decatur	Decatur	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Edwardsville	Edwardsville	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Effingham	Effingham	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Flora	Flora	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Gillespie	Gillespie	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Granite City	Granite City	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Greenville Correctional Facility	Greenville	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Highland	Highland	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Monticello	Monticello	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Nashville	Nashville	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Springfield - E Carpenter St.	Springfield	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardiovascular - Springfield - East Mason	Springfield	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardovascular - Chester	Chester	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardovascular - DuQuoin	Du Quoin	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardovascular - Harrisburg	Harrisburg	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardovascular - Herrin	Herrin	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardovascular - Hillsboro	Hillsboro	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardovascular - Jacksonville	Jacksonville	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardovascular - Litchfield	Litchfield	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardovascular - Macomb	Macomb	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardovascular - Marion	Marion	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardovascular - Maryville	Maryville	IL
+epic-hospital-sisters-health-system	HSHS Prairie Cardovascular - Mattoon	Mattoon	IL
+epic-hospital-sisters-health-system	HSHS Prairie- Shiloh	Shiloh	IL
 epic-hospital-sisters-health-system	HSHS Rehabilitation Hospital	Green Bay	WI
 epic-hospital-sisters-health-system	HSHS Sacred Heart Hospital	Eau Claire	WI
 epic-hospital-sisters-health-system	HSHS St Clare Women's Care - Marinette	Marinette	WI
@@ -36049,40 +36098,8 @@ epic-hospital-sisters-health-system	Oakleaf Clinics - Southside OB before 1/28/2
 epic-hospital-sisters-health-system	Oakleaf Clinics - Stanley before 1/28/2025	Stanley	WI
 epic-hospital-sisters-health-system	Oakleaf Clinics - Turtle Lake before 1/28/2025	Turtle Lake	WI
 epic-hospital-sisters-health-system	PREVEA TNT CRUST	Green Bay	WI
-epic-hospital-sisters-health-system	Prairie Cardio Springfield South PCCL	Springfield	IL
 epic-hospital-sisters-health-system	Prairie Cardiovascular - Anna	Anna	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Arthur	Arthur	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Benton	Benton	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Breese	Breese	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Carbondale	Carbondale	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Carlinville	Carlinville	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Carrollton	Carrollton	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Carthage	Carthage	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Clinton	Clinton	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Decatur	Decatur	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Edwardsville	Edwardsville	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Effingham	Effingham	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Flora	Flora	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Gillespie	Gillespie	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Granite City	Granite City	IL
 epic-hospital-sisters-health-system	Prairie Cardiovascular - Greenville	Greenville	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Greenville Correctional Facility	Greenville	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Highland	Highland	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Monticello	Monticello	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Nashville	Nashville	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Springfield - E Carpenter St.	Springfield	IL
-epic-hospital-sisters-health-system	Prairie Cardiovascular - Springfield - East Mason	Springfield	IL
-epic-hospital-sisters-health-system	Prairie Cardovascular - Chester	Chester	IL
-epic-hospital-sisters-health-system	Prairie Cardovascular - DuQuoin	Du Quoin	IL
-epic-hospital-sisters-health-system	Prairie Cardovascular - Harrisburg	Harrisburg	IL
-epic-hospital-sisters-health-system	Prairie Cardovascular - Herrin	Herrin	IL
-epic-hospital-sisters-health-system	Prairie Cardovascular - Hillsboro	Hillsboro	IL
-epic-hospital-sisters-health-system	Prairie Cardovascular - Jacksonville	Jacksonville	IL
-epic-hospital-sisters-health-system	Prairie Cardovascular - Litchfield	Litchfield	IL
-epic-hospital-sisters-health-system	Prairie Cardovascular - Macomb	Macomb	IL
-epic-hospital-sisters-health-system	Prairie Cardovascular - Marion	Marion	IL
-epic-hospital-sisters-health-system	Prairie Cardovascular - Maryville	Maryville	IL
-epic-hospital-sisters-health-system	Prairie Cardovascular - Mattoon	Mattoon	IL
 epic-hospital-sisters-health-system	Prairie Cardovascular - Pinckneyville	Pinckneyville	IL
 epic-hospital-sisters-health-system	Prevea Clinic - Manitowoc	Manitowoc	WI
 epic-hospital-sisters-health-system	Prevea Door County Health Center	Sturgeon Bay	WI
@@ -39345,6 +39362,8 @@ epic-kadlec-health-system	Kadlec Regional Medical Center	Richland	WA
 epic-kadlec-health-system	Kadlec Tri-Cities Cancer Center	Kennewick	WA
 epic-kadlec-health-system	Kadlec Urgent Care - Kennewick	Kennewick	WA
 epic-kaiser-permanente-california-northern	Aliso Creek Medical Offices	Aliso Viejo	CA
+epic-kaiser-permanente-california-northern	Fresno Hearing Aid and Balance Center	Fresno	CA
+epic-kaiser-permanente-california-northern	Howe Ave Mental Health and Wellness	Sacramento	CA
 epic-kaiser-permanente-california-northern	Kaiser Permanente Northern California - Alameda Medical Offices	Alameda	CA
 epic-kaiser-permanente-california-northern	Kaiser Permanente Northern California - Antioch Medical Center	Antioch	CA
 epic-kaiser-permanente-california-northern	Kaiser Permanente Northern California - Bangs Avenue Medical Offices	Modesto	CA
@@ -39450,6 +39469,8 @@ epic-kaiser-permanente-california-northern	Kaiser Permanente Northern California
 epic-kaiser-permanente-california-northern	Kaiser Permanente Northern California - Walnut Creek Medical Center	Walnut Creek	CA
 epic-kaiser-permanente-california-northern	Kaiser Permanente Northern California - Watsonville Medical Offices	Watsonville	CA
 epic-kaiser-permanente-california-northern	Kaiser Permanente Northern California -San Rafael Oncology,Hematology,and Ambulatory Infusion Center	San Rafael	CA
+epic-kaiser-permanente-california-northern	Spruce Medical Offices	Fresno	CA
+epic-kaiser-permanente-california-southern	Advanced Endoscopy Centers	La Quinta	CA
 epic-kaiser-permanente-california-southern	Kaiser Permanente Georgia	Atlanta	GA
 epic-kaiser-permanente-california-southern	Kaiser Permanente Georgia - Alpharetta Medical Center	Alpharetta	GA
 epic-kaiser-permanente-california-southern	Kaiser Permanente Georgia - Athens Medical Office	Athens	GA
@@ -48280,8 +48301,8 @@ epic-multicare	MultiCare Rockwood Clinic Endocrinology & Diabetes Education	Spok
 epic-multicare	MultiCare Rockwood Clinic Healthy Behavior & Function Clinic	Spokane	WA
 epic-multicare	MultiCare Rockwood Clinic Imaging Center - Spokane	Spokane	WA
 epic-multicare	MultiCare Rockwood Clinic Liberty Lake	Liberty Lake	WA
+epic-multicare	MultiCare Rockwood Clinic Moran Prairie	Spokane	WA
 epic-multicare	MultiCare Rockwood Clinic Neurology	Spokane	WA
-epic-multicare	MultiCare Rockwood Clinic Pediatrics - Moran Prairie	Spokane	WA
 epic-multicare	MultiCare Rockwood Clinic Pharmacy	Spokane	WA
 epic-multicare	MultiCare Rockwood Clinic Physiatry	Spokane	WA
 epic-multicare	MultiCare Rockwood Clinic Primary Care Access Clinic	Spokane	WA
@@ -50803,6 +50824,7 @@ epic-northwell-health	Northwell Health Physician Partners at 999 JAMAICA AVENUE	
 epic-northwell-health	Northwell Health Physician Partners at AT 375 SEGUINE AVE	Staten Island	NY
 epic-northwell-health	Northwell Health Physician Partners at Astoria	Astoria	NY
 epic-northwell-health	Northwell Health Physician Partners at Astoria, 23-25 31st Street	Astoria	NY
+epic-northwell-health	Northwell Health Physician Partners at Bay Shore, 2048 Sunrise Highway Service Road	Bay Shore	NY
 epic-northwell-health	Northwell Health Physician Partners at Bellmore, 2608 Merrick Road	Bellmore	NY
 epic-northwell-health	Northwell Health Physician Partners at Brooklyn, 68 Flatbush Avenue	Brooklyn	NY
 epic-northwell-health	Northwell Health Physician Partners at Brooklyn, 7501 6th Avenue	Brooklyn	NY
@@ -50814,8 +50836,11 @@ epic-northwell-health	Northwell Health Physician Partners at Elmhurst, 40-35 95t
 epic-northwell-health	Northwell Health Physician Partners at Greenwich Village	New York	NY
 epic-northwell-health	Northwell Health Physician Partners at Greenwich Village, 2nd Floor	New York	NY
 epic-northwell-health	Northwell Health Physician Partners at Greenwich Village, 3rd Floor	New York	NY
+epic-northwell-health	Northwell Health Physician Partners at Hauppauge, 125 Kennedy Drive	Hauppauge	NY
 epic-northwell-health	Northwell Health Physician Partners at Lenox Hill, 186 East 76th Street	New York	NY
 epic-northwell-health	Northwell Health Physician Partners at Melville, 150 Broadhollow Road	Melville	NY
+epic-northwell-health	Northwell Health Physician Partners at Ocean Beach, 504 Bayberry Walk	Ocean Beach	NY
+epic-northwell-health	Northwell Health Physician Partners at Rego Park, 64-63 Austin Street Suite 1A	Rego Park	NY
 epic-northwell-health	Northwell Health Physician Partners at Riverhead, 800 Old Country Road	Riverhead	NY
 epic-northwell-health	Northwell Health Physician Partners at Staten Island, 322 Seaview Avenue	Staten Island	NY
 epic-northwell-health	Northwell Health Physician Partners at Valhalla, 465 Columbus Avenue	Valhalla	NY
@@ -51032,6 +51057,7 @@ epic-northwell-health	Vivo Health Specialty Pharmacy At Great Neck, 225 Communit
 epic-northwell-health	Vivohealth Pharmacy At Melville, 40 Melville Park Road	Melville	NY
 epic-northwell-health	WOUND CARE at MASON AVENUE	Staten Island	NY
 epic-northwell-health	XR at 222 WESTCHESTER AVE	White Plains	NY
+epic-northwell-health	ZHH Ambulatory Psychiatric Centers at 265 16 74th Ave	Glen Oaks	NY
 epic-northwell-health	Zucker Hillside Hospital Martin Van Buren High School Clinic, 230-17 Hillside Avenue	Queens Village	NY
 epic-northwell-health	Zucker Hillside Hospital at Glen Oaks, 75-59 263rd Street	Glen Oaks	NY
 epic-northwest-community-hospital	Behavioral Care PTRS	Warrenville	IL
@@ -56304,6 +56330,10 @@ epic-ochin	Quality of Life Health Services - Wadley Cornerstone Clinic	Wadley	AL
 epic-ochin	Quality of Life Health Services- Sardis City Medical Center	Boaz	AL
 epic-ochin	Quality of Life Health Services- Tuskegee Quality Healthcare	Tuskegee	AL
 epic-ochin	Quality of Life- Wadley Cornerstone	Wadley	AL
+epic-ochin	Quileute Tribe Health Center	La Push	WA
+epic-ochin	Quileute Tribe Health Center - 1 By-Yak-Way	La Push	WA
+epic-ochin	Quileute Tribe Health Center - 560 Quileute Heights	La Push	WA
+epic-ochin	Quileute Tribe Health Center - 579 Hermison Road	Forks	WA
 epic-ochin	Radiant Health Center	Irvine	CA
 epic-ochin	Ravenswood Family Dentistry	E Palo Alto	CA
 epic-ochin	Ravenswood MayView Mountain View Clinic	Mountain View	CA
@@ -58089,7 +58119,7 @@ epic-orlando-health	FMC Orlando Health Dermatology	Tampa	FL
 epic-orlando-health	FMC Orlando Health Eckerd College	St Petersburg	FL
 epic-orlando-health	FMC Orlando Health Endocrinology	Zephyrhills	FL
 epic-orlando-health	FMC Orlando Health Family Medicin	Riverview	FL
-epic-orlando-health	FMC Orlando Health Family Medicine	Tampa	FL
+epic-orlando-health	FMC Orlando Health Family Medicine	St. Petersburg	FL
 epic-orlando-health	FMC Orlando Health General Surgery	Tampa	FL
 epic-orlando-health	FMC Orlando Health Infectious Disease	Zephyrhills	FL
 epic-orlando-health	FMC Orlando Health Internal Medicine	Wesley Chapel	FL
@@ -58100,6 +58130,7 @@ epic-orlando-health	FMC Orlando Health Medical Group	Tampa	FL
 epic-orlando-health	FMC Orlando Health Multi Specialty	Wesley Chapel	FL
 epic-orlando-health	FMC Orlando Health Nephrology	Wesley Chapel	FL
 epic-orlando-health	FMC Orlando Health Neurology	Tampa	FL
+epic-orlando-health	FMC Orlando Health Neurosciences	St Petersburg	FL
 epic-orlando-health	FMC Orlando Health North Tampa	Tampa	FL
 epic-orlando-health	FMC Orlando Health OBGYN	St Petersburg	FL
 epic-orlando-health	FMC Orlando Health OBGYN/PEDS	Orlando	FL
@@ -58182,6 +58213,7 @@ epic-orlando-health	Orlando Health Dr P. Phillips Hospital Pre-Admission Testing
 epic-orlando-health	Orlando Health Dr Phillips Hospital STAR Center A	Orlando	FL
 epic-orlando-health	Orlando Health Dr Phillips Hospital STAR Clinic B	Orlando	FL
 epic-orlando-health	Orlando Health Emergency Room - Crossroads	St. Petersburg	FL
+epic-orlando-health	Orlando Health Emergency Room - North Lakeland	Lakeland	FL
 epic-orlando-health	Orlando Health Emergency Room - Pinellas Park	Pinellas Park	FL
 epic-orlando-health	Orlando Health Emergency Room Longwood	Longwood	FL
 epic-orlando-health	Orlando Health Emergency Room Randal Park	Orlando	FL
@@ -58210,6 +58242,7 @@ epic-orlando-health	Orlando Health Heart & Vascular Institute Vascular Surgery O
 epic-orlando-health	Orlando Health Heart & Vascular Institute Vascular Surgery-Oviedo	Oviedo	FL
 epic-orlando-health	Orlando Health Heart Institute	Orlando	FL
 epic-orlando-health	Orlando Health Horizon West Hospital	Winter Garden	FL
+epic-orlando-health	Orlando Health Imaging Center Clermont	Clermont	FL
 epic-orlando-health	Orlando Health Imaging Center Lake Mary	Lake Mary	FL
 epic-orlando-health	Orlando Health Imaging Center Oviedo	Oviedo	FL
 epic-orlando-health	Orlando Health Imaging Center Spring Lake	Orlando	FL
@@ -59729,6 +59762,7 @@ epic-pacific-dental-services	Eagle Pointe Dentists and Orthodontics	Albuquerque	
 epic-pacific-dental-services	Eagle Smiles Dentistry and Orthodontics	Meridian	ID
 epic-pacific-dental-services	East Murrieta Dental Group and Orthodontics	Murrieta	CA
 epic-pacific-dental-services	East Oaks Dental Group	Thousand Oaks	CA
+epic-pacific-dental-services	East Sacramento Modern Dentistry	Sacramento	CA
 epic-pacific-dental-services	East Valley Smiles	Gilbert	CA
 epic-pacific-dental-services	East Village Dental Group	San Diego	CA
 epic-pacific-dental-services	Eastgate Modern Dentistry	Bellevue	WA
@@ -60159,6 +60193,7 @@ epic-pacific-dental-services	PDS Medical Group North Mesa	Mesa	AZ
 epic-pacific-dental-services	PDS Medical Group Queensridge	Las Vegas	NV
 epic-pacific-dental-services	PDS Medical Group Sahara	Las Vegas	NV
 epic-pacific-dental-services	PDS Medical Group Shadow Mountain	Las Vegas	NV
+epic-pacific-dental-services	PDS Medical Group South Las Vegas	Las Vegas	NV
 epic-pacific-dental-services	PDS Medical Group Superstition	Mesa	AZ
 epic-pacific-dental-services	PDS Medical Group Union Village	Henderson	NV
 epic-pacific-dental-services	PDS Medical Group Victory	Buckeye	AZ
@@ -62385,6 +62420,7 @@ epic-planned-parenthood	PP Greater Ohio Franklinton Health Center	Columbus	OH
 epic-planned-parenthood	PP Greater Ohio Kent Health Center	Kent	OH
 epic-planned-parenthood	PP Greater Ohio Lorain Satellite Health Center	Lorain	OH
 epic-planned-parenthood	PP Greater Ohio Mansfield Health Center	Mansfield	OH
+epic-planned-parenthood	PP Greater Ohio North Columbus Express Clinic	Columbus	OH
 epic-planned-parenthood	PP Greater Ohio North Columbus Health Center	Columbus	OH
 epic-planned-parenthood	PP Greater Ohio Old Brooklyn Health Center	Cleveland	OH
 epic-planned-parenthood	PP Greater Ohio Rocky River Health Center	Rocky River	OH
@@ -62781,20 +62817,20 @@ epic-powers-health	St. Mary Medical Center	Hobart	IN
 epic-powers-health	St. Mary Medical Center Coffee Creek	Chesterton	IN
 epic-powers-health	St. Mary Medical Center Outpatient Center	Crown Point	IN
 epic-powers-health	Urologic Specialists of Nwi	Merrillville	IN
-epic-prairie-cardiovascular	Prairie Cardiovascular- PHI	Springfield	IL
-epic-prairie-cardiovascular	Prairie Cardovascular - Cerro Gordo	Cerro Gordo	IL
+epic-prairie-cardiovascular	HSHS Prairie Cardiovascular- PHI	Springfield	IL
+epic-prairie-cardiovascular	HSHS Prairie Cardovascular - Cerro Gordo	Cerro Gordo	IL
+epic-prairie-cardiovascular	HSHS Prairie Cardovascular - PDC	Springfield	IL
+epic-prairie-cardiovascular	HSHS Prairie Cardovascular - Pana	Pana	IL
+epic-prairie-cardiovascular	HSHS Prairie Cardovascular - Pittsfield	Pittsfield	IL
+epic-prairie-cardiovascular	HSHS Prairie Cardovascular - Rushville	Rushville	IL
+epic-prairie-cardiovascular	HSHS Prairie Cardovascular - Salem	Salem	IL
+epic-prairie-cardiovascular	HSHS Prairie Cardovascular - Shelbyville	Shelbyville	IL
+epic-prairie-cardiovascular	HSHS Prairie Cardovascular - Sparta	Sparta	IL
+epic-prairie-cardiovascular	HSHS Prairie Cardovascular - Staunton	Staunton	IL
+epic-prairie-cardiovascular	HSHS Prairie Cardovascular - Sullivan	Sullivan	IL
+epic-prairie-cardiovascular	HSHS Prairie Cardovascular - Taylorville	Taylorville	IL
+epic-prairie-cardiovascular	HSHS Prairie Cardovascular - Vandalia	Vandalia	IL
 epic-prairie-cardiovascular	Prairie Cardovascular - OFallon	O Fallon	IL
-epic-prairie-cardiovascular	Prairie Cardovascular - PDC	Springfield	IL
-epic-prairie-cardiovascular	Prairie Cardovascular - Pana	Pana	IL
-epic-prairie-cardiovascular	Prairie Cardovascular - Pittsfield	Pittsfield	IL
-epic-prairie-cardiovascular	Prairie Cardovascular - Rushville	Rushville	IL
-epic-prairie-cardiovascular	Prairie Cardovascular - Salem	Salem	IL
-epic-prairie-cardiovascular	Prairie Cardovascular - Shelbyville	Shelbyville	IL
-epic-prairie-cardiovascular	Prairie Cardovascular - Sparta	Sparta	IL
-epic-prairie-cardiovascular	Prairie Cardovascular - Staunton	Staunton	IL
-epic-prairie-cardiovascular	Prairie Cardovascular - Sullivan	Sullivan	IL
-epic-prairie-cardiovascular	Prairie Cardovascular - Taylorville	Taylorville	IL
-epic-prairie-cardiovascular	Prairie Cardovascular - Vandalia	Vandalia	IL
 epic-premier-community-healthcare	Premier Community Healthcare Group	Dade City	FL
 epic-premier-health	Adv Cardiovas Inst Leb	Lebanon	OH
 epic-premier-health	Adv Cardiovas Inst MMG	Middletown	OH
@@ -63872,6 +63908,7 @@ epic-premise-health	Hyster-Yale Plant	Greenville	NC
 epic-premise-health	IQVIA On-Site Medical Center	Durham	NC
 epic-premise-health	Industrial Health Services	Madison	AL
 epic-premise-health	Insight Health Center	Chandler	AZ
+epic-premise-health	Intel - Rio Rancho, NM	Rio Rancho	NM
 epic-premise-health	Intel Health Center for Life Folsom	Folsom	CA
 epic-premise-health	Intel Health Center for Life Ocotillo 8	Chandler	AZ
 epic-premise-health	Intel Health For Life Center West Chandler	Chandler	AZ
@@ -66193,6 +66230,7 @@ epic-providence-greater-portland-area	Friends Of Family Health Ctr	La Habra	CA
 epic-providence-greater-portland-area	Head & Neck Surgical Associates	Portland	OR
 epic-providence-greater-portland-area	Healdsburg Hospital	Healdsburg	CA
 epic-providence-greater-portland-area	Heritage Medical Group	Anaheim	CA
+epic-providence-greater-portland-area	Heritage Shared Services Center for Heatlh Promotion Windsor	Windsor	CA
 epic-providence-greater-portland-area	Kadlec Clinic - Hermiston Nephrology	Hermiston	OR
 epic-providence-greater-portland-area	Kadlec Regional Medical Center	Pendleton	OR
 epic-providence-greater-portland-area	Kim Medical Corporation	Fullerton	CA
@@ -66584,6 +66622,7 @@ epic-providence-washington-idaho-montana	Grande Ronde Home Health	La Grande	OR
 epic-providence-washington-idaho-montana	Hot Springs Family Medicine	Hot Springs	MT
 epic-providence-washington-idaho-montana	Inland Ortho - Moscow	Moscow	ID
 epic-providence-washington-idaho-montana	International Community Health Services Beacon Hill	Seattle	WA
+epic-providence-washington-idaho-montana	International Health Services Dental Clinic Seattle UGM	Seattle	WA
 epic-providence-washington-idaho-montana	Issaquah Surgery Center	Issaquah	WA
 epic-providence-washington-idaho-montana	Jamestown Healing Clinic Dental	Sequim	WA
 epic-providence-washington-idaho-montana	Jamestown S'Klallam Tribe	Sequim	WA
@@ -66634,6 +66673,7 @@ epic-providence-washington-idaho-montana	Proliance Orthopaedics & Sports Medicin
 epic-providence-washington-idaho-montana	Proliance Orthopaedics & Sports Medicine - Redmond	Redmond	WA
 epic-providence-washington-idaho-montana	Proliance Orthopaedics & Sports Medicine - Seattle	Seattle	WA
 epic-providence-washington-idaho-montana	Proliance Seattle Neuro And Spine Surgery	Seattle	WA
+epic-providence-washington-idaho-montana	Proliance Surgeons	Kirkland	WA
 epic-providence-washington-idaho-montana	Proliance Surgeons Everett Bone & Joint - Kelsey St	Monroe	WA
 epic-providence-washington-idaho-montana	Proliance Surgeons Everett Bone & Joint - Pacific Ave	Everett	WA
 epic-providence-washington-idaho-montana	Prosser Memorial Health South Campus Pulmonary	Prosser	WA
@@ -66714,6 +66754,7 @@ epic-providence-washington-idaho-montana	Providence Medical Group - South Hill	S
 epic-providence-washington-idaho-montana	Providence Medical Group - Stanwood	Stanwood	WA
 epic-providence-washington-idaho-montana	Providence Medical Group Advanced Gynecolgy	Missoula	MT
 epic-providence-washington-idaho-montana	Providence Medical Group Monroe Clinic	Monroe	WA
+epic-providence-washington-idaho-montana	Providence Medical Group Olympia Mobile Clinic	Olympia	WA
 epic-providence-washington-idaho-montana	Providence Medical Park - Spokane Valley	Spokane Valley	WA
 epic-providence-washington-idaho-montana	Providence Mill Creek Commons	Mill Creek	WA
 epic-providence-washington-idaho-montana	Providence Mill Creek Family Medicine	Mill Creek	WA
@@ -66808,6 +66849,7 @@ epic-providence-washington-idaho-montana	Swedish Cancer Institute Colon and Rect
 epic-providence-washington-idaho-montana	Swedish Dermatology South Lake Union	Seattle	WA
 epic-providence-washington-idaho-montana	Swedish Doula Services	Seattle	WA
 epic-providence-washington-idaho-montana	Swedish Edmonds Sci Hereditary Cancer	Edmonds	WA
+epic-providence-washington-idaho-montana	Swedish FH Virtual Organ Transplant and Liver Ctr	Seattle	WA
 epic-providence-washington-idaho-montana	Swedish First Hill Sci Cancer Genetics High Risk	Seattle	WA
 epic-providence-washington-idaho-montana	Swedish Greenlake Primary Care	Seattle	WA
 epic-providence-washington-idaho-montana	Swedish Issaquah Sci Hereditary Cancer	Issaquah	WA
@@ -69698,6 +69740,7 @@ epic-scheurer	Harbor Beach Urology	Harbor Beach	MI
 epic-scheurer	Harbor Beach Walk-in Clinic	Harbor Beach	MI
 epic-scheurer	Kingston Family Practice	Kingston	MI
 epic-scheurer	Millwood Street Primary Care	Caro	MI
+epic-scheurer	Scheurer General Surgery Bad Axe	Bad Axe	MI
 epic-scheurer	Scheurer General Surgery Harbor Beach	Harbor Beach	MI
 epic-scheurer	Scheurer Health	Pigeon	MI
 epic-scheurer	Scheurer Health FastCare	Traverse City	MI
@@ -69899,7 +69942,6 @@ epic-sea-mar	Sea Mar- Puyallup 125th	Puyallup	WA
 epic-sea-mar	Sea Mar- Seattle 8720 14th Ave	Seattle	WA
 epic-sea-mar	Sea Mar- Seattle 8801 14th Ave	Seattle	WA
 epic-sea-mar	Sea Mar- Seattle 8915 14th Ave	Seattle	WA
-epic-sea-mar	Sea Mar- Seattle Geropsych	Seattle	WA
 epic-sea-mar	Sea Mar- Seattle Memorial Dr	Seattle	WA
 epic-sea-mar	Sea Mar- Seattle Renacer Youth Treatment Center	Seattle	WA
 epic-sea-mar	Sea Mar- Seattle Turning Point Treatment Center	Seattle	WA
@@ -69928,6 +69970,7 @@ epic-sea-mar	Sea Mar- Vashon Island	Vashon	WA
 epic-sea-mar	Sea Mar- Yelm	Yelm	WA
 epic-sea-mar	Sean White MD	Montesano	WA
 epic-sea-mar	ZZ Sea Mar- Mt Vernon 18th St- MSAW	Mount Vernon	WA
+epic-sea-mar	ZZ Sea Mar- Seattle Geropsych	Seattle	WA
 epic-seattle-children-s-hospital	Olympia Pediatrics	Olympia	WA
 epic-seattle-children-s-hospital	Woodinville Pediatrics	Woodinville	WA
 epic-seattle-children-s-mychart	Garfield Teen Health Odessa Brown Children's Clinic	Seattle	WA
@@ -71761,6 +71804,7 @@ epic-southern-oregon-orthopedics	Southern Oregon Orthopedics - Medford	Medford	O
 epic-southern-oregon-orthopedics	Southern Oregon Orthopedics - Orthopedic Outpatient Center	Medford	OR
 epic-southside-health-center	Southside Community Health Services	Minneapolis	MN
 epic-southwest-community-health-center	Southwest Community Health Center (CT)	Bridgeport	CT
+epic-southwest-mississippi-regional-medical-center	Pediatric Surgery of Louisiana	Baton Rouge	LA
 epic-sparrow-health-system	Acacia Family Practice	Okemos	MI
 epic-sparrow-health-system	Care Free Clinic	Lansing	MI
 epic-sparrow-health-system	Cristo Rey Family Health Clinic	Lansing	MI
@@ -74892,7 +74936,7 @@ epic-stanford-children-s-health	Stanford Children's Health San Ramon 5601 Norris
 epic-stanford-children-s-health	Stanford Children's Health Santa Cruz 1685a Commercial Way	Santa Cruz	CA
 epic-stanford-children-s-health	Stanford Children's Health Santa Cruz 1777 Dominican Way	Santa Cruz	CA
 epic-stanford-children-s-health	Stanford Children's Health Santa Maria 301 S Miller St	Santa Maria	CA
-epic-stanford-children-s-health	Stanford Children's Health Santa Rosa 990 Sonoma Ave	Santa Rosa	CA
+epic-stanford-children-s-health	Stanford Children's Health Santa Rosa 990 Sonoma Ave Ste 9	Santa Rosa	CA
 epic-stanford-children-s-health	Stanford Children's Health Sonora 12791 Cabezut Rd	Sonora	CA
 epic-stanford-children-s-health	Stanford Children's Health Stanford 866 Campus Dr	Palo Alto	CA
 epic-stanford-children-s-health	Stanford Children's Health Stockton 1414 N California St	Stockton	CA
@@ -75985,7 +76029,7 @@ epic-sutter-health	SGSF Acute San Rafael 4000 Civic Center Drive	San Rafael	CA
 epic-sutter-health	SGSF Acute Santa Rosa 30 Mark West Springs Road	Santa Rosa	CA
 epic-sutter-health	SGSF Acute Santa Rosa 3883 Airway Drive	Santa Rosa	CA
 epic-sutter-health	SGSF Acute Santa Rosa 4729A Hoen Avenue	Santa Rosa	CA
-epic-sutter-health	SGSF DI Mammo Mission Bernal 1580 Valencia St Ste 237	San Francsico	CA
+epic-sutter-health	SGSF Di Mammo Mission Bernal 1580 Valencia St Ste 237	San Francsico	CA
 epic-sutter-health	SGSF Healdsburg 717 Center Street	Healdsberg	CA
 epic-sutter-health	SGSF Lakeport 987 Parallel Drive	Lakeport	CA
 epic-sutter-health	SGSF NOVATO 100 ROWLAND WAY	Novato	CA
@@ -78992,6 +79036,7 @@ epic-tidalhealth	Your Doc's In Pocomoke	Pocomoke City	MD
 epic-tidalhealth	Your Doc's In South Salisbury	Salisbury	MD
 epic-tillamook-county-community-health-centers		Tillamook	OR
 epic-titus-regional-medical-center		Mount Pleasant	TX
+epic-tmc-healthcare	ACS Tucson Surgical Specialists	Tucson	AZ
 epic-tmc-healthcare	APSU URO CCHC	Douglas	AZ
 epic-tmc-healthcare	Apsu Urology	Tucson	AZ
 epic-tmc-healthcare	CCRS - Aquatic (arrival location - Edith Ball Adaptive Recreation Center))	Tucson	AZ
@@ -79026,6 +79071,7 @@ epic-tmc-healthcare	Synvesta Vascular Care - Green Valley	Green Valley	AZ
 epic-tmc-healthcare	Synvesta Vascular Care - Oro Valley	Oro Valley	AZ
 epic-tmc-healthcare	Synvesta Vascular Care - Rosemont	Tucson	AZ
 epic-tmc-healthcare	TMC Bridges Infusion P	Tucson	AZ
+epic-tmc-healthcare	TMC Cancer Care Pharmacy	Tucson	AZ
 epic-tmc-healthcare	TMC Ferg Endo Adult	Tucson	AZ
 epic-tmc-healthcare	TMC Hospital	Tucson	AZ
 epic-tmc-healthcare	TMC One Medical Group Rheumatology Clinic - Ferguson	Tucson	AZ
@@ -81263,6 +81309,7 @@ epic-trinity-health	THMG 146 Hazard Ave Building	Enfield	CT
 epic-trinity-health	THMG 155 Hazard Ave Building	Enfield	CT
 epic-trinity-health	THMG 160 Hazard Ave	Enfield	CT
 epic-trinity-health	THMG 300 Stafford St Building	Springfield	MA
+epic-trinity-health	THMG 333 Kennedy Dr Building	Torrington	CT
 epic-trinity-health	The Community Hospice	Albany	NY
 epic-trinity-health	The Farm at Muskegon	Muskegon	MI
 epic-trinity-health	The Farm at Trinity Health - Ann Arbor Campus	Ypsilanti	MI
@@ -82469,6 +82516,7 @@ epic-uconn-health	UConn Health Willimantic	Willimantic	CT
 epic-uconn-health	UConn Health department of Family Medicine - Willimantic	Willimantic	CT
 epic-uconn-health	UConn Health department of Neurosurgery - West Hartford	West Hartford	CT
 epic-uconn-health	UConn Health department of Vascular Surgery - Storrs	Storrs	CT
+epic-uconn-health	UConn Health- LiveWell	Plantsville	CT
 epic-uconn-health	Uconn Health - Torrington	Torrington	CT
 epic-uconn-health	Uconn Health - Uncasville	Uncasville	CT
 epic-uconn-health	Uconn Health 100 Academic Way	Farmington	CT
@@ -82478,9 +82526,9 @@ epic-uconn-health	Uconn Health 130 Loomis Dr. West Hartford CT	West Hartford	CT
 epic-uconn-health	Uconn Health 135 Dowling Way	Farmington	CT
 epic-uconn-health	Uconn Health 150 Academic Way	Farmington	CT
 epic-uconn-health	Uconn Health 2 Alethia Drive	Storrs	CT
-epic-uconn-health	Uconn Health 6 Alethia Drive	Storrs	CT
 epic-uconn-health	Uconn Health 652 West Avon Road	Avon	CT
 epic-uconn-health	Uconn Health Department of Electrophysiology	Farmington	CT
+epic-uconn-health	Uconn Health Nayden Rehab Clinic	Storrs	CT
 epic-uconn-health	Uconn Health Outpatient Pavilion	Farmington	CT
 epic-uconn-health	Uconn Health Sun Boulevard Uncasville	Uncasville	CT
 epic-uconn-health	Uocnn Health 100 Seabury Drive	Bloomfield	CT
@@ -90458,6 +90506,7 @@ epic-virtua-health	Virtua Cardiology - Voorhees	Voorhees	NJ
 epic-virtua-health	Virtua Cardiology - West Voorhees	Voorhees	NJ
 epic-virtua-health	Virtua Cardiology - Willingboro	Burlington	NJ
 epic-virtua-health	Virtua Cardiology - Woodbury	Woodbury	NJ
+epic-virtua-health	Virtua Cardiology Camden Davis Street at Oliver Station	Camden	NJ
 epic-virtua-health	Virtua Cardiology Columbus	Columbus	NJ
 epic-virtua-health	Virtua Cardiology Diagnostic	Voorhees	NJ
 epic-virtua-health	Virtua Cardiology Interventional - Willingboro	Willingboro	NJ
@@ -90469,6 +90518,7 @@ epic-virtua-health	Virtua Cardiopulmonary Rehabilitation - Voorhees	Voorhees	NJ
 epic-virtua-health	Virtua Cardiopulmonary Rehabilitation - Washington Township	Sewell	NJ
 epic-virtua-health	Virtua Cardiothoracic Surgery - Cherry Hill	Cherry Hill	NJ
 epic-virtua-health	Virtua Cardiothoracic Surgery - Moorestown at Marne Highway	Moorestown	NJ
+epic-virtua-health	Virtua Cardiothoracic Surgery - Voorhees	Voorhees	NJ
 epic-virtua-health	Virtua Center for Liver Disease - Camden	Camden	NJ
 epic-virtua-health	Virtua Center for Liver Disease - Cherry Hill	Cherry Hill	NJ
 epic-virtua-health	Virtua Center for Liver Disease - Toms River	Toms River	NJ
@@ -90492,6 +90542,7 @@ epic-virtua-health	Virtua Endocrinology - Browns Mills	Browns Mills	NJ
 epic-virtua-health	Virtua Endocrinology - Cherry Hill	Cherry Hill	NJ
 epic-virtua-health	Virtua Endocrinology - Moorestown	Moorestown	NJ
 epic-virtua-health	Virtua Endocrinology - Voorhees	Voorhees	NJ
+epic-virtua-health	Virtua Endocrinology - Willingboro	Willingboro	NJ
 epic-virtua-health	Virtua Express Urgent Care - Mount Holly	Mt. Holly	NJ
 epic-virtua-health	Virtua Express Urgent Care - Westmont	Westmont	NJ
 epic-virtua-health	Virtua Express Urgent Care Diagnostic Radiology Marlton	Marlton	NJ
@@ -90503,15 +90554,19 @@ epic-virtua-health	Virtua Foot & Ankle Voorhees at Cooper Road	Voorhees	NJ
 epic-virtua-health	Virtua Foot and Ankle - Camden	Camden	NJ
 epic-virtua-health	Virtua Foot and Ankle - Lindenwold	Lindenwold	NJ
 epic-virtua-health	Virtua Foot and Ankle - Pennsauken	Pennsauken	NJ
+epic-virtua-health	Virtua Gastroenterology - Browns Mills	Browns Mills	NJ
 epic-virtua-health	Virtua Gastroenterology - Camden at 1601 Haddon Ave	Camden	NJ
 epic-virtua-health	Virtua Gastroenterology - Cherry Hill	Cherry Hill	NJ
+epic-virtua-health	Virtua Gastroenterology - Egg Harbor Township	Egg Harbor Township	NJ
 epic-virtua-health	Virtua Gastroenterology - Fast Track Colonoscopy Phone Screening	Cherry Hill	NJ
 epic-virtua-health	Virtua Gastroenterology - Haddon Heights	Haddon Heights	NJ
 epic-virtua-health	Virtua Gastroenterology - Hammonton	Hammonton	NJ
+epic-virtua-health	Virtua Gastroenterology - Mansfield	Bordentown	NJ
 epic-virtua-health	Virtua Gastroenterology - Marlton	Marlton	NJ
 epic-virtua-health	Virtua Gastroenterology - Medford	Medford	NJ
 epic-virtua-health	Virtua Gastroenterology - Voorhees at Centennial Blvd	Voorhees	NJ
 epic-virtua-health	Virtua Gastroenterology - Willingboro	Willingboro	NJ
+epic-virtua-health	Virtua Gastroenterology - Woodbury	Woodbury	NJ
 epic-virtua-health	Virtua Gastroenterology Center	Marlton	NJ
 epic-virtua-health	Virtua Gastroenterology West Deptford	West Deptford	NJ
 epic-virtua-health	Virtua Gynecologic Oncology - Pennsauken	Pennsauken	NJ
@@ -90619,6 +90674,7 @@ epic-virtua-health	Virtua Primary Care - Laurel Springs	Laurel Springs	NJ
 epic-virtua-health	Virtua Primary Care - Marlton	Marlton	NJ
 epic-virtua-health	Virtua Primary Care - Medford	Medford	NJ
 epic-virtua-health	Virtua Primary Care - Moorestown at East Main Street	Moorestown	NJ
+epic-virtua-health	Virtua Primary Care - Pennsauken at North Park Drive	Pennsauken	NJ
 epic-virtua-health	Virtua Primary Care - Telehealth Voorhees	Voorhees	NJ
 epic-virtua-health	Virtua Primary Care - Ventnor	Ventnor	NJ
 epic-virtua-health	Virtua Primary Care - Voorhees	Voorhees	NJ
@@ -90669,7 +90725,9 @@ epic-virtua-health	Virtua Samson Cancer Center	Moorestown	NJ
 epic-virtua-health	Virtua Sexual Wellness and Pelvic Health - Voorhees	Voorhees	NJ
 epic-virtua-health	Virtua Sports Medicine - Cherry Hill	Cherry Hill	NJ
 epic-virtua-health	Virtua Sports Medicine - Medford	Medford	NJ
+epic-virtua-health	Virtua Surgical Egg Harbor	Egg Harbor Township	NJ
 epic-virtua-health	Virtua Surgical Group - 1935 Cherry Hill	Cherry Hill	NJ
+epic-virtua-health	Virtua Surgical Group - Camden Davis Street at Oliver Station	Camden	NJ
 epic-virtua-health	Virtua Surgical Group - Haddon Heights	Haddon Heights	NJ
 epic-virtua-health	Virtua Surgical Group - Marlton	Marlton	NJ
 epic-virtua-health	Virtua Surgical Group - Sewell	Sewell	NJ
@@ -90684,6 +90742,7 @@ epic-virtua-health	Virtua Surgical Group-Dover	Dover	DE
 epic-virtua-health	Virtua Transplant Nephrology - Camden	Camden	NJ
 epic-virtua-health	Virtua Transplant Nephrology - Voorhees	Voorhees	NJ
 epic-virtua-health	Virtua Urgent Care - Cherry Hill	Cherry Hill	NJ
+epic-virtua-health	Virtua Urgent Care - Hammonton	Hammonton	NJ
 epic-virtua-health	Virtua Urgent Care - Marlton	Marlton	NJ
 epic-virtua-health	Virtua Urgent Care - Medford	Medford	NJ
 epic-virtua-health	Virtua Urgent Care - Mt Holly	Mt. Holly	NJ
@@ -90875,7 +90934,7 @@ epic-wakemed-health-and-hospitals	WakeMed Pediatric Specialty	Raleigh	NC
 epic-wakemed-health-and-hospitals	WakeMed Physical Therapy Atria of Cary	Cary	NC
 epic-wakemed-health-and-hospitals	WakeMed Physical Therapy-Brier Creek	Raleigh	NC
 epic-wakemed-health-and-hospitals	WakeMed Physician Practices Morrisville Primary Care	Morrisville	NC
-epic-wakemed-health-and-hospitals	WakeMed Physician Practices Pediatric Gastroenterology	Cary	NC
+epic-wakemed-health-and-hospitals	WakeMed Physician Practices Pediatric Gastroenterology	Raleigh	NC
 epic-wakemed-health-and-hospitals	WakeMed Primary Care Cambridge Apex	Apex	NC
 epic-wakemed-health-and-hospitals	WakeMed Primary Care Cambridge Brier Creek	Raleigh	NC
 epic-wakemed-health-and-hospitals	WakeMed Primary Care-Cary Parkway	Cary	NC
@@ -92005,6 +92064,7 @@ epic-wellspan	WellSpan OB/GYN - Greencastle	Greencastle	PA
 epic-wellspan	WellSpan OB/GYN - Lancaster	Lancaster	PA
 epic-wellspan	WellSpan OB/GYN - Lebanon	Lebanon	PA
 epic-wellspan	WellSpan OB/GYN - McConnellsburg	McConnellsburg	PA
+epic-wellspan	WellSpan OB/GYN - Mercersburg	Mercersburg	PA
 epic-wellspan	WellSpan OB/GYN - Palmyra	Palmyra	PA
 epic-wellspan	WellSpan OB/GYN - S. Queen St	York	PA
 epic-wellspan	WellSpan OB/GYN - Shippensburg	Shippensburg	PA
@@ -92067,6 +92127,7 @@ epic-wellspan	WellSpan Parkway Neurology - Chambersburg	Chambersburg	PA
 epic-wellspan	WellSpan Parkway Neurosurgery - Chambersburg	Chambersburg	PA
 epic-wellspan	WellSpan Parkway Neurosurgery - Hagerstown	Hagerstown	MD
 epic-wellspan	WellSpan Parkway Neurosurgery - McConnellsburg	McConnellsburg	PA
+epic-wellspan	WellSpan Parkway Neurosurgery - Mercersburg	Mercersburg	PA
 epic-wellspan	WellSpan Pediatric Medicine - Dover	Dover	PA
 epic-wellspan	WellSpan Pediatric Medicine - Joppa Road	York	PA
 epic-wellspan	WellSpan Pediatric Medicine - Lebanon	Lebanon	PA
@@ -92152,6 +92213,7 @@ epic-wellspan	WellSpan Pulmonary & Sleep Medicine - Chambersburg	Chambersburg	PA
 epic-wellspan	WellSpan Pulmonary & Sleep Medicine - Ephrata	Ephrata	PA
 epic-wellspan	WellSpan Pulmonary & Sleep Medicine - Lebanon	Lebanon	PA
 epic-wellspan	WellSpan Pulmonary & Sleep Medicine - McConnellsburg	McConnellsburg	PA
+epic-wellspan	WellSpan Pulmonary & Sleep Medicine - Mercersburg	Mercersburg	PA
 epic-wellspan	WellSpan Pulmonary & Sleep Medicine - New Holland	New Holland	PA
 epic-wellspan	WellSpan Pulmonary & Sleep Medicine - Shippensburg	Shippensburg	PA
 epic-wellspan	WellSpan Pulmonary & Sleep Medicine - Waynesboro	Waynesboro	PA

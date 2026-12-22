@@ -9,6 +9,7 @@ import { addressList, networkStatus, renderNetworkPanel } from "../network.js";
 import { renderUpdates } from "../updates.js";
 import { importArchive, openBackupDialog, openRestoreDialog, openScheduleDialog, scheduleText } from "../backup.js";
 import { PRIVACY_URL, SOURCE_URL, TERMS_URL } from "../consent.js";
+import { isSample, removeSample } from "../sample.js";
 import {
   $, busy, capitalize, confirmDialog, fmtDateTime, html, icon, info, initials, loading, modal, mount, onAction, plural, raw, toast,
 } from "../ui.js";
@@ -103,6 +104,12 @@ function encryptionSection(state) {
     ${state.plain_copies?.length ? row("Still unencrypted", html`${plural(state.plain_copies.length, "copy", "copies")} from before, encrypted or removed shortly. <span class="muted">${state.plain_copies.join(", ")}</span>`, "") : ""}`);
 }
 
+/** From an alert: once the page is shown (and scrolled to the top), brings the section it's about into view. */
+function reveal(node, frames = 120) {
+  if (node.isConnected) requestAnimationFrame(() => node.scrollIntoView({ block: "start" }));
+  else if (frames) requestAnimationFrame(() => reveal(node, frames - 1));
+}
+
 export async function render({ el, parts, state, navigate }) {
   if (RENAMED[parts[0]]) return navigate(`#/settings/${RENAMED[parts[0]]}`);
   const SECTIONS = sectionsFor();
@@ -166,6 +173,7 @@ export async function render({ el, parts, state, navigate }) {
         ${limited() ? "" : row("Getting started", "",
           html`<button class="btn btn-sm" data-action="onboarding">Show the setup steps</button>`)}
         ${row("Version", "", html`<span class="mono">${settings.version}</span>`)}
+        ${row("Report a problem", "", html`<button class="btn btn-sm" data-action="report-problem">Report…</button>`)}
         ${row("Source code", "Open source, AGPL-3.0.",
           html`<a href="${SOURCE_URL}" target="_blank" rel="noopener">View on GitHub</a>`)}
         ${row(isOwner() ? "Your responsibility" : "Where your records are", isOwner()
@@ -176,11 +184,6 @@ export async function render({ el, parts, state, navigate }) {
     </div>`);
     const updPanel = $("#upd-panel", body);
     if (updPanel) {
-      // From the alert: once the page is shown (and scrolled to the top), bring the section into view.
-      const reveal = (node, frames = 120) => {
-        if (node.isConnected) requestAnimationFrame(() => node.scrollIntoView({ block: "start" }));
-        else if (frames) requestAnimationFrame(() => reveal(node, frames - 1));
-      };
       renderUpdates(updPanel, { askPassword: () => askPassword("Install the update?", "Syntropy Health restarts to install it.", { confirmLabel: "Install and restart" }) }).then(() => { if (parts[1] === "updates") reveal(updPanel.closest("section")); });
     }
     const save = async (e) => {
@@ -210,6 +213,7 @@ export async function render({ el, parts, state, navigate }) {
         mark(accent);
         try { await setAccent(accent); } catch (err) { toast(err.message, "bad"); applyAccent(before); mark(before); }
       },
+      "report-problem": () => openProblemReport(settings),
       onboarding: async () => { await post("/api/onboarding/restart"); location.hash = "#/"; location.reload(); },
       units: async ({ units }) => {
         await put("/api/preferences", { units });
@@ -406,6 +410,7 @@ export async function render({ el, parts, state, navigate }) {
       ${p.access !== "manage" || (p.signs_in && !p.is_self) || appState.status?.account?.limited ? "" : section("Delete data", "", row(`Delete all of ${p.name}'s data`, "Permanent. Backups already made still contain it.",
         html`<button class="btn btn-sm btn-danger" data-action="wipe">Delete…</button>`), "danger")}
     </div>`);
+    if (backup && parts[1] === "backup") reveal($("[data-action=backup]", body).closest("section"));
     $("#ar-file", body)?.addEventListener("change", (e) => {
       if (e.target.files[0]) importArchive(e.target.files[0], p.id, $("#ar-status", body), null);
     });
@@ -547,7 +552,8 @@ function personBadges(p) {
   if (p.is_self) b.push(html`<span class="badge">You</span>`);
   if (p.owner) b.push(html`<span class="badge">Owner</span>`);
   if (!p.is_self && p.signs_in) b.push(html`<span class="badge info">Signs in</span>`);
-  if (p.access === "view") b.push(html`<span class="badge">View only</span>`);
+  if (isSample(p)) b.push(html`<span class="badge warn">Sample data</span>`);
+  else if (p.access === "view") b.push(html`<span class="badge">View only</span>`);
   if (p.invited_until) b.push(html`<span class="badge warn">Invited</span>`);
   return b;
 }
@@ -610,6 +616,51 @@ function browserName(ua) {
   return browser ? `${browser}${os ? ` on ${os}` : ""}` : os || ua.slice(0, 60);
 }
 
+// ------------------------------------------------------------------ Report a problem
+/** What this page is open in, from a short list of words: a browser's own text can say more than a report should. */
+function openIn() {
+  const ua = navigator.userAgent;
+  const phone = /SyntropyHealthApp\/([\d.]+)/.exec(ua);
+  if (phone) return `The ${/SyntropyAndroid\//.test(ua) ? "Android" : "iPhone"} app ${phone[1]}`;
+  const name = browserName(ua);
+  return name === ua.slice(0, 60) ? "" : name;
+}
+
+/** The address of a new issue on GitHub, with the bug form's own fields filled in (.github/ISSUE_TEMPLATE/bug_report.yml).
+ * Issues are public, so it carries these three and nothing from the record, this server's address or its log. */
+export function problemReportUrl({ version, install, system }) {
+  const where = [openIn(), system ? `server on ${system}` : ""].filter(Boolean).join(", ");
+  return `${SOURCE_URL}/issues/new?${new URLSearchParams({ template: "bug_report.yml", version, install, browser: where })}`;
+}
+
+function openProblemReport(settings) {
+  const url = problemReportUrl(settings);
+  const filled = new URL(url).searchParams;
+  const { log } = settings;
+  const place = log?.file || log?.command;
+  const m = modal({
+    title: "Report a problem",
+    body: html`<div class="stack">
+      <div class="banner warn">${icon("shield")}<div class="grow"><p><b>Reports are public.</b> Leave out health information, names,
+        and screenshots of your records.</p></div></div>
+      <div><div class="label">Filled in for you</div>
+        <dl class="kv"><dt>Version</dt><dd>${filled.get("version")}</dd><dt>Installed as</dt><dd>${filled.get("install")}</dd>
+          <dt>Open in</dt><dd>${filled.get("browser")}</dd></dl></div>
+      ${log ? html`<div><div class="label">Log, on this server's computer</div>
+        ${place ? html`<div class="addr-list"><div class="addr-row"><code class="grow">${place}</code>
+          <button class="btn btn-ghost btn-sm btn-icon" type="button" data-copy aria-label="Copy" title="Copy">${icon("copy")}</button></div></div>`
+          : html`<p class="small">In the window Syntropy Health was started from.</p>`}
+        <div class="hint">It isn't sent. If you paste lines from it, check them for personal details first.</div></div>` : ""}
+    </div>`,
+    footer: html`<button class="btn" data-cancel>Cancel</button><a class="btn btn-primary" href="${url}" target="_blank" rel="noopener noreferrer" data-go>Continue on GitHub</a>`,
+  });
+  $("[data-cancel]", m.el).addEventListener("click", m.close);
+  $("[data-go]", m.el).addEventListener("click", () => setTimeout(m.close));
+  $("[data-copy]", m.el)?.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(place); toast("Copied", "good"); } catch { toast(place); }
+  });
+}
+
 async function renderPeople(body, { redraw }) {
   const owner = isOwner();
   const [{ profiles }, signsIn, adult, { timezones }] = await Promise.all([
@@ -630,12 +681,13 @@ async function renderPeople(body, { redraw }) {
       <div class="list">${profiles.map((p) => html`<div class="list-item people-row">
         <span class="avatar" style="--c:${p.color || "var(--accent)"};width:34px;height:34px;font-size:12.5px">${initials(p.name)}</span>
         <div class="grow" style="min-width:0"><div class="row wrap" style="gap:6px"><b>${p.name}</b>${personBadges(p)}</div>
-          <div class="meta">${capitalize(p.relationship)} · ${plural(p.connection_count, "source")} · ${plural(p.record_count, "record")}</div></div>
+          <div class="meta">${isSample(p) ? "Made up" : capitalize(p.relationship)} · ${plural(p.connection_count, "source")} · ${plural(p.record_count, "record")}</div></div>
         <div class="row wrap people-actions">
           ${p.access === "manage" && !p.signs_in && !limited ? html`<button class="btn btn-sm" data-action="invite" data-id="${p.id}">${icon("ticket")} ${p.invited_until ? "Invitation" : "Invite"}</button>` : ""}
           ${p.access === "manage" && !p.is_self && !p.signs_in && !limited ? html`<button class="btn btn-sm" data-action="share" data-id="${p.id}">${icon("users")} Access</button>` : ""}
           ${p.access === "manage" ? html`<button class="btn btn-sm btn-ghost" data-action="edit-profile" data-id="${p.id}">Edit</button>` : ""}
           ${canRemove(p) ? html`<button class="btn btn-sm btn-ghost btn-danger" data-action="delete-profile" data-id="${p.id}">Remove</button>` : ""}
+          ${isSample(p) ? html`<button class="btn btn-sm btn-ghost btn-danger" data-action="remove-sample">Remove</button>` : ""}
         </div></div>`)}</div>
       ${limited ? "" : html`<div class="set-foot"><button class="btn btn-sm btn-primary" data-action="add-profile">${icon("plus")} Add person</button></div>`}`, "flush",
       "Each person has their own sources, records and devices. Someone who signs in sees only their own data and what's shared with them. Someone who doesn't, like a child, is looked after by whoever added them.")}
@@ -698,6 +750,7 @@ async function renderPeople(body, { redraw }) {
     "edit-profile": ({ id }) => openForm(profiles.find((p) => p.id === id)),
     share: ({ id }) => openSharing(profiles.find((p) => p.id === id), redraw),
     invite: ({ id }) => openInvite(profiles.find((p) => p.id === id), redraw),
+    "remove-sample": (_, button) => removeSample(button, async () => { await refreshProfiles(); redraw(); }),
     "delete-profile": async ({ id }) => {
       const p = profiles.find((x) => x.id === id);
       const text = p.signs_in

@@ -1,7 +1,7 @@
 """What the pages put first and how they hold together, checked in a real browser."""
 from __future__ import annotations
 
-from tests.e2e.conftest import PASSWORD, Session
+from tests.e2e.conftest import PASSWORD, Session, seed
 
 
 def test_a_new_overview_starts_with_the_medical_record_and_a_saved_one_stays_put(session):
@@ -65,6 +65,25 @@ def test_sources_lists_medical_records_first_and_offers_stay_quiet(session):
     page = session.open("#/sources")
     assert page.locator("#view h2, #view .src-group h3").first.inner_text() == "Medical records"
     assert page.locator(".src-offer .btn-primary").count() == 0
+
+
+def test_the_android_app_is_coming_soon_and_only_a_developer_can_pair_it(browser, fresh_server):
+    c = seed(fresh_server, simulated=False)
+    s = Session(browser, fresh_server)
+    page = s.open("#/sources")
+    row = page.locator(".src-offer", has_text="Android app")
+    assert "Coming soon" in row.inner_text() and row.locator("button, a").count() == 0
+    assert page.locator(".src-offer", has_text="iPhone app").locator("[data-action=pair]").count() == 1
+    page.locator(".src-offer [data-action=pair]").click()
+    page.wait_for_selector(".modal .code-box")
+    assert "Android" not in page.locator(".modal").inner_text()
+    assert c.put("/api/settings/developer", json={"enabled": True}).status_code == 200
+    page.reload()
+    page.wait_for_selector(".src-offer")
+    assert page.locator(".src-offer", has_text="Android app").locator("[data-action=pair]").count() == 1
+    assert s.errors == []
+    s.close()
+    c.close()
 
 
 def test_first_visit_has_one_main_step_and_it_is_medical_records(browser, fresh_server):

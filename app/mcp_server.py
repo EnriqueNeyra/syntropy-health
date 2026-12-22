@@ -105,13 +105,14 @@ class ToolError(ValueError):
 
 
 def can_read(profile_id: Optional[str]) -> bool:
-    """The one access check: every person a tool reads, and every record looked up by id, goes through here."""
+    """The one access check. Tools go through _people, which asks this and leaves sample data out."""
     scoped, allowed = SCOPED_PROFILE.get(), ALLOWED_PROFILES.get()
     return (not scoped or profile_id == scoped) and (allowed is None or profile_id in allowed)
 
 
 def _people() -> list[dict[str, Any]]:
-    return [p for p in profiles.list_profiles() if can_read(p["id"])]
+    """Sample data only for a connection limited to it (Ask, opened on it): never among the people another AI reads."""
+    return [p for p in profiles.list_profiles() if can_read(p["id"]) and (p["relationship"] != profiles.SAMPLE or SCOPED_PROFILE.get() == p["id"])]
 
 
 def _choices(people: list[dict[str, Any]]) -> list[str]:
@@ -226,9 +227,10 @@ def t_search_records(args: dict[str, Any]) -> Any:
 def t_get_record(args: dict[str, Any]) -> Any:
     rec = records.get_record(args["record_id"], SCOPED_PROFILE.get())
     # The same answer for a record that isn't there and one this connection can't read: ids shouldn't be testable.
-    if not rec or not can_read(rec["profile_id"]):
+    person = next((p for p in _people() if p["id"] == rec["profile_id"]), None) if rec else None
+    if not rec or not person:
         raise ToolError("not_found", "Record not found.", hint="Record ids come from search_records. They belong to one person.")
-    _READ_PERSON.set(next((p for p in _people() if p["id"] == rec["profile_id"]), {"id": rec["profile_id"], "name": None}))
+    _READ_PERSON.set(person)
     out = _slim(rec, narrative_chars=None)
     out["truncated"] = False
     if rec["results"]:

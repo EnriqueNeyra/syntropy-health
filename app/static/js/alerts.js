@@ -2,6 +2,7 @@
 // results), collected for the current profile and shown behind the bell in the top bar instead of across every page.
 
 import { api, get } from "./api.js";
+import { isSample } from "./sample.js";
 import { fmtDate, html, icon, mount, plural } from "./ui.js";
 
 // Earlier versions kept what was seen and dismissed in each browser; the server keeps it now, so clearing alerts on
@@ -83,7 +84,7 @@ function collect({ profile, summary, connections, status }) {
       href: "#/sources", action: "Review sources",
     });
   }
-  for (const c of connections || []) {
+  for (const c of isSample(profile) ? [] : connections || []) {      // its sources are made up: nothing to sign in to again
     const age = c.last_sync_at ? Math.floor((Date.now() / 1000 - c.last_sync_at) / 86400) : 0;
     if (c.access_ended) {
       // A one-time import (healow): a gentle nudge each month, never a warning. Dismissing it lasts until the next one.
@@ -121,6 +122,11 @@ function collect({ profile, summary, connections, status }) {
   for (const p of status?.problems || []) {
     // Dismissing one lasts the day: it's still true tomorrow, and matters more than anything else here.
     out.push({ id: `problem:${p.id}:${new Date().toISOString().slice(0, 10)}`, level: "bad", icon: "alert", title: p.title, text: p.text, href: "#/settings/general", action: "Open Settings" });
+  }
+  // About the whole server, not a person: with the owner's own alerts only, so dismissing it once is the end of it.
+  if (status?.never_backed_up && profile.id === status.account?.profile_id) {
+    out.push({ id: "backup:never", level: "info", icon: "download", title: "No backup yet",
+               text: "If this computer is lost or fails, a backup brings your records back.", href: "#/settings/data/backup", action: "Set up backups" });
   }
   if (status?.update) {
     out.push({ id: `update:${status.update.version}`, level: "info", icon: "download", title: `Syntropy Health ${status.update.version} is available`,

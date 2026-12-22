@@ -62,7 +62,11 @@ jobs:
         with:
           version: "0.11.15"      # the same in the Dockerfile and the installers
       - run: uv export --frozen --no-dev --extra desktop --no-emit-project --no-header -o "$RUNNER_TEMP/locked.txt"
-      - run: uvx --from pip-audit==2.10.1 pip-audit --require-hashes --disable-pip -r "$RUNNER_TEMP/locked.txt"
+      # GHSA-rr9w-vmjp-9cg9: Pillow's ImageMath can crash dividing by -1. Nothing here uses ImageMath, and no Pillow has the
+      # fix yet (13.1 is due in January 2027). Take this out when the lock moves past 13.0.0.
+      - run: >-
+          uvx --from pip-audit==2.10.1 pip-audit --require-hashes --disable-pip -r "$RUNNER_TEMP/locked.txt"
+          --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   app:
     # The oldest Python pyproject.toml allows and the newest, which people installing with pip or uv often have. Tested

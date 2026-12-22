@@ -1394,7 +1394,8 @@ def system_prompt(profile: dict[str, Any], snapshot: Optional[str] = None) -> st
     except Exception:  # noqa: BLE001
         today = datetime.now().astimezone()
     who = profile["name"]
-    facts = [f"relationship to the account owner: {profile.get('relationship') or 'self'}"]
+    facts = ["sample data about a made-up person, for trying the app: nobody's real record" if profile.get("relationship") == profiles.SAMPLE
+             else f"relationship to the account owner: {profile.get('relationship') or 'self'}"]
     if profile.get("birth_date"):
         facts.append(f"born {profile['birth_date']}")
         age = _age(profile["birth_date"], today)

@@ -3,7 +3,7 @@ import {
   $, EASE_OUT, confirmDialog, debounce, dropdown, emptyState, fmtAgo, fmtDate, fmtDateTime, html, icon, info, initials, loading, modal, modeBadge, mount,
   onAction, plural, prefersStill, raw, toast,
 } from "../ui.js";
-import { embedded, nativeNav, setToolbar } from "../app.js";
+import { embedded, nativeNav, setToolbar, state as appState } from "../app.js";
 import { networkStatus, renderNetworkPanel } from "../network.js";
 import { openDocumentEntry } from "./document-entry.js";
 import { cannotPickFiles, openLabEntry, REPORT_FILES } from "./lab-entry.js";
@@ -20,6 +20,7 @@ const WEARABLES = [
 ];
 const WEARABLE_SHORT = { oura: "Oura", whoop: "WHOOP", google: "Google Health", garmin: "Garmin" };
 const GARMIN_KEYS = "https://connect.garmin.com/app/settings/personalApiToken";
+const IPHONE_APP = "https://apps.apple.com/us/app/syntropy-health-export-sync/id6817550646";
 // The Add menu's icons in the web app (the iPhone app shows its own symbols).
 const ADD_ICONS = { "add:phone": "phone", "add:ehr": "building", "add:file": "upload" };
 
@@ -28,6 +29,9 @@ function avatar(name, platform) {
   return html`<span class="src-avatar" style="--c:${c}">${initials(name)}</span>`;
 }
 const iconAvatar = (name) => html`<span class="src-avatar">${icon(name)}</span>`;
+
+/** The Android app isn't on Google Play yet. Pairing one stays for whoever has it: a developer, or the app itself. */
+const androidAppHere = () => appState.status?.developer_mode || /SyntropyAndroid\//.test(navigator.userAgent);
 
 /** A source's name, without "(simulated)" where the badge beside it says so. */
 const shownName = (c) => (c.mode === "simulated" ? c.display_name.replace(/\s*\(simulated\)$/i, "") : c.display_name);
@@ -156,11 +160,11 @@ function sourceMenu(c, devices, act) {
 }
 
 /** Something not connected yet (a wearable, the iPhone app), offered as a row in its section. */
-function offerRow(iconName, title, text, actions) {
+function offerRow(iconName, title, text, actions, badge = "") {
   return html`<div class="src-row src-offer">
     ${iconAvatar(iconName)}
-    <div class="src-main"><div class="src-title"><span class="src-name">${title}</span></div><div class="src-line src-blurb">${text}</div></div>
-    <div class="src-actions">${actions}</div>
+    <div class="src-main"><div class="src-title"><span class="src-name">${title}</span>${badge}</div><div class="src-line src-blurb">${text}</div></div>
+    ${actions ? html`<div class="src-actions">${actions}</div>` : ""}
   </div>`;
 }
 
@@ -452,7 +456,7 @@ async function openPairing(profile) {
     <div class="stack">
       ${blocked ? html`<div class="banner warn">${icon("phone")}<div class="grow"><p><b>Your phone can't reach this computer yet.</b></p>
           <div id="pair-net"></div></div></div>` : ""}
-      <p class="small">Need the app? <a href="https://health.syntropylabs.io/setup/" target="_blank" rel="noopener">Get it for iPhone or Android</a></p>
+      <p class="small">Need the app? <a href="${IPHONE_APP}" target="_blank" rel="noopener">Get it for iPhone</a></p>
       ${blocked ? "" : html`
         <p class="small" style="margin:0">Scan with your phone's camera, or in the app: <b>Settings</b> → <b>Connect to my server</b> → <b>Scan code</b>.</p>
         ${qr ? html`<div class="pair-qr" aria-label="Pairing code to scan">${qr}</div>` : ""}
@@ -628,10 +632,10 @@ export async function render({ el, params, state, navigate }) {
         html`<div class="src-rows">${phones.length ? phones.map((c) => sourceRow(c, devicesFor(c))) : html`
           ${offerRow("phone", "Syntropy Health iPhone app", "Apple Health, from iPhone and Apple Watch.", html`
             <button class="btn btn-sm offer-go" data-action="pair">${icon("phone")} Pair iPhone</button>
-            <a class="btn btn-sm btn-ghost" href="https://apps.apple.com/us/app/syntropy-health-export-sync/id6817550646" target="_blank" rel="noopener" aria-label="Get the iPhone app on the App Store">Get the app</a>`)}
-          ${offerRow("phone", "Syntropy Health Android app", "Health Connect: Fitbit, Pixel Watch, Samsung Health and more.", html`
-            <button class="btn btn-sm offer-go" data-action="pair">${icon("phone")} Pair Android phone</button>
-            <a class="btn btn-sm btn-ghost" href="https://health.syntropylabs.io/setup/#android" target="_blank" rel="noopener" aria-label="About the Android app">Get the app</a>`)}`}</div>`)}
+            <a class="btn btn-sm btn-ghost" href="${IPHONE_APP}" target="_blank" rel="noopener" aria-label="Get the iPhone app on the App Store">Get the app</a>`)}
+          ${offerRow("phone", "Syntropy Health Android app", "Health Connect: Fitbit, Pixel Watch, Samsung Health and more.", androidAppHere() ? html`
+            <button class="btn btn-sm offer-go" data-action="pair">${icon("phone")} Pair Android phone</button>` : "",
+            html`<span class="badge">Coming soon</span>`)}`}</div>`)}
 
       ${group("Wearables", "", "",
         html`<div class="src-rows">${WEARABLES.map(([provider, label, blurb]) => {

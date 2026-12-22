@@ -17,6 +17,24 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   takes them over, what each of them has and sees is compared, and the old version is put back.
 - A release can make itself, once a day, from what's been merged. It's off until the maintainer turns it on.
 
+## 1.9.4
+
+- **Practices that left eClinicalWorks are no longer offered.** Its list keeps them, marked "Cancelled": 1,160 of them came
+  up in the search for a health system, and nobody could sign in there.
+- **The Android app says "Coming soon"** in Sources instead of offering to pair a phone with an app that isn't on Google Play
+  yet. Pairing one is still there in developer mode.
+- **Report a problem,** in Settings → General → About. It opens a new issue on GitHub with the version, how Syntropy Health is
+  installed and the system filled in, shows you exactly that before it goes, and says where the log is. Nothing from your
+  records, your server's address or the log is sent.
+- **Look around with sample data,** in the last steps of setting up a new server. It adds a made-up person, "Sample person",
+  with records from two clinics and a wearable. Every page says it's sample data, nothing real can be added to it, and one
+  button on every page removes all of it. AI apps you've connected don't see it.
+- **Alerts mention it when no backup has ever been made.** Once, to the server's owner, a day after the first records arrive.
+  Dismissing it is the end of it.
+- **Someone you can only view shows no buttons that would be refused.** "Set goal", "Change" for the max heart rate and the
+  prompts to check in are hidden with the rest.
+- **The list of health systems is up to date** as of December 21, with 69 more practices and health systems.
+
 ## 1.9.3
 
 ### Lab reports
