@@ -40,6 +40,20 @@ def _log_file() -> Optional[str]:
     return str(name) if name else None
 
 
+def _prints_to_journal() -> bool:
+    """Whether what this process prints goes to systemd's journal. JOURNAL_STREAM being set doesn't say so: whatever a service
+    starts inherits it, a terminal window included. It names the journal's stream, to compare with our own."""
+    stream = os.environ.get("JOURNAL_STREAM")
+    for fd in (1, 2):
+        try:
+            ours = os.fstat(fd)
+        except OSError:         # closed
+            continue
+        if stream == f"{ours.st_dev}:{ours.st_ino}":
+            return True
+    return False
+
+
 def log_location() -> dict[str, Any]:
     """A file to open, or a command that prints it, or neither: it's in the window the server was started from."""
     if path := _log_file():
@@ -49,6 +63,6 @@ def log_location() -> dict[str, Any]:
         return {"command": "docker logs syntropy-health"}
     if kind == "linux":
         return {"command": "journalctl -u syntropy-health"}
-    if sys.platform.startswith("linux") and os.environ.get("JOURNAL_STREAM"):       # systemd's, for a service
+    if sys.platform.startswith("linux") and _prints_to_journal():
         return {"command": "journalctl --user -u syntropy-health"}
     return {}
