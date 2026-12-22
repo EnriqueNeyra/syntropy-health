@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import sys
 from logging.handlers import RotatingFileHandler
@@ -71,3 +72,14 @@ def test_other_installs_say_how_to_print_it(monkeypatch, no_log_file):
     assert problem_report.log_location() == {"command": "journalctl -u syntropy-health"}
     _kind(monkeypatch, "source")
     assert problem_report.log_location() == {}
+
+
+def test_the_journal_is_named_only_when_the_log_goes_there(monkeypatch, no_log_file):
+    """What a service starts inherits JOURNAL_STREAM: a terminal window, or GitHub's own test machines."""
+    _kind(monkeypatch, "source")
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("JOURNAL_STREAM", "1:1")
+    assert problem_report.log_location() == {}
+    out = os.fstat(1)
+    monkeypatch.setenv("JOURNAL_STREAM", f"{out.st_dev}:{out.st_ino}")
+    assert problem_report.log_location() == {"command": "journalctl --user -u syntropy-health"}
