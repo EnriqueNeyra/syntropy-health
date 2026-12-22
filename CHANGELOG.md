@@ -7,6 +7,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 - **Practices that left eClinicalWorks are no longer offered.** Its list keeps them, marked "Cancelled": 1,138 of them came
   up in the search for a health system, and nobody could sign in there.
+- **The Android app says "Coming soon"** in Sources instead of offering to pair a phone with an app that isn't on Google Play
+  yet. Pairing one is still there in developer mode.
 
 ## 1.9.3
 
