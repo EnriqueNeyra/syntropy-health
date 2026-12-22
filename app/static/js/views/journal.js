@@ -226,7 +226,7 @@ export async function render({ el, params, state }) {
       </div>`
       : html`<div class="card">${filtered
         ? emptyState("Nothing matches", `No entries ${rangePhrase(range) ? `${rangePhrase(range)} ` : ""}match these filters.`)
-        : emptyState("Nothing logged yet", "Check in above, or add a symptom, a dose or a note.")}</div>`);
+        : emptyState("Nothing logged yet", html`<span data-to-change>Check in above, or add a symptom, a dose or a note.</span>`)}</div>`);
   };
 
   drawControls();

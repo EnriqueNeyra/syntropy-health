@@ -185,7 +185,7 @@ export const WIDGETS = [
             <div class="meta">${g.direction === "min" ? "At least" : "At most"} ${metricValue({ metric: g.metric, unit: g.unit }, g.target)} ${metricUnit({ metric: g.metric, unit: g.unit })}${g.streak >= 3 ? ` · ${g.streak} days in a row` : ""}</div></div>
           <span class="goal-dots" aria-label="${g.met} of ${g.days} days met">${g.history.slice(-7).map((h) => html`<i class="${h.met ? "met" : h.partial ? "open" : ""}" title="${fmtDate(h.day)}: ${metricValue({ metric: g.metric, unit: g.unit }, h.value)}"></i>`)}</span>
           <b class="small">${g.met}/${g.days}</b></a>`)}</div>`
-          : html`<div class="list-item muted small"><span>No goals yet. Set one from any chart in <a href="#/trends/sleep?metric=sleep_duration">Trends</a>.</span></div>`}
+          : html`<div class="list-item muted small"><span>No goals yet.<span data-to-change> Set one from any chart in <a href="#/trends/sleep?metric=sleep_duration">Trends</a>.</span></span></div>`}
       </div>`;
     } },
   { id: "sleep", title: "Sleep", desc: "Hours asleep each night for the last two weeks", size: "m", on: true, needs: ["sleep"],
@@ -205,7 +205,7 @@ export const WIDGETS = [
         <div class="grow" style="min-width:0"><div class="title truncate">${e.name === "State of Mind" ? "Mood" : e.name}
           ${e.category === "stateOfMind" && e.value != null ? html` <span class="badge">${moodLabel(e.value)}</span>` : e.value_label ? html` <span class="badge">${e.value_label}</span>` : ""}</div>
           <div class="meta">${fmtDateTime(e.start_date)}</div></div></a>`,
-      html`Nothing logged in the last 30 days. <a href="#/journal">Check in</a>`, { href: "#/journal", more: "Journal" }) },
+      html`Nothing logged in the last 30 days.<span data-to-change> <a href="#/journal">Check in</a></span>`, { href: "#/journal", more: "Journal" }) },
   { id: "workouts", title: "Recent workouts", desc: "Your latest workouts from the phone apps and wearables", size: "m", on: true, needs: ["workouts"],
     render: (d) => listCard("Recent workouts", "activity", d.workouts.workouts, (w) => html`
       <div class="list-item clickable" data-action="workout" data-id="${w.id}">
@@ -406,7 +406,7 @@ export async function render({ el, state, navigate }) {
         <div class="grid grid-auto">
           ${[
             ["building", "Medical records", "Labs, medications, conditions and visits from your patient portals.", "#/sources?add=ehr", "Find my health system", "btn-primary"],
-            ["watch", "Wearables and phones", "Apple Health, Health Connect, Oura, WHOOP, Garmin or Google Health.", "#/sources", "Connect a device", ""],
+            ["watch", "Wearables and phones", "Apple Health, Oura, WHOOP, Garmin or Google Health.", "#/sources", "Connect a device", ""],
             ["upload", "Import files", "A lab report, a portal download or an Apple Health export.", "#/sources?add=import", "Import a file", ""],
           ].map(([ic, t, text, href, cta, kind]) => html`
             <div class="card card-pad stack" style="gap:10px">
