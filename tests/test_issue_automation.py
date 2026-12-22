@@ -116,7 +116,7 @@ def test_anything_but_a_level_is_off(value):
 
 
 def test_each_level_adds_to_the_one_before():
-    assert [policy.reaches("pull-request", wanted) for wanted in policy.LEVELS] == [True, True, True, False, False]
+    assert [policy.reaches("pull-request", wanted) for wanted in policy.LEVELS] == [True, True, True, False]
 
 
 # ---------------------------------------------------------------------------
