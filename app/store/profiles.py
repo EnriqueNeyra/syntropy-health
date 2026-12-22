@@ -8,12 +8,14 @@ import time
 from typing import Any, Optional
 
 from app.core import db as db_batches, security, settings
-from app.core.db import audit, db, discard_pre_upgrade_copies, read, new_id, row_to_dict, rows_to_dicts
+from app.core.db import audit, db, discard_pre_upgrade_copies, note_deleted, read, new_id, row_to_dict, rows_to_dicts
 from app.store import sample_counts
 
 log = logging.getLogger("syntropy.profiles")
 
 RELATIONSHIPS = ("self", "partner", "child", "parent", "sibling", "other")
+SAMPLE = "sample"       # not one of the choices: a made-up person holding sample data (app.services.sample_data)
+SAMPLE_COLOR = "#64748b"
 PALETTE = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6", "#ef4444"]
 
 
@@ -66,6 +68,15 @@ def create_profile(
             (pid, name.strip() or "Unnamed", relationship if relationship in RELATIONSHIPS else "other",
              birth_date, sex, PALETTE[count % len(PALETTE)], 1 if is_default else 0, now, now),
         )
+    return get_profile(pid)  # type: ignore[return-value]
+
+
+def create_sample_profile(name: str, birth_date: str, sex: str) -> dict[str, Any]:
+    """In one step with what marks it, so there's no moment when it could be taken for someone real."""
+    now, pid = time.time(), new_id("prf")
+    with db() as conn:
+        conn.execute("INSERT INTO profiles(id, name, relationship, birth_date, sex, color, is_default, created_at, updated_at) "
+                     "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)", (pid, name, SAMPLE, birth_date, sex, SAMPLE_COLOR, now, now))
     return get_profile(pid)  # type: ignore[return-value]
 
 
@@ -138,6 +149,7 @@ def delete_profile(profile_id: str) -> None:
     """Deletes a profile and all of its data (records, samples, connections, devices)."""
     from app.store import devices
 
+    made_up = (get_profile(profile_id) or {}).get("relationship") == SAMPLE
     with db() as conn:
         conn.execute("DELETE FROM user_sessions WHERE device_id IN (SELECT id FROM devices WHERE profile_id = ?)", (profile_id,))
         # Their sign-in, if they had one: its sessions and agent tokens end with it (the account row goes with the
@@ -169,7 +181,8 @@ def delete_profile(profile_id: str) -> None:
     # With no profile row, finish_deletes picks up where this stops.
     _delete_loose(profile_id)
     sample_counts.forget()
-    discard_pre_upgrade_copies()
+    # The copies kept from before an upgrade or a restore hold real records: removing sample data is no reason to lose them.
+    note_deleted() if made_up else discard_pre_upgrade_copies()
 
 
 def delete_all_data(profile_id: str) -> None:

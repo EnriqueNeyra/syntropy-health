@@ -2,6 +2,7 @@
 // results), collected for the current profile and shown behind the bell in the top bar instead of across every page.
 
 import { api, get } from "./api.js";
+import { isSample } from "./sample.js";
 import { fmtDate, html, icon, mount, plural } from "./ui.js";
 
 // Earlier versions kept what was seen and dismissed in each browser; the server keeps it now, so clearing alerts on
@@ -83,7 +84,7 @@ function collect({ profile, summary, connections, status }) {
       href: "#/sources", action: "Review sources",
     });
   }
-  for (const c of connections || []) {
+  for (const c of isSample(profile) ? [] : connections || []) {      // its sources are made up: nothing to sign in to again
     const age = c.last_sync_at ? Math.floor((Date.now() / 1000 - c.last_sync_at) / 86400) : 0;
     if (c.access_ended) {
       // A one-time import (healow): a gentle nudge each month, never a warning. Dismissing it lasts until the next one.

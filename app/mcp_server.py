@@ -111,7 +111,8 @@ def can_read(profile_id: Optional[str]) -> bool:
 
 
 def _people() -> list[dict[str, Any]]:
-    return [p for p in profiles.list_profiles() if can_read(p["id"])]
+    """Sample data only for a connection limited to it (Ask, opened on it): never among the people another AI reads."""
+    return [p for p in profiles.list_profiles() if can_read(p["id"]) and (p["relationship"] != profiles.SAMPLE or SCOPED_PROFILE.get() == p["id"])]
 
 
 def _choices(people: list[dict[str, Any]]) -> list[str]:

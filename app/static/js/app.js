@@ -8,6 +8,7 @@ import {
 } from "./ui.js";
 import { renderOnboarding, renderPasswordGate, renderSetup, renderTermsGate } from "./onboarding.js";
 import { termsCheckbox } from "./consent.js";
+import { isSample, removeSample } from "./sample.js";
 import { searchBox } from "./search-box.js";
 import { setUnitPreference } from "./units.js";
 
@@ -347,7 +348,7 @@ function peopleMenu() {
   return html`<div class="popover-label">People</div>
     <div class="menu">${state.profiles.map((p) => html`
       <button class="menu-item ${p.id === state.profileId ? "active" : ""}" data-profile="${p.id}">
-        ${avatarOf(p)}<span class="grow truncate">${p.name}</span><span class="badge" data-person-count="${p.id}" hidden></span>${p.access === "view" ? html`<span class="menu-note">View only</span>` : ""}${p.id === state.profileId ? icon("check") : ""}</button>`)}
+        ${avatarOf(p)}<span class="grow truncate">${p.name}</span><span class="badge" data-person-count="${p.id}" hidden></span>${p.access === "view" && !isSample(p) ? html`<span class="menu-note">View only</span>` : ""}${p.id === state.profileId ? icon("check") : ""}</button>`)}
       ${state.profiles.length > 1 ? html`<a class="menu-item" href="#/people">${icon("users")}<span>Your people</span></a>` : ""}
       <a class="menu-item" href="#/settings/people">${icon("user")}<span>People and sharing</span></a>
     </div>`;
@@ -465,6 +466,14 @@ function renderShell() {
       "head-alerts": (_, btn) => openAlerts(btn),
       "head-profile": (_, btn) => openProfileMenu(btn, { align: "right" }),
     });
+    onAction($("#view-only"), {
+      "remove-sample": (_, btn) => removeSample(btn, async () => {
+        await refreshProfiles();
+        // Their own record, from its start: what this page was showing may be gone. The app's screens each keep to their section.
+        history.replaceState(null, "", `#/${nativeNav ? parseHash().route : "overview"}`);
+        setProfile(state.profileId);
+      }),
+    });
     onAction(root.querySelector("#mobile-nav"), { more: (_, btn) => openMore(btn) });
     searchBox($("#top-search"), { profileId: () => state.profile.id, navigate });
   }
@@ -516,8 +525,11 @@ if (nativeNav) {
     : html`${icon("shieldCheck")}<span>${state.status?.account?.owner === false ? "Stored on the computer that runs this" : "Stored on your computer"}<br><span class="faint">v${state.status?.version || ""}</span></span>`);
   // Someone shared with you to view: the page says so, and controls that would change their data are hidden.
   document.documentElement.toggleAttribute("data-view-only", p?.access === "view");
-  mount($("#view-only"), p?.access === "view"
-    ? html`${icon("eye")}<span>You can view ${p.name}'s data, not change it.</span>` : "");
+  $("#view-only").classList.toggle("sim-note", isSample(p));
+  mount($("#view-only"), isSample(p)
+    ? html`${icon("alert")}<span class="grow"><b>Sample data</b> about a made-up person.</span>
+      <button class="btn btn-sm no-print" type="button" data-action="remove-sample">Remove sample data</button>`
+    : p?.access === "view" ? html`${icon("eye")}<span>You can view ${p.name}'s data, not change it.</span>` : "");
   drawAlertBadge();
 }
 
@@ -698,7 +710,7 @@ async function drawSimulatedNote(name) {
   if (!box) return;
   const profile = state.profile;
   let has = false;
-  if (SIMULATED_ON.has(name) && profile) {
+  if (SIMULATED_ON.has(name) && profile && !isSample(profile)) {     // sample data says so on every page
     try { has = (await get("/api/simulated-data", { profile: profile.id })).simulated; } catch { /* the page itself says what's wrong */ }
   }
   if (parseHash().route !== name) return;

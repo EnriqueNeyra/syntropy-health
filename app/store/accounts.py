@@ -10,7 +10,8 @@ their own. It can always see and change its own data, and it sees the other peop
 People without an account (a child, a parent someone cares for) are managed by whoever added them. When such a person is
 invited and joins, their data becomes theirs alone: every access others had is removed, and they choose whom to share
 it with. The owner (who set the server up) changes the settings that affect everyone, but sees only what they're given
-like anyone else; people nobody else can reach any more fall to the owners, so no one's data is ever stranded.
+like anyone else; people nobody else can reach any more fall to the owners, so no one's data is ever stranded. The made-up person holding
+sample data is the owners' to look at and nobody's to change, so nothing real can end up in it.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from typing import Any, Optional
 from app.core import security
 from app.core.db import audit, db, new_id, read, rows_to_dicts
 from app.core.sqlite import sqlite3
+from app.store.profiles import SAMPLE
 
 log = logging.getLogger("syntropy.accounts")
 
@@ -253,10 +255,10 @@ def _access_in(conn: Any, account: Any) -> dict[str, str]:
     if account["role"] == "owner":
         # People nobody manages (their manager left, or stopped managing them): the owners look after them, whatever
         # they were given before. Left at "view", nobody could ever change or remove that person again.
-        for r in conn.execute("SELECT id FROM profiles p WHERE NOT EXISTS (SELECT 1 FROM accounts a WHERE a.profile_id = p.id) "
+        for r in conn.execute("SELECT id, relationship FROM profiles p WHERE NOT EXISTS (SELECT 1 FROM accounts a WHERE a.profile_id = p.id) "
                               "AND NOT EXISTS (SELECT 1 FROM profile_access g JOIN accounts a ON a.id = g.account_id "
                               "WHERE g.profile_id = p.id AND g.level = 'manage')"):
-            access[r["id"]] = "manage"
+            access[r["id"]] = "view" if r["relationship"] == SAMPLE else "manage"
     return access
 
 

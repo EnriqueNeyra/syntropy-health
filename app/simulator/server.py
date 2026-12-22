@@ -319,6 +319,11 @@ def _issue_tokens(claims: dict[str, Any], origin: str) -> dict[str, Any]:
     return body
 
 
+def signed_in(persona: str, platform: str, tenant: str, *, scope: str, client_id: str, origin: str) -> dict[str, Any]:
+    """What the token endpoint answers once someone has signed in and shared everything, without the pages for it."""
+    return _issue_tokens({"persona": persona, "platform": platform, "tenant": tenant, "scope": scope, "cid": client_id}, origin)
+
+
 @router.post("/oauth/token")
 async def token(request: Request) -> JSONResponse:
     form = await request.form()
