@@ -35,7 +35,7 @@ jobs:
       - name: uv.lock matches pyproject.toml
         run: uv lock --check || { echo "::error::uv.lock is out of date. Run uv lock and commit the result."; exit 1; }
       - run: uv run --frozen --only-group dev ruff check app tests desktop scripts   # version and settings in pyproject.toml
-      - run: shellcheck -s sh scripts/install.sh scripts/docker-entrypoint.sh scripts/docker-syntropy-health.sh scripts/docker_smoke.sh
+      - run: shellcheck -s sh scripts/install.sh scripts/docker-entrypoint.sh scripts/docker-syntropy-health.sh scripts/docker_smoke.sh scripts/install_release.sh
       # People see warnings from the weekly sign-in check: this says when it's old, and a release (desktop.yml) refuses to go out.
       - name: The sign-in check is recent
         run: uv run --frozen --only-group dev python scripts/refresh_directory.py --check-fresh 21 --warn-only
@@ -160,16 +160,14 @@ jobs:
         with:
           version: "0.11.15"      # the same in the Dockerfile and the installers
       - run: uv sync --frozen --python 3.12 --no-dev
-      - name: The last release
+      - name: From the last release, and from any that was taken back (scripts/rollout.py)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download --repo EnriqueNeyra/syntropy-health --dir "$RUNNER_TEMP/files" --pattern '*.whl' --pattern SHA256SUMS --pattern Syntropy-Health-requirements.txt
-          cd "$RUNNER_TEMP/files"
-          sed -n 's|^\([0-9a-f]*\) [ *]\(.*\.whl\)$|./\2 --hash=sha256:\1|p' SHA256SUMS > wheel.txt
-          uv venv --python 3.12 "$RUNNER_TEMP/old"
-          uv pip install --python "$RUNNER_TEMP/old" --require-hashes -r Syntropy-Health-requirements.txt -r wheel.txt
-      - run: python3 scripts/upgrade_trial.py --old "$RUNNER_TEMP/old" --new ".venv@$PWD"
+          for from in $(python3 -m scripts.rollout from); do
+            sh scripts/install_release.sh "$from" "$RUNNER_TEMP/$from"
+            python3 scripts/upgrade_trial.py --old "$RUNNER_TEMP/$from/venv" --new ".venv@$PWD"
+          done
 
   web-and-relay:
     runs-on: ubuntu-latest

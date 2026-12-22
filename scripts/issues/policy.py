@@ -6,8 +6,8 @@ How far it goes is one setting, the repository variable ISSUE_AUTOMATION:
     off            nothing runs (also when the variable isn't set, or says anything else)
     reply          reads each new issue, checks it against the code, labels it and answers
     pull-request   and fixes what it can, as a pull request for the owner to merge
-    merge          and merges its own low-risk fixes once every check and a second reviewer pass
-    release        and releases main when all that's new on it came from here
+    merge          and merges its own low-risk fixes once every check and a second reviewer pass, so a stranger's issue can
+                   lead to a release that nobody looked at
 
 "Settings → Secrets and variables → Actions → Variables", or: gh variable set ISSUE_AUTOMATION --body off
 """
@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 
-LEVELS = ("off", "reply", "pull-request", "merge", "release")
+LEVELS = ("off", "reply", "pull-request", "merge")
 OWNER = "EnriqueNeyra"
 
 

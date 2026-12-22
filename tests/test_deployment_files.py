@@ -284,15 +284,10 @@ def test_latest_only_moves_to_what_was_tested_and_is_still_offered():
     steps = refresh["publish"]["steps"]
     packaging = next(s for s in steps if "$PACKAGING" in s.get("run", ""))
     assert packaging["env"]["MAIN"] == "${{ needs.check.outputs.main }}" and "origin main" not in packaging["run"]
-    current = next(i for i, s in enumerate(steps) if s.get("name") == "The release is still the latest")
-    assert "gh release view" in steps[current]["run"]
-    pushing = [i for i, s in enumerate(steps) if "login-action" in s.get("uses", "") or s.get("id") == "publish"
-               or "attest-build-provenance" in s.get("uses", "")]
-    assert len(pushing) == 3 and min(pushing) > current
-    assert all(steps[i]["if"] == "steps.current.outputs.latest == 'true'" for i in pushing)
     published = next(s for s in steps if s.get("id") == "publish")
     assert published["with"]["tags"] == "${{ steps.tags.outputs.own }}"
-    assert "$IMAGE:latest" in steps[-1]["run"] and steps[-1]["run"].index("gh release view") < steps[-1]["run"].index("$IMAGE:latest")
+    move = refresh["move"]["steps"][-1]["run"]
+    assert refresh["move"]["needs"] == ["check", "publish"] and move.index("scripts.rollout image") < move.index("$IMAGE:latest")
 
 
 def test_the_cla_check_rests_on_who_opened_the_pull_request():

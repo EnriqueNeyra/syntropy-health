@@ -9,7 +9,7 @@ name: Runner retry
 # It runs from main with nothing checked out, so a pull request can't change what it does.
 on:
   workflow_run:      # zizmor: ignore[dangerous-triggers] nothing from the run is checked out or executed
-    workflows: [CI, AI tools, Release]
+    workflows: [CI, AI tools, Release, Rollout]
     types: [completed]
 
 permissions: {}

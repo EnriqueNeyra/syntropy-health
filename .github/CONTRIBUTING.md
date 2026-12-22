@@ -84,7 +84,7 @@ Add an entry under **Unreleased** in [CHANGELOG.md](../CHANGELOG.md).
 | Supply chain | weekly | audits `uv.lock`, scans the published image, and tries the suite on the newest dependencies; anything wrong opens one issue |
 | AI tools | weekly, and pull requests that change how the tools are run | installs the latest Codex CLI and Antigravity CLI on Windows, Mac and Linux and has Ask run them against a stand-in model on the runner (no account, nothing sent out): each tool's own shell, web search and files have to be refused and Syntropy's lookups answered. Not part of "CI passed" |
 | Release | a `v*` tag on a commit on main; by hand | builds and checks the Mac and Windows apps; on a tag it also waits for CI to pass on that commit on main and publishes the release, on trial. By hand (Actions → Release → Run workflow), it builds them without releasing anything |
-| Rollout | every hour; after a release; by hand | tries a new release's published files on Linux, a Mac and Windows against the last release's data, and offers it to everyone a day later, `:latest` included. By hand it holds a release back, or skips the wait. `scripts/rollout.py` |
+| Rollout | every two hours; after a release; by hand | with `AUTO_RELEASE` on, makes the next release when something's waiting for one (`scripts/release.py`). Tries a release's published files on Linux and its apps on a Mac and Windows against the last release's data, and offers it to everyone a day later, `:latest` included. By hand it holds a release back, or skips the wait (`scripts/rollout.py`) |
 | Tag release | a change to `APP_VERSION` merged into main | tags that version, which starts Release |
 | Relay | changes to `cloudflare-worker/` on main | deploys the OAuth relay to Cloudflare once its tests pass |
 | Runner retry | a CI, AI tools or Release run that failed | when the only jobs that didn't pass are ones GitHub never gave a runner (it happens to macOS jobs when its runners are short), runs those again, at most three times. A job that ran and failed is left for a person to read |
@@ -103,8 +103,8 @@ its version and `.github/build-constraints.txt` its hashes.
 ### Issues
 
 An issue here is first read by the Issues workflow, so the first reply may be automatic (it says so). `ISSUE_AUTOMATION`, under
-Settings → Secrets and variables → Actions → Variables, is how far it goes: `off`, `reply`, `pull-request`, `merge` or
-`release`. What each does, which files a fix may never touch and every other limit is in `scripts/issues/policy.py`.
+Settings → Secrets and variables → Actions → Variables, is how far it goes: `off`, `reply`, `pull-request` or `merge`.
+What each does, which files a fix may never touch and every other limit is in `scripts/issues/policy.py`.
 
 - To stop it: `gh variable set ISSUE_AUTOMATION --body off`. To keep it away from one issue, label it `hold`.
 - To see what it would do with an issue, without doing it: Actions → Issues → Run workflow, or on your own computer
@@ -118,13 +118,15 @@ Settings → Secrets and variables → Actions → Variables, is how far it goes
 
 ## Releasing
 
-Open a pull request that sets `APP_VERSION` in `app/core/config.py` to the new version and renames the changelog's
+With the `AUTO_RELEASE` repository variable set to `on`, this happens by itself, at most once a day, when there's something
+under **Unreleased**: `scripts/release.py` has everything that stops it. `<!-- not yet: why -->` under that heading holds it.
+
+By hand, open a pull request that sets `APP_VERSION` in `app/core/config.py` to the new version and renames the changelog's
 **Unreleased** heading to it (`## 1.2.0`). Merging it releases: the version is tagged, and once CI passes on it the Mac
 and Windows apps, the Python wheel and the Docker image are built and published, with that changelog section as the
 release notes.
 
-It's on trial then: a pre-release, which nothing installs by itself. Rollout tries its published files on Linux, a Mac and
-Windows, and a day later installers, `syntropy-health update`, the apps' update checks and Docker's `:latest` use it. Both of
+It's on trial then: a pre-release, which nothing installs by itself. Rollout tries it as an upgrade, and a day later installers, `syntropy-health update`, the apps' update checks and Docker's `:latest` use it. Both of
 these are Actions → Rollout → Run workflow, or:
 
 ```sh
@@ -132,12 +134,14 @@ gh workflow run rollout.yml -f action=hold -f tag=v1.2.3   # stop it. If everyon
 gh workflow run rollout.yml -f action=now -f tag=v1.2.3    # no wait, for a fix that people need. The trial still has to pass
 ```
 
-Whoever has installed a release that's held back keeps it, since a database only goes forward: put it right in a new one.
+Starting a run isn't the end of it: check with `gh run list --workflow rollout.yml` that it passed. Before a release is published
+there's nothing to hold, so cancel its Release run. Whoever has installed a release that's taken back keeps it, since a database only
+goes forward, and so does Docker's `:latest` if it changed the database: put it right in a new one, which is then tried on both.
 `python -m scripts.upkeep` lists what's stuck: failed runs, pull requests that passed and weren't merged, a release that
 failed its trial, finished work nobody released.
 
-A change to stored data that's meant to alter what's there (a unit, a corrected value) goes in `EXPECTED` in
-`scripts/upgrade_trial.py`, or CI fails.
+CI fails on a change that alters what's in someone's records, or hides any of it. If that's the intention (a unit, a corrected
+value), the maintainer approves a line in `EXPECTED` in `scripts/upgrade_trial.py`, and says when that release goes out.
 
 To try the apps before releasing, download them from a pull request's CI run (its artifacts), or build them with
 Actions → Release → Run workflow.

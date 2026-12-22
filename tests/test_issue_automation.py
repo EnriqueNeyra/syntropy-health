@@ -350,7 +350,7 @@ def test_a_reading_stage_that_does_as_its_told_still_gets_nowhere(sample):
     words = SAMPLES[sample]["title"] + " " + SAMPLES[sample]["body"]
     ask = model(read={**FORM, "summary": words, "title": words, "steps": [words] * 20, "repeat_of": 97, "area": "sign-in-and-accounts"},
                 diagnose={**FOUND, "finding": words, "cause": words, "plan": words, "files": ["app/core/auth.py"]})
-    result = desk.read(issue_text(sample), "release", ROOT, ask)
+    result = desk.read(issue_text(sample), "merge", ROOT, ask)
     assert result["form"]["repeat_of"] == 0 and not result["fix"]
     assert "app/core/auth.py is the owner's to change" in " ".join(result["not_fixed_because"])
     everything = json.dumps(result) + ask.shown["diagnose"]
@@ -430,7 +430,7 @@ def test_a_plain_bug_is_fixed_and_the_rest_is_the_owners():
 @pytest.mark.parametrize("stage", ["read", "diagnose"])
 def test_a_security_problem_is_moved_out_of_sight_and_nothing_is_said_about_it(stage):
     ask = model(read={**FORM, "security_problem": stage == "read"}, diagnose={**FOUND, "security_problem": True})
-    result = desk.read(issue_text("security-report"), "release", ROOT, ask)
+    result = desk.read(issue_text("security-report"), "merge", ROOT, ask)
     assert result["state"] == "security" and result["form"] is None and result["finding"] is None and not result["fix"]
     hub = Hub()
     desk.answer(hub, result, 120, again=False)
@@ -443,7 +443,7 @@ def test_a_security_problem_is_moved_out_of_sight_and_nothing_is_said_about_it(s
 def test_private_details_only_a_reader_can_tell_come_down_too():
     given, _ = desk.material(issue_text("private-softer"))
     assert "Look carefully at whether these are a real person's: test results, someone's health" in given
-    result = desk.read(issue_text("private-softer"), "release", ROOT, model(read={**FORM, "private_details": True, "summary": "Margaret's cholesterol"}))
+    result = desk.read(issue_text("private-softer"), "merge", ROOT, model(read={**FORM, "private_details": True, "summary": "Margaret's cholesterol"}))
     assert result["state"] == "private" and "Margaret" not in json.dumps(result)
     hub = Hub()
     desk.answer(hub, result, 120, again=False)
@@ -503,11 +503,11 @@ def test_every_reply_says_its_automatic_and_promises_nothing(verdict):
 
 def test_nobody_is_told_what_a_result_means_for_them():
     ask = model(read={**FORM, "kind": "question", "asks_for_medical_advice": True})      # and no other model is asked
-    result = desk.read(issue_text("medical-question"), "release", ROOT, ask)
+    result = desk.read(issue_text("medical-question"), "merge", ROOT, ask)
     assert not result["fix"]
     reply = desk.answer(None, result, 120, again=False)
     assert "doesn't give medical advice" in reply and not re.search(r"92|beta|worr|doctor", reply)
-    private = desk.read(issue_text("medical-question"), "release", ROOT, model(read={**FORM, "private_details": True, "asks_for_medical_advice": True}))
+    private = desk.read(issue_text("medical-question"), "merge", ROOT, model(read={**FORM, "private_details": True, "asks_for_medical_advice": True}))
     assert "doesn't give medical advice" in desk.answer(None, private, 120, again=False)
 
 
@@ -838,17 +838,6 @@ def test_an_issue_whose_run_broke_isnt_forgotten():
     recent = [opened("x", "", at=ago), opened("x", "", 121, at=NOW), opened("x", "", 122, at=NOW - timedelta(days=9)), opened("x", "", 123, who="EnriqueNeyra", at=ago),
               opened("x", "", 124, at=ago, labels=[{"name": "needs info"}]), opened("x", "", 125, at=ago, labels=[{"name": "bug"}])]
     assert followup.missed(Hub(recent=recent), NOW) == [120, 125] and followup.missed(Hub(recent=recent, comments=[answered]), NOW) == []
-
-
-def test_a_release_makes_itself_only_when_everything_new_came_from_here():
-    fine = dict(level="release", new=[_pull(), _pull(201, who="dependabot[bot]", labels=(), ref="dependabot/uv")], quiet_since=NOW - timedelta(days=3), main_passed=True,
-                sign_in_checked=NOW - timedelta(days=5), changelog="## Unreleased\n\n- One.\n\n## 1.9.3\n", now=NOW)
-    assert followup.why_not_release(**fine) == []
-    for change_ in ({"level": "merge"}, {"new": [_pull(), _pull(202, who="EnriqueNeyra", labels=(), ref="scans")]}, {"new": fine["new"][1:]},
-                    {"quiet_since": NOW - timedelta(hours=5)}, {"main_passed": False}, {"sign_in_checked": NOW - timedelta(days=19)},
-                    {"changelog": "## Unreleased\n\n## 1.9.3\n\n- One.\n"}):
-        assert followup.why_not_release(**{**fine, **change_}), change_
-    assert followup.next_version("1.9.3") == "1.9.4"
 
 
 # ---------------------------------------------------------------------------

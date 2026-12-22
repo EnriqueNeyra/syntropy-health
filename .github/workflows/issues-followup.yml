@@ -1,8 +1,8 @@
 name: Issues follow-up
 
 # What's left after the Issues workflow has answered: reading again an issue that Claude couldn't be reached for, giving the
-# owner one that got no answer because its run broke, telling whoever reported a fault when its fix is merged and when a
-# release has it, and at the level "release", making that release.
+# owner one that got no answer because its run broke, and telling whoever reported a fault when its fix is merged and when a
+# release has it.
 # No model runs here and no issue's text is read. scripts/issues/followup.py.
 on:
   schedule:
@@ -32,30 +32,4 @@ jobs:
       - run: python3 -m scripts.issues.followup
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_AUTOMATION: ${{ vars.ISSUE_AUTOMATION }}
-
-  release:
-    if: vars.ISSUE_AUTOMATION == 'release'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: issue-writer
-    permissions:
-      contents: read
-      pull-requests: read
-      actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: app
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.ISSUE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.ISSUE_APP_PRIVATE_KEY }}
-          permission-contents: write
-          permission-pull-requests: write
-      - run: python3 -m scripts.issues.followup release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          WRITER_TOKEN: ${{ steps.app.outputs.token }}
           ISSUE_AUTOMATION: ${{ vars.ISSUE_AUTOMATION }}
