@@ -91,8 +91,8 @@ Syntropy Health is in beta. It organizes your records; it doesn't diagnose anyth
 | **Garmin** | A Personal API key from Garmin Connect, pasted once. A new key when it runs out (30 days to a year) | Yes, a few times a day |
 | **Fitbit** and **Pixel Watch** (Google Health) | Your own Google Cloud app, in **Settings → Wearables**. For technical users | Yes, with a new sign-in about weekly while the Google project is in testing |
 
-The directory lists about 39,500 health systems and practices. The ones you can connect to today are about 2,700 Epic
-and Oracle Health organizations, athenahealth practices, and 18,000 eClinicalWorks practices as one-time imports.
+The directory lists about 38,600 health systems and practices. The ones you can connect to today are about 2,700 Epic
+and Oracle Health organizations, athenahealth practices, and 17,000 eClinicalWorks practices as one-time imports.
 Portal access is read-only, and you can revoke it at the portal at any time.
 
 **Coming next:** TruBridge, MEDHOST, Greenway, ModMed, NextGen and Practice Fusion are listed while their registrations
