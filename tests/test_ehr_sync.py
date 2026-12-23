@@ -913,6 +913,21 @@ def test_nothing_reachable_at_all_is_temporary_and_in_words(client, fake):
     assert "try again" in conn["last_error"]
 
 
+def test_a_renewal_sent_to_another_address_keeps_the_saved_sign_in_and_says_why(client, fake):
+    cid = _fake_source(client, expires_at=time.time() - 60)
+    saved = connections.get(cid, include_credentials=True)["credentials"]
+    moved = "https://moved.example/oauth/token"
+    fake.handler = lambda r: httpx.Response(307, headers={"Location": moved}) if str(r.url) == TOKEN_URL else None
+    res = _run(cid)
+    conn = connections.get(cid, include_credentials=True)
+    assert res["kind"] == "network" and fake.calls == [TOKEN_URL]
+    assert conn["credentials"] == saved and conn["status"] == "active" and conn["next_retry_at"]     # tried again, not signed out
+    assert moved in conn["last_error"] and "kept" in conn["last_error"]
+    # Once the health system puts it right, the same sign-in carries on.
+    fake.handler = lambda r: httpx.Response(200, json={"access_token": "t1"}) if str(r.url) == TOKEN_URL else None
+    assert _run(cid)["status"] == "success" and connections.get(cid)["last_error"] is None
+
+
 def test_a_mid_paging_timeout_keeps_the_pages_and_saves_the_place(client, fake):
     cid = _fake_source(client)
     lab = {"resourceType": "Observation", "status": "final", "category": [{"coding": [{"code": "laboratory"}]}], "code": {"text": "Glucose"},

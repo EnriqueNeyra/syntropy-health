@@ -5,6 +5,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **A health system whose sign-in service points Syntropy to another address gets nothing sent there.** The sign-in stops with
+  a message naming both addresses. A source already connected keeps its saved sign-in and tries again.
+
 ### Releases and CI
 
 - A new issue on GitHub can be read, checked against the code and answered as soon as it's posted, and fixed as a pull
