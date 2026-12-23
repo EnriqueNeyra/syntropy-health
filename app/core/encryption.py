@@ -586,7 +586,7 @@ def finish_up(path: Optional[Path] = None) -> dict[str, int]:
             out["converted"] += 1
             log.info("Encrypted the copy at %s", copy)
         except (sqlite3.Error, OSError, _DidntMatch) as exc:
-            if copy.parent.name == db.PRE_UPGRADE_DIR:
+            if copy.parent.name == db.PRE_UPGRADE_DIR and not copy.name.startswith("replaced-"):    # (see db.restore_pre_upgrade)
                 destroy(copy)
                 out["removed"] += 1
                 log.warning("Removed the unencrypted copy at %s, since it couldn't be encrypted: %s", copy, exc)
@@ -694,11 +694,12 @@ def status() -> dict[str, Any]:
     path = config.db_path()
     encrypted = db.is_encrypted(path)
     kind = key_kind()
-    cipher = None
-    if encrypted and HAS_ENCRYPTION:
+    cipher, outdated = None, set()
+    if path.exists() and (HAS_ENCRYPTION or not encrypted):
         conn = db.open_connection(path)
         try:
-            cipher = conn.execute("PRAGMA cipher_version").fetchone()[0]
+            cipher = conn.execute("PRAGMA cipher_version").fetchone()[0] if encrypted else None
+            outdated = security.outdated_locks(conn)
         except sqlite3.Error:
             pass
         finally:
@@ -716,7 +717,7 @@ def status() -> dict[str, Any]:
         "password_recovery": {
             "applies": security.recovery_applies(),
             "turned_off": keystore.recovery_turned_off(),
-            "accounts": list(keystore.recovery_entries()),
+            "accounts": sorted(set(keystore.recovery_entries()) - outdated),       # whose password does it now
         },
         "plain_copies": [str(c) for c in plain_copies(path)] if encrypted else [],
     }

@@ -221,6 +221,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
+    network.keep_who_connected()
     app = FastAPI(
         title="Syntropy Health",
         version=config.APP_VERSION,
@@ -254,8 +255,7 @@ def create_app() -> FastAPI:
         if door_module.came_through(request) or network.plain_http_allowed(request):
             return await call_next(request)
         said = ("This address answers only on the computer Syntropy Health runs on. Other devices pair with it and connect "
-                "over HTTPS (port 8443 unless it says otherwise). If this is a reverse proxy of your own, set "
-                "FORWARDED_ALLOW_IPS to its address.")
+                f"over HTTPS (port 8443 unless it says otherwise). {network.how_to_name_this_proxy(request)}")
         if request.url.path.startswith("/api/") or request.url.path in ("/mcp", "/health"):
             return JSONResponse({"detail": said}, status_code=403, headers={"Cache-Control": "no-store"})
         return HTMLResponse(f"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{config.APP_NAME}</title></head>"

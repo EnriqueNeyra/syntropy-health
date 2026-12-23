@@ -53,6 +53,9 @@ Reporting a problem: see [SECURITY.md](SECURITY.md).
      without the code, can't make the answer for it.
 4. Phones get a token that is their sign-in for the person they send for. Computers and browsers get a token that only
    lets them through the door.
+5. A device or an AI app that's removed stays removed whichever backup of the same server is restored: the restored
+   database is told what the one before it had recorded as removed. What nothing records as removed can connect again, as on
+   another computer or when a restore is undone. The check before restoring says how many devices and AI apps that is.
 
 ## Setting up a server with no screen
 
@@ -72,8 +75,11 @@ server makes a code for another computer when there's none to make it from.
   turns everything else away, so a port published more widely (`-p 8000:8000`, an older compose file) stops answering
   until it's published to `127.0.0.1`. `SYNTROPY_PLAIN_HTTP_FROM` names other addresses or networks that may use it.
 - A reverse proxy with its own HTTPS certificate in front of port 8000 keeps working for browsers, once
-  `FORWARDED_ALLOW_IPS` names its address: it's a way in you've chosen and run yourself, and the server's other rules
-  (passwords) apply to it. Don't publish port 8000 to anything but the proxy.
+  `FORWARDED_ALLOW_IPS` has its address as the server sees it, or its network (`172.18.0.0/16`). A container's name doesn't
+  work there. It's a way in you've chosen and run yourself, and the server's other rules (passwords) apply to it. Another
+  device that says it's passing a request on is turned away, unless the setting is `*`. The page then says which address
+  the server saw, to someone on the home network, and the server's log always does. Don't publish port 8000 to anything
+  but the proxy.
   Phones and the desktop apps still pair through the door, because they pin the server's own key.
 
 ## What this can't do

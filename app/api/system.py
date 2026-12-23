@@ -160,8 +160,8 @@ def _visitor(request: Request) -> Optional[Union[ipaddress.IPv4Address, ipaddres
     # A proxy puts who it heard from last; anything before that is only what the visitor sent. One this server was told to
     # trust (FORWARDED_ALLOW_IPS) has already put that same address in ``client``. Any other address there is a proxy's own,
     # and says nothing about who's behind it; nor does the address of a proxy that doesn't say whom it's passing on for.
-    forwarded = request.headers.getlist("x-forwarded-for")
-    if not host or (forwarded and forwarded[-1].rsplit(",", 1)[-1].strip() != host) or (network.through_a_proxy(request) and not forwarded):
+    forwarded = network.forwarded_for(request)
+    if not host or (forwarded and forwarded != host) or (network.through_a_proxy(request) and not forwarded):
         return None
     try:
         return ipaddress.ip_address(host.split("%")[0])
@@ -171,8 +171,7 @@ def _visitor(request: Request) -> Optional[Union[ipaddress.IPv4Address, ipaddres
 
 def _nearby(request: Request) -> bool:
     """A request from this computer, the home network or Tailscale (not the internet)."""
-    ip = _visitor(request)
-    return bool(ip) and (ip.is_loopback or ip.is_private or ip.is_link_local or ip in network.TAILSCALE_NET)
+    return network.is_near(_visitor(request))
 
 
 def _on_this_computer(request: Request) -> bool:

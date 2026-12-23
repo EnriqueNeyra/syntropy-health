@@ -15,7 +15,7 @@ from typing import Optional
 
 from app.core import settings
 from app.core.db import db
-from app.services import backup_schedule, sync
+from app.services import backup_schedule, restored_access, sync
 
 log = logging.getLogger("syntropy.scheduler")
 
@@ -36,6 +36,7 @@ def prune() -> None:
         c.execute("DELETE FROM user_sessions WHERE expires_at < ?", (now,))
         c.execute("DELETE FROM oauth_pending WHERE expires_at < ?", (now,))
         c.execute("DELETE FROM pairing_codes WHERE expires_at < ?", (now,))
+        restored_access.remember_removed(c, now - 365 * 86400)
         c.execute("DELETE FROM audit_log WHERE at < ?", (now - 365 * 86400,))
 
 

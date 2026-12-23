@@ -146,7 +146,7 @@ def _check(file: UploadFile, passphrase: Optional[str], key_file: Optional[Uploa
     holding = Path(tempfile.mkdtemp(dir=data, prefix=".restore-upload-"))
     try:
         saved = _save(file, holding, Path(file.filename or "backup").name or "backup")
-        key = _save(key_file, holding, "given.key") if key_file else None
+        key = key_file.file.read(backups.KEY_FILE_LIMIT) if key_file else None
         return backups.check(saved, passphrase, key).report
     except backups.BackupFileError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -182,7 +182,8 @@ def restore_apply(req: RestoreApply, request: Request) -> dict:
         raise _problem(exc) from exc
     except (sqlite3.Error, OSError) as exc:
         raise HTTPException(500, f"Couldn't restore: {exc}. Nothing was changed.") from exc
-    return {"ok": True, "holds": done["holds"], "sign_in": done["sign_in"], "safety_copy": done["safety_copy"], "accounts": done["accounts"]}
+    return {"ok": True, "holds": done["holds"], "sign_in": done["sign_in"], "connects": done["connects"],
+            "safety_copy": done["safety_copy"], "accounts": done["accounts"]}
 
 
 @router.delete("/restore/{staged_id}", dependencies=[Depends(_may_restore)])

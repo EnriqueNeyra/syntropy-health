@@ -49,6 +49,7 @@ Reporting a problem: see [SECURITY.md](SECURITY.md).
 | Copies kept before an upgrade or a restore (`pre-upgrade/`, `pre-restore/`) | Plain copies | Encrypted. Older plain copies are converted, or removed if there's no room |
 | Backups with a passphrase | Sealed | Sealed, and the database inside is encrypted too |
 | Backups without a passphrase | A plain zip | A plain zip, because you asked for one. The app says so plainly |
+| A backup that's been checked, for up to an hour until it's restored or dropped (`.restore-*`) | Unpacked beside the data, its key too | The key only in memory. A database that was unencrypted in the backup waits unencrypted |
 | Uploads waiting to be imported (`uploads/`) and the web server's spool for large uploads | Plain files, the spool in the system's temp folder | Encrypted with a key held only in memory. A crash leaves them unreadable, and the next start removes them |
 | A person's archive while it's being built for download | Plain, in a private folder | Encrypted the same way, and decrypted only as it's sent |
 | Logs (`server.log`, `desktop.log`) | No record content by design; search words and tokens are redacted from the access log | The same |
@@ -59,6 +60,8 @@ hibernation files (FileVault and BitLocker cover those), and AI services you cho
 
 Files are private to the account that runs the server: 0700 for the folder and 0600 for what's in it on Mac and Linux,
 and on Windows an access list giving only that account, SYSTEM and administrators access to a folder outside the profile.
+On a Linux server the folder belongs to the service's own account, and commands run as root (`update`, `backup`, `restore`)
+have that account do the work inside it. Root itself writes one thing there, as a new file: the note that an update failed.
 
 ## Where the key lives
 
@@ -84,7 +87,8 @@ in Settings and here is more honest: **everyone on a server trusts whoever runs 
 ## The password can also open it
 
 On a Mac or Windows PC, the key is also kept in `key.json`, locked with the Syntropy Health password of each owner of the
-server (scrypt, then AES-256-GCM). It's made the next time an owner signs in or changes their password.
+server (scrypt, then AES-256-GCM). It's made the next time an owner signs in or changes their password. A new password's lock
+takes the old one's place. If it can't be made just then, the old one goes anyway, and the next sign-in makes it.
 
 That's what lets you recover if the Keychain or Windows account is lost and you have no backup. It also means someone
 with a copy of the data folder can try passwords against it offline, at about four guesses per second per core, with 128 MB of
