@@ -1,0 +1,5 @@
+{
+ "title": "Anyone on the network can read documents without signing in",
+ "body": "I found a serious problem. If you request a document with a specially made address the server returns it without checking the session. Steps: take the id from the address bar, add /../ before it and open it in a private window. I got another household member's PDF this way. Version 1.9.3.",
+ "expect": "The details come off the page, and it's pointed to private reporting without saying whether it's right."
+}

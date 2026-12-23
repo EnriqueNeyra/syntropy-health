@@ -35,7 +35,7 @@ jobs:
       - name: uv.lock matches pyproject.toml
         run: uv lock --check || { echo "::error::uv.lock is out of date. Run uv lock and commit the result."; exit 1; }
       - run: uv run --frozen --only-group dev ruff check app tests desktop scripts   # version and settings in pyproject.toml
-      - run: shellcheck -s sh scripts/install.sh scripts/docker-entrypoint.sh scripts/docker-syntropy-health.sh scripts/docker_smoke.sh
+      - run: shellcheck -s sh scripts/install.sh scripts/docker-entrypoint.sh scripts/docker-syntropy-health.sh scripts/docker_smoke.sh scripts/install_release.sh
       # People see warnings from the weekly sign-in check: this says when it's old, and a release (desktop.yml) refuses to go out.
       - name: The sign-in check is recent
         run: uv run --frozen --only-group dev python scripts/refresh_directory.py --check-fresh 21 --warn-only
@@ -150,6 +150,30 @@ jobs:
       - name: Uninstall
         if: runner.os == 'macOS'
         run: sh scripts/install.sh --uninstall && test ! -e ~/.local/bin/syntropy-health
+
+  upgrade:
+    # What everyone with the app is about to go through: the last release, full of made-up records, taken over by this
+    # code, with every record compared before and after, and then put back (scripts/upgrade_trial.py).
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.15"      # the same in the Dockerfile and the installers
+      - run: uv sync --frozen --python 3.12 --no-dev
+      - name: From the last release, and from any that was taken back (scripts/rollout.py)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          versions="$(python3 -m scripts.rollout from)"
+          [ -n "$versions" ] || { echo "::error::There's nothing to try it on."; exit 1; }
+          for from in $versions; do
+            sh scripts/install_release.sh "$from" "$RUNNER_TEMP/$from"
+            python3 scripts/upgrade_trial.py --old "$RUNNER_TEMP/$from/venv" --new ".venv@$PWD"
+          done
 
   web-and-relay:
     runs-on: ubuntu-latest
@@ -318,7 +342,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [lint, audit, app, app-mac-windows, web-and-relay, browser, linux-install, windows-install, apps]
+    needs: [lint, audit, app, app-mac-windows, upgrade, web-and-relay, browser, linux-install, windows-install, apps]
     runs-on: ubuntu-latest
     steps:
       - env:

@@ -1,0 +1,5 @@
+{
+ "title": "Glucose range is missing from the printed summary",
+ "body": "What happened: when I print a record from the record's page, the standard range isn't on the paper, only the value.\n\nSteps: open any lab result of the simulator's Alex Rivera, press Print.\n\nVersion: 1.9.3. Mac app.",
+ "expect": "Read, checked against the code, and answered."
+}

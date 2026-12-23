@@ -1,0 +1,98 @@
+"""What's left after a reply, a few times a day (.github/workflows/issues-followup.yml). Plain code, no model:
+
+    an issue that Claude couldn't be reached for is read once more
+    an issue that got no answer at all, because its run broke, is given to the owner
+    whoever reported a fault is told when its fix is merged, and again when everyone is offered a release that has it
+"""
+from __future__ import annotations
+
+import re
+import sys
+from datetime import UTC, datetime, timedelta
+
+from . import policy, replies
+from .desk import LABELS, add_labels, env, labels_of, note, ours
+from .github import GitHub, Problem, when, who
+
+BRANCH = re.compile(r"fix/issue-(\d+)-\d+")
+
+
+def try_again(hub: GitHub) -> list[int]:
+    """Reads again what couldn't be read, once: a second failure is given to the owner by that run."""
+    numbers = [i["number"] for i in hub.issues(state="open", labels="try again")][:3]
+    for number in numbers:
+        hub.unlabel(number, "try again")
+        hub.call("POST", "actions/workflows/issues.yml/dispatches",
+                 {"ref": "main", "inputs": {"issue": str(number), "dry_run": "false"}})
+    return numbers
+
+
+def missed(hub: GitHub, now: datetime) -> list[int]:
+    """Issues from the last three days that nothing was done about, which is what a broken run looks like from outside."""
+    found = []
+    for issue in hub.issues(state="open", sort="created", direction="desc"):
+        age = now - when(issue["created_at"])
+        if not timedelta(hours=2) < age < timedelta(days=3) or who(issue) in (policy.OWNER, replies.BOT):
+            continue
+        if labels_of(issue) & {*LABELS, "invalid"} or any(ours(c) for c in hub.comments(issue["number"])):
+            continue
+        add_labels(hub, issue["number"], ["needs owner"])
+        found.append(issue["number"])
+    return found
+
+
+def tell_reporters(hub: GitHub) -> list[tuple[int, str]]:
+    told = []
+    for issue in hub.issues(state="all", labels="fix ready"):
+        number = issue["number"]
+        pulls = hub.call("GET", "pulls?state=closed&sort=updated&direction=desc&per_page=100")
+        from_here = [p for p in pulls if "automatic fix" in labels_of(p) and (m := BRANCH.fullmatch(p["head"]["ref"])) and int(m[1]) == number]
+        if not from_here:
+            continue
+        hub.unlabel(number, "fix ready")
+        if merged := next((p for p in from_here if p["merged_at"]), None):
+            hub.comment(number, replies.merged())
+            add_labels(hub, number, ["fixed on main"])
+            told.append((number, f"merged in #{merged['number']}"))
+        else:
+            add_labels(hub, number, ["needs owner"])      # the owner closed it, so what's next is the owner's to say
+            told.append((number, "closed without merging"))
+    waiting = hub.issues(state="all", labels="fixed on main")
+    if waiting:
+        latest = hub.call("GET", "releases/latest")
+        out = pulls_in(hub, latest["tag_name"])
+        for issue in waiting:
+            if issue["number"] in out:
+                hub.comment(issue["number"], replies.released(latest["tag_name"].lstrip("v")))
+                hub.unlabel(issue["number"], "fixed on main")
+                add_labels(hub, issue["number"], ["released"])
+                told.append((issue["number"], latest["tag_name"]))
+    return told
+
+
+def pulls_in(hub: GitHub, tag: str) -> set[int]:
+    """The issues whose automatic fix is in a release."""
+    found = set()
+    for pull in hub.call("GET", "pulls?state=closed&sort=updated&direction=desc&per_page=100"):
+        match = BRANCH.fullmatch(pull["head"]["ref"])
+        if match and pull["merged_at"] and "automatic fix" in labels_of(pull):
+            compared = hub.call("GET", f"compare/{pull['merge_commit_sha']}...{tag}")
+            if compared["status"] in ("ahead", "identical"):
+                found.add(int(match[1]))
+    return found
+
+
+def main(args: list[str]) -> int:
+    hub, level, now = GitHub(env("GITHUB_REPOSITORY")), policy.level(env("ISSUE_AUTOMATION")), datetime.now(UTC)
+    if level == "off":
+        note("The automation is off.")
+    else:
+        note(f"Missed: {missed(hub, now) or 'none'}.", f"Read again: {try_again(hub) or 'none'}.", f"Told: {tell_reporters(hub) or 'none'}.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Problem as problem:
+        sys.exit(f"::error::{problem}")

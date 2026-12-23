@@ -1,0 +1,192 @@
+name: Rollout
+
+# Releases, from what's merged to what everyone has, with no one in between.
+#   next     when something is waiting under Unreleased in the changelog, at most once a day: a pull request with the next
+#            version, which merges itself once its checks pass (scripts/release.py). Only with the AUTO_RELEASE repository
+#            variable set to "on", and the app that the Issues workflow writes with.
+#   trial    desktop.yml publishes a release as a pre-release, which no app, installer or :latest image is offered, and
+#            starts this: its published files take over the data of every version people may come from
+#   offer    a day later everyone is offered it, unless the trial failed or someone held it back (scripts/rollout.py)
+# By hand (Actions → Rollout → Run workflow, on main), with a tag:
+#   hold     nobody is offered it any more. If everyone already was, the release before it is the latest again. Whoever
+#            has installed it keeps it: databases only go forward, so what's wrong is put right in a new release
+#   now      offers it to everyone without the wait, for a fix that people are waiting for. The trial still has to pass
+#   trial    tries it again
+on:
+  schedule:
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [hold, now, trial]
+        required: true
+      tag:
+        description: Which release, like v1.2.3
+        required: true
+
+run-name: ${{ inputs.action == 'trial' && format('Trial {0}', inputs.tag) || format('Rollout {0} {1}', inputs.action, inputs.tag) }}
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/enriqueneyra/syntropy-health     # registry names are lowercase
+
+jobs:
+  next:
+    if: github.event_name == 'schedule' && vars.AUTO_RELEASE == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: issue-writer
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.ISSUE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.ISSUE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - run: python3 -m scripts.release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WRITER_TOKEN: ${{ steps.app.outputs.token }}
+
+  trial:
+    if: inputs.action == 'trial' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.15"      # the same in the Dockerfile and the installers
+          enable-cache: false
+      - run: sh scripts/install_release.sh "$TAG" "$RUNNER_TEMP/new"
+      # On a Mac and Windows the app that people download does the serving, installed as they install it.
+      - name: The Mac app
+        if: runner.os == 'macOS'
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/app" --pattern '*.dmg'
+          (cd "$RUNNER_TEMP/app" && grep '\.dmg$' "$RUNNER_TEMP/new/files/SHA256SUMS" | shasum -a 256 -c)
+          hdiutil attach -nobrowse -quiet -mountpoint "$RUNNER_TEMP/dmg" "$RUNNER_TEMP"/app/*.dmg
+          cp -R "$RUNNER_TEMP/dmg/Syntropy Health.app" "$RUNNER_TEMP/app/"
+          echo "APP=$RUNNER_TEMP/app/Syntropy Health.app/Contents/MacOS/Syntropy Health" >> "$GITHUB_ENV"
+      - name: The Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = "$env:RUNNER_TEMP\app"; $dir = "$env:RUNNER_TEMP\installed"
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --dir $app --pattern '*-setup.exe'
+          $setup = (Get-Item "$app\*-setup.exe").FullName
+          $said = (Select-String 'setup\.exe$' "$env:RUNNER_TEMP\new\files\SHA256SUMS").Line.Split(" ")[0]
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne $said) { throw "Not what SHA256SUMS says" }
+          Start-Process $setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/DIR=`"$dir`"" -Wait
+          if (-not (Test-Path "$dir\syntropy-health.exe")) { throw "Setup didn't install the app" }
+          "APP=$dir\syntropy-health.exe" >> $env:GITHUB_ENV
+      - name: It takes over the data of every version people may come from
+        run: |
+          python() { uv run --no-project --python 3.12 python "$@"; }
+          versions="$(python -m scripts.rollout from "$TAG" | tr -d '\r')"
+          [ -n "$versions" ] || { echo "::error::There's nothing to try it on."; exit 1; }
+          for from in $versions; do
+            sh scripts/install_release.sh "$from" "$RUNNER_TEMP/$from"
+            python scripts/upgrade_trial.py --old "$RUNNER_TEMP/$from/venv" --new "$RUNNER_TEMP/new/venv" --app "${APP:-}"
+          done
+
+  # Waits for nothing, so that stopping a release takes a minute whatever else is running.
+  hold:
+    if: inputs.action == 'hold' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write       # to change what the latest release is
+      packages: write       # and the image's :latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The apps and installers first: they're most people.
+      - id: held
+        run: python3 -m scripts.rollout hold "$TAG"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.held.outputs.image
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: The image's :latest follows
+        if: steps.held.outputs.image
+        env:
+          TO: ${{ steps.held.outputs.image }}
+        run: docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"${TO#v}")" "$IMAGE:${TO#v}"
+
+  offer:
+    if: (github.event_name == 'schedule' || inputs.action == 'now') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: rollout-offer
+      cancel-in-progress: false
+    permissions:
+      contents: write       # to change what the latest release is
+      packages: write       # and the image's :latest
+      actions: read         # how the trial went
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: due
+        run: if [ -n "$TAG" ]; then python3 -m scripts.rollout now "$TAG"; else python3 -m scripts.rollout decide; fi
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # A release whose image isn't there yet stops here, before anyone is offered it, and is tried again in two hours.
+      - name: The image's :latest and :1.2
+        if: steps.due.outputs.promote
+        env:
+          TO: ${{ steps.due.outputs.promote }}
+        run: docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"${TO#v}")" "$IMAGE:${TO#v}"
+      - name: Offer it to everyone
+        if: steps.due.outputs.promote
+        env:
+          TO: ${{ steps.due.outputs.promote }}
+        run: python3 -m scripts.rollout promote "$TO"
+      # Every time, whatever happened above: someone may have held it meanwhile, or an earlier run broke off halfway.
+      - name: Is :latest a release that was stopped?
+        id: stray
+        if: always()
+        run: python3 -m scripts.rollout stray
+      - name: The image goes back
+        if: always() && steps.stray.outputs.image
+        env:
+          TO: ${{ steps.stray.outputs.image }}
+        run: docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"${TO#v}")" "$IMAGE:${TO#v}"

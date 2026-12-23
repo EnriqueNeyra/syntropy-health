@@ -1,0 +1,2 @@
+# Shell scripts run on Windows machines too (rollout.yml), where git would give them line endings that sh refuses.
+*.sh text eol=lf

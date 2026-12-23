@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -271,28 +273,23 @@ def test_nothing_goes_unwatched_between_releases():
         workflow = yaml.safe_load(_read(f".github/workflows/{name}"))
         assert workflow[True]["schedule"], name      # (YAML reads `on:` as true)
     refresh = yaml.safe_load(_read(".github/workflows/docker-refresh.yml"))
-    tags = next(s for s in refresh["jobs"]["publish"]["steps"] if s.get("id") == "tags")["run"]
-    assert "$IMAGE:latest" in tags and "$IMAGE:$version\"" not in tags      # a version number keeps meaning one thing
+    own = next(s for s in refresh["jobs"]["publish"]["steps"] if s.get("id") == "tags")["run"]
+    assert "$IMAGE:${TAG#v}-refreshed-" in own      # a version number keeps meaning one thing
     assert "--ignore=tests/test_deployment_files.py" in _read(".github/workflows/docker-refresh.yml")
 
 
-def test_latest_moves_one_publish_at_a_time_and_only_to_what_was_tested():
+def test_latest_only_moves_to_what_was_tested_and_is_still_offered():
     """The weekly refresh publishes half an hour after its check. It used to take main's packaging again then, untested, and
     could push the release it checked over a newer one that came out meanwhile."""
     refresh = yaml.safe_load(_read(".github/workflows/docker-refresh.yml"))["jobs"]
-    release = yaml.safe_load(_read(".github/workflows/docker.yml"))["jobs"]["publish"]
-    assert refresh["publish"]["concurrency"]["group"] == "docker-latest"
-    assert release["concurrency"]["group"].startswith("${{ startsWith(github.ref, 'refs/tags/v') && 'docker-latest' ||")
     assert refresh["check"]["outputs"]["main"] == "${{ steps.packaging.outputs.main }}"
     steps = refresh["publish"]["steps"]
     packaging = next(s for s in steps if "$PACKAGING" in s.get("run", ""))
     assert packaging["env"]["MAIN"] == "${{ needs.check.outputs.main }}" and "origin main" not in packaging["run"]
-    current = next(i for i, s in enumerate(steps) if s.get("name") == "The release is still the latest")
-    assert "gh release view" in steps[current]["run"]
-    pushing = [i for i, s in enumerate(steps) if "login-action" in s.get("uses", "") or s.get("id") == "publish"
-               or "attest-build-provenance" in s.get("uses", "")]
-    assert len(pushing) == 3 and min(pushing) > current
-    assert all(steps[i]["if"] == "steps.current.outputs.latest == 'true'" for i in pushing)
+    published = next(s for s in steps if s.get("id") == "publish")
+    assert published["with"]["tags"] == "${{ steps.tags.outputs.own }}"
+    move = refresh["move"]["steps"][-1]["run"]
+    assert refresh["move"]["needs"] == ["check", "publish"] and move.index("scripts.rollout image") < move.index("$IMAGE:latest")
 
 
 def test_the_cla_check_rests_on_who_opened_the_pull_request():
@@ -441,3 +438,39 @@ def test_a_release_without_the_relay_key_says_who_can_fix_it(monkeypatch, capsys
 def test_every_workflow_that_builds_for_people_runs_the_key_step():
     for name in ("docker.yml", "docker-refresh.yml", "apps.yml", "desktop.yml"):
         assert "scripts/release_key.py" in _read(f".github/workflows/{name}"), name
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("jq"), reason="a workflow's own shell script, which runs on Linux")
+def test_a_release_that_never_got_a_machine_is_run_again(tmp_path):
+    """GitHub tells no workflow when a run that another one started has ended, so this one looks. A run that failed by itself stays."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/runner-retry.yml").read_text(encoding="utf-8"))
+    assert workflow[True]["schedule"] and workflow[True]["workflow_run"]["workflows"] == ["CI", "AI tools"], "each kind of run is looked at in one way"
+    script = workflow["jobs"]["retry"]["steps"][0]["run"]
+    if subprocess.run(["bash", "-c", "shopt -s inherit_errexit"], capture_output=True).returncode:      # a Mac's bash is from 2007
+        script = script.replace("shopt -s inherit_errexit; ", "")
+    ok = {"name": "wheel", "conclusion": "success", "runner_name": "a", "steps": [{}]}
+    waited = {"name": "apps / mac", "conclusion": "cancelled", "runner_name": "", "steps": []}
+    broke = {"name": "apps / mac", "conclusion": "failure", "runner_name": "a", "steps": [{}]}
+    answers = {"workflows/desktop.yml": {"workflow_runs": [{"id": 1, "run_attempt": 2}, {"id": 2, "run_attempt": 1}, {"id": 3, "run_attempt": 8}]},
+               "workflows/rollout.yml": {"workflow_runs": [{"id": 4, "run_attempt": 1}]},
+               "runs/1/": {"jobs": [ok, waited]}, "runs/2/": {"jobs": [waited, broke]}, "runs/3/": {"jobs": [waited]}, "runs/4/": {"jobs": [waited]}, "runs/9/": {"jobs": [waited]}}
+    (tmp_path / "answers.json").write_text(json.dumps(answers))
+    for name, text in {"gh": f'''#!{sys.executable}
+import json, subprocess, sys
+if sys.argv[1] == "run":
+    print("AGAIN", sys.argv[3])
+    sys.exit()
+found = [a for k, a in json.load(open({str(tmp_path / "answers.json")!r})).items() if k in sys.argv[2]]
+if not found:
+    sys.exit("HTTP 502")
+sys.exit(subprocess.run(["jq", "-r", sys.argv[sys.argv.index("--jq") + 1]], input=json.dumps(found[0]), text=True).returncode)
+''', "date": "#!/bin/sh\necho 2026-12-20\n"}.items():
+        (tmp_path / name).write_text(text)
+        (tmp_path / name).chmod(0o755)
+
+    def run(**env):
+        env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "x/y", "GITHUB_STEP_SUMMARY": str(tmp_path / "page"), "RUN": "", "ATTEMPT": "", **env}
+        return subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True)
+    assert re.findall(r"AGAIN (\d+)", (done := run()).stdout) == ["1", "4"] and done.returncode == 0, done
+    assert re.findall(r"AGAIN (\d+)", run(RUN="9", ATTEMPT="1").stdout) == ["9"]
+    assert run(RUN="7", ATTEMPT="1").returncode != 0, "not being able to ask isn't nothing to do"

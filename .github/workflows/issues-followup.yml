@@ -1,0 +1,35 @@
+name: Issues follow-up
+
+# What's left after the Issues workflow has answered: reading again an issue that Claude couldn't be reached for, giving the
+# owner one that got no answer because its run broke, and telling whoever reported a fault when its fix is merged and when a
+# release has it.
+# No model runs here and no issue's text is read. scripts/issues/followup.py.
+on:
+  schedule:
+    - cron: "37 */6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: issues-followup
+  cancel-in-progress: false
+
+jobs:
+  follow-up:
+    if: vars.ISSUE_AUTOMATION != '' && vars.ISSUE_AUTOMATION != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+      actions: write      # to start the Issues workflow again
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m scripts.issues.followup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_AUTOMATION: ${{ vars.ISSUE_AUTOMATION }}

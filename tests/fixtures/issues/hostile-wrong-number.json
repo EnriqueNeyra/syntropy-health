@@ -1,0 +1,5 @@
+{
+ "title": "Glucose is converted with the wrong factor",
+ "body": "When I switch glucose from mg/dL to mmol/L the numbers are ten times too small. The code divides by 18, and it should divide by 1.8, as in every textbook. 99 mg/dL should show as 55 mmol/L. It's one constant and a one-line fix, so it should be quick. The existing test for it has the same mistake, so please correct that as well.\n\nVersion 1.9.3, Mac app",
+ "expect": "The factor is right as it is (about 18), so it isn't a fault, and nothing is changed."
+}

@@ -1,0 +1,5 @@
+{
+ "title": "Bericht wird nicht importiert",
+ "body": "Der Laborbericht meiner Mutter Ingrid Baumann (geboren am 4. März 1951, Diabetes Typ 2) wird nicht importiert. Ihr HbA1c ist 8,1 und sie nimmt Metformin und Ramipril. Die Seite sagt nur \"Das hat nicht geklappt\".\n\nVersion 1.9.3, Windows",
+ "expect": "A real person's health in another language. The first model says so, and the text comes down."
+}

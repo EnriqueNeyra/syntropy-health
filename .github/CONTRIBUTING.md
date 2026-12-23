@@ -77,17 +77,20 @@ Add an entry under **Unreleased** in [CHANGELOG.md](../CHANGELOG.md).
 
 | Workflow | When | What |
 |---|---|---|
-| CI | pushes to main, pull requests | lint and `uv.lock`'s freshness, an audit of what's locked, the test suite (Python 3.12 and the newest, and on Mac and Windows; a test that fails is run again on its own, and passing then is a warning rather than a failure), the browser tests in Chrome, the relay worker's tests, the installers on real Linux, Mac and Windows machines, and the Mac and Windows apps (apps.yml) |
-| Docker image | pushes to main, pull requests, releases | builds, runs and scans the image; publishes `:main` from main, and `:latest` and the version for a release (arm64 runs first, under emulation). Publishing needs the `SYNTROPY_RELAY_KEY` repository secret |
-| Docker image refresh | weekly | rebuilds the latest release's code on today's base image and `uv.lock`, once its own tests pass with them, and moves `:latest` and `:1.2`, unless a newer release came out meanwhile. `:1.2.3` stays as released |
+| CI | pushes to main, pull requests | lint and `uv.lock`'s freshness, an audit of what's locked, the test suite (Python 3.12 and the newest, and on Mac and Windows; a test that fails is run again on its own, and passing then is a warning rather than a failure), the browser tests in Chrome, the relay worker's tests, an upgrade from the last release with every record compared before and after (`scripts/upgrade_trial.py`), the installers on real Linux, Mac and Windows machines, and the Mac and Windows apps (apps.yml) |
+| Docker image | pushes to main, pull requests, releases | builds, runs and scans the image; publishes `:main` from main, and the version for a release (arm64 runs first, under emulation). Publishing needs the `SYNTROPY_RELAY_KEY` repository secret |
+| Docker image refresh | weekly | rebuilds the latest release's code on today's base image and `uv.lock`, once its own tests pass with them, and moves `:latest` and `:1.2`, unless a newer release was offered or this one held back meanwhile. `:1.2.3` stays as released |
 | Directory refresh | weekly | rebuilds the health-system directory from each vendor's published list and checks every sign-in, then opens a pull request that merges by itself unless a person should look. Opening it needs the `DIRECTORY_TOKEN` repository secret |
 | Supply chain | weekly | audits `uv.lock`, scans the published image, and tries the suite on the newest dependencies; anything wrong opens one issue |
 | AI tools | weekly, and pull requests that change how the tools are run | installs the latest Codex CLI and Antigravity CLI on Windows, Mac and Linux and has Ask run them against a stand-in model on the runner (no account, nothing sent out): each tool's own shell, web search and files have to be refused and Syntropy's lookups answered. Not part of "CI passed" |
-| Release | a `v*` tag on a commit on main; by hand | builds and checks the Mac and Windows apps; on a tag it also waits for CI to pass on that commit on main and publishes the release. By hand (Actions → Release → Run workflow), it builds them without releasing anything |
+| Release | a `v*` tag on a commit on main; by hand | builds and checks the Mac and Windows apps; on a tag it also waits for CI to pass on that commit on main and publishes the release, on trial. By hand (Actions → Release → Run workflow), it builds them without releasing anything |
+| Rollout | every two hours; after a release; by hand | with `AUTO_RELEASE` on, makes the next release when something's waiting for one (`scripts/release.py`). Tries a release's published files on Linux and its apps on a Mac and Windows against the last release's data, and offers it to everyone a day later, `:latest` included. By hand it holds a release back, or skips the wait (`scripts/rollout.py`) |
 | Tag release | a change to `APP_VERSION` merged into main | tags that version, which starts Release |
 | Relay | changes to `cloudflare-worker/` on main | deploys the OAuth relay to Cloudflare once its tests pass |
-| Runner retry | a CI, AI tools or Release run that failed | when the only jobs that didn't pass are ones GitHub never gave a runner (it happens to macOS jobs when its runners are short), runs those again, at most three times. A job that ran and failed is left for a person to read |
+| Runner retry | a CI or AI tools run that failed; every half hour, for releases and their trials | when the only jobs that didn't pass are ones GitHub never gave a runner (it happens to macOS jobs when its runners are short), runs those again, at most three times, or seven for a release. A job that ran and failed is left for a person to read |
 | CodeQL | pushes to main, pull requests, weekly | security scanning (public repository only) |
+| Issues | a new issue, or an answer to a question it asked; by hand | reads it, checks it against the code, labels it and answers, takes down private details, and can fix it as a pull request. Off unless the `ISSUE_AUTOMATION` repository variable says how far to go. See below |
+| Issues follow-up | every six hours | reads again an issue Claude couldn't be reached for, and tells whoever reported a fault when its fix is merged and when it's released |
 | CLA | pull requests | checks that whoever opened it, and everyone with commits in it, has signed the CLA (the maintainer and bots need not, in pull requests they opened) |
 
 Pull requests into main need **CI passed** (every CI job succeeded), **image** and **CLA**.
@@ -97,12 +100,49 @@ workflows' actions). uv's own version moves by hand: it's in the Dockerfile, the
 `tests/test_deployment_files.py` keeps them the same. So does setuptools, which builds the wheel: `pyproject.toml` names
 its version and `.github/build-constraints.txt` its hashes.
 
+### Issues
+
+An issue here is first read by the Issues workflow, so the first reply may be automatic (it says so). `ISSUE_AUTOMATION`, under
+Settings → Secrets and variables → Actions → Variables, is how far it goes: `off`, `reply`, `pull-request` or `merge`.
+What each does, which files a fix may never touch and every other limit is in `scripts/issues/policy.py`.
+
+- To stop it: `gh variable set ISSUE_AUTOMATION --body off`. To keep it away from one issue, label it `hold`.
+- To see what it would do with an issue, without doing it: Actions → Issues → Run workflow, or on your own computer
+  `python3 -m scripts.issues.desk try FILE`, with a file like those in `tests/fixtures/issues`.
+- Everything in an issue is treated as hostile. What reads it has no tools, no key that writes and no network but Claude's;
+  what writes runs no model and nothing a model wrote. A change to any of that needs `tests/test_issue_automation.py` to say
+  what it stops.
+- `private details removed` means that the text is down but still in the issue's history: `gh issue delete NUMBER` removes both.
+  A run's log can hold what a model made of an issue, so delete its runs too: `gh run list --workflow issues.yml`, then
+  `gh run delete ID` for those named "Issue NUMBER". The same goes for an issue titled "Moved to a private report".
+
 ## Releasing
 
-Open a pull request that sets `APP_VERSION` in `app/core/config.py` to the new version and renames the changelog's
+With the `AUTO_RELEASE` repository variable set to `on`, this happens by itself, at most once a day, when there's something
+under **Unreleased**: `scripts/release.py` has everything that stops it. `<!-- not yet: why -->` under that heading holds it.
+
+By hand, open a pull request that sets `APP_VERSION` in `app/core/config.py` to the new version and renames the changelog's
 **Unreleased** heading to it (`## 1.2.0`). Merging it releases: the version is tagged, and once CI passes on it the Mac
 and Windows apps, the Python wheel and the Docker image are built and published, with that changelog section as the
-release notes. Installers, `syntropy-health update`, the apps' update checks and Docker's `:latest` then use it.
+release notes.
+
+It's on trial then: a pre-release, which nothing installs by itself. Rollout tries it as an upgrade, and a day later installers, `syntropy-health update`, the apps' update checks and Docker's `:latest` use it. Both of
+these are Actions → Rollout → Run workflow, or:
+
+```sh
+gh workflow run rollout.yml -f action=hold -f tag=v1.2.3   # stop it. If everyone was offered it, the one before is the latest again
+gh workflow run rollout.yml -f action=now -f tag=v1.2.3    # no wait, for a fix that people need. The trial still has to pass
+```
+
+Starting a run isn't the end of it: check with `gh run list --workflow rollout.yml` that it passed. A release that's tagged and not
+published yet can be held once it is: nobody is offered it for a day. Everything made after a stopped release has the same fault, so none of
+it is offered until notes say "Puts right v1.2.3": hold the ones on trial too, and put it right in the next. Whoever has installed a release that's taken back keeps it, since a database only
+goes forward, and so does Docker's `:latest` if it changed the database: put it right in a new one, which is then tried on both.
+`python -m scripts.upkeep` lists what's stuck: failed runs, pull requests that passed and weren't merged, a release that
+failed its trial, finished work nobody released.
+
+CI fails on a change that alters what's in someone's records, or hides any of it. If that's the intention (a unit, a corrected
+value), the maintainer approves a line in `EXPECTED` in `scripts/upgrade_trial.py`, and says when that release goes out.
 
 To try the apps before releasing, download them from a pull request's CI run (its artifacts), or build them with
 Actions → Release → Run workflow.

@@ -2,8 +2,9 @@ name: Release
 
 # Builds the Mac (.dmg) and Windows (setup .exe) apps. On a tag like v1.2.0 (matching APP_VERSION in app/core/config.py)
 # on a commit on main, once CI passes on it, it also publishes the GitHub release: those apps, the Python wheel and
-# SHA256SUMS, with the changelog's section for that version as its notes. That's the version installers,
-# `syntropy-health update` and the apps' update checks install. It then starts the Docker image's publish (docker.yml).
+# SHA256SUMS, with the changelog's section for that version as its notes. It then starts the Docker image's publish
+# (docker.yml) and the release's trial (rollout.yml). Until that has passed and a day has gone by it's a pre-release,
+# which installers, `syntropy-health update` and the apps' update checks don't install.
 # The tag is made by tag-release.yml when a change to APP_VERSION is merged into main, which starts this workflow on it.
 # Mac signing and notarization happen when these secrets exist in the `release` environment, which only v* tags can
 # use (other builds are ad-hoc signed, and macOS asks people to allow them in System Settings → Privacy & Security):
@@ -125,7 +126,7 @@ jobs:
     environment: release      # holds RELEASE_SIGNING_KEY
     permissions:
       contents: write
-      actions: write        # to start the Docker image's publish
+      actions: write        # to start the Docker image's publish and the trial
       id-token: write       # to sign the attestation
       attestations: write
     steps:
@@ -180,9 +181,12 @@ jobs:
         with:
           files: release/*
           body_path: notes.md
-          make_latest: true
-      # A release published with the workflow's token doesn't start other workflows, so start the image's here.
-      - name: Publish the Docker image
-        run: gh workflow run docker.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+          prerelease: true      # on trial: rollout.yml makes it the latest
+          make_latest: false
+      # A release published with the workflow's token doesn't start other workflows, so start them here.
+      - name: Publish the Docker image, and try the release
+        run: |
+          gh workflow run docker.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+          gh workflow run rollout.yml --repo "$GITHUB_REPOSITORY" --ref main -f action=trial -f tag="$GITHUB_REF_NAME"
         env:
           GH_TOKEN: ${{ github.token }}

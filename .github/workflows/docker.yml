@@ -1,10 +1,10 @@
 name: Docker image
 
 # Publishes ghcr.io/enriqueneyra/syntropy-health for amd64 and arm64 (Raspberry Pi, ARM NAS boxes):
-#   :latest, :1.2.3 and :1.2   for a release (the Release workflow starts this on the release's tag)
-#   :main                      on every push to main, for trying what's next
-# Pull requests build the image and run it, without publishing, and with no permission to. docker-refresh.yml brings
-# :latest and :1.2 up to date each week.
+#   :1.2.3   for a release (the Release workflow starts this on the release's tag)
+#   :main    on every push to main, for trying what's next
+# Pull requests build the image and run it, without publishing, and with no permission to. :latest and :1.2 move to a
+# release once it's offered to everyone (rollout.yml), and docker-refresh.yml brings them up to date each week.
 # The first publish creates the package under the account's Packages. Its visibility is set there (Package settings),
 # separately from the repository's.
 # Published images carry an SBOM and build provenance:
@@ -76,10 +76,8 @@ jobs:
   publish:
     needs: image
     if: github.event_name != 'pull_request'
-    # A release's publish moves :latest, as docker-refresh.yml's does, so the two take turns (a third arriving while one
-    # waits replaces it). Other publishes don't wait for them.
     concurrency:
-      group: ${{ startsWith(github.ref, 'refs/tags/v') && 'docker-latest' || format('docker-publish-{0}', github.ref) }}
+      group: docker-publish-${{ github.ref }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
@@ -97,10 +95,9 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
+          flavor: latest=false      # it would add :latest to a release by itself
           tags: |
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
             type=ref,event=branch
           labels: |
             org.opencontainers.image.title=Syntropy Health
