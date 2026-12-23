@@ -5,6 +5,11 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Installing the background server on a Mac or Windows** checks every package against the release's list before anything
+  changes. If one doesn't match or can't be fetched, the version you have keeps running.
+- **Claude Desktop on another computer** is set up with an exact version of `mcp-remote`, the program it connects through.
+  In a setup you already have, change `mcp-remote` to `mcp-remote@0.19.0` in `claude_desktop_config.json`.
+
 ### Releases and CI
 
 - A new issue on GitHub can be read, checked against the code and answered as soon as it's posted, and fixed as a pull

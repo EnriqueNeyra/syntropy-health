@@ -1,8 +1,10 @@
 """MCP server: protocol handshake and tools against real synced data."""
 
 import json
+import re
 import subprocess
 import sys
+from pathlib import Path
 
 from app import mcp_server
 from tests.conftest import connect_institution
@@ -23,6 +25,12 @@ def test_handshake_and_tool_list():
     tools = mcp_server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
     assert {"get_health_summary", "search_records", "get_lab_trend", "get_daily_metric"} <= {t["name"] for t in tools}
     assert mcp_server.handle({"jsonrpc": "2.0", "id": 3, "method": "nope"})["error"]["code"] == -32601
+
+
+def test_the_setup_people_copy_names_an_exact_version_of_what_npx_runs():
+    page = (Path(mcp_server.__file__).parent / "static/js/views/settings-ai.js").read_text(encoding="utf-8")
+    assert re.findall(r'"(mcp-remote[^"]*)"', page) == re.findall(r'"(mcp-remote@\d+\.\d+\.\d+)"', page) != []
+    assert 'command: "npx", args: remoteArgs' in page and '["-y", MCP_REMOTE, url,' in page
 
 
 def test_tools_answer_questions(client):
