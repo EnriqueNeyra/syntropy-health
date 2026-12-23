@@ -11,7 +11,7 @@ preview_urls = false
 [observability]
 enabled = false
 
-# 30 callback/refresh requests per minute per client IP. An instance refreshes a few times a day.
+# 30 callback/refresh requests per minute per client: an IPv4 address or an IPv6 /64. An instance refreshes a few times a day.
 [[ratelimits]]
 name = "RATE_LIMITER"
 namespace_id = "1001"
