@@ -24,6 +24,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   half an emoji cut off by a length limit shows as �, and an emoji in an RTF note is kept.
 - **An import says what it couldn't read.** Lines of a FHIR file, health records in an Apple Health export and any part of an
   archive were passed over without a word, or stopped the import. They're counted and named, and the rest is saved.
+- **Only pictures are opened as pictures.** A lab report or document is opened as a JPEG, PNG, HEIC, WebP, TIFF, GIF, BMP or AVIF
+  and nothing else, whatever its name says.
 
 ### Releases and CI
 
