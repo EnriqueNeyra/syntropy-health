@@ -471,7 +471,7 @@ async function openPairing(profile, password) {
       <p class="small muted" style="text-align:center">Data is saved to <b>${profile.name}</b>. The code expires in 10 minutes and works once.</p>
     </div>`);
   const panel = m.body.querySelector("#pair-net");
-  if (panel && net) renderNetworkPanel(panel, net, { onChange: () => { m.close(); openPairing(profile, password); } });
+  if (panel && net) renderNetworkPanel(panel, net, { askPassword: () => password, onChange: () => { m.close(); openPairing(profile, password); } });
 }
 
 function importZones() {

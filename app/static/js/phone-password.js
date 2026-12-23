@@ -31,6 +31,10 @@ export function askPassword(title, message, { confirmLabel = "Continue", danger 
   });
 }
 
+/** Before the network switch (network.js), wherever it's shown. */
+export const askToSwitchNetwork = (enabled) => askPassword(enabled ? "Let other devices connect?" : "Only this computer?",
+  enabled ? "Phones and computers you pair will be able to connect." : "Phones and other computers stop reaching Syntropy Health, this one included.");
+
 export function phonePasswordField(id) {
   return html`<div class="field" style="margin-top:12px"><label class="label" for="${id}">Your password</label>
     <input class="input" id="${id}" type="password" autocomplete="current-password" required></div>`;

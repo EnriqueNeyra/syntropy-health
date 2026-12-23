@@ -236,10 +236,12 @@ export async function render({ el, parts, state, navigate }) {
         toast("Saved"); redraw();
       },
       "save-wearable": async ({ key }) => {
+        const password = await askPassword(settings.wearables[key].label, PHONE_ASKS);
+        if (password === null) return;
         const secret = $(`#w-secret-${key}`, body).value;
         const relay = $(`#w-relay-${key}`, body);
         await put(`/api/settings/wearables/${key}`, { client_id: $(`#w-id-${key}`, body).value.trim(), redirect_uri: $(`#w-redirect-${key}`, body).value.trim(),
-          ...(relay ? { relay_url: relay.value.trim() } : {}), ...(secret ? { client_secret: secret } : {}) });
+          ...(relay ? { relay_url: relay.value.trim() } : {}), ...(secret ? { client_secret: secret } : {}), password });
         toast("Saved"); redraw();
       },
     });
@@ -291,9 +293,7 @@ export async function render({ el, parts, state, navigate }) {
     networkStatus().then((net) => {
       const panel = $("#net-panel", body);
       if (!panel) return;
-      if (isOwner()) renderNetworkPanel(panel, net, { onChange: () => redraw(),
-        askPassword: (enabled) => askPassword(enabled ? "Let other devices connect?" : "Only this computer?",
-          enabled ? "Phones and computers you pair will be able to connect." : "Phones and other computers stop reaching Syntropy Health, this one included.") });
+      if (isOwner()) renderNetworkPanel(panel, net, { onChange: () => redraw() });
       else mount(panel, net.on_network ? addressList(net)
         : html`<p class="small muted">Only the server's own computer can open it for now. ${ownerName()} can change that.</p>`);
     }).catch((err) => mount($("#net-panel", body), html`<p class="small muted">${err.message}</p>`));
@@ -476,17 +476,22 @@ export async function render({ el, parts, state, navigate }) {
         ${row("Copies from before upgrades", "", html`<span>${copies.length}</span>`)}`));
     }, () => {});
     $("#dev-mode", body).addEventListener("change", async (ev) => {
-      try { await put("/api/settings/developer", { enabled: ev.target.checked }); }
+      const password = await askPassword("Developer mode", PHONE_ASKS);
+      if (password === null) { ev.target.checked = !ev.target.checked; return; }
+      try { await put("/api/settings/developer", { enabled: ev.target.checked, password }); }
       catch (err) { toast(err.message, "bad"); ev.target.checked = !ev.target.checked; return; }
       appState.status.developer_mode = ev.target.checked;
       toast(`Developer mode ${ev.target.checked ? "on" : "off"}`); redraw();
     });
+    const savePlatform = async (platform, change, done) => {
+      const password = await askPassword(settings.platforms.find((p) => p.platform === platform).label, PHONE_ASKS);
+      if (password === null) return;
+      await put(`/api/settings/platforms/${platform}`, { ...change, password });
+      toast(done); redraw();
+    };
     return onAction(body, {
-      mode: async ({ platform, mode }) => { await put(`/api/settings/platforms/${platform}`, { mode }); toast(`${capitalize(mode)} mode`); redraw(); },
-      "save-cid": async ({ platform, slot }) => {
-        await put(`/api/settings/platforms/${platform}`, { [`${slot}_client_id`]: $(`#cid-${slot}-${platform}`, body).value.trim() });
-        toast("Saved"); redraw();
-      },
+      mode: ({ platform, mode }) => savePlatform(platform, { mode }, `${capitalize(mode)} mode`),
+      "save-cid": ({ platform, slot }) => savePlatform(platform, { [`${slot}_client_id`]: $(`#cid-${slot}-${platform}`, body).value.trim() }, "Saved"),
       verify: async ({ platform, slot }) => {
         const out = $(`#verify-${slot}-${platform}`, body);
         mount(out, html`<span class="spinner"></span>`);
@@ -494,7 +499,9 @@ export async function render({ el, parts, state, navigate }) {
         mount(out, html`<span class="badge ${r.ok ? "good" : r.ok === false ? "bad" : ""}">${r.status.replace("_", " ")}</span> <span class="muted">${r.detail}</span>`);
       },
       "save-relay": async () => {
-        await put("/api/settings/general", { redirect_uri: $("#g-redirect", body).value.trim() });
+        const password = await askPassword("Redirect URI", PHONE_ASKS);
+        if (password === null) return;
+        await put("/api/settings/general", { redirect_uri: $("#g-redirect", body).value.trim(), password });
         toast("Saved"); redraw();
       },
     });
@@ -873,7 +880,9 @@ async function openInvite(p, redraw) {
         <button class="btn btn-sm btn-ghost btn-danger" data-cancel-invite>Cancel invitation</button></div>`);
   };
   const make = async () => {
-    try { show(await post(`/api/profiles/${p.id}/invite`)); } catch (err) { toast(err.message, "bad"); m.close(); }
+    const password = await askPassword(`Invite ${p.name}`, PHONE_ASKS);
+    if (password === null) return;
+    try { show(await post(`/api/profiles/${p.id}/invite`, { password })); } catch (err) { toast(err.message, "bad"); }
   };
   if (p.invited_until) {
     m.setBody(html`${intro()}<p class="muted" style="margin:14px 0">An invitation is waiting until ${fmtDateTime(p.invited_until)}. A new code replaces it.</p>

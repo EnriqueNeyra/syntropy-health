@@ -19,6 +19,10 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   you reach port 8000 by another name, add it to `SYNTROPY_ALLOWED_HOSTS`.
 - **From your phone, giving lasting access takes your password:** pairing another phone or computer, connecting an AI app,
   sharing someone's data, and changing an AI's address or key. Ending access doesn't, and nor does a browser you signed in to.
+- **"Share my data" opens again.** Since 1.8.2 it, and "Access" beside each person you look after, showed an error where the
+  choices belong.
+- **You can invite someone from your phone.** It takes your password, and there was nowhere to type it. The same goes for
+  developer mode, a platform's mode and client ID, the redirect URI, and your own Oura, WHOOP or Google app.
 
 ### Releases and CI
 
