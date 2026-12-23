@@ -29,6 +29,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   packages already had to be five days old.
 - A fix made for an issue is read by what its code uses rather than by how that's written, so a new name for something
   doesn't get it past the checks.
+- The daily limits on answering comments also count the ones that were deleted since.
 
 ## 1.9.4
 

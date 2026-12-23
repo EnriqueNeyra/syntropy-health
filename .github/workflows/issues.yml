@@ -1,6 +1,7 @@
 name: Issues
-# Without this a run is named after the issue's title, on a public page that stays when the title is taken down.
-run-name: "Issue ${{ github.event.issue.number || inputs.issue }}"
+# Without this a run is named after the issue's title, on a public page that stays when the title is taken down. The runs of
+# a day are also how its comments are counted (came_before in desk.py), which edits aren't part of.
+run-name: "Issue ${{ github.event.issue.number || inputs.issue }}${{ github.event.action == 'edited' && ', edited' || '' }}"
 
 # Reads each new issue as soon as it's posted, checks it against the code, labels it and answers, and at the levels above
 # that fixes what it can as a pull request. How far it goes is the ISSUE_AUTOMATION repository variable: off (or not set),
@@ -52,6 +53,7 @@ jobs:
     permissions:
       contents: read
       issues: read
+      actions: read      # this workflow's runs, which are still there when a comment isn't
     outputs:
       go: ${{ steps.look.outputs.go }}
       number: ${{ steps.look.outputs.number }}

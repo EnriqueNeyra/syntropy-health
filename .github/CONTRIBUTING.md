@@ -114,7 +114,7 @@ What each does, which files a fix may never touch and every other limit is in `s
   what it stops.
 - `private details removed` means that the text is down but still in the issue's history: `gh issue delete NUMBER` removes both.
   A run's log can hold what a model made of an issue, so delete its runs too: `gh run list --workflow issues.yml`, then
-  `gh run delete ID` for those named "Issue NUMBER". The same goes for an issue titled "Moved to a private report".
+  `gh run delete ID` for those named "Issue NUMBER", also with ", edited" after it. The same goes for an issue titled "Moved to a private report".
 
 ## The phone apps and the website
 

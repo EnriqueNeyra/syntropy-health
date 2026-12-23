@@ -58,6 +58,7 @@ class GitHub:
         found: dict[int, dict] = {}
         for page in range(1, most + 1):
             got = self.call("GET", f"{path}&per_page=100&page={page}")
+            got = got["workflow_runs"] if isinstance(got, dict) else got
             fresh = [i for i in got if when(i["created_at"]) > since]
             found |= {i["id"]: i for i in fresh}
             if len(got) < 100 or len(fresh) < len(got):
