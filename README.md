@@ -149,9 +149,9 @@ developer mode in **Settings → Developer** has the built-in **EHR simulator** 
 > app, checked against the release's checksums, without that warning.
 
 Syntropy Health tells you when a new version is out, and the Mac and Windows apps can install it themselves. Syntropy
-Labs' registrations with health systems, Oura and WHOOP, and its sign-in relay, come with the releases above, which
-carry a key the relay checks. A copy built from the source code, or a fork, uses its own: a client ID in **Settings →
-Developer**, or an Oura or WHOOP app in **Settings → Wearables**.
+Labs' registrations with health systems, Oura and WHOOP come with the releases above. A copy built from the source code,
+or a fork, doesn't offer them and uses its own: a client ID in **Settings → Developer**, or an Oura or WHOOP app in
+**Settings → Wearables**.
 
 Install options, configuration and remote access are covered step by step at
 [health.syntropylabs.io/setup](https://health.syntropylabs.io/setup/).

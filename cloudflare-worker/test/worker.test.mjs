@@ -440,6 +440,26 @@ test("callback and refresh are rate-limited per client IP", async () => {
   assert.equal(health.status, 200);
 });
 
+test("the limit counts an IPv6 /64 as one client, and an IPv4 address as itself", async () => {
+  const seen = [];
+  const counted = { ...env, RATE_LIMITER: { limit: async ({ key }) => { seen.push(key); return { success: false }; } } };
+  const keyFor = async (ip) => {
+    await worker.fetch(new Request("https://relay.test/refresh", { method: "POST", headers: ip ? { "cf-connecting-ip": ip } : {}, body: "{}" }), counted);
+    return seen.pop();
+  };
+  for (const ip of ["2001:db8:1:2::1", "2001:db8:1:2:ffff:ffff:ffff:ffff", "2001:0DB8:0001:0002:0:0:0:9", "2001:db8:1:2:3::"]) {
+    assert.equal(await keyFor(ip), "2001:db8:1:2::/64", ip);
+  }
+  assert.equal(await keyFor("2001:db8:1:3::1"), "2001:db8:1:3::/64");
+  assert.equal(await keyFor("2001:db8::1"), "2001:db8:0:0::/64");
+  assert.equal(await keyFor("2001::2:3:4:5:6:7"), "2001:0:2:3::/64");
+  assert.equal(await keyFor("::1"), "0:0:0:0::/64");
+  assert.equal(await keyFor("203.0.113.9"), "203.0.113.9");
+  assert.equal(await keyFor("203.0.113.10"), "203.0.113.10");
+  assert.equal(await keyFor("::ffff:203.0.113.9"), "::ffff:203.0.113.9");
+  assert.equal(await keyFor(""), "unknown");
+});
+
 test("with REQUIRE_KEY on, only release builds' sign-ins and refreshes are served", async () => {
   const keyHash = createHash("sha256").update("release-key").digest("hex");
   const strict = { ...env, REQUIRE_KEY: "true", KEY_HASHES: `0000, ${keyHash.toUpperCase()}` };

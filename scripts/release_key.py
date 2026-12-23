@@ -3,9 +3,10 @@ Builds the relay key into a release: writes app/core/release_key.py, which confi
 
 The release workflows run this before they build the wheel (desktop.yml), the Mac and Windows apps (apps.yml) and the
 published Docker images (docker.yml), with the key in SYNTROPY_RELAY_KEY, the repository's Actions secret of that
-name. The key isn't in the source code, so a build from it, such as a fork's, has none: Syntropy's sign-in relay and
-callback page don't serve it, and it doesn't offer Syntropy's registrations. In the Syntropy Health repository itself a
-release without the key would lose them, so there a missing key fails the build.
+name. The key isn't in the source code, so a build from it, such as a fork's, has none and doesn't offer Syntropy's
+registrations. (Syntropy's sign-in relay and callback page would turn it away too with REQUIRE_KEY on. It's off, so they
+serve every sign-in.) In the Syntropy Health repository itself a release without the key would lose the registrations, so
+there a missing key fails the build.
 
     SYNTROPY_RELAY_KEY=... python scripts/release_key.py
 """

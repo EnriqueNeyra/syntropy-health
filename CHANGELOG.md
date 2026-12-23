@@ -5,6 +5,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Installing the background server on a Mac or Windows** checks every package against the release's list before anything
+  changes. If one doesn't match or can't be fetched, the version you have keeps running.
 - **What you've removed stays removed after restoring a backup.** Phones, computers and AI apps you've taken off this server
   can't connect again, whichever backup you restore and however often. Everything else in the backup still can, as when you
   move to a new computer or undo a restore, and the check says how many devices and AI apps that is before you restore.
@@ -21,6 +23,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **On a Linux server, root leaves your data to the service's own account.** Updating, going back after an update that didn't
   start, backing up and restoring with `sudo` now handle your records, key and backups as that account. Going back works on
   a full disk too.
+- **Claude Desktop on another computer** is set up with an exact version of `mcp-remote`, the program it connects through.
+  In a setup you already have, change `mcp-remote` to `mcp-remote@0.19.0` in `claude_desktop_config.json`.
 
 ### Releases and CI
 

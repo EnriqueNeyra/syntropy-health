@@ -77,6 +77,17 @@ def test_the_windows_installer_stops_the_server_before_replacing_its_files():
     assert script.index("Invoke-Quiet $Command service stop") < script.index("uv tool install --quiet")
 
 
+def test_the_windows_installer_checks_every_file_before_it_stops_the_server():
+    """What the tests of install.sh with the real uv show, as far as reading can. CI runs it."""
+    script = _read("scripts/install.ps1")
+    order = ['$env:UV_CACHE_DIR = Join-Path $work "cache"', '-Value "[tool.uv.workspace]"', "Push-Location $work",
+             "uv pip install --quiet --python check\\Scripts\\python.exe @pinned $Source", "as the release lists it, so nothing was installed or changed",
+             "uv pip install --quiet --python again\\Scripts\\python.exe --offline @pinned $Source", "uv didn't keep the files", "Pop-Location",
+             '$pinned += "--offline"', "Invoke-Quiet $Command service stop", "uv tool install --quiet", "$env:UV_NO_CACHE = $noCache"]
+    assert [script.count(step) for step in order] == [1] * len(order)
+    assert sorted(order, key=script.index) == order
+
+
 def test_nothing_in_the_windows_installer_redirects_stderr_outside_its_helper():
     """Windows PowerShell stops the script at a redirected line of stderr, and uv reports its progress there."""
     lines = [line for line in _read("scripts/install.ps1").splitlines() if "2>$null" in line]
