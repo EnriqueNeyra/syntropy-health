@@ -441,9 +441,9 @@ _proxies_noted: set[str] = set()
 
 
 def how_to_name_this_proxy(request: Any) -> str:
-    """For a request that's turned away: what a reverse proxy of one's own needs. The addresses are for whoever runs the
-    server. Its log always has them, and the page does for a visitor who's near as far as the proxy says. Anyone else is
-    someone the site is published to, who'd learn how the network behind it is laid out."""
+    """For a request that's turned away: what a reverse proxy of one's own needs. The addresses are only in the server's log:
+    the page can be seen by whoever the site is published to, who'd learn how the network behind it is laid out, and what
+    a proxy that isn't known says about its visitor doesn't tell who that is."""
     yours = "If this is a reverse proxy of your own"
     if not through_a_proxy(request):
         if from_a_declared_proxy(request):
@@ -457,9 +457,8 @@ def how_to_name_this_proxy(request: Any) -> str:
     if seen not in _proxies_noted and len(_proxies_noted) < 50:
         _proxies_noted.add(seen)
         log.warning("Turned away a request that a reverse proxy passed on, or says so: %s If it's yours, set it to that address or its network.", seen)
-    if is_near(who_connected(request)) and is_near(_address(forwarded_for(request))):
-        return f"{yours}: {seen} Set it to {peer}, or to its network, and start the server again."
-    return f"{yours}, set FORWARDED_ALLOW_IPS to its address{', not its name' if names else ''}. The server's log says which address it saw."
+    return (f"{yours}, set FORWARDED_ALLOW_IPS to its address{', not its name,' if names else ''} and start the server again. "
+            "The server's log says which address it saw.")
 
 
 def _is_network(entry: str) -> bool:

@@ -186,6 +186,20 @@ def test_a_removed_persons_phone_and_computer_stay_gone(client):
         assert not devices.get_device(phone["device_id"]) and not screens.authenticate(computer["screen_token"])
 
 
+def test_a_phone_that_went_with_all_of_someones_data_stays_gone(client):
+    """However long ago it was paired: the log keeps a year."""
+    from app.store import profiles
+    lost = _pair(client, "Lost")
+    raw = _backup(client)
+    with db.db() as conn:
+        conn.execute("DELETE FROM audit_log")
+    profiles.delete_all_data(client.get("/api/profiles").json()["profiles"][0]["id"])
+    assert not _lets_in(client, lost)["session"] and not devices.get_device(lost["phone"]["device_id"])
+    _put_back(client, raw)
+    found = _lets_in(client, lost)
+    assert not found["phone"] and found["computer"]
+
+
 def test_a_removal_is_remembered_when_the_log_has_been_cleared_of_it(client):
     from app.services import scheduler
     lost, kept = _pair(client, "Lost"), _pair(client, "Kept")

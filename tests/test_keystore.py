@@ -482,6 +482,35 @@ def test_an_old_lock_that_can_not_be_removed_is_replaced_at_the_next_sign_in(dpa
         assert keystore.recovery_entries()[owner] == made
 
 
+def test_after_a_restore_the_lock_waits_for_the_password_that_came_back(dpapi, tmp_path):
+    """The backup's password can be another than the one that opens the key now: change it, restore, and go back again."""
+    from app.services import backup_file
+    from app.store import accounts
+
+    def put_back(name, raw, passphrase=None):
+        report = c.post("/api/restore/check", files={"file": (name, raw)}, data={"passphrase": passphrase} if passphrase else {}, headers=CSRF).json()
+        done = c.post("/api/restore/apply", json={"id": report["id"]}, headers=CSRF)
+        assert done.status_code == 200, done.text
+        return done.json()
+
+    with pytest.MonkeyPatch.context() as m, _start() as c:
+        m.setitem(backup_file._SCRYPT, "n", 2**10)
+        _set_up(c)
+        owner = accounts.first_owner()["id"]
+        raw = c.get(c.post("/api/backups", json={"passphrase": "correct horse battery staple"}, headers=CSRF).json()["download"]).content
+        assert c.post("/api/auth/password", json={"current": PASSPHRASE, "new": NEW}, headers=CSRF).status_code == 200
+        kept = put_back("a.syntropy", raw, "correct horse battery staple")["safety_copy"]
+        assert _outdated() == {owner} and owner not in keystore.recovery_entries()       # the backup's key came with it
+        _sign_in(c, PASSPHRASE)
+        assert not _outdated() and _opens(owner, PASSPHRASE) and not _opens(owner, NEW) and _what_settings_says(c)["yours"]
+        put_back("syntropy.db", (Path(kept) / "syntropy.db").read_bytes())
+        # This one has no key of its own, so the lock is still there, and it's the wrong password's until the next sign-in.
+        assert _outdated() == {owner} and _opens(owner, PASSPHRASE)
+        assert not encryption.status()["password_recovery"]["accounts"]
+        _sign_in(c, NEW)
+        assert not _outdated() and _opens(owner, NEW) and not _opens(owner, PASSPHRASE)
+
+
 def test_a_member_changing_their_password_has_no_lock_to_speak_of(dpapi, tmp_path):
     from app.store import accounts, profiles
     with _start() as c:

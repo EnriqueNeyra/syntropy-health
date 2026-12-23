@@ -126,29 +126,26 @@ def its_log(monkeypatch):
 def test_a_proxy_that_is_turned_away_is_told_what_the_server_saw(client, monkeypatch, its_log):
     monkeypatch.setenv("FORWARDED_ALLOW_IPS", PROXY)
     moved = _through_uvicorn(client.app, ("172.18.0.6", 40000), PROXY)
-    said = moved.get("/api/status", headers={"X-Forwarded-For": "192.168.1.30"}).json()["detail"]
-    assert said.endswith("the server saw it connect from 172.18.0.6, and FORWARDED_ALLOW_IPS says 172.18.0.5. "
-                         "Set it to 172.18.0.6, or to its network, and start the server again.")
-    assert "connect from 172.18.0.6" in moved.get("/", headers={"X-Forwarded-For": "192.168.1.30:5000"}).text
-    # A visitor from the internet isn't told how things are laid out behind it. Whoever runs the server can read its log.
-    for headers in ({"X-Forwarded-For": FAR}, {"X-Forwarded-For": f"192.168.1.30, {FAR}"}, {"X-Forwarded-Proto": "https"}):
+    # No visitor is told how things are laid out behind it, whoever the proxy says it is. Whoever runs the server can read its log.
+    for headers in ({"X-Forwarded-For": "192.168.1.30"}, {"X-Forwarded-For": FAR}, {"X-Forwarded-For": f"{FAR}, 192.168.1.30:5000"}, {"X-Forwarded-Proto": "https"}):
         said = moved.get("/api/status", headers=headers).json()["detail"]
-        assert "172.18" not in said and said.endswith("set FORWARDED_ALLOW_IPS to its address. The server's log says which address it saw.")
+        assert "172.18" not in said + moved.get("/", headers=headers).text
+        assert said.endswith("set FORWARDED_ALLOW_IPS to its address and start the server again. The server's log says which address it saw.")
     assert len(its_log) == 1 and "connect from 172.18.0.6, and FORWARDED_ALLOW_IPS says 172.18.0.5." in its_log[0]
 
 
 def test_a_name_in_the_setting_is_said_not_to_work(client, monkeypatch, its_log):
     monkeypatch.setenv("FORWARDED_ALLOW_IPS", "caddy")
     named = _through_uvicorn(client.app, (PROXY, 40000), "caddy")
-    near, far = (named.get("/api/status", headers={"X-Forwarded-For": who}).json()["detail"] for who in ("192.168.1.30", FAR))
-    assert "says caddy. It takes addresses and networks, not names (caddy). Set it to 172.18.0.5, or to its network" in near
-    assert "to its address, not its name." in far and "caddy" not in far
+    said = named.get("/api/status", headers={"X-Forwarded-For": "192.168.1.30"}).json()["detail"]
+    assert "to its address, not its name, and" in said and "caddy" not in said
     assert len(its_log) == 1 and "not names (caddy)" in its_log[0]
 
 
 def test_what_is_said_without_a_setting_or_without_a_proxys_headers(client, monkeypatch, its_log):
     ask = _through_uvicorn(client.app, (PROXY, 40000), "127.0.0.1")
-    assert "FORWARDED_ALLOW_IPS isn't set. Set it to 172.18.0.5" in ask.get("/api/status", headers={"X-Forwarded-For": "192.168.1.30"}).json()["detail"]
+    assert "The server's log says" in ask.get("/api/status", headers={"X-Forwarded-For": "192.168.1.30"}).json()["detail"]
+    assert "connect from 172.18.0.5, and FORWARDED_ALLOW_IPS isn't set." in its_log[0]
     assert ask.get("/api/status").json()["detail"].endswith("set FORWARDED_ALLOW_IPS to its address.")
     monkeypatch.setenv("FORWARDED_ALLOW_IPS", PROXY)
     assert "has to pass on X-Forwarded-Proto and X-Forwarded-Host." in ask.get("/api/status").json()["detail"]

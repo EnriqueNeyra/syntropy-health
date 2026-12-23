@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from app.core import config, db, settings
+from app.core import config, db, keystore, security, settings
 from app.core.sqlite import sqlite3
 
 # What's paired or made once, under an id of its own that's never used again, until someone removes it.
@@ -156,6 +156,9 @@ def settle(path: Path, current: Optional[Access], keys: Optional[Iterable[str]] 
         if columns:
             conn.execute("DELETE FROM user_sessions" + (" WHERE device_id IS NULL OR device_id NOT IN (SELECT id FROM devices)"
                                                         if "device_id" in columns else ""))
+        # An owner's password in here can be another than the one that opens this computer's key now.
+        for account_id in keystore.recovery_entries() if _rows(conn, "SELECT 1 FROM app_settings LIMIT 1") is not None else ():
+            security.note_outdated_lock(conn, account_id)
         conn.execute("COMMIT")
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")     # it's moved without its log
     finally:

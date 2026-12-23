@@ -18,8 +18,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   Backups and archives made by every version so far are well inside the limits.
 - **Behind a reverse proxy, port 8000 answers the proxy and not other devices that claim to be one.** `FORWARDED_ALLOW_IPS`
   has to have the proxy's address as the server sees it, or its network (such as `172.18.0.0/16`). A container's name there,
-  or an address that has changed since, no longer works: the page that turns the proxy away says which address the server saw,
-  or its log does.
+  or an address that has changed since, no longer works: the page that turns the proxy away says so, and the server's log says
+  which address it saw.
 - **On a Linux server, root leaves your data to the service's own account.** Updating, going back after an update that didn't
   start, backing up and restoring with `sudo` now handle your records, key and backups as that account. Going back works on
   a full disk too.

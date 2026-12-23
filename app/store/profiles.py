@@ -189,12 +189,11 @@ def delete_profile(profile_id: str) -> None:
 def delete_all_data(profile_id: str) -> None:
     """Everything kept about this person, but not the person: sources and what they brought in, wearable data, the
     journal, everyone's conversations about them, goals, layouts and alert state, and paired phones."""
+    from app.store import devices
+
     with db() as conn:
         note_unfinished(conn, f"profile:{profile_id}")
-        # The paired phones' Syntropy tabs are signed out along with their tokens.
-        conn.execute("DELETE FROM user_sessions WHERE device_id IN (SELECT id FROM devices WHERE profile_id = ?)", (profile_id,))
-        conn.execute("DELETE FROM devices WHERE profile_id = ?", (profile_id,))
-        conn.execute("DELETE FROM pairing_codes WHERE profile_id = ?", (profile_id,))
+        devices.revoke_paired_in(conn, profile_id)      # each noted as removed, which restoring a backup goes by
         conn.execute("DELETE FROM chats WHERE profile_id = ?", (profile_id,))
         conn.execute("DELETE FROM connections WHERE profile_id = ?", (profile_id,))      # records, identities and runs with them
         conn.execute("DELETE FROM clinical_records_removed WHERE profile_id = ?", (profile_id,))
