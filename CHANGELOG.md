@@ -13,6 +13,10 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   couldn't read them.
 - **Wrong passwords sent all at once count one by one.** The limit on tries is checked and counted in one step, and one slow
   password check doesn't hold up anyone else's sign-in.
+- **Setting up a server, and the names on its sign-in page, answer only to the server's own names:** `localhost`, its
+  addresses, this computer's name at home or on Tailscale, `syntropyhealth.local`, `SYNTROPY_NETWORK_ADDRESS` and
+  `SYNTROPY_ALLOWED_HOSTS`. Behind a reverse proxy named in `FORWARDED_ALLOW_IPS`, any home-network name still works. If
+  you reach port 8000 by another name, add it to `SYNTROPY_ALLOWED_HOSTS`.
 
 ### Releases and CI
 

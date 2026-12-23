@@ -77,7 +77,7 @@ def status(request: Request) -> dict:
     out = {"version": config.APP_VERSION, "setup_complete": setup, "auth_required": required,
            "authenticated": authenticated, "password_optional": auth.password_optional(),
            "password_missing": missing}
-    if setup and not authenticated and _nearby(request) and network.is_local_name(request.headers.get("host", "")):
+    if setup and not authenticated and _nearby(request) and network.asked_by_its_own_name(request):
         # Who can sign in, to choose from on this computer and the home network (from farther away, type the name). Only
         # to a name of this server's: a web page could otherwise point its own address here and read who lives here.
         out["accounts"] = [{"id": a["id"], "name": a["name"], "color": a["color"]}
@@ -178,7 +178,7 @@ def _nearby(request: Request) -> bool:
 def _on_this_computer(request: Request) -> bool:
     """The server's own computer, asked for by name: a web page can point its own address here too. Not through a proxy,
     even one on this computer: the request is from whoever it heard from."""
-    return network.from_this_computer(request) and network.is_local_name(request.headers.get("host", ""))
+    return network.from_this_computer(request) and network.asked_by_its_own_name(request)
 
 
 def _may_claim(request: Request, code: Optional[str]) -> None:

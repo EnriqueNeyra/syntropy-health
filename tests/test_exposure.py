@@ -110,6 +110,7 @@ def test_the_sign_in_screen_can_say_how_to_reset_a_password(raw_client, monkeypa
     (("100.64.0.9", 5000), {}),                                     # Tailscale
     (("127.0.0.1", 5000), {"X-Forwarded-For": "192.168.1.77"}),     # a proxy on this computer
     (("127.0.0.1", 5000), {"Host": "evil.example.com"}),            # a web page that points its own name here
+    (("127.0.0.1", 5000), {"Host": "printer.local:8000"}),          # or a name of the home network's
 ])
 def test_the_path_to_the_program_stays_on_this_computer(raw_client, monkeypatch, client, headers):
     from app.services import updates

@@ -2,9 +2,10 @@
 opens and shuts the network door (app.services.door; tests/test_door.py covers the door itself)."""
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.services import network
-from tests.conftest import CSRF
+from tests.conftest import BASE, CSRF, LOCAL_CLIENT
 
 
 @pytest.fixture
@@ -156,14 +157,101 @@ def test_onboarding_can_be_shown_again(client):
     assert client.get("/api/status").json()["onboarding"] is True
 
 
-def test_without_a_password_only_local_names_reach_the_api(raw_client):
+@pytest.fixture
+def names(monkeypatch):
+    """This computer is called nas, "Living Room NAS" to a Mac's Bonjour, and mini on Tailscale."""
+    monkeypatch.setattr(network.socket, "gethostname", lambda: "NAS.lan")
+    monkeypatch.setattr(network, "_bonjour_name", lambda: "living-room-nas")
+    monkeypatch.setattr(network, "tailscale_name", lambda: "mini.tail1234.ts.net")
+    monkeypatch.setattr(network.advertiser, "name", "syntropyhealth-a1b2c3.local")
+    for setting in ("SYNTROPY_ALLOWED_HOSTS", "SYNTROPY_NETWORK_ADDRESS", "FORWARDED_ALLOW_IPS"):
+        monkeypatch.delenv(setting, raising=False)
+
+
+OWN = ("localhost:8000", "LOCALHOST", "127.0.0.1:8000", "[::1]:8000", "192.168.1.20:8000", "100.101.102.103", "[fe80::1]:8000",
+       "syntropyhealth.local:8000", "syntropyhealth-a1b2c3.local", "nas:8000", "nas.local:8000", "nas.lan", "nas.home.arpa",
+       "living-room-nas.local", "mini.tail1234.ts.net:8000", "mini")
+# Names anything on a home network, or on a tailnet of its own, could answer for.
+NOT_OWN = ("printer:8000", "printer.local:8000", "syntropyhealth-ffffff.local", "tv.lan", "nas.printer.lan", "localhost.lan",
+           "x.localhost:8000", "mini.tail9999.ts.net", "nas.tail1234.ts.net", "tail1234.ts.net")
+FROM_AFAR = ("evil.example.com", "evil.example.com:8000", "127.0.0.1.nip.io:8000", "8.8.8.8", "nas.example.com", "")
+
+
+def test_without_a_password_only_its_own_names_reach_the_api(raw_client, names):
     raw_client.post("/api/setup", json={"profile_name": "Alex"}, headers=CSRF)
-    for host in ("localhost:8000", "127.0.0.1:8000", "192.168.1.20:8000", "100.101.102.103", "syntropyhealth.local:8000",
-                 "mini.tail1234.ts.net:8000", "nas:8000", "[::1]:8000"):
+    for host in OWN:
         assert raw_client.get("/api/status", headers={"host": host}).status_code == 200, host
-    for host in ("evil.example.com", "evil.example.com:8000", "127.0.0.1.nip.io:8000", "8.8.8.8"):
-        assert raw_client.get("/api/status", headers={"host": host}).status_code == 421, host
+    for host in NOT_OWN + FROM_AFAR:
+        r = raw_client.get("/api/status", headers={"host": host})
+        assert r.status_code == 421 and "SYNTROPY_ALLOWED_HOSTS" in r.json()["detail"], host
     assert raw_client.get("/health", headers={"host": "evil.example.com"}).status_code == 200    # not the API
+
+
+def test_a_new_server_is_set_up_by_its_own_name(raw_client, names):
+    body = {"password": "correct horse battery", "profile_name": "Alex", "accept_terms": True}
+    assert raw_client.post("/api/setup", json=body, headers={**CSRF, "host": "printer.local:8000"}).status_code == 421
+    assert raw_client.post("/api/setup", json=body, headers={**CSRF, "host": "nas.local:8000"}).status_code == 200
+
+
+def test_who_signs_in_here_is_only_said_to_its_own_names(client, names):
+    near = TestClient(client.app, base_url=BASE, client=LOCAL_CLIENT)
+    for host in OWN:
+        assert "accounts" in near.get("/api/status", headers={"host": host}).json(), host
+    for host in NOT_OWN + FROM_AFAR:
+        r = near.get("/api/status", headers={"host": host})
+        assert r.status_code == 200 and "accounts" not in r.json(), host
+
+
+def test_every_name_in_the_servers_certificate_is_its_own(client, names):
+    from cryptography import x509
+    from app.core import tls
+    _, cert = tls.identity()
+    in_it = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
+    assert in_it and all(network.is_own_name(name) for name in in_it)
+
+
+def test_the_address_given_to_other_devices_is_a_name_of_its_own(client, names, monkeypatch):
+    monkeypatch.setenv("SYNTROPY_NETWORK_ADDRESS", "192.168.1.10, Box.lan")       # Docker can't see what its host is called
+    assert network.is_own_name("box.lan:8000") and not network.is_own_name("tv.lan")
+
+
+@pytest.mark.parametrize("told,server,home_names", [
+    ("172.18.0.5", ("172.18.0.2", 8000), True),       # a proxy on another address, which the server was told about
+    ("127.0.0.1", ("127.0.0.1", 8000), True),         # one on this computer
+    ("", ("127.0.0.1", 8000), False),                 # none: only what a page here could have written
+])
+def test_behind_a_reverse_proxy_the_name_it_was_given_at_home_works(client, names, monkeypatch, told, server, home_names):
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", told)
+
+    async def served_there(scope, receive, send):
+        await client.app({**scope, "server": server} if scope["type"] == "http" else scope, receive, send)
+    proxied = TestClient(served_there, base_url=BASE, client=("192.168.1.9", 5000), headers={"X-Forwarded-For": "192.168.1.9"})
+    seen = proxied.get("/api/status", headers={"host": "health.home.arpa"})
+    assert seen.status_code == 200 and ("accounts" in seen.json()) is home_names
+    assert "accounts" not in proxied.get("/api/status", headers={"host": "health.example.com"}).json()
+
+
+def test_through_the_network_door_any_home_name_will_do(client, names):
+    from app.services import door
+
+    async def through(scope, receive, send):
+        await client.app({**scope, door.SCOPE_MARK: True} if scope["type"] == "http" else scope, receive, send)
+    paired = TestClient(through, base_url="https://box.lan:8443", client=("192.168.1.9", 5000))
+    assert "accounts" in paired.get("/api/status").json()
+    assert "accounts" not in paired.get("/api/status", headers={"host": "evil.example.com"}).json()
+
+
+def test_finding_out_its_names_is_kept_off_the_event_loop(raw_client, names, monkeypatch):
+    import threading
+    asked = []
+    monkeypatch.setattr(network, "tailscale_name", lambda: asked.append(threading.current_thread()) or "mini.tail1234.ts.net")
+    raw_client.post("/api/setup", json={"profile_name": "Alex"}, headers=CSRF)
+    assert raw_client.get("/api/status", headers={"host": "192.168.1.20:8000"}).status_code == 200 and not asked
+
+    async def loop_thread():
+        return threading.current_thread()
+    assert raw_client.get("/api/status", headers={"host": "mini.tail1234.ts.net"}).status_code == 200
+    assert asked and raw_client.portal.call(loop_thread) not in asked
 
 
 def test_with_a_password_any_address_works(client, monkeypatch):

@@ -17,6 +17,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from typing import Any, Callable, Optional, Union
@@ -451,28 +452,95 @@ def from_this_computer(request: Any) -> bool:
         return False
 
 
+def _name_in(host: Optional[str]) -> str:
+    """The name or address in a Host header, without its port."""
+    host = (host or "").strip().lower()
+    if host.startswith("["):
+        host = host[1:host.find("]")] if "]" in host else host[1:]
+    elif host.count(":") == 1:
+        host = host.rsplit(":", 1)[0]
+    return host.rstrip(".")
+
+
+def _listed(setting: str) -> set[str]:
+    return {h.strip().lower() for h in config.env(setting).split(",") if h.strip()}
+
+
 def is_local_name(host: str) -> bool:
     """Whether a Host header names this computer, the home network or Tailscale, judged from the name alone.
 
     Deliberately never resolved: a web page using DNS rebinding points its own domain at 127.0.0.1, and would pass
     any check that looks up the address. ``SYNTROPY_ALLOWED_HOSTS`` (comma-separated) adds names such as a reverse
-    proxy's domain."""
-    host = (host or "").lower()
-    if host.startswith("["):
-        host = host[1:host.find("]")] if "]" in host else host[1:]
-    elif host.count(":") == 1:
-        host = host.rsplit(":", 1)[0]
-    host = host.rstrip(".")
+    proxy's domain. For what a page on this computer could ask, see ``asked_by_its_own_name``."""
+    host = _name_in(host)
     if not host:
         return False
-    extra = {h.strip().lower() for h in config.env("SYNTROPY_ALLOWED_HOSTS").split(",") if h.strip()}
-    if host in extra or host == "localhost" or "." not in host and ":" not in host or host.endswith(LOCAL_SUFFIXES):
+    if (host in _listed("SYNTROPY_ALLOWED_HOSTS") or host == "localhost" or "." not in host and ":" not in host
+            or host.endswith(LOCAL_SUFFIXES)):
         return True
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
         return False
     return ip.is_private or ip.is_loopback or ip.is_link_local or ip in TAILSCALE_NET
+
+
+HOME_SUFFIXES = ("local", "lan", "home", "home.arpa", "internal")       # what a router or Bonjour puts after a computer's name
+
+_mac_name: dict[str, Any] = {"at": 0.0, "name": None}
+
+
+def _bonjour_name() -> Optional[str]:
+    """On a Mac, the name it answers to with .local after it. Its host name can be another: a router may give it one."""
+    if sys.platform != "darwin":
+        return None
+    if time.time() - _mac_name["at"] >= 60:
+        try:
+            out = subprocess.run(["/usr/sbin/scutil", "--get", "LocalHostName"], capture_output=True, text=True, timeout=4)
+            _mac_name["name"] = out.stdout.strip().lower() or None
+        except (OSError, subprocess.SubprocessError):
+            _mac_name["name"] = None
+        _mac_name["at"] = time.time()
+    return _mac_name["name"]
+
+
+def is_own_name(host: Optional[str], *, look_up: bool = True) -> bool:
+    """Whether a Host header is a name this server goes by: localhost, an address, this computer's name (alone, or with
+    what a home network puts after it), the .local name it announces and its certificate has, its Tailscale name, and what
+    SYNTROPY_NETWORK_ADDRESS and SYNTROPY_ALLOWED_HOSTS say. Stricter than is_local_name, which takes any name a home
+    network could have: another device there can answer for one of those, and point it at this computer. It can take a
+    command to find a name out, which doesn't belong on the event loop: ``look_up=False`` goes without."""
+    host = _name_in(host)
+    if _address(host) is not None or host == "localhost" or host in _listed("SYNTROPY_ALLOWED_HOSTS"):
+        return is_local_name(host)
+    if not host:
+        return False
+    own = socket.gethostname().lower().rstrip(".")
+    if host in {f"{LOCAL_NAME}.local", (advertiser.name or "").lower(), own} | _listed("SYNTROPY_NETWORK_ADDRESS"):
+        return True
+    name, _, rest = host.partition(".")
+    at_home = name != "localhost" and (not rest or rest in HOME_SUFFIXES)
+    if at_home and name == own.partition(".")[0]:
+        return True
+    if not look_up:
+        return False
+    if at_home and name == _bonjour_name():
+        return True
+    if rest and not host.endswith(".ts.net"):
+        return False
+    tailscale = (tailscale_name() or "").lower()
+    return bool(tailscale) and host in (tailscale, tailscale.partition(".")[0])
+
+
+def asked_by_its_own_name(request: Any, *, look_up: bool = True) -> bool:
+    """Whether a request asked for this server by a name of its own (is_own_name), so not from a web page that pointed a
+    name of its own here (DNS rebinding). Any home-network name will do through the network door, which only paired devices
+    get past, and through a reverse proxy this server was told about (FORWARDED_ALLOW_IPS): whoever runs it picked its name."""
+    host = request.headers.get("host")
+    told = config.env("FORWARDED_ALLOW_IPS").strip() and (declares_a_proxy() or arrived_on_this_computer(request))
+    if request.scope.get("syntropy.door") or (told and through_a_proxy(request)):      # (the door's mark: app.services.door)
+        return is_local_name(host or "")
+    return is_own_name(host, look_up=look_up)
 
 
 # ---------------------------------------------------------------------------

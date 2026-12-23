@@ -71,6 +71,10 @@ server makes a code for another computer when there's none to make it from.
 - The server doesn't rely on that alone. On port 8000 it answers the machine running Docker, asked for as `localhost`, and
   turns everything else away, so a port published more widely (`-p 8000:8000`, an older compose file) stops answering
   until it's published to `127.0.0.1`. `SYNTROPY_PLAIN_HTTP_FROM` names other addresses or networks that may use it.
+- Until a password exists, and for the list of names on the sign-in page, port 8000 also has to be asked for by a name of
+  the server's own: `localhost`, an address, this computer's name on the home network or Tailscale, `syntropyhealth.local`
+  or `SYNTROPY_NETWORK_ADDRESS`. That keeps a web page with some other name pointed at your computer from asking.
+  `SYNTROPY_ALLOWED_HOSTS` adds names (comma-separated).
 - A reverse proxy with its own HTTPS certificate in front of port 8000 keeps working for browsers, once
   `FORWARDED_ALLOW_IPS` names its address: it's a way in you've chosen and run yourself, and the server's other rules
   (passwords) apply to it. Don't publish port 8000 to anything but the proxy.
