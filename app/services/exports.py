@@ -518,6 +518,8 @@ def _sample_rows(profile_id: str) -> Iterator[dict[str, Any]]:
                                 "device_name, source_name, metadata_json FROM biometric_samples WHERE profile_id = ?", (profile_id,)):
             item = dict(row)
             item["metadata"] = json.loads(item.pop("metadata_json") or "null")
+            if item["metric_type"] in biometrics.FRACTION_METRICS:
+                item["unit"] = "percent"      # these are kept as 0 to 100, and a bare "%" up to 1 is read as a fraction
             yield item
 
 
@@ -739,7 +741,7 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
             resources = imports.parse_fhir_payload(_whole_member(z, "fhir.json"))
             if resources:
                 out["clinical"] = sync.import_fhir_resources(profile_id, "Imported archive", resources)
-        for origin, group in _by_source(_lines(z, "samples.ndjson"), 5000):
+        for origin, group in _by_source((_as_sample(s) for s in _lines(z, "samples.ndjson")), 5000):
             result = biometrics.insert_samples(profile_id, _source_for(profile_id, origin, sources, made), group)
             out["samples"] += result["inserted"]
             if on_progress:
@@ -793,6 +795,12 @@ def _bring_in_chat(profile_id: str, account_id: Optional[str], chat: dict[str, A
 
 def _time_or(value: Any, otherwise: float) -> float:
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else otherwise
+
+
+def _as_sample(row: dict[str, Any]) -> dict[str, Any]:
+    """A reading as the server that made the archive kept it. Archives have labelled these percentages "%", which on a phone's
+    reading means a fraction."""
+    return {**row, "unit": "percent"} if row.get("metric_type") in biometrics.FRACTION_METRICS else row
 
 
 def _as_workout(row: dict[str, Any]) -> dict[str, Any]:

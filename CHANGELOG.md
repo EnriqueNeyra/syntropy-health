@@ -5,6 +5,15 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+### Imports and archives
+
+- **If you've ever used Settings → Your data → Import an archive, check these figures.** Versions 1.7.0 to 1.9.4 brought in a
+  percentage of 1% or less 100 times too large: a blood alcohol of 0.04% as 4%, an AFib history of 0.5% as 50%. Look at Blood
+  alcohol, AFib history, Walking asymmetry and Perfusion index in Trends, for the person the archive was imported into. Records
+  that never went through an archive are right. Archives themselves are right too, old ones included, and now come in as they
+  were. What's already here isn't changed: to correct it, remove the archive's sources in Sources with their data and import
+  it again. Where the archive went into the same person it came from, remove each wrong reading in Trends.
+
 ### Releases and CI
 
 - A new issue on GitHub can be read, checked against the code and answered as soon as it's posted, and fixed as a pull
