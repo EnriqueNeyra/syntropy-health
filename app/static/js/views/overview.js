@@ -42,7 +42,7 @@ export function tile(m, extra = "", goal = null) {
   // The date is only worth the space when the latest value isn't from today.
   const today = new Date().toLocaleDateString("en-CA");
   const goalLine = goal ? html`<div class="s tile-goal">${icon("target")} ${goal.met} of ${goal.days} days at goal${goal.streak >= 3 ? ` · ${goal.streak} in a row` : ""}</div>` : "";
-  return html`<div class="card tile" ${raw(extra)}>
+  return html`<div class="card tile" ${extra}>
     <div class="k"><span class="truncate">${m.label}</span>${m.latest.day !== today ? html`<span class="faint">${fmtDate(m.latest.day).replace(/,? \d{4}$/, "")}</span>`
       : m.latest.partial ? html`<span class="faint">So far</span>` : ""}</div>
     <div class="v">${metricValue(m, m.latest.value)}<small>${metricUnit(m)}</small></div>
@@ -352,7 +352,7 @@ export async function render({ el, state, navigate }) {
     if (isMetric(w.id)) {
       const m = data.metrics.get(w.id.slice(2));
       const goal = (data.goals?.progress || []).find((g) => g.metric === m?.metric && g.days);
-      return m ? tile(m, editing ? "" : `data-action="metric" data-metric="${m.metric}" role="link" tabindex="0"`, goal) : null;
+      return m ? tile(m, editing ? "" : html`data-action="metric" data-metric="${m.metric}" role="link" tabindex="0"`, goal) : null;
     }
     const def = BY_ID.get(w.id);
     if (def.records && !data.hasRecords) return null;
