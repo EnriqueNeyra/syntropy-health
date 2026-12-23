@@ -10,6 +10,7 @@ has the label "needs owner".
 from __future__ import annotations
 
 import base64
+import json
 import re
 import sys
 import tomllib
@@ -17,7 +18,7 @@ from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote
 
-from scripts import release, rollout
+from scripts import phones, release, rollout
 from scripts.issues.github import GitHub, Problem, when, who
 from scripts.issues.policy import OWNER
 
@@ -145,6 +146,15 @@ def releases(found: list[dict], runs: list[dict], latest: str, tags: list[str], 
     return out
 
 
+def store(apps: dict) -> list[tuple[str, str]]:
+    """The server is tested against the phone apps people have (tests/test_phone_apps.py), once they're on its list."""
+    try:
+        said = phones.unlisted(apps, phones.in_the_app_store()[0])
+    except (OSError, ValueError, KeyError, IndexError) as broke:
+        return [("session", f"couldn't ask the App Store which version people get: {plain(str(broke))}")]
+    return [("session", said)] if said else []
+
+
 def look(repository: str, now: datetime) -> list[tuple[str, str]]:
     # REST only: a cloud session's way to GitHub refuses GraphQL.
     hub = GitHub(repository)
@@ -172,6 +182,7 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
     out += [("owner", f"{'(new) ' if now - when(i['updated_at']) < NEW else ''}issue {i['number']} {plain(i['title'])}, from {plain(who(i))}, is waiting for the owner") for i in hub.issues(state="open", labels="needs owner")]
     if repository == HERE:
         out += releases(*rollout.look(hub), [t["name"] for t in hub.call("GET", "tags?per_page=30")], text("CHANGELOG.md", main), now)
+        out += store(json.loads(phones.LIST.read_text()))
         out += [(whose, f"{'(new) ' if day - now.date() == timedelta(days=early) else ''}{what} runs out on {day:%d %B %Y}") for what, day, early, whose in RUNS_OUT if day - now.date() <= timedelta(days=early)]
     return out
 
