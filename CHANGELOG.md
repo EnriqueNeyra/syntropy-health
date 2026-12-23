@@ -22,6 +22,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   nothing in the release workflow changes its files, so the repository's releases can be made immutable.
 - A released Docker image is built from nothing in its own run, and what's published is what was tried there. The weekly runs
   that try brand-new versions of everything can no longer write to the cache that other builds use.
+- The Docker image is published only from main, or for a release's tag on a commit that's on main, as the apps already were.
 
 ## 1.9.4
 

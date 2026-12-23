@@ -1,7 +1,8 @@
 name: Docker image
 
 # Publishes ghcr.io/enriqueneyra/syntropy-health for amd64 and arm64 (Raspberry Pi, ARM NAS boxes):
-#   :1.2.3   for a release (the Release workflow starts this on the release's tag)
+#   :1.2.3   for a release: the Release workflow starts this on the release's tag, once it's published. A tag on a commit
+#            that isn't on main publishes nothing
 #   :main    on every push to main, for trying what's next
 # Pull requests build the image and run it, without publishing, and with no permission to. :latest and :1.2 move to a
 # release once it's offered to everyone (rollout.yml), and docker-refresh.yml brings them up to date each week.
@@ -13,9 +14,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  release:
-    types: [published]
-  workflow_dispatch:
+  workflow_dispatch:      # by hand on another branch it only builds
 
 permissions:
   contents: read
@@ -75,7 +74,7 @@ jobs:
 
   publish:
     needs: image
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     concurrency:
       group: docker-publish-${{ github.ref }}
       cancel-in-progress: false
@@ -94,6 +93,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ startsWith(github.ref, 'refs/tags/v') && '0' || '1' }}      # main's history, for the check below
+      # As in desktop.yml, and before anything of the tag's own is run.
+      - name: A release's commit is on main
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$GITHUB_REF_NAME is on $GITHUB_SHA, which isn't on main, so no image is published."; exit 1; }
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - id: meta

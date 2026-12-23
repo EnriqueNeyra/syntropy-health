@@ -307,7 +307,7 @@ def test_what_runs_pull_requests_has_no_write_permissions():
     jobs = workflow["jobs"]
     assert "image" in jobs, "main requires a check by this name"
     assert "permissions" not in jobs["image"] and "permissions" not in jobs["scan"]
-    assert jobs["publish"]["if"] == "github.event_name != 'pull_request'" and jobs["publish"]["needs"] == "image"
+    assert jobs["publish"]["if"].startswith("github.event_name != 'pull_request' && ") and jobs["publish"]["needs"] == "image"
     assert "secrets." not in str(jobs["image"])
 
 
@@ -348,6 +348,39 @@ def test_only_a_tag_on_main_is_released():
     assert check["if"] == "startsWith(github.ref, 'refs/tags/v')"
     assert 'git merge-base --is-ancestor "$GITHUB_SHA" origin/main' in check["run"]
     assert jobs["apps"]["needs"] == "version" and "version" in jobs["release"]["needs"]
+
+
+def test_only_main_and_a_tag_on_main_publish_an_image():
+    """desktop.yml starts this on the release's tag. A release someone makes by hand, a tag on another commit and a branch, whatever
+    its name, publish nothing, and nothing of a tag's own runs before it's known to be on main."""
+    workflow = yaml.safe_load(_read(".github/workflows/docker.yml"))
+    publish = workflow["jobs"]["publish"]
+    assert set(workflow[True]) == {"push", "pull_request", "workflow_dispatch"} and workflow[True]["push"] == {"branches": ["main"]}
+    assert publish["if"].endswith(" && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))")
+    checkout, check = publish["steps"][:2]
+    assert checkout["with"]["fetch-depth"] == "${{ startsWith(github.ref, 'refs/tags/v') && '0' || '1' }}"
+    released = next(s for s in yaml.safe_load(_read(".github/workflows/desktop.yml"))["jobs"]["version"]["steps"] if s.get("name") == check["name"])
+    assert check["if"] == released["if"] and check["run"].splitlines()[0] == released["run"].splitlines()[0]
+    assert "workflow run docker.yml" in _read(".github/workflows/desktop.yml")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a workflow's own shell script, which runs on Linux")
+def test_a_tag_off_main_stops_before_the_image(tmp_path):
+    script = yaml.safe_load(_read(".github/workflows/docker.yml"))["jobs"]["publish"]["steps"][1]["run"]
+
+    def git(*args, at="here"):
+        return subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@b", "-c", "commit.gpgsign=false", "-C", tmp_path / at, *args], check=True, capture_output=True, text=True).stdout.strip()
+    (tmp_path / "there").mkdir()
+    git("init", "-q", "-b", "main", at="there")
+    for n in range(2):
+        git("commit", "-q", "--allow-empty", "-m", str(n), at="there")
+    git("clone", "-q", str(tmp_path / "there"), str(tmp_path / "here"), at="there")
+    on_main = git("rev-parse", "HEAD~1")
+    git("checkout", "-q", "-b", "mine")
+    git("commit", "-q", "--allow-empty", "-m", "mine")
+    for sha, passes in ((on_main, True), (git("rev-parse", "HEAD"), False)):
+        done = subprocess.run(["bash", "-e", "-c", script], cwd=tmp_path / "here", env={"PATH": os.environ["PATH"], "GITHUB_SHA": sha, "GITHUB_REF_NAME": "v9.9.9"}, capture_output=True, text=True)
+        assert (done.returncode == 0) == passes and passes == ("::error::" not in done.stdout), done
 
 
 def test_a_release_waits_for_ci_on_main_rather_than_running_it_again():
