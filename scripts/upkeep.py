@@ -15,17 +15,20 @@ import re
 import sys
 import tomllib
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote
 
 from scripts import phones, release, rollout
 from scripts.issues.github import GitHub, Problem, when, who
 from scripts.issues.policy import OWNER
+from scripts.land import state, waits_for
 
 HERE = "EnriqueNeyra/syntropy-health"
 SETTLED = timedelta(hours=3)        # before this, whoever started something is probably still at it
 UNRELEASED = timedelta(days=3)      # finished work goes out within a day (scripts/release.py), so after this something's in the way
 NEW = timedelta(hours=24) + SETTLED
+PATIENCE = timedelta(days=14)       # a pull request that waits for something in another repository is left alone this long
 YOUNG = timedelta(days=5)           # a bad version of a package is usually caught within days (.github/dependabot.yml waits as long)
 # What stops working on a day that's known. (what, the day, how many days before to say so, who renews it)
 RUNS_OUT = [
@@ -72,12 +75,12 @@ def only_versions(files: list[dict], old: str, new: str, now: datetime) -> str:
 
 
 def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
-    """Each has GitHub's own fields, and `checks` and `needs_a_person` from `look`."""
+    """Each has GitHub's own fields, and `checks`, `needs_a_person` and `waits_for` from `look`."""
     out = []
     for pull in found:
         if now - when(pull["updated_at"]) < SETTLED:
             continue
-        by, labels, state = who(pull), {n["name"] for n in pull["labels"]}, pull["checks"]
+        by, labels, how = who(pull), {n["name"] for n in pull["labels"]}, pull["checks"]
         name = f"{'(new) ' if now - when(pull['updated_at']) < NEW else ''}pull request {pull['number']} {plain(pull['title'])}"
         if "automatic fix" in labels:
             out.append(("owner", f"{name}: a fix for someone's issue, for the owner to merge or close"))
@@ -89,23 +92,19 @@ def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
             out.append(("owner", f"{name}: {pull['needs_a_person']}"))
         elif pull["mergeable_state"] == "dirty":
             out.append(("session", f"{name}: conflicts with main"))
-        elif state == "failed":
+        elif how == "failed":
             out.append(("session", f"{name}: a check failed"))
         elif pull["draft"]:
             if (idle := now - when(pull["updated_at"])) > timedelta(days=2):
                 out.append(("session", f"{name}: a draft nobody has touched for {idle.days} days"))
-        elif state == "passed":
+        elif how == "passed" and (waits := pull.get("waits_for")):      # its turn comes, and until then there's nothing to do
+            if now - when(pull["updated_at"]) > PATIENCE or any("can't read" in w for w in waits):
+                out.append(("session", f"{name}: it needs {'; '.join(waits)}"))
+        elif how == "passed":
             out.append(("session", f"{name}: passed and isn't merged"))
         else:
-            out.append(("session", f"{name}: its checks are {state}, for over {SETTLED.seconds // 3600} hours"))
+            out.append(("session", f"{name}: its checks are {how}, for over {SETTLED.seconds // 3600} hours"))
     return out
-
-
-def checks(runs: list[dict], statuses: list[dict]) -> str:
-    results = [r["conclusion"] if r["status"] == "completed" else None for r in runs] + [{"pending": None}.get(s["state"], s["state"]) for s in statuses]
-    if any(r not in (None, "success", "neutral", "skipped") for r in results):
-        return "failed"
-    return "missing" if not results else "unfinished" if None in results else "passed"
 
 
 def workflows(listed: list[dict], runs: list[dict]) -> list[tuple[str, str]]:
@@ -164,20 +163,21 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
         return base64.b64decode(hub.call("GET", f"contents/{path}?ref={quote(ref)}")["content"]).decode()
 
     listed = hub.call("GET", "actions/workflows?per_page=100")["workflows"]
-    out = workflows(listed, [r for w in listed if w["state"] == "active"
-                             for r in hub.call("GET", f"actions/workflows/{w['id']}/runs?branch={quote(main)}&per_page=20")["workflow_runs"]])
+    active = [f"actions/workflows/{w['id']}/runs?branch={quote(main)}&per_page=20" for w in listed if w["state"] == "active"]
+    with ThreadPoolExecutor(6) as together:
+        out = workflows(listed, [r for page in together.map(lambda path: hub.call("GET", path), active) for r in page["workflow_runs"]])
     found = []
     for number in [p["number"] for p in hub.call("GET", "pulls?state=open&per_page=50")]:
         pull = hub.call("GET", f"pulls/{number}")
         sha, needs = pull["head"]["sha"], ""
-        pull["checks"] = checks(hub.call("GET", f"commits/{sha}/check-runs?per_page=100")["check_runs"], hub.call("GET", f"commits/{sha}/status?per_page=100")["statuses"])
+        pull["checks"], _ = state(hub, sha)
         if who(pull) == "dependabot[bot]":
             files = hub.call("GET", f"pulls/{number}/files?per_page=100")
             locks = (text("uv.lock", pull["base"]["sha"]), text("uv.lock", sha)) if any(f["filename"] == "uv.lock" for f in files) else ("", "")
             needs = only_versions(files, *locks, now)
         elif pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
             needs = "its workflow left it for a person, because of what changed in where people sign in"
-        found.append(pull | {"needs_a_person": needs})
+        found.append(pull | {"needs_a_person": needs, "waits_for": waits_for(pull["body"], hub)})
     out += pulls(found, now)
     out += [("owner", f"{'(new) ' if now - when(i['updated_at']) < NEW else ''}issue {i['number']} {plain(i['title'])}, from {plain(who(i))}, is waiting for the owner") for i in hub.issues(state="open", labels="needs owner")]
     if repository == HERE:

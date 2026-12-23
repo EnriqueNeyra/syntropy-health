@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts import release, rollout, upgrade_trial, upkeep
+from scripts import land, release, rollout, upgrade_trial, upkeep
 from scripts.issues.github import Problem
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -439,6 +439,9 @@ def _pull(**over):
     (_pull(draft=True, updated_at="2026-12-19T01:00:00Z"), "session", "4 days"),
     (_pull(needs_a_person="it adds 'left-pad'"), "owner", "it adds"),
     (_pull(user={"login": "dependabot[bot]"}), "session", "passed"),
+    (_pull(waits_for=["server 1.10.0, and people have 1.9.4"]), None, ""),        # its turn comes
+    (_pull(waits_for=["something this can't read: write it as in scripts/land.py"]), "session", "can't read"),
+    (_pull(waits_for=["x#1, which isn't merged"], checks="failed"), "session", "failed"),      # waiting is no reason to leave it broken
     (_pull(labels=[{"name": "needs owner"}]), "owner", "(new) "),
     (_pull(labels=[{"name": "needs owner"}], updated_at="2026-12-20T01:00:00Z"), "owner", "pull request 7 'A thing': waits for the owner's yes"),
     (_pull(user={"login": "stranger"}), "owner", "outside the project"),          # passing is no reason to merge it
@@ -457,7 +460,7 @@ def test_what_becomes_of_a_pull_request(pull, whose, says):
     (["success"], ["failure"], "failed"), (["success"], ["pending"], "unfinished"), ([], [], "missing"), (["success", "cancelled"], [], "failed"),
 ])
 def test_how_the_checks_went(runs, statuses, state):
-    assert upkeep.checks([{"status": "completed" if c else "in_progress", "conclusion": c} for c in runs], [{"state": s} for s in statuses]) == state
+    assert land.checks([{"status": "completed" if c else "in_progress", "conclusion": c} for c in runs], [{"state": s} for s in statuses]) == state
 
 
 def _lock(*packages, host="https://files.pythonhosted.org/", source='registry = "https://pypi.org/simple"'):

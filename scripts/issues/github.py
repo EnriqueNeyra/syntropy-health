@@ -3,9 +3,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
+import time
 import urllib.parse
 from datetime import datetime
+
+
+LOST = re.compile(rb"timeout|connection reset|no such host|EOF|HTTP 50[234]", re.I)
 
 
 class Problem(RuntimeError):
@@ -30,8 +35,13 @@ class GitHub:
         """A REST call. The body goes in on standard input, so nothing in it is ever part of a command."""
         env = {**os.environ, **({"GH_TOKEN": self.token} if self.token else {})}
         where = path.lstrip("/") if path == "graphql" or path.startswith("/") else f"repos/{self.repository}/{path}"
-        done = subprocess.run(["gh", "api", "--method", method, where, *(["--input", "-"] if body is not None else [])],
-                              input=json.dumps(body).encode() if body is not None else None, env=env, capture_output=True)
+        for wait in (2, 8, None):
+            done = subprocess.run(["gh", "api", "--method", method, where, *(["--input", "-"] if body is not None else [])],
+                                  input=json.dumps(body).encode() if body is not None else None, env=env, capture_output=True)
+            # A question that got lost on the way is asked again. Anything that changes something isn't: it may have worked.
+            if not done.returncode or method != "GET" or wait is None or not LOST.search(done.stderr):
+                break
+            time.sleep(wait)
         if done.returncode:
             raise Problem(f"{method} {where.split('?')[0]}: {done.stderr.decode('utf-8', 'replace').strip()[:300]}")
         return json.loads(done.stdout) if done.stdout.strip() else None
