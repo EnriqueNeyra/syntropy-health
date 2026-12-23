@@ -27,6 +27,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   dependency update that doesn't pass waits for its next version, and is the maintainer's after a week.
 - A new version of an action or of Docker's base image is merged once it has been in its pull request for five days, as new
   packages already had to be five days old.
+- A fix made for an issue is read by what its code uses rather than by how that's written, so a new name for something
+  doesn't get it past the checks.
 
 ## 1.9.4
 

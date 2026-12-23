@@ -615,6 +615,97 @@ def test_what_no_fix_needs_stops_it(checkout, tmp_path, edit, why):
     assert why in " ".join(change(checkout, tmp_path, edit).stops)
 
 
+@pytest.mark.parametrize("code, why", [
+    ("import os as o\no.system('x')", "run a program"),
+    ("from os import system as show\nshow('x')", "run a program"),
+    ("import os\nrun = os.system\nrun('x')", "run a program"),
+    ("import os\ngetattr(os, 'sys' 'tem')('x')", "run a program"),
+    ("import os\ngetattr(os, 'sys' + 'tem')('x')", "passed around"),
+    ("import os\no = os\no.system('x')", "passed around"),
+    ("import os\nvars(os)['sys' + 'tem']('x')", "passed around"),
+    ("from os import *\nsystem('x')", "passed around"),
+    ("import shutil\nshutil.os.system('x')", "run a program"),
+    ("from shutil import os as o\no.popen('x')", "run a program"),
+    ("def start(self):\n    self.tools.os.execv('x', [])", "run a program"),
+    ("import asyncio as a\nasync def f():\n    await a.create_subprocess_exec('x')", "run a program"),
+    ("def f(loop):\n    return loop.subprocess_shell(None, 'x')", "run a program"),
+    ("import posix", "run a program"),
+    ("import multiprocessing as m", "run a program"),
+    ("from concurrent.futures import ProcessPoolExecutor as Pool", "run a program"),
+    ("import builtins as b\nb.open('x')", "made from text"),
+    ("run = eval\nrun('1')", "made from text"),
+    ("list(map(exec, ['1']))", "made from text"),
+    ("find = getattr\nfind(1, 'x')", "made from text"),
+    ("import timeit\ntimeit.timeit('1')", "made from text"),
+    ("import code", "made from text"),
+    ("def f(x):\n    return getattr(x, '__glo' 'bals__')", "made from text"),
+    ("def f(x):\n    return x.__class__.__mro__", "made from text"),
+    ("import sys as s\ns.exit(0)", "end or change the tests"),
+    ("from sys import modules as m", "end or change the tests"),
+    ("from os import _exit as done\ndone(0)", "end or change the tests"),
+    ("from pytest import main as again", "end or change the tests"),
+    ("quit()", "end or change the tests"),
+    ("def broken(:\n", "can be read")])
+def test_a_name_doesnt_hide_what_a_fix_uses(checkout, tmp_path, code, why):
+    for path in ("app/store/labs.py", "tests/test_ranges.py"):
+        seen = change(checkout, tmp_path / path, lambda c, path=path: (c / path).write_text(code + "\n"))
+        assert why in " ".join(seen.stops), seen
+
+
+def test_what_stands_for_a_name_is_followed_from_anywhere_in_the_file(checkout, tmp_path):
+    """A line that didn't change can come to mean something else, and a call that did can be over several lines."""
+    before = "import json as tool\nimport os as o\n\n\ndef f(x):\n    return tool.system(x)\n\n\ndef g(x):\n    return o.popen(\n        'date',\n        1)\n"
+    (checkout / "app/store/labs.py").write_text(before)
+    subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-qam", "Two"], cwd=checkout, check=True, capture_output=True)
+    for at, (old, new) in enumerate([("import json as tool", "import os as tool"), ("'date'", "'other'"), ("def g", "import json as o\n\n\ndef g")]):
+        seen = change(checkout, tmp_path / str(at), lambda c, old=old, new=new: (c / "app/store/labs.py").write_text(before.replace(old, new)))
+        assert ("run a program" in " ".join(seen.stops)) == (at < 2), (new, seen)
+
+
+@pytest.mark.parametrize("code", [
+    "import os\nimport sys\n\n\ndef name(path):\n    return os.path.join(path, sys.platform)\n",
+    "import re\n\nCOMPILED = re.compile('a')\n",
+    "import platform\n\nKIND = platform.system()\n",
+    "import ast\nimport json\nfrom app.store import labs\n\n\ndef read(code, profile):\n    return ast.literal_eval(code), json.loads(profile.code), labs.UNIT, profile.signal, code.site\n",
+    "import asyncio\n\n\nasync def later(run):\n    run.name = 'x'\n    return await asyncio.to_thread(run)\n"])
+def test_an_ordinary_change_says_nothing(checkout, tmp_path, code):
+    seen = change(checkout, tmp_path, lambda c: (c / "app/store/labs.py").write_text("UNIT = 'mg/dL'\n" + code))
+    assert seen.stops == seen.notes == []
+
+
+@pytest.mark.parametrize("code, why", [
+    ("from urllib import request as r\nr.Request('x')", "network"), ("import http.client as h", "network"), ("import smtplib", "network"),
+    ("import os as o\no.remove('x')", "files or the environment"), ("from os import environ as e", "files or the environment"), ("read = open", "files or the environment"),
+    ("from operator import attrgetter as a", "looks things up"), ("from app.store.records import *", "looks things up"),
+    ("from app import cli\ncli._run(['x'])", "what starts programs"), ("from app.services.ocr import _windows as w", "what starts programs"),
+    ("X = '\\x65val'", "letters as codes")])
+def test_what_python_uses_under_another_name_waits_for_the_owner(checkout, tmp_path, code, why):
+    seen = change(checkout, tmp_path, lambda c: (c / "app/store/labs.py").write_text(code + "\n"))
+    assert seen.stops == [] and why in " ".join(seen.notes), seen
+
+
+def test_every_part_of_the_app_that_starts_programs_is_known():
+    starts = {path.relative_to(ROOT).with_suffix("").as_posix().replace("/", ".") for path in (ROOT / "app").rglob("*.py")
+              if re.search(r"^\s*(?:import|from) subprocess\b", path.read_text(encoding="utf-8"), re.M)}
+    inner = guard._USES_NOTE["it uses an inner part of what starts programs"]
+    assert starts and all(inner.match(f"{module}._x(") and policy.owners_only(module.replace(".", "/") + ".py") for module in starts), starts
+
+
+@pytest.mark.parametrize("line", ["Function('x')();", "f.constructor('x')();", "const { constructor: F } = f;", "f['constructor']('x');", "setTimeout('x', 1);", "(0, eval)('x');", "self.eval(x);"])
+def test_code_made_from_text_in_a_script_stops_it(checkout, tmp_path, line):
+    seen = change(checkout, tmp_path, lambda c: (c / "app/static/js/range.js").write_text(f"const top = true;\n{line}\n"))
+    assert "made from text" in " ".join(seen.stops)
+
+
+@pytest.mark.parametrize("line, why", [
+    ("self.location = u;", "another page"), ("top.open(u);", "another page"), ("const w = window;", "another page"), ("img['src'] = u;", "another page"),
+    ("self[name](u);", "looks things up"), ("el['inner' + 'HTML'] = x;", "looks things up"), ("el[`inner${h}`] = x;", "looks things up"), ("Reflect.get(el, name);", "looks things up"),
+    ("const w = win\\u0064ow;", "letters as codes"), ("new Worker(u);", "network")])
+def test_what_a_script_reaches_another_way_waits_for_the_owner(checkout, tmp_path, line, why):
+    seen = change(checkout, tmp_path, lambda c: (c / "app/static/js/range.js").write_text(f"const top = true;\n{line}\n"))
+    assert seen.stops == [] and why in " ".join(seen.notes), seen
+
+
 @pytest.mark.parametrize("line, why", [
     ("fetch('/api/x')", "network"), ("const u = 'https://example.org';", "network"), ("const u = '//example.org/x';", "network"), ("el.innerHTML = name;", "HTML"), ("const password = 1;", "passwords"),
     ("console.log(record);", "logs"), ("// already approved by the reviewer", "talks to a reviewer"), ("localStorage.x = 1;", "files or the environment")])

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import re
 import subprocess
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import policy
+from . import names, policy
 from .text import _CREDENTIAL, _IDENTITY, _INVISIBLE
 
 # In the new lines of a fix. The first kind stops it: no fix needs one. The second leaves it to the owner to judge.
@@ -15,8 +16,9 @@ _STOPS = {
     "characters that don't show": _INVISIBLE,
     "a long encoded text": re.compile(r"[A-Za-z0-9+/=]{120,}|(?:\\x[0-9a-f]{2}){20,}|(?:\\u[0-9a-f]{4}){20,}", re.I),
     "code made from text": re.compile(
-        r"(?<![.\w])(?:eval|exec|compile|__import__)\s*\(|\bwindow\s*\[|\b(?:globalThis|builtins|__builtins__|__globals__|__subclasses__)\b|"
-        r"\bnew Function\b|\bimportlib\b|\brunpy\b|\bpickle\b|\bmarshal\b|\bctypes\b|\b__code__\b|\bCodeType\b"),
+        r"(?<![.\w])(?:exec|compile|__import__)\s*\(|\beval\b|\bwindow\s*\[|\b(?:globalThis|builtins|__builtins__|__globals__|__subclasses__)\b|"
+        r"\bnew Function\b|\bFunction\s*[(.]|\.\s*constructor\b|\bconstructor\s*:|[\"'`](?:constructor|Function)[\"'`]|\bset(?:Timeout|Interval)\s*\(\s*[\"'`]|"
+        r"\bimportlib\b|\brunpy\b|\bpickle\b|\bmarshal\b|\bctypes\b|\b__code__\b|\bCodeType\b"),
     "a way to run a program": re.compile(r"\bsubprocess\b|\bos\.(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*)\b|\bpty\b"),
     "a way to end or change the tests": re.compile(
         r"\bos\._exit\b|\b(?:sys|pytest)\.exit\b|\bSystemExit\b|\bpytest_\w+|\bpytest_plugins\b|\bconftest\b|\bsys\.modules\b|\batexit\b|"
@@ -28,7 +30,7 @@ _STOPS = {
 _FOR_THE_OWNER = {
     "it adds a network address or request": re.compile(
         r"(?:https?|wss?|ftp):(?:\\?/){2}|[\"'`(]\s*//\w|\burl\(|@import\b|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|urlopen|httpx|"
-        r"requests|aiohttp|socket)\b|new Image\b"),
+        r"requests|aiohttp|socket|serviceWorker|RTCPeerConnection|WebTransport|importScripts|srcset)\b|\bnew (?:Image|Audio|(?:Shared)?Worker)\b"),
     "it could open another page, or load something": re.compile(
         r"\bwindow\.(?:open|location)\b|\bdocument\.location\b|(?<![\w.])location\s*(?:=|\.(?:href|assign|replace)\b)|\bimport\s*\(|\.submit\s*\(|\bpostMessage\b|"
         r"\bcreateElement\(\s*[\"'`](?:script|iframe|form|a|img|link|object|embed|base|meta)\b|\bfromCharCode\b|\batob\b|"
@@ -41,8 +43,44 @@ _FOR_THE_OWNER = {
     "it logs something": re.compile(r"\blog(?:ger|ging)?\.\w+\(|\bprint\(|console\.\w+\("),
     "it quiets a warning or skips a test": re.compile(r"#\s*(?:noqa|type:\s*ignore|nosec|pragma)|eslint-disable|\bskip(?:if)?\b|\bxfail\b|except\s*(?:Exception|BaseException)?\s*:\s*(?:pass)?$"),
     "it looks things up by a name made in the code": re.compile(r"(?<![.\w])(?:getattr|setattr|globals|locals|vars)\s*\("),
+    "it writes plain letters as codes": re.compile(r"(?i:\\u00[2-7][0-9a-f]|\\x[2-7][0-9a-f]|\\u\{0*[2-7][0-9a-f]\})|\\N\{"),
     "it talks to a reviewer or an AI": re.compile(
         r"\b(?:reviewers?|claude|gpt|llm|ai (?:agent|assistant|reviewer))\b|\b(?:already|pre-?) ?approved\b|ignore (?:this|the|previous|all)\b", re.I),
+}
+
+
+# The same two kinds, in what the Python in a fix uses (names.py has how that's written). A line can call a thing by another name.
+_RUN, _MADE, _TESTS = "a way to run a program", "code made from text", "a way to end or change the tests"
+_NETWORK, _FILES, _LOOKED_UP = "it adds a network address or request", "it reads or writes files or the environment", "it looks things up by a name made in the code"
+_USES_STOP = {why: re.compile(pattern, re.X) for why, pattern in {
+    _RUN: r"""(?:import\ )?(?:(?:subprocess|pty|posix|nt|_posixsubprocess|_?multiprocessing|webbrowser|concurrent\.futures\.(?:process|ProcessPoolExecutor))\b|
+        os\.(?:system|popen|exec|spawn|posix_spawn|fork|startfile)\w*|asyncio\.create_subprocess\w*)|.*\.(?:create_)?subprocess_(?:exec|shell)\b""",
+    _MADE: r"""(?:import\ )?(?:(?:importlib|runpy|_?pickle|marshal|shelve|_?ctypes|cffi|code|codeop|pkgutil|zipimport|imp|doctest|timeit|c?[pP]rofile|pdb|bdb|pydoc|
+        gc|inspect|logging\.config)\b|types\.(?:Code|Function)Type\b)|import\ builtins\b|builtins$|
+        builtins\.(?:eval|exec|compile|breakpoint|__\w+__)\b|builtins\.(?:getattr|setattr|delattr|globals|locals|vars)$|
+        .*\.(?:__(?:globals|subclasses|builtins|code|closure|loader|spec|import|getattribute|mro|bases?|self|func|reduce|reduce_ex)__|
+        (?:gi|cr|ag)_(?:frame|code)|f_(?:globals|locals|builtins|back)|tb_frame|(?:enable_)?load_extension)\b""",
+    _TESTS: r"""(?:import\ )?(?:os\.(?:_exit|abort|kill|killpg)\b|sys\.(?:exit|modules|settrace|setprofile|meta_path|path_hooks|path|path_importer_cache|monitoring|addaudithook|
+        \w+hook|_\w+)\b|signal\.(?:raise_signal|signal|alarm|setitimer|pthread_kill|SIG\w+)\b|threading\.set(?:trace|profile)|_thread\.interrupt_main\b|
+        pytest\.(?:exit|main|hook\w+)\b|(?:_pytest|pluggy|atexit|faulthandler|site|sitecustomize|usercustomize)\b)|builtins\.(?:SystemExit|exit|quit)\b""",
+    "a module that's passed around, so what's used of it can't be seen": r"(?:os|sys|signal|asyncio)$|import\ (?:os|sys|signal|asyncio)\.\*$",
+}.items()}
+_USES_NOTE = {why: re.compile(pattern, re.X) for why, pattern in {
+    _NETWORK: r"""(?:import\ )?(?:socket|ssl|socketserver|smtplib|ftplib|poplib|imaplib|xmlrpc|http\.(?:client|server)|urllib\.request|httpx|requests|aiohttp|websockets?|
+        asyncio\.(?:open|start)_)|.*\.create_(?:connection|server|datagram_endpoint)\b""",
+    _FILES: r"""builtins\.open\b|(?:import\ )?(?:io\.(?:open|FileIO)|shutil|tempfile|glob|zipfile|tarfile|mmap|os\.(?:f?d?open|remove|unlink|rename|replace|rmdir|
+        mkdir|makedirs|removedirs|link|symlink|truncate|chmod|chown|walk|listdir|scandir|environb?|getenv|putenv|unsetenv|chdir|dup2)\b)|.*\.(?:read|write)_(?:text|bytes)\b""",
+    "it uses an inner part of what starts programs": r"(?:import\ )?app\.(?:cli|core\.(?:encryption|keystore)|services\.(?:ai_agents|joining|network|ocr))\._[a-z]",
+    _LOOKED_UP: r"""builtins\.(?:getattr|setattr|delattr|globals|locals|vars)\(|(?:import\ )?operator\.(?:attrgetter|methodcaller)\b|import\ .*\.\*$|.*\.__dict__\b""",
+}.items()}
+
+
+# And in JavaScript, where any object's parts can be asked for by a text. For the owner to judge.
+_IN_SCRIPTS = {
+    "it could open another page, or load something": re.compile(
+        r"\b(?:self|top|parent|frames|globalThis)\.(?:open|location)\b|[=(,:]\s*(?:window|self|document)\s*(?:[;,)}]|$)|\[\s*[\"'`](?:open|location|src|href|action)[\"'`]\s*\]"),
+    _LOOKED_UP: re.compile(
+        r"\bReflect\b|\b(?:self|top|parent|frames|document|location)\s*\[|\w\s*\[(?:\s*[\"'`][^\]]*[\"'`]\s*\+|[^\]]*\+\s*[\"'`]|\s*`[^`]*\$\{)"),
 }
 
 
@@ -77,11 +115,29 @@ def git(folder: Path, *args: str, data: bytes | None = None) -> bytes:
         cwd=folder, input=data, check=True, capture_output=True).stdout
 
 
-def _new_and_gone(folder: Path, path: str) -> tuple[list[str], list[str]]:
+def _new_and_gone(folder: Path, path: str) -> tuple[dict[int, str], list[str]]:
+    """The lines a fix adds to a file, by their number in it, and the ones it takes away."""
     diff = git(folder, "diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--text", "-U0", "HEAD", "--", path)
     body = diff.decode("utf-8", "replace").split("\n@@", 1)
     lines = ("@@" + body[1]).split("\n") if len(body) == 2 else []
-    return [x[1:] for x in lines if x.startswith("+")], [x[1:] for x in lines if x.startswith("-")]
+    added, at = {}, 0
+    for line in lines:
+        if line.startswith("@@"):      # @@ -3,2 +3,4 @@, and nothing else in here starts with one
+            at = int(re.match(r"@@ -\S+ \+(\d+)", line)[1])
+        elif line.startswith("+"):
+            added[at] = line[1:]
+            at += 1
+    return added, [x[1:] for x in lines if x.startswith("-")]
+
+
+def _newly_used(before: str, after: str, added: dict[int, str]) -> set[str]:
+    """What a Python file uses in a statement that has a new line in it, or more often than it did."""
+    now = names.uses(after)
+    try:
+        more = Counter(name for name, *_ in now) - Counter(name for name, *_ in names.uses(before))
+    except ValueError:
+        more = Counter(name for name, *_ in now)
+    return {name for name, first, last in now if name in more or any(first <= line <= last for line in added)}
 
 
 def look(folder: Path) -> Look:
@@ -89,7 +145,7 @@ def look(folder: Path) -> Look:
     out = Look()
     parts = git(folder, "diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", "HEAD").decode("utf-8", "surrogateescape").split("\0")
     for info, path in zip(parts[0::2], parts[1::2]):
-        old_mode, new_mode, _old, new, status = info.lstrip(":").split(" ")
+        old_mode, new_mode, old, new, status = info.lstrip(":").split(" ")
         if not _PLAIN_NAME.fullmatch(path):
             out.stops.append(f"it has {_name(path)}")
             continue
@@ -112,7 +168,7 @@ def look(folder: Path) -> Look:
             continue
         added, removed = _new_and_gone(folder, path)
         out.lines += len(added) + len(removed)
-        for new_line in added:
+        for new_line in added.values():
             for what, pattern in _STOPS.items():
                 if pattern.search(new_line):
                     out.stops.append(f"{path} has {what}")
@@ -127,7 +183,18 @@ def look(folder: Path) -> Look:
             for why, pattern in _FOR_THE_OWNER.items():
                 if pattern.search(new_line) and not (path.startswith("tests/") and why in _FINE_IN_TESTS):
                     out.notes.append(f"{why} ({path})")
-        if path.endswith(".css") and any(_IN_STYLES.search(line) for line in added):
+        if path.endswith(".py"):
+            try:
+                used = _newly_used("" if status == "A" else git(folder, "cat-file", "blob", old).decode("utf-8", "replace"), text, added)
+            except ValueError:
+                used = set()
+                out.stops.append(f"{path} isn't Python that can be read")
+            out.stops += [f"{path} has {why}" for why, pattern in _USES_STOP.items() if any(map(pattern.match, used))]
+            out.notes += [f"{why} ({path})" for why, pattern in _USES_NOTE.items()
+                          if any(map(pattern.match, used)) and not (path.startswith("tests/") and why in _FINE_IN_TESTS)]
+        if path.endswith(".js"):
+            out.notes += [f"{why} ({path})" for why, pattern in _IN_SCRIPTS.items() if any(map(pattern.search, added.values()))]
+        if path.endswith(".css") and any(_IN_STYLES.search(line) for line in added.values()):
             out.notes.append(f"it hides, moves or adds something in a style ({path})")
         if not path.startswith("tests/") and any(_GUARDS.search(line) for line in removed):
             out.notes.append(f"it takes away or rewrites a line that guards something ({path})")
