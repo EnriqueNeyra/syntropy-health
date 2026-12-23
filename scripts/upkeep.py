@@ -82,15 +82,22 @@ def _text(hub: GitHub, path: str, ref: str) -> str:
     return base64.b64decode(hub.call("GET", f"contents/{path}?ref={quote(ref)}")["content"]).decode()
 
 
-def for_a_person(hub: GitHub, pull: dict, now: datetime) -> str:
-    """Why nobody but the owner merges this one although it passed, or ""."""
+def not_yet(hub: GitHub, pull: dict, now: datetime) -> tuple[str, str]:
+    """Who has to do something before this one is merged although it passed, "owner" or "nobody", and why. Or two times nothing."""
     if who(pull) == "dependabot[bot]":
         files = hub.call("GET", f"pulls/{pull['number']}/files?per_page=100")
         locks = [_text(hub, "uv.lock", pull[side]["sha"]) for side in ("base", "head")] if any(f["filename"] == "uv.lock" for f in files) else ("", "")
-        return only_versions(files, *locks, now)
+        if why := only_versions(files, *locks, now):
+            return "owner", why
+        # PyPI says when each file was uploaded. For an action or an image there's only what its makers say, so its days are
+        # counted from when the pull request got it, which GitHub writes on Dependabot's commit.
+        if any(f["filename"] != "uv.lock" for f in files):
+            since = when(hub.call("GET", f"commits/{pull['head']['sha']}")["commit"]["committer"]["date"])
+            if now - since < YOUNG:
+                return "nobody", f"what it brings has been here since {since:%d %B}, and is merged once that's {YOUNG.days} days"
     if pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
-        return "its workflow left it for a person, because of what changed in where people sign in"
-    return ""
+        return "owner", "its workflow left it for a person, because of what changed in where people sign in"
+    return "", ""
 
 
 def waiting_since(pull: dict, closed: list[dict]) -> datetime:
@@ -109,7 +116,7 @@ def waiting_since(pull: dict, closed: list[dict]) -> datetime:
 
 
 def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
-    """Each has GitHub's own fields, and `checks`, `needs_a_person` and for a dependency update `since` from `look`."""
+    """Each has GitHub's own fields, and `checks`, `not_yet` and for a dependency update `since` from `look`."""
     out = []
     for pull in found:
         if now - when(pull["updated_at"]) < SETTLED:
@@ -130,8 +137,9 @@ def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
             waited, name = now - pull["since"], name.removeprefix("(new) ")
             out.append(("nobody", f"{name}: a check failed, so it waits for the next version") if waited < GIVEN_UP else
                        ("owner", f"{'(new) ' if waited < GIVEN_UP + NEW else ''}{name}: this update hasn't passed since {pull['since']:%d %B}. Wait, or have the app changed for it"))
-        elif pull["needs_a_person"]:
-            out.append(("owner", f"{name}: {pull['needs_a_person']}"))
+        elif pull["not_yet"][0]:
+            whose, why = pull["not_yet"]
+            out.append((whose, f"{name if whose == 'owner' else name.removeprefix('(new) ')}: {why}"))
         elif pull["mergeable_state"] == "dirty":
             out.append(("session", f"{name}: conflicts with main"))
         elif how == "failed":
@@ -231,7 +239,7 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
     for number in [p["number"] for p in hub.call("GET", "pulls?state=open&per_page=50")]:
         pull = hub.call("GET", f"pulls/{number}")
         pull["checks"], _ = state(hub, pull["head"]["sha"])
-        found.append(pull | {"needs_a_person": for_a_person(hub, pull, now)})
+        found.append(pull | {"not_yet": not_yet(hub, pull, now)})
     if stuck := [p for p in found if who(p) == "dependabot[bot]" and p["checks"] == "failed"]:
         closed = hub.call("GET", "pulls?state=closed&sort=created&direction=desc&per_page=100")
         for pull in stuck:

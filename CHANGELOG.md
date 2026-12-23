@@ -25,6 +25,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - The Docker image is published only from main, or for a release's tag on a commit that's on main, as the apps already were.
 - The list of what's stuck names other people's issues and pull requests by number and writer, without their words. A
   dependency update that doesn't pass waits for its next version, and is the maintainer's after a week.
+- A new version of an action or of Docker's base image is merged once it has been in its pull request for five days, as new
+  packages already had to be five days old.
 
 ## 1.9.4
 

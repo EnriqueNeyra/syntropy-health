@@ -1,6 +1,7 @@
 """A release is on trial before everyone is offered it (scripts/rollout.py), and an upgrade that loses or changes a record fails (scripts/upgrade_trial.py)."""
 from __future__ import annotations
 
+import base64
 import copy
 import io
 import json
@@ -615,7 +616,7 @@ def test_every_watched_column_is_one_the_app_has(tmp_path):
 
 def _pull(**over):
     return {"number": 7, "title": "A thing", "draft": False, "updated_at": "2026-12-23T01:00:00Z", "mergeable_state": "clean", "user": {"login": "EnriqueNeyra"},
-            "labels": [], "head": {"ref": "a-thing", "repo": {"id": 1}}, "base": {"repo": {"id": 1}}, "checks": "passed", "needs_a_person": ""} | over
+            "labels": [], "head": {"ref": "a-thing", "repo": {"id": 1}}, "base": {"repo": {"id": 1}}, "checks": "passed", "not_yet": ("", "")} | over
 
 
 @pytest.mark.parametrize("pull, whose, says", [
@@ -626,7 +627,8 @@ def _pull(**over):
     (_pull(mergeable_state="dirty"), "session", "conflicts"),
     (_pull(draft=True), None, None),
     (_pull(draft=True, updated_at="2026-12-19T01:00:00Z"), "session", "4 days"),
-    (_pull(needs_a_person="it adds 'left-pad'"), "owner", "it adds"),
+    (_pull(not_yet=("owner", "it adds 'left-pad'")), "owner", "(new) pull request 7 'A thing': it adds"),
+    (_pull(not_yet=("nobody", "it's young")), "nobody", "pull request 7 'A thing': it's young"),
     (_pull(user={"login": "dependabot[bot]"}), "session", "passed"),
     (_pull(labels=[{"name": "needs owner"}]), "owner", "(new) "),
     (_pull(labels=[{"name": "needs owner"}], updated_at="2026-12-20T01:00:00Z"), "owner", "pull request 7 'A thing': waits for the owner's yes"),
@@ -636,7 +638,7 @@ def _pull(**over):
     (_pull(user={"login": "stranger"}, head={"ref": "release-1.9.4", "repo": {"id": 2}}), "owner", "outside the project"),
     (_pull(user={"login": "an-app[bot]"}, labels=[{"name": "automatic fix"}]), "owner", "someone's issue"),
     (_pull(user={"login": "dependabot[bot]"}, checks="failed", since=NOW - timedelta(days=2)), "nobody", "pull request 7 'A thing': a check failed, so it waits for the next version"),
-    (_pull(user={"login": "dependabot[bot]"}, checks="failed", since=NOW - timedelta(days=2), needs_a_person="it adds 'left-pad'"), "nobody", "waits for the next version"),
+    (_pull(user={"login": "dependabot[bot]"}, checks="failed", since=NOW - timedelta(days=2), not_yet=("owner", "it adds 'left-pad'")), "nobody", "waits for the next version"),
     (_pull(user={"login": "dependabot[bot]"}, checks="failed", since=NOW - timedelta(days=7, hours=5)), "owner", "(new) pull request 7 'A thing': this update hasn't passed since 16 December"),
     (_pull(user={"login": "dependabot[bot]"}, checks="failed", since=NOW - timedelta(days=9)), "owner", "pull request 7 'A thing': this update hasn't passed since 14 December"),
 ])
@@ -685,6 +687,26 @@ def test_a_dependency_update_is_judged_by_what_it_changes(files, old, new, says)
     listed = [{"filename": f, "patch": "x"} if isinstance(f, str) else {"filename": f[0], "patch": f[1]} for f in files]
     said = upkeep.only_versions(listed, old, new, NOW)
     assert (said == "") if says == "" else says in said, said
+
+
+@pytest.mark.parametrize("files, days, whose", [
+    ([(".github/workflows/ci.yml", ACTION)], 4, "nobody"), ([(".github/workflows/ci.yml", ACTION)], 6, ""),
+    ([("Dockerfile", IMAGE)], 4, "nobody"), ([("Dockerfile", IMAGE)], 6, ""),
+    ([("Dockerfile", IMAGE + "\n+RUN true")], 1, "owner"),
+    ([("uv.lock", "x")], 1, ""),                                       # PyPI says itself how old each file is
+])
+def test_a_new_action_or_image_waits_until_its_been_here_for_days(files, days, whose):
+    """Only its own makers say how old one is, so it's counted from Dependabot's commit, which GitHub dates."""
+    sha, lock = "a" * 40, base64.b64encode(_lock(A).encode()).decode()
+
+    class Hub:
+        def call(self, method, path):
+            if path == f"commits/{sha}":
+                return {"commit": {"author": {"date": "2020-01-01T00:00:00Z"}, "committer": {"date": (NOW - timedelta(days=days)).isoformat()}}}
+            return [{"filename": f, "patch": patch} for f, patch in files] if path.startswith("pulls/7/files") else {"content": lock}
+    pull = _pull(user={"login": "dependabot[bot]"}, head={"ref": "dependabot/x", "sha": sha}, base={"sha": "b" * 40})
+    said = upkeep.not_yet(Hub(), pull, NOW)
+    assert said[0] == whose and bool(said[1]) == bool(whose), said
 
 
 def test_a_title_cant_add_a_line_to_the_report():
@@ -736,7 +758,7 @@ def test_the_list_asks_how_long_only_when_an_update_failed(monkeypatch):
             return {"/repos/x/y": {"default_branch": "main"}, "actions/workflows?per_page=100": {"workflows": []}, "pulls?state=open&per_page=50": [{"number": 7}],
                     "pulls/7": dict(pull), "pulls?state=closed&sort=created&direction=desc&per_page=100": [before]}[path]
     monkeypatch.setattr(upkeep, "GitHub", Hub)
-    monkeypatch.setattr(upkeep, "for_a_person", lambda *_: "")
+    monkeypatch.setattr(upkeep, "not_yet", lambda *_: ("", ""))
     for how, whose in (("passed", "session"), ("failed", "owner")):
         monkeypatch.setattr(upkeep, "state", lambda hub, sha, how=how: (how, []))
         asked.clear()

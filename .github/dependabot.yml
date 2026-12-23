@@ -29,6 +29,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 5
     ignore:
       - dependency-name: "*astral-sh/uv"    # moves with the installers' and workflows' uv, by hand
       # A new Python is chosen by hand, with CI's and the installers', once every dependency has wheels for it:
