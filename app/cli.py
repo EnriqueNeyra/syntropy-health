@@ -523,11 +523,10 @@ def restore(file: str, *, check_only: bool = False, key_only: bool = False, yes:
             print("Nothing was changed. This was only a check.")
             return
         if key_only:
-            staged_key = item.folder / "secret.key"
-            if not staged_key.exists():
+            brought = item.key
+            if not brought:
                 sys.exit("This backup has no encryption key in it. Nothing was changed.")
             here = config.db_path()
-            brought = security.key_from_file(staged_key.read_bytes())
             if not here.exists() or not security.opens(here, brought):
                 sys.exit("The key in this backup doesn't open what's saved in the database here. Nothing was changed.")
             if security.explicit_source():

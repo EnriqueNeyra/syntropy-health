@@ -146,7 +146,7 @@ def _check(file: UploadFile, passphrase: Optional[str], key_file: Optional[Uploa
     holding = Path(tempfile.mkdtemp(dir=data, prefix=".restore-upload-"))
     try:
         saved = _save(file, holding, Path(file.filename or "backup").name or "backup")
-        key = _save(key_file, holding, "given.key") if key_file else None
+        key = key_file.file.read(backups.KEY_FILE_LIMIT) if key_file else None
         return backups.check(saved, passphrase, key).report
     except backups.BackupFileError as exc:
         raise HTTPException(400, str(exc)) from exc

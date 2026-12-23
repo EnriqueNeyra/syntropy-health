@@ -509,6 +509,56 @@ def test_a_swap_that_fails_partway_puts_everything_back(client, tmp_path, monkey
     backups.discard(item.id)
 
 
+def _files_with(key: bytes, folder: Path) -> list[str]:
+    """Anything but the key's own file that holds it, as it's written there or inside a zip."""
+    found = []
+    for f in folder.rglob("*"):
+        if f.is_file() and f != folder / "secret.key":
+            raw = f.read_bytes()
+            held = raw + b"".join(zipfile.ZipFile(f).read(n) for n in (zipfile.ZipFile(f).namelist() if zipfile.is_zipfile(f) else []))
+            if any(form in held for form in (key, base64.urlsafe_b64encode(key))):
+                found.append(str(f))
+    return found
+
+
+def test_the_backups_key_is_never_written_beside_its_database(client, tmp_path, monkeypatch):
+    """What's checked and waits to be restored is in the data folder, which Time Machine and sync programs copy."""
+    _owner_data(client)
+    out = _make(tmp_path_outside := tmp_path.parent / f"{tmp_path.name}-outside")
+    key = security.master_key()
+    during = []
+    real = backups._unzip
+
+    def look(archive, folder):
+        during.extend(_files_with(key, config.data_dir()))
+        return real(archive, folder)
+    monkeypatch.setattr(backups, "_unzip", look)
+    item = backups.check(out, SECRET)
+    assert not during and not _files_with(key, config.data_dir())
+    assert (item.folder / "syntropy.db").exists() and not (item.folder / "secret.key").exists()
+    assert item.key == key and base64.urlsafe_b64encode(key).decode() not in repr(item) and str(key) not in repr(item)
+    db.close_readers()
+    assert backups.apply(item)["safety_copy"]
+    assert accounts_can_sign_in()
+    shutil.rmtree(tmp_path_outside)
+
+
+def test_a_key_file_chosen_on_the_page_is_not_kept_either(client, tmp_path, monkeypatch):
+    _owner_data(client)
+    raw = _make(tmp_path, unencrypted=True).read_bytes()
+    key = security.master_key()
+    bare = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(raw)) as src, zipfile.ZipFile(bare, "w") as z:
+        z.writestr("syntropy.db", src.read("syntropy.db"))
+    shutil.rmtree(tmp_path / "out")
+    seen = []
+    real = backups._key_report
+    monkeypatch.setattr(backups, "_key_report", lambda *a: seen.append(_files_with(key, config.data_dir())) or real(*a))
+    r = _check(client, bare.getvalue(), None, key_file=("secret.key", base64.urlsafe_b64encode(key), "application/octet-stream"))
+    assert r.status_code == 200 and r.json()["key"]["status"] == "included" and seen == [[]]
+    assert "isn't valid" in _check(client, bare.getvalue(), None, key_file=("secret.key", b"", "application/octet-stream")).json()["detail"]
+
+
 def test_only_the_last_safety_copies_are_kept(client, tmp_path):
     out = _make(tmp_path)
     for _ in range(4):

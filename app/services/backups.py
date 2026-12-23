@@ -28,9 +28,9 @@ import zipfile
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Union
 
-from app.core import config, db, encryption, keystore, maintenance, security, settings
+from app.core import config, db, encryption, keystore, maintenance, private_files, security, settings
 from app.services import backup_file, restored_access
 from app.services.backup_file import BackupFileError, Damaged, SealKey
 from app.core.sqlite import sqlite3
@@ -373,7 +373,8 @@ class Staged:
     folder: Path
     report: dict[str, Any]
     created_at: float = field(default_factory=time.time)
-    key_only: Optional[bytes] = None
+    # The key it came with. Only here and never in the folder: that's in the data folder, which gets copied (Time Machine).
+    key: Optional[bytes] = field(default=None, repr=False)
 
 
 def _copy_limited(source: Any, target: Path, limit: int) -> None:
@@ -391,8 +392,13 @@ def _safe_member(name: str) -> bool:
     return not ("\\" in name or ":" in name or ".." in parts or "" in parts)
 
 
-def _unzip(archive: Path, folder: Path) -> dict[str, Any]:
-    """Only what a backup holds, and only inside ``folder``. Reading each file to its end checks its checksum."""
+KEY_FILE_LIMIT = 4096      # far more than a key takes, in any form it's written
+
+
+def _unzip(archive: Any, folder: Path) -> tuple[dict[str, Any], Optional[bytes]]:
+    """Only what a backup holds, and only inside ``folder``. Reading each file to its end checks its checksum. Returns its
+    manifest and its key file, which is only read."""
+    key = None
     try:
         with zipfile.ZipFile(archive) as z:
             members = [m for m in z.infolist() if not m.is_dir()]
@@ -405,11 +411,15 @@ def _unzip(archive: Path, folder: Path) -> dict[str, Any]:
                 allowed = name in ("manifest.json", "syntropy.db", "secret.key") or (name.startswith("uploads/") and _safe_member(name))
                 if not allowed:
                     raise BackupFileError(f"This zip isn't a Syntropy Health backup: it holds something unexpected ({name}).")
+                if name == "secret.key":
+                    with z.open(m) as source:
+                        key = source.read(KEY_FILE_LIMIT)
+                    continue
                 target = folder / Path(*name.split("/"))
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with z.open(m) as source:
                     _copy_limited(source, target, m.file_size)
-            return _read_manifest(folder) if "manifest.json" in names else {}
+            return (_read_manifest(folder) if "manifest.json" in names else {}), key
     except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, zlib.error) as exc:
         raise Damaged(str(exc)) from exc
     except (RuntimeError, NotImplementedError) as exc:      # a zip with its own password, or an odd compression
@@ -431,32 +441,32 @@ def _read_manifest(folder: Path) -> dict[str, Any]:
     return {k: manifest[k] for k in ("created_at", "app_version", "key") if isinstance(manifest.get(k), str)} | {"format": FORMAT}
 
 
-def _unpack(file: Path, folder: Path, passphrase: Optional[str]) -> tuple[str, bool, dict[str, Any]]:
-    """Returns its kind (current, older-zip or database-only), whether it was encrypted, and its manifest."""
+def _unpack(file: Path, folder: Path, passphrase: Optional[str]) -> tuple[str, bool, dict[str, Any], Optional[bytes]]:
+    """Returns its kind (current, older-zip or database-only), whether it was encrypted, its manifest and its key file."""
     with open(file, "rb") as fh:
         first = fh.read(32)
         fh.seek(0)
         if backup_file.is_sealed(first):
             if not passphrase:
                 raise PassphraseNeeded()
-            archive = folder / "archive.zip"
-            with open(archive, "wb") as out:
+            path = folder / "archive.zip"
+            with private_files.create(path) as archive:
                 for chunk in backup_file.unseal(fh, passphrase):
-                    out.write(chunk)
-            manifest = _unzip(archive, folder)
-            archive.unlink()
-            return ("current" if manifest else "older-zip"), True, manifest
+                    archive.write(chunk)
+                manifest, key = _unzip(archive, folder)
+            path.unlink()
+            return ("current" if manifest else "older-zip"), True, manifest, key
     if first.startswith(_SQLITE_MAGIC):
         _room_for(folder, file.stat().st_size, "unpacking this backup")
         shutil.copyfile(file, folder / "syntropy.db")
-        return "database-only", False, {}
+        return "database-only", False, {}, None
     if zipfile.is_zipfile(file):
-        manifest = _unzip(file, folder)
-        return ("current" if manifest else "older-zip"), False, manifest
+        manifest, key = _unzip(file, folder)
+        return ("current" if manifest else "older-zip"), False, manifest, key
     if _is_our_encrypted_copy(file):     # from pre-upgrade/, say
         _room_for(folder, file.stat().st_size, "unpacking this backup")
         shutil.copyfile(file, folder / "syntropy.db")
-        return "database-only", False, {}
+        return "database-only", False, {}, None
     raise BackupFileError("This isn't a Syntropy Health backup. It should be a .syntropy file, or a .zip or .db from an older version.")
 
 
@@ -473,11 +483,9 @@ class PassphraseNeeded(BackupFileError):
         super().__init__("This backup is encrypted. Enter the passphrase it was made with.")
 
 
-def _keys_to_try(folder: Path) -> list[str]:
+def _keys_to_try(in_backup: Optional[bytes]) -> list[str]:
     """The backup's own key first, then any this computer has had."""
     keys = []
-    staged = folder / keystore.KEY_FILE
-    in_backup = security.key_from_file(staged.read_bytes()) if staged.exists() else None
     if in_backup:
         keys.append(security.database_key(in_backup))
     try:
@@ -519,15 +527,17 @@ def _test_database(path: Path, keys: Optional[list[str]] = None) -> dict[str, An
             Path(f"{path}{extra}").unlink(missing_ok=True)
 
 
-def _stage_key_file(folder: Path, key_file: Optional[Path]) -> None:
-    staged_key = folder / keystore.KEY_FILE
-    if key_file:
-        raw = key_file.read_bytes()
-        if security.key_from_file(raw) is None:
+def _key_to_use(in_backup: Optional[bytes], chosen: Union[Path, bytes, None]) -> Optional[bytes]:
+    """From the key file in the backup, or the one chosen to go with it."""
+    if chosen is not None:
+        key = security.key_from_file(chosen if isinstance(chosen, bytes) else chosen.read_bytes())
+        if key is None:
             raise BackupFileError("That key file isn't valid: it should hold a 32-byte key.")
-        staged_key.write_bytes(raw)
-    if staged_key.exists() and security.key_from_file(staged_key.read_bytes()) is None:
+        return key
+    key = security.key_from_file(in_backup) if in_backup is not None else None
+    if in_backup is not None and key is None:
         raise Damaged("the encryption key in it isn't valid")
+    return key
 
 
 def _encrypted_key_report(database: Path, in_backup: Optional[bytes]) -> dict[str, Any]:
@@ -549,11 +559,9 @@ def _encrypted_key_report(database: Path, in_backup: Optional[bytes]) -> dict[st
             "message": "The encryption key already on this computer opens this backup."}
 
 
-def _key_report(folder: Path, manifest: dict[str, Any], key_file: Optional[Path]) -> dict[str, Any]:
+def _key_report(folder: Path, manifest: dict[str, Any], in_backup: Optional[bytes]) -> dict[str, Any]:
     """Will the restored data's passwords and sign-ins open? ``ok`` false means they won't, and restoring takes an explicit yes."""
     database = folder / "syntropy.db"
-    staged_key = folder / keystore.KEY_FILE
-    in_backup = security.key_from_file(staged_key.read_bytes()) if staged_key.exists() else None
     if db.is_encrypted(database):
         return _encrypted_key_report(database, in_backup)
     env = config.env("SYNTROPY_SECRET_KEY")
@@ -591,16 +599,16 @@ def _key_report(folder: Path, manifest: dict[str, Any], key_file: Optional[Path]
                        "secret.key file, add it and check again."}
 
 
-def check(file: Path, passphrase: Optional[str] = None, key_file: Optional[Path] = None) -> Staged:
+def check(file: Path, passphrase: Optional[str] = None, key_file: Union[Path, bytes, None] = None) -> Staged:
     """Unpacks and tests a backup, changing nothing. The result stays ready for ``apply`` until it's used, discarded or an
     hour has passed."""
     clean_leftovers()
     folder = _private_folder(_RESTORE_PREFIX)
     try:
-        kind, encrypted, manifest = _unpack(file, folder, passphrase)
-        _stage_key_file(folder, key_file)
-        info = _test_database(folder / "syntropy.db", _keys_to_try(folder))
-        key = _key_report(folder, manifest, key_file)
+        kind, encrypted, manifest, in_backup = _unpack(file, folder, passphrase)
+        its_key = _key_to_use(in_backup, key_file)
+        info = _test_database(folder / "syntropy.db", _keys_to_try(its_key))
+        key = _key_report(folder, manifest, its_key)
         uploads = sum(1 for f in (folder / "uploads").rglob("*") if f.is_file()) if (folder / "uploads").exists() else 0
         report = {
             "id": secrets.token_urlsafe(16), "kind": kind, "encrypted": encrypted, "file": file.name,
@@ -618,7 +626,7 @@ def check(file: Path, passphrase: Optional[str] = None, key_file: Optional[Path]
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         raise
-    item = Staged(report["id"], folder, report)
+    item = Staged(report["id"], folder, report, key=its_key)
     with _lock:
         _staged[item.id] = item
     return item
@@ -693,8 +701,7 @@ def _encrypt_what_came_in(item: Staged) -> None:
     database = item.folder / "syntropy.db"
     if db.is_encrypted(database) or not encryption.enabled():
         return
-    staged = item.folder / keystore.KEY_FILE
-    key = None if security.explicit_source() else (security.key_from_file(staged.read_bytes()) if staged.exists() else None)
+    key = None if security.explicit_source() else item.key
     try:
         encryption.encrypt_copy(database, security.database_key(key or security.master_key()))
     except (sqlite3.Error, OSError, db.StartupProblem) as exc:
@@ -729,9 +736,8 @@ def _swap(item: Staged) -> tuple[Optional[Path], Optional[bytes]]:
         if key.exists() and keystore.store_of_record() not in keystore.PROTECTED_STORES:
             shutil.copy2(key, aside / key.name)
     try:
-        staged_key = item.folder / keystore.KEY_FILE
-        if staged_key.exists() and not security.explicit_source():
-            security.adopt_key(security.key_from_file(staged_key.read_bytes()) or b"")
+        if item.key and not security.explicit_source():
+            security.adopt_key(item.key)
         for f in siblings:
             f.unlink(missing_ok=True)
         restored = item.folder / "syntropy.db"
@@ -825,7 +831,7 @@ def apply(item: Staged, accept_key_problem: bool = False, *, actor: str = "cli",
     except keystore.Unreachable as exc:
         raise BackupProblem(f"{security.locked_text(exc)} The backup wasn't restored.") from exc
     try:
-        connects = restored_access.settle(item.folder / "syntropy.db", restored_access.here(), _keys_to_try(item.folder))
+        connects = restored_access.settle(item.folder / "syntropy.db", restored_access.here(), _keys_to_try(item.key))
     except sqlite3.Error as exc:
         raise BackupProblem(f"This backup couldn't be made ready, so it wasn't restored: {exc}") from exc
     _encrypt_what_came_in(item)

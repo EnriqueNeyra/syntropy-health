@@ -49,6 +49,7 @@ Reporting a problem: see [SECURITY.md](SECURITY.md).
 | Copies kept before an upgrade or a restore (`pre-upgrade/`, `pre-restore/`) | Plain copies | Encrypted. Older plain copies are converted, or removed if there's no room |
 | Backups with a passphrase | Sealed | Sealed, and the database inside is encrypted too |
 | Backups without a passphrase | A plain zip | A plain zip, because you asked for one. The app says so plainly |
+| A backup that's been checked, for up to an hour until it's restored or dropped (`.restore-*`) | Unpacked beside the data, its key too | The key only in memory. A database that was unencrypted in the backup waits unencrypted |
 | Uploads waiting to be imported (`uploads/`) and the web server's spool for large uploads | Plain files, the spool in the system's temp folder | Encrypted with a key held only in memory. A crash leaves them unreadable, and the next start removes them |
 | A person's archive while it's being built for download | Plain, in a private folder | Encrypted the same way, and decrypted only as it's sent |
 | Logs (`server.log`, `desktop.log`) | No record content by design; search words and tokens are redacted from the access log | The same |

@@ -10,6 +10,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   devices and AI apps that is before you restore.
 - **An owner's old password stops opening the encryption key when it's changed** on a Mac or Windows PC, even if the server was
   too busy just then to save the new one for it. The next sign-in finishes the job.
+- **Checking a backup before restoring it no longer puts its encryption key on the disk,** where a Time Machine or synced copy
+  of the data folder could have picked it up.
 - **On a Linux server, root leaves your data to the service's own account.** Updating, going back after an update that didn't
   start, backing up and restoring with `sudo` now handle your records, key and backups as that account.
 
