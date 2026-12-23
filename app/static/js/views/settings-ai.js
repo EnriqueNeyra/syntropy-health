@@ -1,9 +1,9 @@
 // Settings → AI: the AIs connected for Ask (models on this computer, providers with your own key, AI apps you're signed
 // in to here), which one is the default, connecting more, and access for other AI apps (MCP). Any number can be
 // connected; Ask's model menu switches between all of them.
-import { del, get, post, put } from "../api.js";
+import { del, get, post } from "../api.js";
 import { $, confirmDialog, fmtAgo, fmtDate, html, icon, info, modal, mount, onAction, plural, toast } from "../ui.js";
-import { askAiProvider, vendorKey } from "../consent.js";
+import { askAiProvider, saveAi, vendorKey } from "../consent.js";
 import { logo, logoId } from "../ai-logos.js";
 import { openModelPicker } from "../model-picker.js";
 import { PHONE_ASKS, askPassword } from "../phone-password.js";
@@ -94,7 +94,7 @@ export async function renderAiTab(body, { state, redraw }) {
   /** Resolves to what to send with the AI's settings, which saves the agreement along with them, or to null if they don't agree. */
   const consent = async (name, vendor) => {
     if (cfg.cloud_acks.some((a) => a.vendor === vendor)) return {};
-    return (await askAiProvider(name)) ? { acknowledged: true } : null;
+    return (await askAiProvider(name)) ? { acknowledged: true, vendor } : null;
   };
   const isDefault = (id, agent) => cfg.configured && (agent ? cfg.provider === "agent" && cfg.agent_id === agent : cfg.provider === id);
 
@@ -285,8 +285,8 @@ export async function renderAiTab(body, { state, redraw }) {
       : await consent(choice.vendor_name || label, choice.vendor_key || vendorKey(provider, agent, providers[provider]?.base_url || ""));
     if (!agreed) return;
     try {
-      await put("/api/ai/config", { provider, ...(provider === "agent" ? { agent, model: model ?? undefined } : { model }), ...agreed });
-      toast(owner ? `${label} is now the default` : `Ask now uses ${label} for your questions`, "good");
+      const saved = await saveAi({ provider, ...(provider === "agent" ? { agent, model: model ?? undefined } : { model }), ...agreed });
+      if (saved) toast(owner ? `${label} is now the default` : `Ask now uses ${label} for your questions`, "good");
     } catch (err) { toast(err.message, "bad"); return; }
     redraw();
   };
@@ -450,7 +450,9 @@ function connectKey({ id, cfg, providers, consent, done }) {
     const body = { provider: id, model: $("#ai-model", form).value, make_default: makeDefault, password, ...agreed, ...(key ? { api_key: key } : {}),
       ...(custom ? { base_url: $("#custom-url", form).value, label: $("#custom-label", form).value, allow_public_http: !!$("#custom-http", form)?.checked } : {}) };
     connectBtn.disabled = true;
-    try { await put("/api/ai/config", body); } catch (err) {
+    try {
+      if (!(await saveAi(body))) { connectBtn.disabled = false; return; }
+    } catch (err) {
       if (/unencrypted/.test(err.message)) { allowHttp = true; draw(); }
       toast(err.message, "bad");
       connectBtn.disabled = false;
@@ -553,8 +555,9 @@ function connectLocal({ address, cfg, detected, consent, done }) {
     const makeDefault = !cfg.configured || isDefault || !!$("#make-default", form)?.checked;
     connectBtn.disabled = true;
     try {
-      await put("/api/ai/config", { provider: "local", base_url: st.address, model: $("#local-model", form).value, label: st.name || "Local model",
+      const saved = await saveAi({ provider: "local", base_url: st.address, model: $("#local-model", form).value, label: st.name || "Local model",
         allow_public_http: !!$("#local-http", form)?.checked, make_default: makeDefault, password, ...agreed, ...(key ? { api_key: key } : {}) });
+      if (!saved) { connectBtn.disabled = false; return; }
     } catch (err) {
       if (/unencrypted/.test(err.message)) { st.needsConfirm = true; draw(); }
       toast(err.message, "bad");
@@ -605,7 +608,7 @@ function connectAgent({ agent, cfg, consent, done, refresh }) {
     if (!agreed) return;
     const makeDefault = !cfg.configured || isDefault || !!$("#make-default", form)?.checked;
     try {
-      await put("/api/ai/config", { provider: "agent", agent: a.id, model: $("#agent-model", form).value, make_default: makeDefault, ...agreed });
+      if (!(await saveAi({ provider: "agent", agent: a.id, model: $("#agent-model", form).value, make_default: makeDefault, ...agreed }))) return;
     } catch (err) { toast(err.message, "bad"); return; }
     m.close();
     toast(makeDefault ? `${a.label} is now the default for Ask` : `${a.label} is ready`, "good");

@@ -331,6 +331,51 @@ def test_an_ai_that_was_never_connected_isnt_listed_as_agreed_to(browser, fresh_
     c.close()
 
 
+def test_an_address_changed_while_someone_is_asked_is_asked_about_too(browser, fresh_server):
+    model = Model()
+    c = seed(fresh_server, simulated=False)
+
+    def connect(provider, address, **more):
+        r = c.put("/api/ai/config", json={"provider": provider, "base_url": address, "model": "m", **more})
+        assert r.status_code == 200, r.text
+    connect("local", model.url)
+    connect("custom", model.url, label="Study", make_default=False)
+    s = _phone_tab(browser, fresh_server, c)
+
+    def state():
+        cfg = c.get("/api/ai/config").json()
+        return cfg["provider"], [a["name"] for a in cfg["cloud_acks"]]
+
+    def pick_the_other():
+        page.click("#default-pick")
+        page.click(".model-group[aria-label=Study] .model-option >> nth=0")
+        page.wait_for_selector(".modal:has-text('Send your questions to Study (127.0.0.1)?')")
+        connect("custom", model.url.replace("127.0.0.1", "localhost"), label="Study", make_default=False)
+        page.click(".modal button:has-text('I understand')")
+        page.wait_for_selector(".modal:has-text('Send your questions to Study (localhost)?')")
+        assert state() == ("local", [])
+        if os.environ.get("E2E_SCREENSHOTS"):
+            s.settle()
+            page.screenshot(path=os.path.join(os.environ["E2E_SCREENSHOTS"], "ai-address-changed.png"))
+    page = s.open("#/settings/ai")
+    pick_the_other()
+    page.locator(".modal", has_text="(localhost)").locator("[data-no]").click()
+    page.wait_for_selector(".modal", state="detached")
+    s.settle()
+    assert state() == ("local", []) and page.locator("#toasts .toast").count() == 0
+
+    connect("custom", model.url, label="Study", make_default=False)
+    s.open("#/overview")
+    page = s.open("#/settings/ai")
+    pick_the_other()
+    with page.expect_response(lambda r: r.request.method == "PUT" and "/api/ai/config" in r.url):
+        page.locator(".modal", has_text="(localhost)").locator("[data-yes]").click()
+    assert state() == ("custom", ["Study (localhost)"])
+    assert not [e for e in s.errors if "409" not in e], s.errors
+    s.close()
+    c.close()
+
+
 def test_a_childs_phone_isnt_offered_the_parents_choices(browser, fresh_server):
     c = seed(fresh_server, simulated=False)
     kid = c.post("/api/profiles", json={"name": "Robin", "relationship": "child"}).json()["id"]

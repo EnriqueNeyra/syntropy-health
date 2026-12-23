@@ -194,14 +194,19 @@ def test_a_new_server_is_set_up_by_its_own_name(raw_client, names):
     assert raw_client.post("/api/setup", json=body, headers={**CSRF, "host": "nas.local:8000"}).status_code == 200
 
 
-@pytest.mark.parametrize("host,headers,where", [
-    ("printer.local:8000", {}, "http://localhost:8000"),
-    ("printer.local:9000", {}, "http://localhost:9000"),          # as Docker published it
-    ("printer.local", {}, "http://localhost:8321"),
-    ("health.home:8443", {"X-Forwarded-For": "192.168.1.9"}, "http://localhost:8321"),       # the proxy's port, not this one's
+@pytest.mark.parametrize("docker,host,headers,where", [
+    (False, "printer.local:8321", {}, "http://localhost:8321"),
+    (False, "printer.local", {}, "http://localhost:8321"),
+    (False, "health.example.com", {"X-Forwarded-For": "192.168.1.9"}, "http://localhost:8321"),
+    # Docker publishes the port as any other. Someone who came to that one says which; a proxy's address doesn't.
+    (True, "printer.local:9000", {}, "http://localhost:9000"),
+    (True, "printer.local", {}, "it at localhost"),
+    (True, "health.example.com", {"X-Forwarded-For": "192.168.1.9"}, "it at localhost"),
+    (True, "health.home:8443", {"X-Forwarded-For": "192.168.1.9"}, "it at localhost"),
 ])
-def test_before_set_up_another_name_is_told_where_to_do_it(raw_client, names, monkeypatch, host, headers, where):
+def test_before_set_up_another_name_is_told_where_to_do_it(raw_client, names, monkeypatch, docker, host, headers, where):
     monkeypatch.setenv("SYNTROPY_LISTEN_PORT", "8321")
+    monkeypatch.setattr(network, "in_docker", lambda: docker)
     monkeypatch.setenv("FORWARDED_ALLOW_IPS", "127.0.0.1")
     for ask in (lambda: raw_client.get("/api/status", headers={"host": host, **headers}),
                 lambda: raw_client.post("/api/setup", json={"password": "correct horse battery"}, headers={**CSRF, "host": host, **headers})):
@@ -213,7 +218,7 @@ def test_before_set_up_another_name_is_told_where_to_do_it(raw_client, names, mo
 
 
 def test_the_port_to_open_here_is_known_without_being_told(monkeypatch):
-    """Started with uvicorn directly, as in Docker: nothing says which port, but the connection does."""
+    """Started with uvicorn directly: nothing says which port, but the connection does."""
     monkeypatch.delenv("SYNTROPY_LISTEN_PORT", raising=False)
     asked = {"type": "http", "headers": [(b"host", b"health.home"), (b"x-forwarded-for", b"192.168.1.9")], "server": ("127.0.0.1", 8123)}
     assert network.url_on_this_computer(Request(asked)) == "http://localhost:8123"

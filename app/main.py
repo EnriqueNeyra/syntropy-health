@@ -240,8 +240,8 @@ def create_app() -> FastAPI:
                 and not await asyncio.to_thread(network.asked_by_its_own_name, request)):
             said = "This address isn't allowed without a password. Set a password, or add it to SYNTROPY_ALLOWED_HOSTS."
             if auth.setup_pending():
-                said = (f"To set it up, open {network.url_on_this_computer(request)} on the computer it runs on, or add this "
-                        "name to SYNTROPY_ALLOWED_HOSTS.")
+                said = (f"To set it up, open {network.url_on_this_computer(request) or 'it at localhost'} on the computer it runs "
+                        "on, or add this name to SYNTROPY_ALLOWED_HOSTS.")
             return JSONResponse({"detail": said}, status_code=421)
         return await call_next(request)
 

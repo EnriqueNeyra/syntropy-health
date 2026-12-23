@@ -226,7 +226,7 @@ def test_online_ai_consent_is_each_persons(raw_client):
     client = _signed_in_owner(raw_client)
     maria_client, _ = _join(client, _person(client, "Maria"))
     client.put("/api/ai/config", json={"provider": "openai", "api_key": "sk-test", "model": "gpt-test"})
-    assert client.post("/api/ai/acknowledge").status_code == 200
+    assert client.post("/api/ai/acknowledge", json={"vendor": "openai", "name": "OpenAI"}).status_code == 200
     assert client.get("/api/ai/config").json()["cloud_ack"]
     assert not maria_client.get("/api/ai/config").json()["cloud_ack"]
     assert maria_client.put("/api/ai/config", json={"provider": "openai", "api_key": "sk-test"}).status_code == 403

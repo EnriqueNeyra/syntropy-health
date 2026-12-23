@@ -626,13 +626,14 @@ def asked_by_its_own_name(request: Any, *, look_up: bool = True) -> bool:
     return is_own_name(host, look_up=look_up)
 
 
-def url_on_this_computer(request: Any) -> str:
-    """Where whoever sent this request can open the server on the computer it runs on. In Docker the port can be published as
-    another, so it's the one they used, unless that's a proxy's or the network door's."""
+def url_on_this_computer(request: Any) -> Optional[str]:
+    """Where to open this server on the computer it runs on. In Docker its port can be published as any other, and only a
+    request that came straight to that one says which: None when it didn't (through a proxy, or the network door)."""
+    if not in_docker():
+        return f"http://localhost:{listen_port() or (request.scope.get('server') or ('', 0))[1] or 8000}"
     port = (request.headers.get("host") or "").rpartition(":")[2]
-    if not port.isdigit() or through_a_proxy(request) or request.scope.get("syntropy.door"):
-        port = str(listen_port() or (request.scope.get("server") or ("", 0))[1] or 8000)
-    return f"http://localhost:{port}"
+    straight = port.isdigit() and not through_a_proxy(request) and not request.scope.get("syntropy.door")
+    return f"http://localhost:{port}" if straight else None
 
 
 # ---------------------------------------------------------------------------
