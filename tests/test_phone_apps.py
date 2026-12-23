@@ -16,6 +16,7 @@ import json
 import secrets
 import ssl
 import zlib
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -34,6 +35,13 @@ APPS = json.loads((FIXTURES / "phone_apps.json").read_text())
 KINDS = {"str": str, "int": int, "num": (int, float), "[str]": list}
 EVERY_APP = [pytest.param(app, id=f"{app['app']}-{app.get('version', 'next')}") for app in APPS["stores"] + APPS["next"]]
 PASSWORD = "maria's own passphrase"
+# What an iPhone sends about each thing when Apple Health has it, on top of what's in the example.
+_ANY = {"source_name": "Watch", "device_name": "Apple Watch", "metadata": {"HKTimeZone": "America/New_York"}, "tz_offset_min": -300}
+EVERY_FIELD: dict[str, dict] = {
+    "samples": _ANY,
+    "workouts": _ANY | {"total_energy_kcal": 310.5, "step_count": 5200.0, "elevation_ascent_m": 41.5, "elevation_descent_m": 40.0, "temperature_c": 11.5, "humidity_pct": 60.0},
+    "events": _ANY,
+}
 
 
 def _b64(raw: bytes) -> str:
@@ -71,7 +79,8 @@ class App:
         """A request in the app's contract, as it makes it; what it reads from the answer has to be there."""
         method, path = what.split(" ", 1)
         terms = self.contract[what]
-        assert set(body or {}) == set(terms.get("sends", [])), f"{what}: this test sends something else than the app does"
+        always, sometimes = ({n.rstrip("?") for n in terms.get("sends", []) if n.endswith("?") == q} for q in (False, True))
+        assert always <= set(body or {}) <= always | sometimes, f"{what}: this test sends something else than the app does"
         headers = {"Accept": "application/json", "X-Requested-With": "syntropy"}
         if terms["token"]:
             headers["X-Syntropy-Device-Token"] = self.token
@@ -137,14 +146,21 @@ def _uses_everything(phone: App, paired: dict) -> None:
     # Its Health data, compressed as the server says it reads it.
     assert phone.packs in info["upload_encodings"]
     batch = json.loads((FIXTURES / ("ios_ingest_batch.json" if phone.name == "iphone" else "android_health_connect_batch.json")).read_text())
-    sends = phone.contract["POST /api/ingest/wearables"]["sends"]
-    batch = {name: batch.get(name, []) for name in sends}
+    batch = {name: batch.get(name, []) for name in phone.contract["POST /api/ingest/wearables"]["sends"] if not name.endswith("?")}
+    for kind, fields in EVERY_FIELD.items():
+        batch[kind] = [fields | item for item in batch[kind]]
     first = phone.call("POST /api/ingest/wearables", batch, packed=True)
-    assert first["received"] > 0 and first["inserted"] > 0
+    # What the server can't read it leaves out, and answers 200 all the same. The app never sends it again.
+    assert "rejected_fields" not in first and (first["inserted"], first.get("workouts_inserted", 0), first.get("events_inserted", 0)) == \
+        tuple(len(batch[kind]) for kind in EVERY_FIELD) and first["inserted"], first
     assert phone.call("POST /api/ingest/wearables", batch, packed=True)["inserted"] == 0       # sent twice, kept once
+    # Something deleted on the phone.
+    gone = batch["samples"][0]
+    after = phone.call("POST /api/ingest/wearables", batch | {"samples": [], "workouts": [], "events": [], "deleted": [{"id": gone["id"], "kind": "sample"}]}, packed=True)
+    assert "rejected_fields" not in after
     phone.call("POST /api/wearables/history", {"complete": False, "sent": 6, "types_done": 1, "types_total": 40, "current": "Steps"})
     phone.call("POST /api/wearables/history", {"complete": True, "sent": 6, "types_done": None, "types_total": None, "current": None})
-    assert phone.call("GET /api/wearables/summary")["data"]["total_samples"] == first["server_total_samples"]
+    assert phone.call("GET /api/wearables/summary")["data"]["total_samples"] == first["server_total_samples"] - 1
 
     # The color chosen once for every device.
     phone.call("PUT /api/preferences", {"accent": "green"})
@@ -171,6 +187,25 @@ def test_it_pairs_by_scanning_and_does_all_it_does(app, door):  # noqa: F811
     paired = phone.call("POST /api/devices/pair", {"code": link["code"], "device_name": "Alex's phone", "platform": "ios" if phone.name == "iphone" else "android"})
     assert paired["key"] == link["key"]
     _uses_everything(phone, paired)
+
+
+@pytest.mark.parametrize("app", EVERY_APP)
+def test_a_first_sync_sends_as_much_at_once_as_the_apps_do(app, door):  # noqa: F811
+    owner = _signed_in_owner(door.client)
+    phone = App(app, door.url, pin=None)
+    phone.token = phone.call("POST /api/devices/pair", {"code": owner.post("/api/devices/pairing-code", json={}).json()["code"], "device_name": "Phone", "platform": "ios"})["device_token"]
+    batch = json.loads((FIXTURES / "ios_ingest_batch.json").read_text())
+    began = datetime(2026, 1, 1, tzinfo=UTC)
+    batch["samples"] = [EVERY_FIELD["samples"] | {
+        "id": f"full-{n}", "metric_type": "heart_rate", "value": 60 + n % 40, "unit": "count/min",
+        "start_date": (began + timedelta(minutes=n)).isoformat(), "end_date": (began + timedelta(minutes=n)).isoformat()} for n in range(5000)]
+    said = phone.call("POST /api/ingest/wearables", batch, packed=True)
+    assert said["inserted"] == 5000 and "rejected_fields" not in said
+
+
+def test_the_apps_can_find_a_server_on_the_home_network():
+    from app.services import network
+    assert network.SERVICE_TYPE == "_https._tcp.local." and network.ANNOUNCED["service"] == "syntropy-health"
 
 
 @pytest.mark.parametrize("app", EVERY_APP)
@@ -237,9 +272,12 @@ def test_the_list_cant_be_shortened_to_get_a_change_through():
     after = deepcopy(APPS)
     after["contracts"]["later"] = {"GET /api/wearables/pair": {"token": False, "reads": {}}}
     after["stores"].append({"app": "iphone", "version": "9.0.0", "contract": "later"})
+    after["contracts"][app["contract"]]["POST /api/devices/pair"]["reads"]["more"] = "str?"         # and saying more about one
+    assert phones.kept(APPS, after, None) == []
     after["stores"].remove(app)
     after["retired"].append({**app, "reason": "Loses entries. Everyone was moved to 9.0.0."})
-    assert phones.kept(APPS, after) == []
+    assert phones.kept(APPS, after, lambda: ("9.0.0", None)) == []
+    assert "gives people today" in phones.kept(APPS, after, lambda: (app["version"], None))[0]
 
 
 def test_a_new_version_in_the_app_store_is_noticed():

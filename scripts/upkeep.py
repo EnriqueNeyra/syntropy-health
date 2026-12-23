@@ -73,6 +73,21 @@ def only_versions(files: list[dict], old: str, new: str, now: datetime) -> str:
     return ""
 
 
+def _text(hub: GitHub, path: str, ref: str) -> str:
+    return base64.b64decode(hub.call("GET", f"contents/{path}?ref={quote(ref)}")["content"]).decode()
+
+
+def for_a_person(hub: GitHub, pull: dict, now: datetime) -> str:
+    """Why nobody but the owner merges this one although it passed, or ""."""
+    if who(pull) == "dependabot[bot]":
+        files = hub.call("GET", f"pulls/{pull['number']}/files?per_page=100")
+        locks = [_text(hub, "uv.lock", pull[side]["sha"]) for side in ("base", "head")] if any(f["filename"] == "uv.lock" for f in files) else ("", "")
+        return only_versions(files, *locks, now)
+    if pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
+        return "its workflow left it for a person, because of what changed in where people sign in"
+    return ""
+
+
 def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
     """Each has GitHub's own fields, and `checks` and `needs_a_person` from `look`."""
     out = []
@@ -169,9 +184,6 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
     hub = GitHub(repository)
     main = hub.call("GET", f"/repos/{repository}")["default_branch"]
 
-    def text(path: str, ref: str) -> str:
-        return base64.b64decode(hub.call("GET", f"contents/{path}?ref={quote(ref)}")["content"]).decode()
-
     listed = hub.call("GET", "actions/workflows?per_page=100")["workflows"]
     active = [f"actions/workflows/{w['id']}/runs?branch={quote(main)}&per_page=20" for w in listed if w["state"] == "active"]
     with ThreadPoolExecutor(6) as together:
@@ -179,21 +191,14 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
     found = []
     for number in [p["number"] for p in hub.call("GET", "pulls?state=open&per_page=50")]:
         pull = hub.call("GET", f"pulls/{number}")
-        sha, needs = pull["head"]["sha"], ""
-        pull["checks"], _ = state(hub, sha)
-        if who(pull) == "dependabot[bot]":
-            files = hub.call("GET", f"pulls/{number}/files?per_page=100")
-            locks = (text("uv.lock", pull["base"]["sha"]), text("uv.lock", sha)) if any(f["filename"] == "uv.lock" for f in files) else ("", "")
-            needs = only_versions(files, *locks, now)
-        elif pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
-            needs = "its workflow left it for a person, because of what changed in where people sign in"
-        found.append(pull | {"needs_a_person": needs})
+        pull["checks"], _ = state(hub, pull["head"]["sha"])
+        found.append(pull | {"needs_a_person": for_a_person(hub, pull, now)})
     out += pulls(found, now)
     out += [("owner", f"{'(new) ' if now - when(i['updated_at']) < NEW else ''}issue {i['number']} {plain(i['title'])}, from {plain(who(i))}, is waiting for the owner") for i in hub.issues(state="open", labels="needs owner")]
     if repository == f"{HERE}-site":
-        out += site_behind(json.loads(text("follows.json", main)))
+        out += site_behind(json.loads(_text(hub, "follows.json", main)))
     if repository == HERE:
-        out += releases(*rollout.look(hub), [t["name"] for t in hub.call("GET", "tags?per_page=30")], text("CHANGELOG.md", main), now)
+        out += releases(*rollout.look(hub), [t["name"] for t in hub.call("GET", "tags?per_page=30")], _text(hub, "CHANGELOG.md", main), now)
         out += store(json.loads(phones.LIST.read_text()))
         out += [(whose, f"{'(new) ' if day - now.date() == timedelta(days=early) else ''}{what} runs out on {day:%d %B %Y}") for what, day, early, whose in RUNS_OUT if day - now.date() <= timedelta(days=early)]
     return out

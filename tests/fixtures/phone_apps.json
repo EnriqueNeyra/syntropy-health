@@ -4,10 +4,10 @@
     "so a server that stops answering one of these stops that person's phone (issue 113). tests/test_phone_apps.py is each",
     "app in turn; scripts/phones.py keeps this list honest. The phone apps' own repository checks its code against it too.",
     "'stores': what's in a store now or was, with the contract it speaks. 'next': the code on the phone apps' main.",
-    "'contracts': each request with what it sends, and what the app reads from the answer: a type, with ? when the app",
-    "does without it (but still fails on another type). 'needs': values it can't do without.",
-    "Add to a contract only for an app that isn't in a store yet. An app nobody should still have moves to 'retired',",
-    "with the reason."
+    "'contracts': each request with what it sends (? when only sometimes), and what the app reads from the answer: a type,",
+    "with ? when the app does without it (but still fails on another type). 'needs': values it can't do without.",
+    "What an app in a store needs can be added to and never taken away. An app nobody should still have moves to 'retired',",
+    "with the reason, once the App Store has a later one."
   ],
   "stores": [
     {"app": "iphone", "version": "2.2.0", "build": 231, "since": "2026-12-22", "contract": "door-1"}
@@ -58,7 +58,7 @@
       },
       "POST /api/ingest/wearables": {
         "token": true,
-        "sends": ["app_version", "device_id", "device_name", "events", "os_version", "samples", "sync_trigger", "synced_at", "workouts"],
+        "sends": ["app_version", "deleted?", "device_id", "device_name", "events", "os_version", "samples", "sync_trigger", "synced_at", "workouts"],
         "reads": {"received": "int?", "inserted": "int?", "duplicates": "int?", "server_total_samples": "int?", "workouts_inserted": "int?", "events_inserted": "int?"}
       },
       "POST /api/wearables/history": {

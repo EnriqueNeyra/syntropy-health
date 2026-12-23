@@ -11,6 +11,7 @@ anyone is offered it. It works in a temporary folder with its own key, and touch
     2. The new version opens that folder, twice, as it does the day after. It has to start, take the same password, show each
        person everything it showed before (SHOWN), and have every row of WATCHED saying the same. No other table may have
        lost rows, no correction of stored data may have failed, and the database has to be sound.
+       A phone that was paired before has to find the server it knows, and be let in.
     3. The old version puts back the copy made before the upgrade, as the apps do when a new version won't start
        (desktop/updater.py), and everything has to be as it was before step 2.
 
@@ -22,6 +23,8 @@ wrong one, so each line there is the owner's to approve, and a release with one 
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
 import http.cookiejar
 import io
 import json
@@ -246,8 +249,8 @@ class Server:
             time.sleep(0.5)
         raise Wrong("it was still running half a minute after it was told to stop")
 
-    def call(self, method: str, path: str, body: dict | None = None, file: tuple[str, bytes] | None = None, **form: str) -> dict:
-        headers = {"X-Requested-With": "syntropy"}
+    def call(self, method: str, path: str, body: dict | None = None, file: tuple[str, bytes] | None = None, phone: str = "", **form: str) -> dict:
+        headers = {"X-Requested-With": "syntropy"} | ({"X-Syntropy-Device-Token": phone} if phone else {})
         data = None
         if file:
             mark = uuid.uuid4().hex
@@ -258,7 +261,7 @@ class Server:
         elif body is not None:
             data, headers["Content-Type"] = json.dumps(body).encode(), "application/json"
         try:
-            with self.open(urllib.request.Request(f"http://localhost:{self.port}{path}", data, headers, method=method), timeout=120) as answer:
+            with (urllib.request.urlopen if phone else self.open)(urllib.request.Request(f"http://localhost:{self.port}{path}", data, headers, method=method), timeout=120) as answer:
                 return json.loads(answer.read() or b"{}")
         except urllib.error.HTTPError as refused:
             raise OSError(f"{method} {path.split('?')[0]} answered {refused.code}: {refused.read()[:300]!r}") from refused
@@ -275,6 +278,25 @@ class Server:
                     raise Wrong(f"{page} doesn't open for {person}: {problem}") from problem
                 seen[person, page] = {" ".join(str(_at(i, n)) for n in names) for i in answer[items]}
         return seen
+
+
+def pair(server: Server) -> dict:
+    """A phone, paired by whoever is signed in."""
+    code = server.call("POST", "/api/devices/pairing-code", {})["code"]
+    return server.call("POST", "/api/devices/pair", {"code": code, "device_name": "Alex's phone", "platform": "ios"})
+
+
+def lost(server: Server, phone: dict) -> list[str]:
+    """What a phone paired before finds wrong, in the order it asks: is this the server I know, with the key I keep, and am I let in?"""
+    nonce, key = secrets.token_urlsafe(24), hashlib.sha256(phone["device_token"].encode()).hexdigest()
+    try:
+        said = server.call("POST", "/api/devices/prove", {"device_id": phone["device_id"], "nonce": nonce})
+        shown = server.call("POST", "/api/devices/pairing-code", {})["key"]
+        server.call("GET", "/api/wearables/summary", phone=phone["device_token"])
+    except OSError as problem:
+        return [f"a phone that was paired before isn't let in: {problem}"]
+    same = said["server_id"] == phone["server_id"] and shown == phone["key"] and said["proof"] == hmac.new(key.encode(), nonce.encode(), hashlib.sha256).hexdigest()
+    return [] if same else ["a phone that was paired before takes this for another server, and has to be paired again"]
 
 
 def fill(old: Version, password: str) -> dict[str, str]:
@@ -334,6 +356,7 @@ def trial(old_given: str, new_given: str, folder: Path, app: str = "") -> dict:
     people = fill(old, password)
     with old.serve() as server:
         showed = server.shown(password, people)
+        phone = pair(server)
     before = old.look()
     counts = {table: len(t["rows"]) for table, t in before["tables"].items()}
     print(f"{before['version']}, schema {before['schema']}: {counts}, shown {sum(map(len, showed.values()))}", flush=True)
@@ -346,7 +369,7 @@ def trial(old_given: str, new_given: str, folder: Path, app: str = "") -> dict:
     for start in ("first", "second"):
         with new.serve() as server:
             after = settle(new)
-            wrong += [f"after the {start} start, {w}" for w in compare(before, after, expected) + missing(showed, server.shown(password, people), expected)]
+            wrong += [f"after the {start} start, {w}" for w in compare(before, after, expected) + missing(showed, server.shown(password, people), expected) + lost(server, phone)]
     try:
         new.run(_READ_SIGN_IN)
     except Wrong:
@@ -361,7 +384,7 @@ def trial(old_given: str, new_given: str, folder: Path, app: str = "") -> dict:
     with old.serve() as server:
         back = settle(old)
         still = expected if not upgraded else set()
-        wrong += [f"after going back, {w}" for w in compare(before, back, still) + missing(showed, server.shown(password, people), still)]
+        wrong += [f"after going back, {w}" for w in compare(before, back, still) + missing(showed, server.shown(password, people), still) + lost(server, phone)]
     if back["schema"] != before["schema"]:
         wrong.append("going back left the new schema")
     print(f"Back on {back['version']}, schema {back['schema']}", flush=True)

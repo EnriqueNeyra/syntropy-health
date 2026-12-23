@@ -25,7 +25,7 @@ class Hub:
 
 
 def _pull(**changes) -> dict:
-    return {"state": "open", "draft": False, "labels": [], "mergeable": True, "body": "", "user": {"login": "EnriqueNeyra"},
+    return {"state": "open", "draft": False, "labels": [], "mergeable": True, "body": "", "number": 9, "auto_merge": None, "base": {"ref": "main", "sha": "c" * 40}, "user": {"login": "EnriqueNeyra"},
             "head": {"sha": "a" * 40, "ref": "a-branch", "repo": {"full_name": SITE}}} | changes
 
 
@@ -39,6 +39,7 @@ def _pull(**changes) -> dict:
     ({}, "failed", [*GREEN, {"name": "Links", "status": "completed", "conclusion": "failure"}], "a check failed: Links"),
     ({"draft": True}, "passed", GREEN, "draft"),
     ({"labels": [{"name": "needs owner"}]}, "passed", GREEN, "owner's yes"),
+    ({"labels": [{"name": "Needs Owner"}]}, "passed", GREEN, "owner's yes"),
     ({"labels": [{"name": "automatic fix"}]}, "passed", GREEN, "owner's yes"),
     ({"user": {"login": "stranger"}}, "passed", GREEN, "outside"),
     ({"head": {"sha": "a" * 40, "ref": "x", "repo": {"full_name": "stranger/syntropy-health-site"}}}, "passed", GREEN, "outside"),
@@ -53,12 +54,24 @@ def test_only_what_passed_is_merged(changes, how, runs, says):
 
 
 def test_it_merges_the_very_commit_it_looked_at(monkeypatch, capsys):
-    hub = Hub({"pulls/9/merge": {"sha": "b" * 40}, "pulls/9": _pull(), f"commits/{'a' * 40}/check-runs": {"check_runs": GREEN},
+    hub = Hub({"pulls/9/merge": {"sha": "b" * 40}, "pulls/9": _pull(), "compare/main...": {"behind_by": 0}, f"commits/{'a' * 40}/check-runs": {"check_runs": GREEN},
                f"commits/{'a' * 40}/status": {"statuses": []}, "git/refs/": None})
     monkeypatch.setattr(land, "GitHub", lambda repository: hub)
     assert land.main([SITE, "9"]) == 0
     assert ("PUT", "pulls/9/merge", {"merge_method": "squash", "sha": "a" * 40}) in hub.asked
-    hub.answers["pulls/9"] = _pull(draft=True)
-    hub.asked.clear()
-    assert land.main([SITE, "9"]) == 1 and all(method == "GET" for method, _, _ in hub.asked)
+    for changes in ({"pulls/9": _pull(draft=True)}, {"compare/main...": {"behind_by": 1}},
+                    {"pulls/9/files": [{"filename": "android/gradle/libs.versions.toml", "patch": "+x"}], "pulls/9": _pull(user={"login": "dependabot[bot]"})},
+                    {"pulls/9": _pull(head={"sha": "a" * 40, "ref": "directory-refresh", "repo": {"full_name": SITE}})}):
+        other = Hub(changes | {k: v for k, v in hub.answers.items() if k not in changes})
+        monkeypatch.setattr(land, "GitHub", lambda repository, other=other: other)
+        assert land.main([SITE, "9"]) == 1 and all(method == "GET" for method, _, _ in other.asked), changes
     assert land.main(["stranger/repository", "9"]) == 2
+
+
+def test_each_check_that_counts_has_to_have_passed_and_all_are_read():
+    phones = f"{land.SERVER}-mobile"
+    pull = _pull(head={"sha": "a" * 40, "ref": "x", "repo": {"full_name": phones}})
+    both = [{"name": n, "status": "completed", "conclusion": "success"} for n in ("CI passed", "Server's list")]
+    assert land.why_not(pull, "passed", both, phones) == "" and "aren't done" in land.why_not(pull, "passed", both[:1], phones)
+    with pytest.raises(Problem, match="more checks"):
+        land.state(Hub({"commits/": {"check_runs": both, "total_count": 130}}), "a" * 40)
