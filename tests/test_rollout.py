@@ -123,6 +123,11 @@ def test_a_release_goes_out_and_can_be_taken_back():
 OLDER = _release("v1.9.8", hours=400)
 
 
+def test_a_release_that_everyone_has_is_tried_on_the_one_before():
+    assert rollout.come_from([OLD, OLDER], "v1.9.9") == ["v1.9.8"] and rollout.come_from([OLDER], "v1.9.8") == []
+    assert rollout.come_from([NEW, OLD, OLDER], "v1.10.0") == ["v1.9.9"] == rollout.come_from([NEW, OLD, OLDER], "")
+
+
 @pytest.mark.parametrize("schema", ["063.sql", "064.sql"])
 @pytest.mark.parametrize("stop", ["v1.10.0", "v1.9.9"])
 def test_a_stop_wins_whenever_it_comes_and_whatever_breaks(images, stop, schema):

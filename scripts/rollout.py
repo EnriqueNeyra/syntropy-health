@@ -224,8 +224,10 @@ def ahead(releases: list[dict]) -> list[dict]:
 
 
 def come_from(releases: list[dict], tag: str) -> list[str]:
-    """The latest, and any that was taken back: whoever has that one needs the next more than anyone."""
-    return [r["tag_name"] for r in (newest(releases, trial=False), *ahead(releases)) if not tag or number(r["tag_name"]) < number(tag)]
+    """The latest, and any that was taken back: whoever has that one needs the next more than anyone. For a release that everyone
+    is offered already, the one before it."""
+    older = [r for r in releases if not tag or number(r["tag_name"]) < number(tag)]
+    return [r["tag_name"] for r in (newest(older, trial=False), *ahead(releases)) if r in older]
 
 
 def main(args: list[str]) -> int:
