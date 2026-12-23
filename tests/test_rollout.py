@@ -546,11 +546,20 @@ def test_a_workflow_is_judged_by_its_last_finished_run():
         return {"workflow_id": workflow, "name": f"W{workflow}", "conclusion": conclusion, "event": event, "status": status, "html_url": "u"}
     found = upkeep.workflows([{"name": "Old", "state": "disabled_inactivity"}, {"name": "Off", "state": "disabled_manually"}],
                              [run(1, None, status="in_progress"), run(1, "cancelled"), run(1, "failure"), run(1, "success"), run(2, "success"), run(2, "failure"),
-                              run(3, "failure", "workflow_dispatch"), run(5, "failure", "issues")])
-    assert [w.split("'")[1] for _, w in found] == ["Old", "W1", "W5"]
+                              run(3, "failure", "workflow_dispatch")])
+    assert [w.split("'")[1] for _, w in found] == ["Old", "W1"]
     titles = [("Rollout hold v1.9.9", "success"), ("Rollout hold v1.9.9", "failure"), ("Rollout hold v1.10.0", "cancelled"), ("Rollout now v1.10.0", "cancelled"), ("Trial v1.10.0", "failure"), ("Rollout hold ", "failure"), ("Rollout next ", "failure")]
     found = upkeep.workflows([], [run(4, how, "workflow_dispatch") | {"display_title": title} for title, how in titles])
     assert len(found) == 1 and "Rollout hold v1.10.0" in found[0][1]
+    mistyped = run(4, "failure", "workflow_dispatch") | {"display_title": "Rollout hold 1.10.0"}
+    assert len(upkeep.workflows([], [mistyped])) == 1, "that release still goes out"
+
+
+def test_a_failed_reading_of_an_issue_is_said_whatever_ran_after_it():
+    ago = lambda hours: {"created_at": (NOW - timedelta(hours=hours)).isoformat(), "html_url": f"u/{hours}"}      # noqa: E731
+    assert upkeep.issues_unread([ago(40)], NOW) == []
+    (whose, what), = upkeep.issues_unread([ago(2), ago(20), ago(40)], NOW)
+    assert whose == "session" and "2 times" in what and what.endswith("u/2")
 
 
 @pytest.mark.parametrize("changes, says", [

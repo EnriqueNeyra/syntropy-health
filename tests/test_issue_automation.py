@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.issues import claude, desk, followup, guard, policy, replies, results, text
+from scripts.issues import claude, desk, followup, github, guard, policy, replies, results, text
 from scripts.issues.github import GitHub
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -415,6 +415,15 @@ def test_an_answer_with_a_piece_of_the_token_is_never_used():
     for leak in (secret, secret[10:30], secret[::-1], " ".join(secret), encoded, secret.encode().hex()):
         assert claude.gives_away(f"The cause is {leak} here", [secret]), leak
     assert not claude.gives_away(json.dumps(FOUND), [secret])
+
+
+def test_a_comment_its_writer_took_down_first_is_no_failure(monkeypatch):
+    says = b"gh: Not Found (HTTP 404)"
+    monkeypatch.setattr(github.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, b"", says))
+    github.GitHub("a/b").delete_comment(5)
+    says = b"gh: Resource not accessible by integration (HTTP 403)"
+    with pytest.raises(github.Problem):
+        github.GitHub("a/b").delete_comment(5)
 
 
 @pytest.mark.parametrize("said, problem, red", [

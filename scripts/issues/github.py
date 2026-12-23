@@ -87,7 +87,11 @@ class GitHub:
         self.call("POST", f"issues/{int(number)}/comments", {"body": body})
 
     def delete_comment(self, comment: int) -> None:
-        self.call("DELETE", f"issues/comments/{int(comment)}")
+        try:
+            self.call("DELETE", f"issues/comments/{int(comment)}")
+        except Problem as problem:
+            if "(HTTP 404)" not in str(problem):      # its writer was quicker
+                raise
 
     def edit(self, number: int, **fields: object) -> None:
         self.call("PATCH", f"issues/{int(number)}", fields)
