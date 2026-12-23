@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 CODE = Path(__file__).resolve().parent.parent / "app" / "services" / "updates.py"
-SECRET = "RELEASE_SIGNING_KEY"
+NAME = "RELEASE_SIGNING_KEY"
 PLACE = ["--repo", "EnriqueNeyra/syntropy-health", "--env", "release"]
 FILE = "syntropy-release-signing-key.pem"
 
@@ -42,10 +42,10 @@ def why_not(file: Path) -> str:
         asked = subprocess.run(["gh", "secret", "list", *PLACE, "--json", "name"], capture_output=True, text=True)
         if asked.returncode:
             return f"GitHub didn't say which secrets there are: {asked.stderr.strip()[:300]}"
-        names = [secret["name"] for secret in json.loads(asked.stdout)]
+        names = [one["name"] for one in json.loads(asked.stdout)]
     except (OSError, ValueError, TypeError, KeyError) as problem:
         return f"GitHub couldn't be asked which secrets there are ({type(problem).__name__}). This needs `gh`, signed in."
-    return f"{SECRET} exists already, in the `release` environment." if SECRET in names else ""
+    return f"{NAME} exists already, in the `release` environment." if NAME in names else ""
 
 
 def main() -> None:
@@ -61,14 +61,14 @@ def main() -> None:
     stored = False
     try:
         # On standard input: a command's arguments can be seen by everything that runs on this computer.
-        stored = subprocess.run(["gh", "secret", "set", SECRET, *PLACE], input=private, capture_output=True).returncode == 0
+        stored = subprocess.run(["gh", "secret", "set", NAME, *PLACE], input=private, capture_output=True).returncode == 0
     finally:
         if not stored:
             file.unlink()
     if not stored:
-        sys.exit(f"No key was kept: GitHub didn't take it. If `gh secret list {' '.join(PLACE)}` shows {SECRET} all the same, "
+        sys.exit(f"No key was kept: GitHub didn't take it. If `gh secret list {' '.join(PLACE)}` shows {NAME} all the same, "
                  "delete it there before trying again.")
-    print(f"""The private key is in GitHub, as {SECRET} in the `release` environment, and in one file:
+    print(f"""The private key is in GitHub, as {NAME} in the `release` environment, and in one file:
 
     {file}
 
