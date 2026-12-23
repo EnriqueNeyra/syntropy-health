@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
-from app.core.db import db, note_deleted, read, dumps, row_to_dict, rows_to_dicts
+from app.core.db import db, finite, note_deleted, read, dumps, row_to_dict, rows_to_dicts
 from app.store.biometrics import EARLIEST_YEAR, _tz as local_tz, check_source, id_held_elsewhere, item_offset, parse_ts, source_kind, source_kinds, to_utc_iso
 from app.core.sqlite import sqlite3
 
@@ -127,7 +127,7 @@ def store_workouts(profile_id: str, connection_id: Optional[str], workouts: Iter
                 start, end = _when(w)
                 source = w.get("source_name") or "Unknown"
                 indoor = w.get("indoor")
-                values = {k: w.get(k) for k in WORKOUT_FIELDS}
+                values = {k: finite(w.get(k)) for k in WORKOUT_FIELDS}
                 values["indoor"] = None if indoor is None else int(bool(indoor))
                 values["humidity_pct"] = humidity_pct(values["humidity_pct"])
                 values["duration_s"] = workout_length(values["duration_s"])
@@ -185,13 +185,14 @@ def store_events(profile_id: str, connection_id: Optional[str], events: Iterable
                 event_type = str(e["event_type"])[:80]
                 category = str(e.get("category") or "other")[:40]
                 name = str(e.get("name") or event_type)[:120]
+                value = finite(e.get("value"))
                 event_id, row = _own_row(conn, "health_events", e["id"], profile_id)
                 metadata = dumps(e.get("metadata") or None)
                 offset = item_offset(e.get("tz_offset_min"), e["start"])
                 if row and only_add:
                     continue
                 if row:
-                    fresh = {"name": name if e.get("name") else None, "start_date": start, "end_date": end, "value": e.get("value"),
+                    fresh = {"name": name if e.get("name") else None, "start_date": start, "end_date": end, "value": value,
                              "value_label": e.get("value_label"), "metadata_json": metadata}
                     changes = {k: v for k, v in fresh.items() if v is not None and v != row[k]}
                     if (changes or (offset is not None and offset != row["tz_offset_min"])) and not row["manual"]:
@@ -213,7 +214,7 @@ def store_events(profile_id: str, connection_id: Optional[str], events: Iterable
                     """INSERT INTO health_events(id, profile_id, connection_id, event_type, category, name, start_date, end_date,
                            value, value_label, source_name, metadata_json, note, manual, created_at, tz_offset_min)
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (event_id, profile_id, connection_id, event_type, category, name, start, end, e.get("value"), e.get("value_label"),
+                    (event_id, profile_id, connection_id, event_type, category, name, start, end, value, e.get("value_label"),
                      source, metadata, e.get("note"), 1 if e.get("manual") else 0, now, offset))
                 inserted += 1
             except _ITEM_ERRORS:

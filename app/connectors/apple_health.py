@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import re
 import zipfile
 import zlib
@@ -142,7 +143,10 @@ def convert_unit(metric: str, value: float, unit: str) -> tuple[float, str]:
 
 def _parse_date(value: str) -> str:
     dt = datetime.strptime(value, "%Y-%m-%d %H:%M:%S %z")
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except OverflowError as exc:        # "no date" is the first day of year 1, which is before it anywhere east of UTC
+        raise ValueError("no real date") from exc
 
 
 def _sample_id(*parts: str) -> str:
@@ -155,16 +159,17 @@ def _quantity_text(value: Optional[str]) -> tuple[Optional[float], str]:
         return None, ""
     parts = value.strip().split(" ", 1)
     try:
-        return float(parts[0]), (parts[1] if len(parts) > 1 else "")
+        return _float(parts[0]), (parts[1] if len(parts) > 1 else "")
     except ValueError:
         return None, ""
 
 
 def _float(value: Optional[str]) -> Optional[float]:
     try:
-        return float(value) if value not in (None, "") else None
+        number = float(value) if value not in (None, "") else None
     except ValueError:
         return None
+    return number if number is not None and math.isfinite(number) else None
 
 
 def parse_gpx(data: bytes, room: Optional[int] = None) -> list[dict[str, Any]]:

@@ -902,3 +902,23 @@ def test_a_postscript_file_is_never_run(client, monkeypatch, name, kind):
     added = client.post("/api/documents", files={"file": (name, eps, kind)}, data={"entry": json.dumps({"title": "Letter", "date": "2024-03-04"})})
     assert added.status_code == 400 and "open that image" in added.json()["detail"]
     assert ran == []
+
+
+@pytest.mark.parametrize("reader", [None, "tesseract"])
+def test_a_scan_with_more_pages_than_are_read_says_so(monkeypatch, reader):
+    """As a PDF does, with a reader here or only an AI to look at the pictures."""
+    monkeypatch.setattr(lab_report, "ocr_available", lambda: bool(reader))
+    monkeypatch.setattr(lab_report.ocr, "engine", lambda: reader)
+    monkeypatch.setattr(lab_report, "_ocr_page", lambda img, number, used: lab_report._Page([], lab_report._preview(img), True, False))
+    pages = [Image.new("L", (60, 80), 255)] * (lab_report.MAX_PAGES + 2)
+    for count, notes in ((len(pages), ["This file has 32 pages. The first 30 were read."]), (lab_report.MAX_PAGES, [])):
+        buf = io.BytesIO()
+        pages[0].save(buf, "TIFF", save_all=True, append_images=pages[1:count])
+        here = lab_report.for_ai(buf.getvalue(), "image/tiff", "a.tiff").here
+        assert (here["page_count"], here["notes"]) == (count, notes)
+
+
+def test_a_photo_with_too_many_pixels_is_called_too_large(monkeypatch):
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+    with pytest.raises(lab_report.ReportError, match="too large"):
+        lab_report._open_images(photo(200), "image/jpeg")

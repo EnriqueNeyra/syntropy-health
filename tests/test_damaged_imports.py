@@ -216,3 +216,41 @@ def test_an_archive_with_its_first_page_damaged_says_so(client):
     raw, target = _archive(client), _other(client, "Second")
     job = bring(client, "archive", damaged(raw, "manifest.json"), target)
     assert job["status"] == "error" and "damaged" in job["error"]
+
+
+# ---------------------------------------------------------------------------
+# Figures and dates that can't be
+# ---------------------------------------------------------------------------
+
+def test_a_record_dated_year_1_doesnt_stop_an_export(client):
+    none = ' <Record type="HKQuantityTypeIdentifierHeartRate" sourceName="W" unit="count/min" startDate="0001-01-01 00:00:00 +0900" value="60"/>\n</HealthData>'
+    job = bring(client, "apple-health", zipped({EXPORT: WITH_ROUTE.replace("</HealthData>", none)}))
+    assert job["status"] == "completed", job
+    assert (_count("biometric_samples"), _count("workouts")) == (4, 1)
+
+
+def test_a_route_point_nowhere_is_left_out(client):
+    odd = GPX.replace("<trkseg>", '<trkseg><trkpt lat="nan" lon="-122.1"/><trkpt lat="37.1" lon="inf"/><trkpt lat="37.1" lon="-122.1"><ele>nan</ele></trkpt>')
+    bring(client, "apple-health", zipped(_export(**{ROUTES + "run.gpx": odd})))
+    with db.read() as conn:
+        run = conn.execute("SELECT id FROM workouts").fetchone()[0]
+    page = client.get(f"/api/biometrics/workouts/{run}")
+    assert page.status_code == 200 and len(page.json()["route"]) == 31 and page.json()["route"][0]["alt"] is None
+
+
+def test_a_figure_without_end_is_left_out_of_a_workout(client):
+    raw, target = _archive(client), _other(client, "Second")
+    endless = _rewrite(raw, "workouts.ndjson", lambda data: data.replace(b'"distance_m":', b'"distance_m":1e999,"was":').replace(b'"distance_m": ', b'"distance_m": 1e999, "was": '))
+    assert b"1e999" in zipfile.ZipFile(io.BytesIO(endless)).read("workouts.ndjson")
+    assert bring(client, "archive", endless, target)["result"]["workouts"] == 1
+    with db.read() as conn:
+        assert conn.execute("SELECT distance_m FROM workouts WHERE profile_id = ?", (target,)).fetchone()[0] is None
+    assert client.get("/api/biometrics/training", params={"profile": target}).status_code == 200
+
+
+@pytest.mark.parametrize("name", ["export." + "x" * 300, "export.xml", "export"])
+def test_an_export_can_have_any_name(client, name):
+    raw = EXPORT_XML.encode() if name.endswith(".xml") else zipped(_export())
+    r = client.post("/api/imports/apple-health", files={"file": (name, raw, "application/zip")})
+    assert r.status_code == 200 and _wait(client, r.json()["job_id"])["status"] == "completed"
+    assert _count("biometric_samples") == 4

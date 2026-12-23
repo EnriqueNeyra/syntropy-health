@@ -202,8 +202,25 @@ def _open_images(data: bytes, kind: str) -> list[Any]:
         return pages
     except ReportError:
         raise
+    except Image.DecompressionBombError as exc:
+        raise ReportError(TOO_LARGE) from exc
     except Exception as exc:  # noqa: BLE001 - unusual and damaged files
         raise ReportError("Couldn't open that image. Save it as JPEG or PNG and try again.") from exc
+
+
+def _page_total(images: list[Any], data: bytes) -> int:
+    """How many pages a picture has where not all were opened: a scanner's TIFF, counted no further than a report could go."""
+    from PIL import Image
+
+    if len(images) < MAX_PAGES or data[:2] not in (b"II", b"MM"):
+        return len(images)
+    with Image.open(io.BytesIO(data), formats=("TIFF",)) as img:
+        for number in range(MAX_PAGES, 1000):
+            try:
+                img.seek(number)
+            except EOFError:
+                return number
+    return 1000
 
 
 def _reading_turn(boxes: list[tuple[float, ...]]) -> int:
@@ -353,7 +370,7 @@ def _read_pages(data: bytes, content_type: str, filename: str) -> tuple[list[_Pa
     images = _open_images(data, kind)
     _require_ocr()
     with ThreadPoolExecutor(max_workers=OCR_WORKERS) as pool:
-        return list(pool.map(lambda i: _ocr_page(images[i], i, used), range(len(images)))), len(images), used
+        return list(pool.map(lambda i: _ocr_page(images[i], i, used), range(len(images)))), _page_total(images, data), used
 
 
 def _require_ocr() -> None:
@@ -1066,8 +1083,8 @@ def for_ai(data: bytes, content_type: str, filename: str) -> ForAI:
     if kind and kind != "application/pdf" and not ocr_available():
         if len(data) > MAX_BYTES:
             raise ReportError("That file is larger than 15 MB.")
-        pages, used = [_Page([], _preview(img), True, True) for img in _open_images(data, kind)], None
-        total = len(pages)
+        images = _open_images(data, kind)
+        pages, total, used = [_Page([], _preview(img), True, True) for img in images], _page_total(images, data), None
     else:
         pages, total, used = _read_pages(data, content_type, filename)
     here = _made_of(pages, total, used)

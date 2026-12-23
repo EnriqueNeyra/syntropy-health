@@ -62,7 +62,7 @@ async def import_fhir(file: UploadFile = File(...), profile_id: Optional[str] = 
 @router.post("/imports/apple-health")
 async def import_apple_health(file: UploadFile = File(...), profile_id: Optional[str] = Form(None)) -> dict:
     prof = resolve_profile(profile_id)
-    dest = imports.upload_dir() / f"{new_id('upload')}{Path(file.filename or 'export.zip').suffix or '.zip'}"
+    dest = imports.upload_dir() / f"{new_id('upload')}.zip"      # an export.xml alone too: it's told by what's in it
     imports.check_room(file.size)
     await _keep_upload(file, dest)
     job_id = await imports.start_apple_health_import(prof["id"], dest, file.filename or "export.zip")

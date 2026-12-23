@@ -26,6 +26,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   archive were passed over without a word, or stopped the import. They're counted and named, and the rest is saved.
 - **Only pictures are opened as pictures.** A lab report or document is opened as a JPEG, PNG, HEIC, WebP, TIFF, GIF, BMP or AVIF
   and nothing else, whatever its name says.
+- **Small import repairs.** A record with no real date no longer stops an Apple Health import, a route point that's nowhere no
+  longer breaks its workout's page, and a scan with more than 30 pages says how many were read.
 
 ### Releases and CI
 
