@@ -230,15 +230,72 @@ def test_a_broken_built_in_key_fails_closed():
     assert not updates.signature_is_valid(b"x", b"y" * 64, base64.b64encode(b"short").decode())
 
 
-def test_the_key_maker_makes_a_key_that_works(capsys, monkeypatch):
-    sys.path.insert(0, str(ROOT / "scripts"))
+@pytest.fixture
+def key_maker(tmp_path, monkeypatch):
+    """scripts/new_release_key.py with a home folder and a `gh` of its own, which writes down what it's asked and given."""
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
     import new_release_key
+    home, code, tools = tmp_path / "home", tmp_path / "updates.py", tmp_path / "bin"
+    home.mkdir()
+    tools.mkdir()
+    code.write_text('A = 1\nRELEASE_PUBLIC_KEY = ""\n')
+    (tools / "gh").write_text(f"""#!{sys.executable}
+import json, os, sys
+here = {str(tmp_path)!r}
+with open(here + "/asked", "a") as f:
+    f.write(json.dumps([sys.argv[1:], any("PRIVATE" in value for value in os.environ.values())]) + "\\n")
+if sys.argv[1:3] == ["secret", "list"]:
+    print(open(here + "/secrets").read())
+if sys.argv[1:3] == ["secret", "set"]:
+    open(here + "/given", "wb").write(sys.stdin.buffer.read())
+    sys.exit(os.path.exists(here + "/refuses"))
+""")
+    (tools / "gh").chmod(0o755)
+    (tmp_path / "secrets").write_text('[{"name": "APPLE_ID"}]')
+    monkeypatch.setenv("PATH", str(tools))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(new_release_key, "CODE", code)
+    return SimpleNamespace(run=new_release_key.main, at=tmp_path, file=home / new_release_key.FILE, code=code)
 
-    new_release_key.main()
-    out = capsys.readouterr().out
-    private = serialization.load_pem_private_key(re.search(r"-----BEGIN.*END PRIVATE KEY-----", out, re.S).group().encode(), None)
-    public = re.search(r'RELEASE_PUBLIC_KEY = "(.+)"', out).group(1)
+
+@pytest.mark.skipif(sys.platform == "win32", reason="its owner has a Mac")
+def test_the_key_maker_makes_a_key_that_works_and_never_shows_it(key_maker, capfd):
+    old = os.umask(0)      # whatever the computer's own setting is
+    try:
+        key_maker.run()
+    finally:
+        os.umask(old)
+    out, err = capfd.readouterr()
+    given = (key_maker.at / "given").read_bytes()
+    assert given == key_maker.file.read_bytes() and key_maker.file.stat().st_mode & 0o777 == 0o600
+    private = serialization.load_pem_private_key(given, None)
+    public = re.search(r'^RELEASE_PUBLIC_KEY = "(.+)"$', out, re.M).group(1)
     assert updates.signature_is_valid(b"sums", private.sign(b"sums"), public)
+    asked = (key_maker.at / "asked").read_text()
+    for part in [line for line in given.decode().splitlines() if line and "-----" not in line] + ["PRIVATE KEY"]:
+        assert part not in out + err + asked, "it's on the screen or in a command"
+    assert str(key_maker.file) in out and "password manager" in out
+    commands, in_environment = zip(*map(json.loads, asked.splitlines()))
+    assert not any(in_environment) and commands[-1] == ["secret", "set", "RELEASE_SIGNING_KEY", "--repo", "EnriqueNeyra/syntropy-health", "--env", "release"] and len(commands) == 2
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="its owner has a Mac")
+@pytest.mark.parametrize("before, says", [
+    (lambda k: (k.at / "secrets").write_text('[{"name": "RELEASE_SIGNING_KEY"}]'), "exists already"),
+    (lambda k: k.code.write_text('RELEASE_PUBLIC_KEY = "abc="\n'), "a public key in app/services/updates.py already"),
+    (lambda k: k.code.write_text("RELEASE_PUBLIC_KEY = key()\n"), "isn't where it's expected"),
+    (lambda k: k.file.write_text("the one from before"), "is there already"),
+    (lambda k: (k.at / "secrets").write_text("Not Found"), "couldn't be asked"),
+    (lambda k: (k.at / "bin/gh").unlink(), "couldn't be asked"),
+    (lambda k: (k.at / "refuses").touch(), "GitHub didn't take it")])
+def test_the_key_maker_makes_none_when_there_may_be_one(key_maker, capfd, before, says):
+    before(key_maker)
+    had = key_maker.file.read_bytes() if key_maker.file.exists() else None
+    with pytest.raises(SystemExit) as stopped:
+        key_maker.run()
+    assert says in str(stopped.value) and "PRIVATE" not in str(stopped.value) + "".join(capfd.readouterr())
+    assert (key_maker.file.read_bytes() if key_maker.file.exists() else None) == had, "a key nothing uses is left behind"
+    assert (key_maker.at / "given").exists() == ("take it" in says)
 
 
 def test_the_release_workflow_can_read_the_key_from_the_code():

@@ -16,6 +16,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - Every pull request is tried as an upgrade: the last release is filled with two people's made-up records, the new code
   takes them over, what each of them has and sees is compared, and the old version is put back.
 - A release can make itself, once a day, from what's been merged. It's off until the maintainer turns it on.
+- The script that makes the release signing key doesn't show it. The key goes straight into GitHub and into one file for a
+  password manager, and a second one isn't made while there's a first.
 
 ## 1.9.4
 
