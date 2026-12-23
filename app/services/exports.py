@@ -740,16 +740,16 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
         if "fhir.json" in z.namelist():
             resources = imports.parse_fhir_payload(_whole_member(z, "fhir.json"))
             if resources:
-                out["clinical"] = sync.import_fhir_resources(profile_id, "Imported archive", resources)
+                out["clinical"] = sync.import_fhir_resources(profile_id, "Imported archive", resources, only_add=True)
         for origin, group in _by_source((_as_sample(s) for s in _lines(z, "samples.ndjson")), 5000):
-            result = biometrics.insert_samples(profile_id, _source_for(profile_id, origin, sources, made), group)
+            result = biometrics.insert_samples(profile_id, _source_for(profile_id, origin, sources, made), group, only_add=True)
             out["samples"] += result["inserted"]
             if on_progress:
                 on_progress(out["samples"])
         for origin, group in _by_source((_as_workout(w) for w in _lines(z, "workouts.ndjson")), 200):
-            out["workouts"] += activity.insert_workouts(profile_id, _source_for(profile_id, origin, sources, made), group)
+            out["workouts"] += activity.store_workouts(profile_id, _source_for(profile_id, origin, sources, made), group, only_add=True)["inserted"]
         for origin, group in _by_source((_as_event(e) for e in _lines(z, "journal.ndjson")), 500):
-            out["journal"] += activity.insert_events(profile_id, _source_for(profile_id, origin, sources, made), group)
+            out["journal"] += activity.store_events(profile_id, _source_for(profile_id, origin, sources, made), group, only_add=True)["inserted"]
         if "goals.json" in z.namelist():
             wanted = json.loads(_whole_member(z, "goals.json"))
             here = goals.get(profile_id)

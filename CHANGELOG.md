@@ -13,6 +13,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   that never went through an archive are right. Archives themselves are right too, old ones included, and now come in as they
   were. What's already here isn't changed: to correct it, remove the archive's sources in Sources with their data and import
   it again. Where the archive went into the same person it came from, remove each wrong reading in Trends.
+- **Importing an archive only ever adds.** One older than what's here put older figures back: a day's steps, a workout's
+  distance, a night's stages. What's already here now stays.
 
 ### Releases and CI
 

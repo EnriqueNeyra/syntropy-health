@@ -97,12 +97,13 @@ def identity_of(connection_id: str) -> Optional[dict[str, Any]]:
     return dict(row) if row else None
 
 
-def upsert_references(connection_id: str, resources: Iterable[dict[str, Any]]) -> None:
+def upsert_references(connection_id: str, resources: Iterable[dict[str, Any]], only_add: bool = False) -> None:
     now = time.time()
+    known = "NOTHING" if only_add else "UPDATE SET raw_json = excluded.raw_json, updated_at = excluded.updated_at"
     with db() as conn:
         conn.executemany(
             "INSERT INTO fhir_references(connection_id, resource_type, resource_id, raw_json, updated_at) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(connection_id, resource_type, resource_id) DO UPDATE SET raw_json = excluded.raw_json, updated_at = excluded.updated_at",
+            f"ON CONFLICT(connection_id, resource_type, resource_id) DO {known}",
             [(connection_id, r["resourceType"], str(r["id"]), dumps(r), now) for r in resources])
 
 

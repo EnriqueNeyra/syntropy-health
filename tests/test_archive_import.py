@@ -10,8 +10,8 @@ from typing import Any, Callable
 import pytest
 
 from app.core import db
-from app.store import biometrics, connections
-from tests.test_exports import _bring_in, _other
+from app.store import activity, biometrics, connections, records
+from tests.test_exports import _bring_in, _bundle, _import, _other
 
 FRACTIONS = sorted(biometrics.FRACTION_METRICS)
 AT = "2026-02-01T08:00:00Z"
@@ -103,3 +103,80 @@ def test_a_value_an_earlier_version_brought_in_wrong_is_right_once_its_source_is
     assert client.delete(f"/api/connections/{source}", params={"delete_data": True}).status_code == 200
     _bring_in(client, raw, target)
     assert _stored(target) == {"a": (0.04, "%")}
+
+
+# ---------------------------------------------------------------------------
+# Nothing here is changed
+# ---------------------------------------------------------------------------
+
+def _everything(pid: str) -> dict[str, list[tuple]]:
+    with db.read() as conn:
+        return {table: sorted(tuple(r) for r in conn.execute(f"SELECT * FROM {table} WHERE profile_id = ?", (pid,)))
+                for table in ("biometric_samples", "biometric_daily", "workouts", "health_events", "clinical_records", "patient_identities")}
+
+
+WORKOUT = {"id": "w1", "start": "2026-02-01T10:00:00Z", "end": "2026-02-01T11:00:00Z", "name": "Run", "source_name": "Watch", "distance_m": 1000}
+EVENT = {"id": "e1", "event_type": "headache", "category": "symptoms", "name": "Headache", "start": AT, "end": AT, "source_name": "Watch",
+         "value_label": "Mild"}
+
+
+def test_an_older_archive_leaves_newer_figures_as_they_are(client):
+    pid = _other(client)
+    source = _source(pid, "ios", "device")
+    steps = _reading("s1", "step_count", 3000, "count")
+    biometrics.insert_samples(pid, source, [steps])
+    activity.insert_workouts(pid, source, [WORKOUT])
+    activity.insert_events(pid, source, [EVENT])
+    raw = _raw(client, pid)
+    biometrics.insert_samples(pid, source, [{**steps, "value": 9000}])
+    activity.insert_workouts(pid, source, [{**WORKOUT, "distance_m": 5000}])
+    activity.insert_events(pid, source, [{**EVENT, "value_label": "Severe"}])
+    before = _everything(pid)
+    result = _bring_in(client, raw, pid)
+    assert _everything(pid) == before
+    assert (result["samples"], result["workouts"], result["journal"]) == (0, 0, 0)
+    # What was deleted here since comes back, and only that.
+    with db.db() as conn:
+        conn.execute("DELETE FROM workouts WHERE profile_id = ?", (pid,))
+    assert _bring_in(client, raw, pid)["workouts"] == 1
+
+
+def test_an_older_archive_doesnt_take_away_stages_a_night_has_gained(client):
+    """A phone sends a Health Connect night whole, so a stage it leaves out is gone. An archive leaves out what it's too old for."""
+    night = "hc-0f6b1b5e-1111-4222-8333-444455556666-"
+    pid = _other(client)
+    source = _source(pid, "android", "device")
+    stages = [_reading(f"{night}{i}", "sleep_core", 1800, "seconds", f"2026-02-01T0{i}:00:00Z") for i in range(3)]
+    biometrics.insert_samples(pid, source, stages[:2])
+    raw = _raw(client, pid)
+    biometrics.insert_samples(pid, source, stages)
+    _bring_in(client, raw, pid)
+    assert sorted(_stored(pid)) == [s["id"] for s in stages]
+
+
+def test_an_older_archive_leaves_health_records_and_who_they_are_about(client):
+    def file(name: str, value: float) -> dict:
+        return _bundle({"resourceType": "Patient", "id": "p", "name": [{"text": "Alex Rivera"}], "birthDate": "1980-01-01", "address": [{"city": name}]},
+                       {"resourceType": "Medication", "id": "m", "code": {"text": name}},
+                       {"resourceType": "Observation", "id": "o", "status": "final", "code": {"text": "Glucose"}, "effectiveDateTime": "2026-01-01",
+                        "subject": {"reference": "Patient/p"}, "valueQuantity": {"value": value, "unit": "mg/dL"}})
+
+    first, target = _other(client, "First"), _other(client, "Second")
+    _import(client, file("Older", 90), first)
+    older = _raw(client, first)
+    source = connections.list_for_profile(first, "import")[0]["id"]
+    with db.db() as conn:       # the same source, as a later archive has it
+        for table in ("clinical_records", "patient_identities", "fhir_references"):
+            conn.execute(f"UPDATE {table} SET raw_json = replace(raw_json, 'Older', 'Newer') WHERE connection_id = ?", (source,))
+        conn.execute("UPDATE patient_identities SET address_json = replace(address_json, 'Older', 'Newer') WHERE connection_id = ?", (source,))
+    _bring_in(client, _raw(client, first), target)
+    made = connections.list_for_profile(target, "import")[0]["id"]
+
+    def held() -> list:
+        with db.read() as conn:
+            return [[tuple(r) for r in conn.execute(f"SELECT * FROM {table} WHERE connection_id = ?", (made,))]
+                    for table in ("clinical_records", "patient_identities", "fhir_references")]
+    before = held()
+    assert "Newer" in str(before) and "Older" not in str(before)
+    assert _bring_in(client, older, target)["clinical"]["inserted"] == 0
+    assert held() == before and len(records.list_records(target)["items"]) == 1

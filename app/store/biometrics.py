@@ -497,12 +497,14 @@ def insert_samples(
     batch_meta: Optional[dict[str, Any]] = None,
     deleted_ids: Iterable[str] = (),
     deleted_prefixes: Iterable[str] = (),
+    only_add: bool = False,
 ) -> dict[str, Any]:
     """Stores readings and, in the same transaction, the daily rows they change. What touches more than a couple of months
     takes several transactions, each complete by itself, so other writes get their turn. A new id is inserted, a known id with a
     changed value (or type: a stage relabelled on the phone) corrects the stored row, and anything else counts under
     ``duplicates``. ``deleted_*`` go first, so a replacement isn't taken for a repeat of what it replaces, and so do the parts of
-    a Health Connect record it no longer has (``_gone_from_records``). A row that can't be read is counted under ``rejected``
+    a Health Connect record it no longer has (``_gone_from_records``). With ``only_add`` (an archive, which can be older than what's
+    here) nothing stored is corrected or removed. A row that can't be read is counted under ``rejected``
     rather than failing the batch: senders only move on after a success, so a rejected batch would be retried (and
     rejected) forever."""
     now = time.time()
@@ -545,9 +547,10 @@ def insert_samples(
         check_source(conn, profile_id, connection_id)
         removed_ids, removed_readings = _tombstones(conn, profile_id)
         imports = {r[0] for r in conn.execute("SELECT id FROM connections WHERE profile_id = ? AND kind = 'import'", (profile_id,))}
-        if at == 0:
+        if at == 0 and not only_add:
             removals.extend((i, False) for i in _gone_from_records(
                 conn, profile_id, (raw.get("id") for raw in samples if isinstance(raw, dict))))
+        if at == 0:
             # Before any day is worked out, and from the whole upload: it decides which source comes first in a merge.
             seen = _sources_in(readings, removed_ids, profile_id)
             if _combined_with(conn, profile_id, _note_sources(conn, profile_id, seen, now)):
@@ -584,7 +587,7 @@ def insert_samples(
                 same = (row["metric_type"] == metric and abs(row["value"] - s["value"]) < 1e-9 and row["start_date"] == start
                         and row["end_date"] == end and row["flag"] == flag and (offset is None or offset == row["tz_offset_min"])
                         and (meta_json == row["metadata_json"] if replaces else meta_json is None or meta_json == row["metadata_json"]))
-                if same:
+                if same or only_add:
                     continue
                 conn.execute(
                     """UPDATE biometric_samples SET metric_type = ?, value = ?, unit = ?, start_date = ?, end_date = ?,

@@ -114,9 +114,9 @@ def _imports_of(conn: Any, profile_id: str) -> set[str]:
     return {r[0] for r in conn.execute("SELECT id FROM connections WHERE profile_id = ? AND kind = 'import'", (profile_id,))}
 
 
-def store_workouts(profile_id: str, connection_id: Optional[str], workouts: Iterable[dict[str, Any]]) -> dict[str, int]:
+def store_workouts(profile_id: str, connection_id: Optional[str], workouts: Iterable[dict[str, Any]], only_add: bool = False) -> dict[str, int]:
     """Stores workouts: the same id again with changed figures corrects the stored one (a detail a re-send leaves out stays
-    as it is), and the same (start, end, source) under another id is kept once."""
+    as it is), and the same (start, end, source) under another id is kept once. ``only_add`` corrects nothing (an archive)."""
     now = time.time()
     inserted = updated = rejected = 0
     with db() as conn:
@@ -137,6 +137,8 @@ def store_workouts(profile_id: str, connection_id: Optional[str], workouts: Iter
                 extras = {"metadata_json": dumps(w.get("metadata") or None), "heart_rate_json": dumps(thin(w.get("heart_rate") or []) or None),
                           "route_json": dumps(thin(w.get("route") or []) or None)}
                 offset = item_offset(w.get("tz_offset_min"), w["start"])
+                if row and only_add:
+                    continue
                 if row:
                     fresh = {**values, "start_date": start, "end_date": end, **extras}
                     # Whatever this send leaves out stays as stored, and a default filled in above isn't a change.
@@ -170,7 +172,7 @@ def insert_workouts(profile_id: str, connection_id: Optional[str], workouts: Ite
     return store_workouts(profile_id, connection_id, workouts)["inserted"]
 
 
-def store_events(profile_id: str, connection_id: Optional[str], events: Iterable[dict[str, Any]]) -> dict[str, int]:
+def store_events(profile_id: str, connection_id: Optional[str], events: Iterable[dict[str, Any]], only_add: bool = False) -> dict[str, int]:
     now = time.time()
     inserted = updated = rejected = 0
     with db() as conn:
@@ -186,6 +188,8 @@ def store_events(profile_id: str, connection_id: Optional[str], events: Iterable
                 event_id, row = _own_row(conn, "health_events", e["id"], profile_id)
                 metadata = dumps(e.get("metadata") or None)
                 offset = item_offset(e.get("tz_offset_min"), e["start"])
+                if row and only_add:
+                    continue
                 if row:
                     fresh = {"name": name if e.get("name") else None, "start_date": start, "end_date": end, "value": e.get("value"),
                              "value_label": e.get("value_label"), "metadata_json": metadata}
