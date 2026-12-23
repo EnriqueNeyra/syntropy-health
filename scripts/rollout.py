@@ -6,23 +6,25 @@ desktop.yml publishes a release as a pre-release: it's there to download and to 
     WAIT has gone by, which is the time in which anyone can say stop
     nobody held it back, and it puts right whatever was wrong in one that was
 A newer release on trial takes the place of an older one. Nothing is kept anywhere but on GitHub's own release: it's a
-pre-release or it isn't, its title says when it was held back (nobody was offered it) or taken back (they were), and its
-notes say while it's going out.
+pre-release or it isn't, and its title says when it was held back (nobody was offered it) or taken back (they were).
 So every step can be run again, and ends where it should.
 
     python -m scripts.rollout decide            what's due, as promote=TAG
     python -m scripts.rollout now TAG           the same without the wait: for a fix that people are waiting for
-    python -m scripts.rollout going TAG         before :latest moves
-    python -m scripts.rollout promote TAG       after it has
-    python -m scripts.rollout hold TAG
+    python -m scripts.rollout promote TAG       after :latest has moved
+    python -m scripts.rollout hold TAG          and what :latest has to be then, as image=TAG or image=
+    python -m scripts.rollout stray             the same, if :latest is one that was stopped
     python -m scripts.rollout image             the release that :latest should be, as image=TAG
     python -m scripts.rollout from TAG          the releases that people may come to TAG from
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
+import urllib.error
+import urllib.request
 from datetime import UTC, datetime, timedelta
 
 from scripts.issues.github import GitHub, Problem, when
@@ -30,7 +32,7 @@ from scripts.issues.github import GitHub, Problem, when
 WAIT = timedelta(hours=24)
 TRIAL_LATE = timedelta(hours=3)      # it takes a quarter of an hour
 HELD, TAKEN = " (held back)", " (taken back)"
-GOING = "\n\n<!-- going out -->"      # in the notes, which nothing else changes: a hold at the same moment is in the title
+IMAGE = "enriqueneyra/syntropy-health"
 TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 
 
@@ -49,22 +51,19 @@ def held(release: dict) -> bool:
     return (release["name"] or "").endswith((HELD, TAKEN))
 
 
-def offered(release: dict) -> bool:
-    """Whether anyone may have it without having asked for it, if only as :latest and for a minute."""
-    return not release["prerelease"] or (release["name"] or "").endswith(TAKEN) or GOING in (release.get("body") or "")
+def put_right(notes: str) -> set[str]:
+    """The releases that notes say they put right: "Puts right v1.2.3 and v1.2.4: ...". The versions come straight after the words."""
+    found = re.findall(r"puts right((?:\s|,|and\b|v?\d+\.\d+\.\d+)+)", notes, re.I)
+    return {f"v{version}" for part in found for version in re.findall(r"\d+\.\d+\.\d+", part)}
 
 
 def still_wrong(releases: list[dict], notes: str = "", upto: str = "") -> list[str]:
-    """Releases that were stopped, newer than what everyone has, and that nothing since says it puts right ("Puts right v1.2.3").
-    What was wrong in them is in everything made after them. `notes` are the next one's, or `upto` is the one that's asked about."""
-    public = newest(releases, trial=False)
+    """Releases that were stopped, newer than what everyone has, and that nothing since says it puts right. What was wrong in them
+    is in everything made after them. `notes` are the next one's, or `upto` is the one that's asked about."""
+    public = newest([r for r in releases if r["tag_name"] != upto], trial=False)
     known = [r for r in releases if number(r["tag_name"]) and (not upto or number(r["tag_name"]) <= number(upto))]
-    out = []
-    for stopped in (r for r in known if held(r) and (not public or number(r["tag_name"]) > number(public["tag_name"])) and r["tag_name"] != upto):
-        since = [notes, *((r.get("body") or "") for r in known if number(r["tag_name"]) > number(stopped["tag_name"]))]
-        if not any(re.search(r"puts right\b.*" + re.escape(stopped["tag_name"]) + r"(?![\d.]*\d)", text, re.I) for text in since):
-            out.append(stopped["tag_name"])
-    return out
+    stopped = [r["tag_name"] for r in known if held(r) and r["tag_name"] != upto and (not public or number(r["tag_name"]) > number(public["tag_name"]))]
+    return [tag for tag in stopped if tag not in put_right(notes).union(*(put_right(r.get("body") or "") for r in known if number(r["tag_name"]) > number(tag)))]
 
 
 def last(releases: list[dict]) -> dict:
@@ -87,7 +86,7 @@ def decide(releases: list[dict], runs: list[dict], latest: str, now: datetime, *
     if held(on_trial):
         return "", f"{tag} is held back.", bool(hurry)
     if wrong := still_wrong(releases, upto=tag):
-        return "", f"{', '.join(wrong)} was stopped, and {tag}'s notes don't say that it puts that right. Hold {tag} too, and put it right in the next", True
+        return "", f"{', '.join(wrong)} was stopped, and {tag} was made after it. Hold {tag} too, or if it puts that right, say so in its notes on GitHub: \"Puts right {wrong[-1]}\"", True
     # Only main's workflow counts, since a branch's could say anything. Newest first, so a trial that was run again counts.
     tried = [r for r in runs if r["display_title"] == f"Trial {tag}" and r["head_branch"] == "main"]
     if not tried or tried[0]["status"] != "completed":
@@ -115,41 +114,75 @@ def make_latest(hub: GitHub, release: dict) -> None:
     # Two calls: GitHub doesn't let a pre-release be the latest, so it has to have stopped being one. If the second fails,
     # `decide` says that a release is for everyone and isn't the latest.
     if release["prerelease"]:
-        hub.call("PATCH", f"releases/{release['id']}", {"prerelease": False, "make_latest": "false", "body": (release.get("body") or "").replace(GOING, "")})
+        hub.call("PATCH", f"releases/{release['id']}", {"prerelease": False, "make_latest": "false"})
     hub.call("PATCH", f"releases/{release['id']}", {"make_latest": "true"})
 
 
-def hold(hub: GitHub, tag: str) -> bool:
-    """Stops a release, and says whether anyone may have been offered it, which is when :latest has to follow."""
+def digest(tag: str) -> str:
+    """Which image a tag is, asked the way `docker pull` asks, or "" when there's no such tag."""
+    try:
+        with urllib.request.urlopen(f"https://ghcr.io/token?scope=repository:{IMAGE}:pull", timeout=30) as answer:
+            token = json.load(answer)["token"]
+        kinds = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json"
+        ask = urllib.request.Request(f"https://ghcr.io/v2/{IMAGE}/manifests/{tag}", method="HEAD", headers={"Authorization": f"Bearer {token}", "Accept": kinds})
+        with urllib.request.urlopen(ask, timeout=30) as answer:
+            return answer.headers["Docker-Content-Digest"]
+    except urllib.error.HTTPError as problem:
+        if problem.code == 404:
+            return ""
+        raise Problem(f"The image registry answered {problem.code} about {tag}.") from None
+    except (OSError, KeyError, ValueError) as problem:
+        raise Problem(f"The image registry didn't answer about {tag}: {type(problem).__name__}.") from None
+
+
+def is_latest_image(release: dict) -> bool:
+    return bool(now := digest("latest")) and digest(release["tag_name"].removeprefix("v")) == now
+
+
+def hold(hub: GitHub, tag: str) -> str:
+    """Stops a release, and says what :latest has to be now, or "" when it's right as it is."""
     releases = hub.call("GET", "releases?per_page=50")
     release, public = named(releases, tag), newest(releases, trial=False)
     name = release["name"] or tag
-    had = offered(release)
+    had = not release["prerelease"] or name.endswith(TAKEN)
     back = newest([r for r in releases if r["tag_name"] != tag], trial=False)
     if release is public and not back:
         raise Problem(f"There's no release before {tag} to go back to.")
-    hub.call("PATCH", f"releases/{release['id']}", {"prerelease": True, "name": name.removesuffix(HELD).removesuffix(TAKEN) + (TAKEN if had else HELD)})
+    plain = name.removesuffix(HELD).removesuffix(TAKEN)
+    hub.call("PATCH", f"releases/{release['id']}", {"prerelease": True, "name": plain + (TAKEN if had else HELD)})
     make_latest(hub, back)      # the newest that everyone may have, whichever was held: the same again when it already is
-    return had
+    if number(back["tag_name"]) > number(tag):
+        print(f"::warning::Everyone is offered {back['tag_name']}, which was made after {tag}. If it has the same fault, hold it too.")
+    # Asked after it's stopped, which mustn't wait for the registry. :latest moves first when a release goes out, so it may have
+    # got that far and no further.
+    if not had and is_latest_image(release):
+        had = True
+        hub.call("PATCH", f"releases/{release['id']}", {"name": plain + TAKEN})
+    to = image(hub, hub.call("GET", "releases?per_page=50"))
+    return to if had and to != tag else ""
 
 
-def going(hub: GitHub, tag: str) -> None:
-    """Said before :latest moves, so that whatever happens next, a hold knows that it has to move back."""
-    release = named(hub.call("GET", "releases?per_page=50"), tag)
-    if held(release):
-        raise Problem(f"{tag} was held back a moment ago.")
-    if not offered(release):
-        hub.call("PATCH", f"releases/{release['id']}", {"body": (release.get("body") or "") + GOING})
+def stopped(releases: list[dict], tag: str) -> bool:
+    """It was held, or it was made after one that was and doesn't put that right."""
+    return held(named(releases, tag)) or bool(still_wrong(releases, upto=tag))
 
 
 def promote(hub: GitHub, tag: str) -> None:
-    release = named(hub.call("GET", "releases?per_page=50"), tag)
-    if held(release):
-        raise Problem(f"{tag} was held back a moment ago.")
-    make_latest(hub, release)
-    if held(named(hub.call("GET", "releases?per_page=50"), tag)):      # between the two looks
+    releases = hub.call("GET", "releases?per_page=50")
+    if stopped(releases, tag):
+        raise Problem(f"{tag}, or one before it, was held back a moment ago.")
+    make_latest(hub, named(releases, tag))
+    if stopped(hub.call("GET", "releases?per_page=50"), tag):      # between the two looks
         hold(hub, tag)
-        raise Problem(f"{tag} was held back while it was going out, so it's back.")
+        raise Problem(f"{tag}, or one before it, was held back while it was going out, so it's back.")
+
+
+def stray(hub: GitHub, releases: list[dict]) -> str:
+    """What :latest has to be when it's a release that was stopped, however that came about: a hold at the same moment, a run that
+    was cancelled, a registry that didn't answer. "" when it's right as it is."""
+    to = image(hub, releases)
+    on_it = next((r for r in releases if number(r["tag_name"]) and r["prerelease"] and r["tag_name"] != to and stopped(releases, r["tag_name"]) and is_latest_image(r)), None)
+    return to if on_it else ""
 
 
 def migrations(hub: GitHub, tag: str) -> set[str]:
@@ -165,9 +198,9 @@ def image(hub: GitHub, releases: list[dict]) -> str:
 
 
 def ahead(releases: list[dict]) -> list[dict]:
-    """Releases that some people may have although everyone else is offered an older one."""
+    """Releases that some people have although everyone else is offered an older one."""
     public = newest(releases, trial=False)
-    return [r for r in releases if number(r["tag_name"]) > number(public["tag_name"]) and r["prerelease"] and offered(r)]
+    return [r for r in releases if (r["name"] or "").endswith(TAKEN) and number(r["tag_name"]) > number(public["tag_name"])]
 
 
 def come_from(releases: list[dict], tag: str) -> list[str]:
@@ -187,12 +220,12 @@ def main(args: list[str]) -> int:
             raise Problem(why)
         print(f"::warning::{why}" if look_at_it else why)
         out = f"promote={due}"
-    elif what == "going":
-        going(hub, tag)
     elif what == "promote":
         promote(hub, tag)
     elif what == "hold":
-        out = "offered=yes" if hold(hub, tag) else "offered="
+        print(out := f"image={hold(hub, tag)}")
+    elif what == "stray":
+        print(out := f"image={stray(hub, hub.call('GET', 'releases?per_page=50'))}")
     elif what == "image":
         print(out := f"image={image(hub, hub.call('GET', 'releases?per_page=50'))}")
     elif what == "from":

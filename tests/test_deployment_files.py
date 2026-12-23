@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -436,3 +438,39 @@ def test_a_release_without_the_relay_key_says_who_can_fix_it(monkeypatch, capsys
 def test_every_workflow_that_builds_for_people_runs_the_key_step():
     for name in ("docker.yml", "docker-refresh.yml", "apps.yml", "desktop.yml"):
         assert "scripts/release_key.py" in _read(f".github/workflows/{name}"), name
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("jq"), reason="a workflow's own shell script, which runs on Linux")
+def test_a_release_that_never_got_a_machine_is_run_again(tmp_path):
+    """GitHub tells no workflow when a run that another one started has ended, so this one looks. A run that failed by itself stays."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/runner-retry.yml").read_text(encoding="utf-8"))
+    assert workflow[True]["schedule"] and workflow[True]["workflow_run"]["workflows"] == ["CI", "AI tools"], "each kind of run is looked at in one way"
+    script = workflow["jobs"]["retry"]["steps"][0]["run"]
+    if subprocess.run(["bash", "-c", "shopt -s inherit_errexit"], capture_output=True).returncode:      # a Mac's bash is from 2007
+        script = script.replace("shopt -s inherit_errexit; ", "")
+    ok = {"name": "wheel", "conclusion": "success", "runner_name": "a", "steps": [{}]}
+    waited = {"name": "apps / mac", "conclusion": "cancelled", "runner_name": "", "steps": []}
+    broke = {"name": "apps / mac", "conclusion": "failure", "runner_name": "a", "steps": [{}]}
+    answers = {"workflows/desktop.yml": {"workflow_runs": [{"id": 1, "run_attempt": 2}, {"id": 2, "run_attempt": 1}, {"id": 3, "run_attempt": 8}]},
+               "workflows/rollout.yml": {"workflow_runs": [{"id": 4, "run_attempt": 1}]},
+               "runs/1/": {"jobs": [ok, waited]}, "runs/2/": {"jobs": [waited, broke]}, "runs/3/": {"jobs": [waited]}, "runs/4/": {"jobs": [waited]}, "runs/9/": {"jobs": [waited]}}
+    (tmp_path / "answers.json").write_text(json.dumps(answers))
+    for name, text in {"gh": f'''#!{sys.executable}
+import json, subprocess, sys
+if sys.argv[1] == "run":
+    print("AGAIN", sys.argv[3])
+    sys.exit()
+found = [a for k, a in json.load(open({str(tmp_path / "answers.json")!r})).items() if k in sys.argv[2]]
+if not found:
+    sys.exit("HTTP 502")
+sys.exit(subprocess.run(["jq", "-r", sys.argv[sys.argv.index("--jq") + 1]], input=json.dumps(found[0]), text=True).returncode)
+''', "date": "#!/bin/sh\necho 2026-12-20\n"}.items():
+        (tmp_path / name).write_text(text)
+        (tmp_path / name).chmod(0o755)
+
+    def run(**env):
+        env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "x/y", "GITHUB_STEP_SUMMARY": str(tmp_path / "page"), "RUN": "", "ATTEMPT": "", **env}
+        return subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True)
+    assert re.findall(r"AGAIN (\d+)", (done := run()).stdout) == ["1", "4"] and done.returncode == 0, done
+    assert re.findall(r"AGAIN (\d+)", run(RUN="9", ATTEMPT="1").stdout) == ["9"]
+    assert run(RUN="7", ATTEMPT="1").returncode != 0, "not being able to ask isn't nothing to do"

@@ -132,19 +132,16 @@ jobs:
       # The apps and installers first: they're most people.
       - id: held
         run: python3 -m scripts.rollout hold "$TAG"
-      - id: to
-        if: steps.held.outputs.offered
-        run: python3 -m scripts.rollout image
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: steps.held.outputs.offered
+        if: steps.held.outputs.image
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: The image's :latest follows
-        if: steps.held.outputs.offered
+        if: steps.held.outputs.image
         env:
-          TO: ${{ steps.to.outputs.image }}
+          TO: ${{ steps.held.outputs.image }}
         run: docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"${TO#v}")" "$IMAGE:${TO#v}"
 
   offer:
@@ -168,34 +165,28 @@ jobs:
       - id: due
         run: if [ -n "$TAG" ]; then python3 -m scripts.rollout now "$TAG"; else python3 -m scripts.rollout decide; fi
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        if: steps.due.outputs.promote
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # A release whose image isn't there yet stops here, before anyone is offered it, and is tried again in two hours.
-      - name: It's going out
-        id: going
-        if: steps.due.outputs.promote
-        env:
-          TO: ${{ steps.due.outputs.promote }}
-        run: |
-          docker buildx imagetools inspect "$IMAGE:${TO#v}" > /dev/null
-          python3 -m scripts.rollout going "$TO"
       - name: The image's :latest and :1.2
         if: steps.due.outputs.promote
         env:
           TO: ${{ steps.due.outputs.promote }}
         run: docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"${TO#v}")" "$IMAGE:${TO#v}"
       - name: Offer it to everyone
-        id: offered
         if: steps.due.outputs.promote
         env:
           TO: ${{ steps.due.outputs.promote }}
         run: python3 -m scripts.rollout promote "$TO"
-      # Someone held it back meanwhile, say, or the run was cancelled: the image goes to whatever is right now.
-      - name: The image goes back if it wasn't
-        if: always() && steps.going.outcome == 'success' && steps.offered.outcome != 'success'
-        run: |
-          TO="$(python3 -m scripts.rollout image)"; TO="${TO#image=}"
-          docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"${TO#v}")" "$IMAGE:${TO#v}"
+      # Every time, whatever happened above: someone may have held it meanwhile, or an earlier run broke off halfway.
+      - name: Is :latest a release that was stopped?
+        id: stray
+        if: always()
+        run: python3 -m scripts.rollout stray
+      - name: The image goes back
+        if: always() && steps.stray.outputs.image
+        env:
+          TO: ${{ steps.stray.outputs.image }}
+        run: docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"${TO#v}")" "$IMAGE:${TO#v}"

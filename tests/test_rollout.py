@@ -64,6 +64,14 @@ def test_when_a_release_is_offered_to_everyone(releases, runs, hurry, due, look)
     assert (got, look_at_it) == (due, look), why
 
 
+@pytest.fixture(autouse=True)
+def images(monkeypatch):
+    """The image registry: which release each tag that moves is."""
+    where = {"latest": "1.9.9"}
+    monkeypatch.setattr(rollout, "digest", lambda tag: where.get(tag, tag))
+    return where
+
+
 class _Hub:
     """GitHub's releases, as its documentation says they behave. `then` happens after the next change, as someone else's would."""
 
@@ -111,25 +119,89 @@ def test_a_release_goes_out_and_can_be_taken_back():
     assert rollout.come_from(hub.all(), "v1.10.0") == ["v1.9.9"]
 
 
-@pytest.mark.parametrize("schema, image", [(["063.sql"], "v1.9.9"), (["063.sql", "064.sql"], "v1.10.0")])
-def test_one_that_stopped_while_it_went_out_counts_as_offered(schema, image):
-    """:latest had moved, and the run was cancelled before the release followed."""
-    hub = _Hub([NEW, OLD], schemas={"v1.10.0": schema})
-    rollout.going(hub, "v1.10.0")
-    rollout.going(hub, "v1.10.0")
-    assert hub.releases[1100]["body"].count("going out") == 1 and hub.latest == "v1.9.9" and _due(hub) == "v1.10.0", "it's finished two hours later"
-    assert rollout.image(hub, hub.all()) == image and rollout.come_from(hub.all(), "") == ["v1.9.9", "v1.10.0"]
-    done = copy.deepcopy(hub)
-    rollout.promote(done, "v1.10.0")
-    assert done.latest == "v1.10.0" and done.releases[1100]["body"] == "- One.", "the app shows these notes"
-    assert rollout.hold(hub, "v1.10.0") and rollout.hold(hub, "v1.10.0"), "so :latest is moved"
-    assert hub.releases[1100]["name"] == "v1.10.0 (taken back)" and rollout.image(hub, hub.all()) == image
-    with pytest.raises(Problem):
-        rollout.going(hub, "v1.10.0")
+OLDER = _release("v1.9.8", hours=400)
 
 
-def test_a_hold_before_anyone_was_offered_it_leaves_the_image_alone():
-    assert rollout.hold(_Hub([NEW, OLD]), "v1.10.0") is False
+@pytest.mark.parametrize("schema", ["063.sql", "064.sql"])
+@pytest.mark.parametrize("stop", ["v1.10.0", "v1.9.9"])
+def test_a_stop_wins_whenever_it_comes_and_whatever_breaks(images, stop, schema):
+    """v1.10.0 is due, and it or the one before it is stopped: before, between or after any of the steps, while the run breaks off
+    after any of them, and with the stop's own last step failing too. A complete run follows, as it does two hours later."""
+    tried = 0
+    for at in range(6):
+        for broken_after in range(6):
+            for unfinished_stop in (False, True):
+                hub = _Hub([NEW, OLD, OLDER], schemas={"v1.10.0": [schema]})
+                images["latest"] = "1.9.9"
+
+                def halt():
+                    to = rollout.hold(hub, stop)
+                    if to and not unfinished_stop:
+                        images["latest"] = to[1:]
+
+                def offer(stop_at=None, broken_after=9):
+                    """The job in rollout.yml: each step runs unless one before it failed, and the last one always does."""
+                    due = failed = ""
+                    for step in range(5):
+                        if step == stop_at:
+                            halt()
+                        if step > broken_after:
+                            continue      # the machine is gone
+                        try:
+                            if step == 0:
+                                due = _due(hub)
+                            elif step == 1 and due and not failed:
+                                images["latest"] = due[1:]
+                            elif step == 2 and due and not failed:
+                                rollout.promote(hub, due)
+                            elif step == 3 and (to := rollout.stray(hub, hub.all())):
+                                images["latest"] = to[1:]
+                        except Problem as problem:
+                            failed = str(problem)
+                    if stop_at == 5:
+                        halt()
+                offer(at, broken_after)
+                offer()
+                case = f"stop at {at}, broken after {broken_after}, unfinished stop {unfinished_stop}"
+                stopped, given = hub.releases[int(stop[1:].replace(".", ""))], hub.releases[int(images["latest"].replace(".", ""))]
+                tried += 1
+                assert rollout.held(stopped) and stopped["prerelease"] and hub.latest != stop, case
+                if stop == "v1.10.0":
+                    assert hub.latest == "v1.9.9", case
+                    # Left where it is only for servers that pulled it and can't go back.
+                    assert given["tag_name"] == "v1.9.9" or (schema == "064.sql" and given["name"].endswith("(taken back)")), case
+                elif hub.latest == "v1.10.0":      # it was everyone's before the stop, which says so
+                    assert at >= 3 and images["latest"] == "1.10.0", case
+                else:
+                    assert hub.latest == "v1.9.8" and images["latest"] == "1.9.8", case
+                assert not _due(hub), case
+    assert tried == 72
+
+
+def test_stopping_an_older_one_says_that_a_newer_one_is_out(capsys):
+    rollout.hold(_Hub([_release("v1.10.0"), OLD], latest="v1.10.0"), "v1.9.9")
+    assert "::warning::Everyone is offered v1.10.0, which was made after v1.9.9" in capsys.readouterr().out
+
+
+def test_a_registry_that_doesnt_answer_doesnt_stop_a_stop(monkeypatch, images):
+    def broken(tag):
+        raise Problem("The image registry didn't answer")
+    hub = _Hub([NEW, OLD])
+    images["latest"] = "1.10.0"
+    with monkeypatch.context() as patch:
+        patch.setattr(rollout, "digest", broken)
+        with pytest.raises(Problem):
+            rollout.hold(hub, "v1.10.0")
+    assert rollout.held(hub.releases[1100]) and not _due(hub), "and the run is red, so it's run again"
+    assert rollout.hold(hub, "v1.10.0") == "v1.9.9" and hub.releases[1100]["name"] == "v1.10.0 (taken back)"
+
+
+@pytest.mark.parametrize("notes, says", [
+    ("- Puts right v1.10.0: units.", {"v1.10.0"}), ("- **Puts right v1.10.0 and\n  v1.10.1:** units.", {"v1.10.0", "v1.10.1"}), ("puts right 1.10.0, 1.10.1", {"v1.10.0", "v1.10.1"}),
+    ("- Puts right the scroll position, wrong since v1.10.0.", set()), ("- Puts right v1.10.01.", {"v1.10.01"}), ("- Fixes v1.10.0.", set()), ("", set()),
+])
+def test_what_notes_say_they_put_right(notes, says):
+    assert rollout.put_right(notes) == says
 
 
 def test_an_image_isnt_moved_back_past_a_change_to_the_database():
@@ -140,7 +212,7 @@ def test_an_image_isnt_moved_back_past_a_change_to_the_database():
     rollout.promote(hub, "v1.10.0")
     rollout.hold(hub, "v1.10.0")
     assert hub.latest == "v1.9.9" and rollout.image(hub, hub.all()) == "v1.10.0", "servers that pulled it couldn't open their data with 1.9.9"
-    hub.releases[1101] = _release("v1.10.1", trial=True)
+    hub.releases[1101] = _release("v1.10.1", trial=True, body="- Puts right v1.10.0.")
     rollout.promote(hub, "v1.10.1")
     assert rollout.image(hub, hub.all()) == "v1.10.1" and rollout.come_from(hub.all(), "") == ["v1.10.1"]
 
@@ -172,6 +244,26 @@ def test_a_hold_wins_over_an_offer_at_the_same_moment(nth):
     with pytest.raises(Problem):      # so the run fails, and its last step puts the image right
         rollout.promote(hub, "v1.10.0")
     assert hub.latest == "v1.9.9" == rollout.image(hub, hub.all()) and rollout.held(hub.releases[1100]) and hub.releases[1100]["prerelease"]
+
+
+@pytest.mark.parametrize("nth", [0, 1])
+def test_a_stop_of_the_one_before_wins_at_the_same_moment_too(nth):
+    hub = _Hub([NEW, OLD, OLDER])
+    first = lambda: rollout.hold(hub, "v1.9.9")      # noqa: E731
+    hub.then = first if nth == 0 else lambda: setattr(hub, "then", first)
+    with pytest.raises(Problem):
+        rollout.promote(hub, "v1.10.0")
+    assert hub.latest == "v1.9.8" and all(rollout.held(hub.releases[i]) for i in (1100, 199))
+
+
+@pytest.mark.parametrize("schema, moves_to", [("063.sql", "v1.9.9"), ("064.sql", "")])
+def test_an_image_that_had_moved_goes_back_unless_servers_cant(images, schema, moves_to):
+    hub = _Hub([NEW, OLD], schemas={"v1.10.0": [schema]})
+    images["latest"] = "1.10.0"      # and the run was cancelled there
+    assert rollout.hold(hub, "v1.10.0") == moves_to and hub.releases[1100]["name"] == "v1.10.0 (taken back)" and rollout.stray(hub, hub.all()) == moves_to
+    hub = _Hub([NEW, OLD], schemas={"v1.10.0": [schema]})
+    images["latest"] = "1.9.9"
+    assert rollout.hold(hub, "v1.10.0") == "" and hub.releases[1100]["name"] == "v1.10.0 (held back)" and rollout.stray(hub, hub.all()) == ""
 
 
 @pytest.mark.parametrize("tag", ["v9.9.9", "", "../v1.9.9", "v1.9.9; ls"])
@@ -231,9 +323,12 @@ def test_nothing_offers_a_release_before_its_trial():
     offer = jobs["offer"]["steps"]
     runs = [s.get("run", "") for s in offer]
     assert next(i for i, r in enumerate(runs) if "imagetools" in r) < next(i for i, r in enumerate(runs) if "rollout promote" in r)
-    assert next(i for i, r in enumerate(runs) if "rollout going" in r) < next(i for i, r in enumerate(runs) if "imagetools create" in r)
-    assert all(s["if"] == "steps.due.outputs.promote" for s in offer[2:-1])
-    assert offer[-1]["if"] == "always() && steps.going.outcome == 'success' && steps.offered.outcome != 'success'" and {"going", "offered"} <= {s.get("id") for s in offer}
+    # The steps that test_a_stop_wins_whenever_it_comes_and_whatever_breaks plays, in its order.
+    assert [(s.get("if"), re.search(r"rollout \w+|imagetools create", s["run"])[0]) for s in offer if "run" in s] == [
+        (None, "rollout now"), ("steps.due.outputs.promote", "imagetools create"), ("steps.due.outputs.promote", "rollout promote"),
+        ("always()", "rollout stray"), ("always() && steps.stray.outputs.image", "imagetools create")]
+    assert {"due", "stray"} <= {s.get("id") for s in offer} and jobs["hold"]["steps"][1]["id"] == "held"
+    assert [s.get("if") for s in jobs["hold"]["steps"]] == [None, None, "steps.held.outputs.image", "steps.held.outputs.image"]
     for name in ("rollout.yml", "docker-refresh.yml"):
         assert not re.search(r"scripts\.\w+[^\n]*\|(?! tr -d)", (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")), "a pipe hides that it failed"
     assert jobs["next"]["if"] == "github.event_name == 'schedule' && vars.AUTO_RELEASE == 'on'"
@@ -412,7 +507,7 @@ def test_a_workflow_is_judged_by_its_last_finished_run():
                              [run(1, None, status="in_progress"), run(1, "cancelled"), run(1, "failure"), run(1, "success"), run(2, "success"), run(2, "failure"),
                               run(3, "failure", "workflow_dispatch")])
     assert [w.split("'")[1] for _, w in found] == ["Old", "W1"]
-    titles = [("Rollout hold v1.9.9", "success"), ("Rollout hold v1.9.9", "failure"), ("Rollout hold v1.10.0", "cancelled"), ("Trial v1.10.0", "failure")]
+    titles = [("Rollout hold v1.9.9", "success"), ("Rollout hold v1.9.9", "failure"), ("Rollout hold v1.10.0", "cancelled"), ("Rollout now v1.10.0", "cancelled"), ("Trial v1.10.0", "failure")]
     found = upkeep.workflows([], [run(4, how, "workflow_dispatch") | {"display_title": title} for title, how in titles])
     assert len(found) == 1 and "Rollout hold v1.10.0" in found[0][1]
 

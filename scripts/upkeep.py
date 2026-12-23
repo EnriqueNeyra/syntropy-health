@@ -119,7 +119,8 @@ def workflows(listed: list[dict], runs: list[dict]) -> list[tuple[str, str]]:
     for run in runs:
         if run["event"] == "workflow_dispatch" and run["status"] == "completed" and re.match(r"Rollout (hold|now) ", run.get("display_title") or ""):
             by_hand.setdefault(run["display_title"], run)
-    out += [("session", f"{plain(title)} was started by hand and didn't finish: {r['html_url']}. Run it again") for title, r in by_hand.items() if r["conclusion"] != "success"]
+    out += [("session", f"{plain(title)} was started by hand and didn't finish: {r['html_url']}. Run it again") for title, r in by_hand.items()
+            if r["conclusion"] != "success" and not (r["conclusion"] == "cancelled" and title.startswith("Rollout now "))]
     return out + [("session", f"{plain(r['name'])} fails on main: {r['html_url']}") for r in last.values() if r["conclusion"] != "success"]
 
 
