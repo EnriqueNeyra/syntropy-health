@@ -69,6 +69,7 @@ def images(monkeypatch):
     """The image registry: which release each tag that moves is."""
     where = {"latest": "1.9.9"}
     monkeypatch.setattr(rollout, "digest", lambda tag: where.get(tag, tag))
+    monkeypatch.setattr(rollout, "refreshed", lambda version: [f"{version}-refreshed-20261221", f"{version}-refreshed-20261214"])
     return where
 
 
@@ -264,6 +265,21 @@ def test_an_image_that_had_moved_goes_back_unless_servers_cant(images, schema, m
     hub = _Hub([NEW, OLD], schemas={"v1.10.0": [schema]})
     images["latest"] = "1.9.9"
     assert rollout.hold(hub, "v1.10.0") == "" and hub.releases[1100]["name"] == "v1.10.0 (held back)" and rollout.stray(hub, hub.all()) == ""
+
+
+def test_a_stopped_release_is_known_by_its_weekly_refreshes_too(images, monkeypatch):
+    hub = _Hub([NEW, OLD, OLDER])
+    images["latest"] = "1.9.9-refreshed-20261214"
+    assert rollout.stray(hub, hub.all()) == ""                              # everyone's release, refreshed: right as it is
+    assert rollout.hold(hub, "v1.9.9") == "v1.9.8" == rollout.stray(hub, hub.all())      # and until it has moved, it's said again
+    images["latest"] = "1.9.8"
+    assert rollout.stray(hub, hub.all()) == ""
+
+    monkeypatch.undo()
+    pages = {"": (["1.9.9", "1.9.9-refreshed-20261214", "11.9.9-refreshed-20261214", "1.9.9-refreshed-soon"], '</v2/x>; rel="next"'),
+             "&last=1.9.9-refreshed-soon": (["1.9.90-refreshed-20261214", "1.9.9-refreshed-20261221"], None)}
+    monkeypatch.setattr(rollout, "_registry", lambda path, about, method="GET": ({"Link": pages[path.partition("n=1000")[2]][1]}, json.dumps({"tags": pages[path.partition("n=1000")[2]][0]})))
+    assert rollout.refreshed("1.9.9") == ["1.9.9-refreshed-20261221", "1.9.9-refreshed-20261214"]
 
 
 @pytest.mark.parametrize("tag", ["v9.9.9", "", "../v1.9.9", "v1.9.9; ls"])
