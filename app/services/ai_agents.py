@@ -599,11 +599,56 @@ def _signin_error(agent_id: str, text: str) -> Optional[str]:
     return None
 
 
+# What Claude Code keeps whatever --tools says: finding and waiting for the tools of the MCP servers it was given (Syntropy's is
+# the only one) and ending the conversation. The rest is a list it keeps for itself, in versions too old for --tools.
+CLAUDE_HARMLESS = {"ToolSearch", "WaitForMcpServers", "ListMcpResourcesTool", "ReadMcpResourceTool", "EndConversation",
+                   "TodoWrite", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate"}
+
+
+def _claude_used(event: dict[str, Any], state: dict[str, Any]) -> Optional[str]:
+    """A tool of Claude Code's own that this line says it used. It lists what it has at the start. A tool that isn't there can
+    still be asked for, which Claude Code answers with an error: only one it has, or one that gave an answer, was used."""
+    if event.get("type") == "system" and event.get("subtype") == "init":
+        state["offered"] = {name for name in event.get("tools") or [] if isinstance(name, str)}
+        return None
+    if event.get("type") not in ("assistant", "user"):      # on other lines "message" can be a sentence
+        return None
+    asked = state.setdefault("asked", {})
+    content = (event.get("message") or {}).get("content")
+    for block in content if isinstance(content, list) else []:
+        name = str(block.get("name") or "")
+        if block.get("type") == "tool_use" and not name.startswith(f"mcp__{SERVER}__") and name not in CLAUDE_HARMLESS:
+            if name in state.get("offered", ()):
+                return name
+            asked[block.get("id")] = name
+        elif block.get("type") == "tool_result" and block.get("tool_use_id") in asked and not block.get("is_error"):
+            return asked[block["tool_use_id"]]
+    return None
+
+
+def _codex_used(event: dict[str, Any]) -> Optional[str]:
+    """A tool of Codex's own that this line says it used. One it refused doesn't count, so a line that only says something was
+    tried ("tool_call") says nothing here. Listing what its MCP servers hold is harmless: Syntropy's is the only one."""
+    item = event.get("item") or {}
+    kind, status = item.get("type"), item.get("status")
+    if kind in ("command_execution", "web_search", "collab_tool_call"):
+        return kind if status != "declined" else None
+    if kind == "file_change" and status == "completed":
+        return kind
+    if (kind == "mcp_tool_call" and status == "completed" and item.get("server", SERVER) != SERVER
+            and item.get("tool") not in ("list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource")):
+        return f"{item['server']} {item.get('tool')}"
+    return None
+
+
 def _parse(agent_id: str, event: dict[str, Any], state: dict[str, Any]) -> list[dict[str, Any]]:
-    """One line of the tool's JSON output → assistant events. `state` collects the answer text."""
+    """One line of the tool's JSON output → assistant events. `state` collects the answer text, and in "broke_out" the name of
+    a tool of its own that it used: they're all switched off, so one that ran anyway means that wasn't in force."""
     kind = event.get("type")
     out: list[dict[str, Any]] = []
     if agent_id == "claude":
+        if used := _claude_used(event, state):
+            state["broke_out"] = used
         if kind == "stream_event" and not event.get("parent_tool_use_id"):
             ev = event.get("event") or {}
             if ev.get("type") == "message_start":
@@ -617,8 +662,8 @@ def _parse(agent_id: str, event: dict[str, Any], state: dict[str, Any]) -> list[
                     out.append({"type": "delta", "text": text})
         elif kind == "assistant":
             for block in (event.get("message") or {}).get("content") or []:
-                if block.get("type") == "tool_use":
-                    out.append({"type": "tool", "name": _short_tool(block.get("name", "")), "args": block.get("input") or {}})
+                if block.get("type") == "tool_use" and str(block.get("name")).startswith(f"mcp__{SERVER}__"):
+                    out.append({"type": "tool", "name": _short_tool(block["name"]), "args": block.get("input") or {}})
         elif kind == "result":
             text = str(event.get("result") or "")
             if event.get("is_error") or str(event.get("subtype", "")).startswith("error"):
@@ -627,7 +672,9 @@ def _parse(agent_id: str, event: dict[str, Any], state: dict[str, Any]) -> list[
                 state["answer"] = text
     elif agent_id == "codex":
         item = event.get("item") or {}
-        if kind == "item.started" and item.get("type") == "mcp_tool_call":
+        if used := _codex_used(event):
+            state["broke_out"] = used
+        if kind == "item.started" and item.get("type") == "mcp_tool_call" and item.get("server", SERVER) == SERVER:
             out.append({"type": "tool", "name": _short_tool(str(item.get("tool", ""))), "args": item.get("arguments") or {}})
         elif kind == "item.completed" and item.get("type") == "agent_message":
             state["answer"] = str(item.get("text") or "")
@@ -657,7 +704,7 @@ def _parse(agent_id: str, event: dict[str, Any], state: dict[str, Any]) -> list[
                     out.append({"type": "tool", "name": name[len(ANTIGRAVITY_TOOL):],
                                 "args": (step.get("tool_info") or {}).get("parameters") or {}})
             elif name and step.get("state") == "DONE":
-                # The hook refuses every other tool before it runs. One that ran anyway means it wasn't in force.
+                # The hook refuses every other tool before it runs.
                 state["broke_out"] = name
         elif kind == "result":
             result = event.get("result") or {}

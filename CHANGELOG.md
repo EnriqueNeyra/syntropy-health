@@ -25,6 +25,11 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   a full disk too.
 - **Claude Desktop on another computer** is set up with an exact version of `mcp-remote`, the program it connects through.
   In a setup you already have, change `mcp-remote` to `mcp-remote@0.19.0` in `claude_desktop_config.json`.
+- **A health system whose sign-in service points Syntropy to another address gets nothing sent there.** The sign-in stops with
+  a message naming both addresses. A source already connected keeps its saved sign-in and tries again.
+- **Ask stops Claude Code and Codex CLI if either uses a tool of its own,** such as a web search or a command, as it already did
+  with Antigravity CLI. Those tools are switched off when Ask starts either; this catches one that runs anyway.
+- **The number cards on Overview still open after you've removed a card.** They stopped until the page was opened again.
 
 ### Releases and CI
 

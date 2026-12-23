@@ -64,10 +64,12 @@ def test_security_headers(client):
 
 
 def test_app_addresses_that_fall_back_to_the_page_get_its_policy(client):
-    # Any other address serves the app's page (old bookmarks, typos): with the same Content-Security-Policy.
-    r = client.get("/some/old/bookmark")
-    assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
-    assert "script-src 'self'" in r.headers["content-security-policy"]
+    # Any other address serves the app's page (old bookmarks, typos): with the same Content-Security-Policy, also one that
+    # begins like the sign-in hand-off page's.
+    for path in ("/some/old/bookmark", "/callback-old", "/callbacks", "/callback/none"):
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
+        assert r.headers["content-security-policy"] == client.get("/").headers["content-security-policy"], path
 
 
 def test_oauth_hand_off_page_allows_only_its_own_script(client):

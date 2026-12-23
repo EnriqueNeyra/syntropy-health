@@ -75,9 +75,9 @@ CSP = (
 # Browser features the app never uses, turned off for its pages and anything that might ever be injected into them.
 PERMISSIONS_POLICY = ("camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), "
                       "midi=(), magnetometer=(), gyroscope=(), accelerometer=(), browsing-topics=()")
-# Pages that set their own policy: the simulator's sign-in forms (which post, then redirect to the relay) and the
-# OAuth hand-off page (see app.api.connections).
-_OWN_CSP = ("/sim/", "/callback")
+# The simulator's sign-in forms, which post and then redirect to the relay, get no policy here. Any other page that needs a
+# different one sends it itself, as the OAuth hand-off pages do (see app.api.connections), and keeps it.
+_OWN_CSP = ("/sim/",)
 
 log = logging.getLogger("syntropy")
 

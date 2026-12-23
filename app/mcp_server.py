@@ -947,7 +947,19 @@ def _squeeze(out: dict[str, Any], budget: int) -> dict[str, Any]:
 # Text in results that someone or something other than this app wrote, and the most of it one field may carry. A long
 # narrative is paged by get_record, and shortened by the tools that list records. get_record pages whatever is over these.
 FREE_TEXT = {"narrative": None, "full_text": None, "note": 2000, "title": 300, "name": 300, "source_name": 200, "value_label": 300,
-             "value_text": 500, "comment": 2000, "reason": 500}
+             "value_text": 500, "comment": 2000, "reason": 500,
+             # The same words under the names the tools give them, or short by nature: never shortened, only named.
+             **dict.fromkeys(("match", "person_says", "details", "test", "panel", "result", "latest_result", "as_reported", "flag",
+                              "interpretation", "reference_range", "ref_text", "status", "result_status", "unit", "unit_norm", "code",
+                              "code_system", "source", "reported_by", "also_reported_by", "status_note", "med_reason", "full_name",
+                              "gender", "identity_conflict", "event_type", "activity_type", "device_name",
+                              "sources", "text"))}
+
+
+def _holds_text(item: Any) -> bool:
+    if isinstance(item, (dict, list)):
+        return any(_holds_text(i) for i in (item.values() if isinstance(item, dict) else item))
+    return isinstance(item, str) and bool(item)
 
 
 def _is_over_cap(key: str, item: Any) -> bool:
@@ -976,11 +988,11 @@ def _cap_free_text(value: Any, found: Optional[set[str]] = None, shortened: Opti
     shortened = set() if shortened is None else shortened
     if isinstance(value, dict):
         for key, item in value.items():
-            if key in FREE_TEXT and isinstance(item, str) and item:
+            if key in FREE_TEXT and _holds_text(item):
                 found.add(key)
-                if _is_over_cap(key, item):
-                    value[key] = item[:FREE_TEXT[key]] + "…"
-                    shortened.add(key)
+            if _is_over_cap(key, item):
+                value[key] = item[:FREE_TEXT[key]] + "…"
+                shortened.add(key)
             elif isinstance(item, (dict, list)):
                 _cap_free_text(item, found, shortened)
     elif isinstance(value, list):
