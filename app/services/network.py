@@ -620,7 +620,7 @@ def asked_by_its_own_name(request: Any, *, look_up: bool = True) -> bool:
     it picked its name. One on this computer isn't enough, whatever the setting says: a page open here connects from the same
     address and can add the same headers."""
     host = request.headers.get("host")
-    proxied = declares_a_proxy() and through_a_proxy(request) and not arrived_on_this_computer(request)
+    proxied = from_a_declared_proxy(request) and through_a_proxy(request) and not arrived_on_this_computer(request)
     if request.scope.get("syntropy.door") or proxied:      # (the door's mark: app.services.door)
         return is_local_name(host or "")
     return is_own_name(host, look_up=look_up)
