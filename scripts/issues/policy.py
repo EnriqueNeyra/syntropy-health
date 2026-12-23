@@ -80,7 +80,8 @@ OWNERS_ONLY = {
     "this automation, CI and the release process": (
         ".github/*", ".claude/*", "CLAUDE.md", "AGENTS.md", "scripts/*", "run.sh", "Dockerfile", "docker-compose.yml",
         ".dockerignore", ".gitignore", "tests/conftest.py", "tests/test_deployment_files.py", "tests/test_ci_tests.py",
-        "tests/test_issue_*.py"),
+        "tests/test_issue_*.py", "tests/test_rollout.py", "tests/test_land.py"),
+    "what the phone apps people have need": ("tests/test_phone_apps.py",),
     "dependencies": ("pyproject.toml", "uv.lock", "*package.json", "*package-lock.json"),
     "the desktop apps and the relay": ("desktop/*", "cloudflare-worker/*", "app/api/desktop.py"),
     "updates": ("app/services/updates.py", "app/static/js/updates.js", "app/cli.py", "app/__main__.py"),

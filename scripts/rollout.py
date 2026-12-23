@@ -118,25 +118,45 @@ def make_latest(hub: GitHub, release: dict) -> None:
     hub.call("PATCH", f"releases/{release['id']}", {"make_latest": "true"})
 
 
-def digest(tag: str) -> str:
-    """Which image a tag is, asked the way `docker pull` asks, or "" when there's no such tag."""
+def _registry(path: str, about: str, method: str = "GET"):
+    """The registry's answer, asked the way `docker pull` asks, or None when there's no such thing."""
     try:
         with urllib.request.urlopen(f"https://ghcr.io/token?scope=repository:{IMAGE}:pull", timeout=30) as answer:
             token = json.load(answer)["token"]
         kinds = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json"
-        ask = urllib.request.Request(f"https://ghcr.io/v2/{IMAGE}/manifests/{tag}", method="HEAD", headers={"Authorization": f"Bearer {token}", "Accept": kinds})
+        ask = urllib.request.Request(f"https://ghcr.io/v2/{IMAGE}/{path}", method=method, headers={"Authorization": f"Bearer {token}", "Accept": kinds})
         with urllib.request.urlopen(ask, timeout=30) as answer:
-            return answer.headers["Docker-Content-Digest"]
+            return answer.headers, answer.read()
     except urllib.error.HTTPError as problem:
         if problem.code == 404:
-            return ""
-        raise Problem(f"The image registry answered {problem.code} about {tag}.") from None
+            return None
+        raise Problem(f"The image registry answered {problem.code} about {about}.") from None
     except (OSError, KeyError, ValueError) as problem:
-        raise Problem(f"The image registry didn't answer about {tag}: {type(problem).__name__}.") from None
+        raise Problem(f"The image registry didn't answer about {about}: {type(problem).__name__}.") from None
+
+
+def digest(tag: str) -> str:
+    """Which image a tag is, or "" when there's no such tag."""
+    answer = _registry(f"manifests/{tag}", tag, "HEAD")
+    return answer[0]["Docker-Content-Digest"] if answer else ""
+
+
+def refreshed(version: str) -> list[str]:
+    """The same release on newer base images: each weekly refresh keeps a tag of its own (docker-refresh.yml)."""
+    names, last = [], ""
+    for _ in range(20):
+        answer = _registry(f"tags/list?n=1000{last}", "its tags")
+        page = json.loads(answer[1])["tags"] or [] if answer else []
+        names += page
+        if not page or "rel=\"next\"" not in (answer[0]["Link"] or ""):
+            break
+        last = f"&last={page[-1]}"
+    return sorted((n for n in names if re.fullmatch(re.escape(version) + r"-refreshed-\d{8}", n)), reverse=True)
 
 
 def is_latest_image(release: dict) -> bool:
-    return bool(now := digest("latest")) and digest(release["tag_name"].removeprefix("v")) == now
+    version = release["tag_name"].removeprefix("v")
+    return bool(now := digest("latest")) and (digest(version) == now or any(digest(tag) == now for tag in refreshed(version)))
 
 
 def hold(hub: GitHub, tag: str) -> str:
@@ -204,8 +224,10 @@ def ahead(releases: list[dict]) -> list[dict]:
 
 
 def come_from(releases: list[dict], tag: str) -> list[str]:
-    """The latest, and any that was taken back: whoever has that one needs the next more than anyone."""
-    return [r["tag_name"] for r in (newest(releases, trial=False), *ahead(releases)) if not tag or number(r["tag_name"]) < number(tag)]
+    """The latest, and any that was taken back: whoever has that one needs the next more than anyone. For a release that everyone
+    is offered already, the one before it."""
+    older = [r for r in releases if not tag or number(r["tag_name"]) < number(tag)]
+    return [r["tag_name"] for r in (newest(older, trial=False), *ahead(releases)) if r in older]
 
 
 def main(args: list[str]) -> int:

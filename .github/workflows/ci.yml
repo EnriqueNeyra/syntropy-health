@@ -48,6 +48,16 @@ jobs:
           git fetch --depth=1 origin "$BASE"
           changed=$(git diff --name-status --no-renames FETCH_HEAD HEAD -- app/core/migrations | grep -v '^A' || true)
           [ -z "$changed" ] || { echo "::error::Add a new migration instead of changing these:"; echo "$changed"; exit 1; }
+      # A phone keeps the app it has: tests/test_phone_apps.py is each app in a store against this server, and a change that
+      # breaks one can't pass by taking what it needs off the list.
+      - name: The phone apps in the stores keep what they need
+        if: github.event_name == 'pull_request'
+        run: |
+          before="$RUNNER_TEMP/phone_apps.json"
+          if git cat-file -e FETCH_HEAD:tests/fixtures/phone_apps.json 2>/dev/null; then
+            git show FETCH_HEAD:tests/fixtures/phone_apps.json > "$before"
+            uv run --frozen --only-group dev python -m scripts.phones kept "$before"
+          fi
 
   audit:
     # What releases install, from uv.lock. A finding fails this until the lock moves past it: Dependabot's security

@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts import release, rollout, upgrade_trial, upkeep
+from scripts import land, release, rollout, upgrade_trial, upkeep
 from scripts.issues.github import Problem
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +69,7 @@ def images(monkeypatch):
     """The image registry: which release each tag that moves is."""
     where = {"latest": "1.9.9"}
     monkeypatch.setattr(rollout, "digest", lambda tag: where.get(tag, tag))
+    monkeypatch.setattr(rollout, "refreshed", lambda version: [f"{version}-refreshed-20261221", f"{version}-refreshed-20261214"])
     return where
 
 
@@ -120,6 +121,11 @@ def test_a_release_goes_out_and_can_be_taken_back():
 
 
 OLDER = _release("v1.9.8", hours=400)
+
+
+def test_a_release_that_everyone_has_is_tried_on_the_one_before():
+    assert rollout.come_from([OLD, OLDER], "v1.9.9") == ["v1.9.8"] and rollout.come_from([OLDER], "v1.9.8") == []
+    assert rollout.come_from([NEW, OLD, OLDER], "v1.10.0") == ["v1.9.9"] == rollout.come_from([NEW, OLD, OLDER], "")
 
 
 @pytest.mark.parametrize("schema", ["063.sql", "064.sql"])
@@ -264,6 +270,21 @@ def test_an_image_that_had_moved_goes_back_unless_servers_cant(images, schema, m
     hub = _Hub([NEW, OLD], schemas={"v1.10.0": [schema]})
     images["latest"] = "1.9.9"
     assert rollout.hold(hub, "v1.10.0") == "" and hub.releases[1100]["name"] == "v1.10.0 (held back)" and rollout.stray(hub, hub.all()) == ""
+
+
+def test_a_stopped_release_is_known_by_its_weekly_refreshes_too(images, monkeypatch):
+    hub = _Hub([NEW, OLD, OLDER])
+    images["latest"] = "1.9.9-refreshed-20261214"
+    assert rollout.stray(hub, hub.all()) == ""                              # everyone's release, refreshed: right as it is
+    assert rollout.hold(hub, "v1.9.9") == "v1.9.8" == rollout.stray(hub, hub.all())      # and until it has moved, it's said again
+    images["latest"] = "1.9.8"
+    assert rollout.stray(hub, hub.all()) == ""
+
+    monkeypatch.undo()
+    pages = {"": (["1.9.9", "1.9.9-refreshed-20261214", "11.9.9-refreshed-20261214", "1.9.9-refreshed-soon"], '</v2/x>; rel="next"'),
+             "&last=1.9.9-refreshed-soon": (["1.9.90-refreshed-20261214", "1.9.9-refreshed-20261221"], None)}
+    monkeypatch.setattr(rollout, "_registry", lambda path, about, method="GET": ({"Link": pages[path.partition("n=1000")[2]][1]}, json.dumps({"tags": pages[path.partition("n=1000")[2]][0]})))
+    assert rollout.refreshed("1.9.9") == ["1.9.9-refreshed-20261221", "1.9.9-refreshed-20261214"]
 
 
 @pytest.mark.parametrize("tag", ["v9.9.9", "", "../v1.9.9", "v1.9.9; ls"])
@@ -457,7 +478,7 @@ def test_what_becomes_of_a_pull_request(pull, whose, says):
     (["success"], ["failure"], "failed"), (["success"], ["pending"], "unfinished"), ([], [], "missing"), (["success", "cancelled"], [], "failed"),
 ])
 def test_how_the_checks_went(runs, statuses, state):
-    assert upkeep.checks([{"status": "completed" if c else "in_progress", "conclusion": c} for c in runs], [{"state": s} for s in statuses]) == state
+    assert land.checks([{"status": "completed" if c else "in_progress", "conclusion": c} for c in runs], [{"state": s} for s in statuses]) == state
 
 
 def _lock(*packages, host="https://files.pythonhosted.org/", source='registry = "https://pypi.org/simple"'):
@@ -528,3 +549,15 @@ def test_what_became_of_a_release(changes, says):
     given = {"found": [OLD], "runs": [], "latest": "v1.9.9", "tags": ["v1.9.9"], "changelog": "# C\n\n## 1.9.9\n"} | changes
     found = upkeep.releases(**given, now=NOW)
     assert (not found) if says is None else (len(found) == 1 and says in found[0][1]), found
+
+
+@pytest.mark.parametrize("read, says", [
+    ({"server": "1.9.4", "iphone": "2.2.0"}, []),
+    ({"server": "1.9.4", "iphone": "2.1.0"}, ["iphone 2.2.0 is out"]),
+    ({"server": "1.9.3", "iphone": "2.2.0"}, ["server 1.9.4 is out"]),
+])
+def test_a_website_that_hasnt_been_read_against_whats_out_is_said(monkeypatch, read, says):
+    monkeypatch.setattr(upkeep.land, "offered", lambda: "1.9.4")
+    monkeypatch.setattr(upkeep.phones, "in_the_app_store", lambda: ("2.2.0", NOW))
+    found = [what for whose, what in upkeep.site_behind(read) if whose == "session"]
+    assert len(found) == len(says) and all(s in f for s, f in zip(says, found, strict=True))

@@ -10,16 +10,19 @@ has the label "needs owner".
 from __future__ import annotations
 
 import base64
+import json
 import re
 import sys
 import tomllib
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote
 
-from scripts import release, rollout
+from scripts import land, phones, release, rollout
 from scripts.issues.github import GitHub, Problem, when, who
 from scripts.issues.policy import OWNER
+from scripts.land import state
 
 HERE = "EnriqueNeyra/syntropy-health"
 SETTLED = timedelta(hours=3)        # before this, whoever started something is probably still at it
@@ -70,13 +73,28 @@ def only_versions(files: list[dict], old: str, new: str, now: datetime) -> str:
     return ""
 
 
+def _text(hub: GitHub, path: str, ref: str) -> str:
+    return base64.b64decode(hub.call("GET", f"contents/{path}?ref={quote(ref)}")["content"]).decode()
+
+
+def for_a_person(hub: GitHub, pull: dict, now: datetime) -> str:
+    """Why nobody but the owner merges this one although it passed, or ""."""
+    if who(pull) == "dependabot[bot]":
+        files = hub.call("GET", f"pulls/{pull['number']}/files?per_page=100")
+        locks = [_text(hub, "uv.lock", pull[side]["sha"]) for side in ("base", "head")] if any(f["filename"] == "uv.lock" for f in files) else ("", "")
+        return only_versions(files, *locks, now)
+    if pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
+        return "its workflow left it for a person, because of what changed in where people sign in"
+    return ""
+
+
 def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
     """Each has GitHub's own fields, and `checks` and `needs_a_person` from `look`."""
     out = []
     for pull in found:
         if now - when(pull["updated_at"]) < SETTLED:
             continue
-        by, labels, state = who(pull), {n["name"] for n in pull["labels"]}, pull["checks"]
+        by, labels, how = who(pull), {n["name"] for n in pull["labels"]}, pull["checks"]
         name = f"{'(new) ' if now - when(pull['updated_at']) < NEW else ''}pull request {pull['number']} {plain(pull['title'])}"
         if "automatic fix" in labels:
             out.append(("owner", f"{name}: a fix for someone's issue, for the owner to merge or close"))
@@ -88,23 +106,16 @@ def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
             out.append(("owner", f"{name}: {pull['needs_a_person']}"))
         elif pull["mergeable_state"] == "dirty":
             out.append(("session", f"{name}: conflicts with main"))
-        elif state == "failed":
+        elif how == "failed":
             out.append(("session", f"{name}: a check failed"))
         elif pull["draft"]:
             if (idle := now - when(pull["updated_at"])) > timedelta(days=2):
-                out.append(("session", f"{name}: a draft nobody has touched for {idle.days} days"))
-        elif state == "passed":
+                out.append(("session", f"{name}: a draft nobody has touched for {idle.days} days. Leave it if its description says what it waits for"))
+        elif how == "passed":
             out.append(("session", f"{name}: passed and isn't merged"))
         else:
-            out.append(("session", f"{name}: its checks are {state}, for over {SETTLED.seconds // 3600} hours"))
+            out.append(("session", f"{name}: its checks are {how}, for over {SETTLED.seconds // 3600} hours"))
     return out
-
-
-def checks(runs: list[dict], statuses: list[dict]) -> str:
-    results = [r["conclusion"] if r["status"] == "completed" else None for r in runs] + [{"pending": None}.get(s["state"], s["state"]) for s in statuses]
-    if any(r not in (None, "success", "neutral", "skipped") for r in results):
-        return "failed"
-    return "missing" if not results else "unfinished" if None in results else "passed"
 
 
 def workflows(listed: list[dict], runs: list[dict]) -> list[tuple[str, str]]:
@@ -145,33 +156,50 @@ def releases(found: list[dict], runs: list[dict], latest: str, tags: list[str], 
     return out
 
 
+def store(apps: dict) -> list[tuple[str, str]]:
+    """The server is tested against the phone apps people have (tests/test_phone_apps.py), once they're on its list."""
+    try:
+        said = phones.unlisted(apps, phones.in_the_app_store()[0])
+    except (OSError, ValueError, KeyError, IndexError) as broke:
+        return [("session", f"couldn't ask the App Store which version people get: {plain(str(broke))}")]
+    return [("session", said)] if said else []
+
+
+def site_behind(read: dict) -> list[tuple[str, str]]:
+    """What came out since the website was last read against it."""
+    out = []
+    for what, ask in (("server", land.offered), ("iphone", lambda: phones.in_the_app_store()[0])):
+        try:
+            now = ask()
+        except (OSError, ValueError, KeyError, IndexError) as broke:
+            out.append(("session", f"couldn't find out which {what} version people get: {plain(str(broke))}"))
+            continue
+        if phones.number(now) > phones.number(read[what]):
+            out.append(("session", f"{what} {now} is out, and the website was last read against {read[what]}: read what changed, correct the pages, and put {now} in follows.json"))
+    return out
+
+
 def look(repository: str, now: datetime) -> list[tuple[str, str]]:
     # REST only: a cloud session's way to GitHub refuses GraphQL.
     hub = GitHub(repository)
     main = hub.call("GET", f"/repos/{repository}")["default_branch"]
 
-    def text(path: str, ref: str) -> str:
-        return base64.b64decode(hub.call("GET", f"contents/{path}?ref={quote(ref)}")["content"]).decode()
-
     listed = hub.call("GET", "actions/workflows?per_page=100")["workflows"]
-    out = workflows(listed, [r for w in listed if w["state"] == "active"
-                             for r in hub.call("GET", f"actions/workflows/{w['id']}/runs?branch={quote(main)}&per_page=20")["workflow_runs"]])
+    active = [f"actions/workflows/{w['id']}/runs?branch={quote(main)}&per_page=20" for w in listed if w["state"] == "active"]
+    with ThreadPoolExecutor(6) as together:
+        out = workflows(listed, [r for page in together.map(lambda path: hub.call("GET", path), active) for r in page["workflow_runs"]])
     found = []
     for number in [p["number"] for p in hub.call("GET", "pulls?state=open&per_page=50")]:
         pull = hub.call("GET", f"pulls/{number}")
-        sha, needs = pull["head"]["sha"], ""
-        pull["checks"] = checks(hub.call("GET", f"commits/{sha}/check-runs?per_page=100")["check_runs"], hub.call("GET", f"commits/{sha}/status?per_page=100")["statuses"])
-        if who(pull) == "dependabot[bot]":
-            files = hub.call("GET", f"pulls/{number}/files?per_page=100")
-            locks = (text("uv.lock", pull["base"]["sha"]), text("uv.lock", sha)) if any(f["filename"] == "uv.lock" for f in files) else ("", "")
-            needs = only_versions(files, *locks, now)
-        elif pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
-            needs = "its workflow left it for a person, because of what changed in where people sign in"
-        found.append(pull | {"needs_a_person": needs})
+        pull["checks"], _ = state(hub, pull["head"]["sha"])
+        found.append(pull | {"needs_a_person": for_a_person(hub, pull, now)})
     out += pulls(found, now)
     out += [("owner", f"{'(new) ' if now - when(i['updated_at']) < NEW else ''}issue {i['number']} {plain(i['title'])}, from {plain(who(i))}, is waiting for the owner") for i in hub.issues(state="open", labels="needs owner")]
+    if repository == f"{HERE}-site":
+        out += site_behind(json.loads(_text(hub, "follows.json", main)))
     if repository == HERE:
-        out += releases(*rollout.look(hub), [t["name"] for t in hub.call("GET", "tags?per_page=30")], text("CHANGELOG.md", main), now)
+        out += releases(*rollout.look(hub), [t["name"] for t in hub.call("GET", "tags?per_page=30")], _text(hub, "CHANGELOG.md", main), now)
+        out += store(json.loads(phones.LIST.read_text()))
         out += [(whose, f"{'(new) ' if day - now.date() == timedelta(days=early) else ''}{what} runs out on {day:%d %B %Y}") for what, day, early, whose in RUNS_OUT if day - now.date() <= timedelta(days=early)]
     return out
 

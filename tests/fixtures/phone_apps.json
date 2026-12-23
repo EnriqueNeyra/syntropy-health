@@ -1,0 +1,89 @@
+{
+  "about": [
+    "The phone apps people have, and what each needs from the server. A phone keeps the app it has when its server updates,",
+    "so a server that stops answering one of these stops that person's phone (issue 113). tests/test_phone_apps.py is each",
+    "app in turn; scripts/phones.py keeps this list honest. The phone apps' own repository checks its code against it too.",
+    "'stores': what's in a store now or was, with the contract it speaks. 'next': the code on the phone apps' main.",
+    "'contracts': each request with what it sends (? when only sometimes), and what the app reads from the answer: a type,",
+    "with ? when the app does without it (but still fails on another type). 'needs': values it can't do without.",
+    "What an app in a store needs can be added to and never taken away. An app nobody should still have moves to 'retired',",
+    "with the reason, once the App Store has a later one."
+  ],
+  "stores": [
+    {"app": "iphone", "version": "2.2.0", "build": 231, "since": "2026-12-22", "contract": "door-1"}
+  ],
+  "next": [
+    {"app": "iphone", "contract": "door-1"},
+    {"app": "android", "contract": "door-1"}
+  ],
+  "retired": [
+    {"app": "iphone", "version": "2.1.0", "reason": "Pairs over plain http:// only, which servers stopped answering in 1.8.0 (issue 113). 2.2.0 replaced it in the App Store."}
+  ],
+  "contracts": {
+    "door-1": {
+      "GET /api/wearables/pair": {
+        "token": false,
+        "reads": {"service": "str", "version": "str?", "server_url": "str?", "upload_encodings": "[str]?", "app_shell": "int?", "server_id": "str?", "device_proof": "int?", "pair_hello": "int?"},
+        "needs": {"service": "syntropy-health", "app_shell": 1, "device_proof": 1, "pair_hello": 1}
+      },
+      "POST /api/devices/pair/hello": {
+        "token": false,
+        "sends": ["code_id", "nonce"],
+        "reads": {"key": "str?", "proof": "str", "server_id": "str?"}
+      },
+      "POST /api/devices/pair": {
+        "token": false,
+        "sends": ["code", "device_name", "platform"],
+        "reads": {"device_id": "str", "device_token": "str", "profile_id": "str?", "server_url": "str?", "profile_name": "str?", "server_id": "str?", "key": "str?"}
+      },
+      "POST /api/invites/check": {
+        "token": false,
+        "sends": ["code"],
+        "reads": {"name": "str"}
+      },
+      "POST /api/invites/accept": {
+        "token": false,
+        "sends": ["code", "password", "accept_terms", "device_name", "platform"],
+        "reads": {"device.device_id": "str", "device.device_token": "str", "device.profile_id": "str?", "device.server_url": "str?", "device.profile_name": "str?", "device.server_id": "str?", "device.key": "str?"}
+      },
+      "POST /api/devices/prove": {
+        "token": false,
+        "sends": ["device_id", "nonce"],
+        "reads": {"proof": "str", "server_id": "str?"}
+      },
+      "POST /api/devices/web-session": {
+        "token": true,
+        "sends": [],
+        "reads": {"cookie.name": "str", "cookie.value": "str", "cookie.max_age": "num"}
+      },
+      "POST /api/ingest/wearables": {
+        "token": true,
+        "sends": ["app_version", "deleted?", "device_id", "device_name", "events", "os_version", "samples", "sync_trigger", "synced_at", "workouts"],
+        "reads": {"received": "int?", "inserted": "int?", "duplicates": "int?", "server_total_samples": "int?", "workouts_inserted": "int?", "events_inserted": "int?"}
+      },
+      "POST /api/wearables/history": {
+        "token": true,
+        "sends": ["complete", "sent", "types_done", "types_total", "current"],
+        "reads": {}
+      },
+      "GET /api/wearables/summary": {
+        "token": true,
+        "reads": {"data.total_samples": "int"}
+      },
+      "GET /api/preferences": {
+        "token": true,
+        "reads": {"accent": "str?"}
+      },
+      "PUT /api/preferences": {
+        "token": true,
+        "sends": ["accent"],
+        "reads": {}
+      },
+      "POST /api/devices/self/revoke": {
+        "token": true,
+        "sends": [],
+        "reads": {}
+      }
+    }
+  }
+}

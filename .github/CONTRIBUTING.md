@@ -116,6 +116,18 @@ What each does, which files a fix may never touch and every other limit is in `s
   A run's log can hold what a model made of an issue, so delete its runs too: `gh run list --workflow issues.yml`, then
   `gh run delete ID` for those named "Issue NUMBER". The same goes for an issue titled "Moved to a private report".
 
+## The phone apps and the website
+
+They're in private repositories of their own, and make one product with this one: a change isn't finished until all three agree.
+People update the server and the phone app at different times, so each has to work with the versions people have of the other.
+
+`tests/fixtures/phone_apps.json` lists the phone apps people have and what each asks of the server, and
+`tests/test_phone_apps.py` does all of it as each app, over the real network door. A new version goes on the list when it's sent to
+a store, and none can be made to need less (`scripts/phones.py`).
+
+GitHub enforces no checks in those two, so `python -m scripts.land OWNER/REPOSITORY NUMBER` is how to merge there: only what passed.
+`python -m scripts.upkeep` with a repository's name lists what's stuck in it, the website being behind a release included.
+
 ## Releasing
 
 With the `AUTO_RELEASE` repository variable set to `on`, this happens by itself, at most once a day, when there's something
