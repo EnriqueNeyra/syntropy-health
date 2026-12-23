@@ -322,8 +322,9 @@ def test_a_key_github_may_have_is_kept(key_maker, capfd, monkeypatch, how):
     assert "isn't known" in said and str(key_maker.file) in said and "gh secret list --repo" in said and "PRIVATE" not in said + "".join(capfd.readouterr())
     public = re.search(r'^RELEASE_PUBLIC_KEY = "(.+)"$', said, re.M).group(1)
     assert updates.signature_is_valid(b"sums", serialization.load_pem_private_key(key_maker.file.read_bytes(), None).sign(b"sums"), public)
-    with pytest.raises(SystemExit, match="from an earlier run. If `gh secret list"):
+    with pytest.raises(SystemExit, match="from an earlier run. If `gh secret list") as again:      # as after the terminal was closed on it
         key_maker.run()
+    assert f'RELEASE_PUBLIC_KEY = "{public}"' in str(again.value) and "PRIVATE" not in str(again.value)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="its owner has a Mac")

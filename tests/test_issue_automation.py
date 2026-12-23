@@ -735,6 +735,12 @@ def test_code_made_from_text_in_a_script_stops_it(checkout, tmp_path, line):
     assert "made from text" in " ".join(seen.stops)
 
 
+@pytest.mark.parametrize("line", ["window['x'](u);", "eval (x);"])
+def test_a_script_in_a_page_that_python_writes_is_judged_as_one(checkout, tmp_path, line):
+    seen = change(checkout, tmp_path, lambda c: (c / "app/store/labs.py").write_text(f'PAGE = """<script>\n{line}\n</script>"""\n'))
+    assert "made from text" in " ".join(seen.stops)
+
+
 @pytest.mark.parametrize("line, why", [
     ("self.location = u;", "another page"), ("top.open(u);", "another page"), ("const w = window;", "another page"), ("img['src'] = u;", "another page"),
     ("self[name](u);", "looks things up"), ("el['inner' + 'HTML'] = x;", "looks things up"), ("el[`inner${h}`] = x;", "looks things up"), ("Reflect.get(el, name);", "looks things up"),

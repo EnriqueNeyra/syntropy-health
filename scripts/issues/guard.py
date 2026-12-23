@@ -194,7 +194,7 @@ def look(folder: Path) -> Look:
             out.stops += [f"{path} has {why}" for why, pattern in _USES_STOP.items() if any(map(pattern.match, used))]
             out.notes += [f"{why} ({path})" for why, pattern in _USES_NOTE.items()
                           if any(map(pattern.match, used)) and not (path.startswith("tests/") and why in _FINE_IN_TESTS)]
-        if path.endswith(".js"):
+        if path.endswith(".js") or (path.startswith("app/") and "<script" in text):      # some pages are written in Python
             out.stops += [f"{path} has {why}" for why, pattern in _SCRIPTS_STOP.items() if any(map(pattern.search, added.values()))]
             out.notes += [f"{why} ({path})" for why, pattern in _SCRIPTS_NOTE.items() if any(map(pattern.search, added.values()))]
         if path.endswith(".css") and any(_IN_STYLES.search(line) for line in added.values()):

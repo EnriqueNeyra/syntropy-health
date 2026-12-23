@@ -60,9 +60,11 @@ def publish(hub: GitHub, tag: str, made: dict[str, str]) -> str:
                 new = False      # it can take a moment to be listed
                 continue
             draft, new = next((r for r in ours if whole(hub, r, made, LATE if new else LATE[:1])), None), False
-            for left in ours:
-                if left is not draft:
-                    hub.call("DELETE", f"releases/{left['id']}")
+            others = [r for r in ours if r is not draft]
+            if not all(hub.call("GET", f"releases/{r['id']}")["draft"] for r in others):
+                continue      # somebody published it while its files were being looked at
+            for left in others:
+                hub.call("DELETE", f"releases/{left['id']}")
             if draft:
                 asked = True
                 # A pre-release, so on trial: rollout.yml makes it the latest.

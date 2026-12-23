@@ -190,7 +190,7 @@ jobs:
       # one twice does no harm: the newest is what counts.
       - name: Publish the Docker image, and try the release
         run: |
-          start() { for wait in 10 60 300 600 0; do gh workflow run "$@" && return; sleep "$wait"; done; return 1; }
+          start() { for wait in 10 60 300 600 0; do timeout 60 gh workflow run "$@" && return; sleep "$wait"; done; return 1; }
           start docker.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
           start rollout.yml --repo "$GITHUB_REPOSITORY" --ref main -f action=trial -f tag="$GITHUB_REF_NAME"
         env:

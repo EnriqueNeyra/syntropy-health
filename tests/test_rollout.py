@@ -412,9 +412,12 @@ import hashlib, json, os, sys
 args, state = sys.argv[1:], json.load(open(os.environ["STATE"]))
 releases = state["releases"]
 create = args[:2] == ["release", "create"]
+if state.get("silent"):
+    import time
+    time.sleep(30)
 method = "CREATE" if create else args[args.index("--method") + 1]
 path = [] if create else next(a for a in args if a.startswith("repos/x/y/")).split("?")[0].split("/")[3:]
-call = {"GET": "list" if len(path) == 1 else "assets"}.get(method, method)
+call = {"GET": {1: "list", 2: "one"}.get(len(path), "assets")}.get(method, method)
 what, times, how = state["break"] or ("", 0, "")
 broken = what == call and times != 0
 if broken:
@@ -442,6 +445,10 @@ if create:
 if call == "list":
     done([r for r in releases if not (broken and how == "late" and r["draft"])], broken and how != "late")
 found = next(r for r in releases if str(r["id"]) == path[1])
+if state.get("published by hand") and call == "one":
+    found |= {"draft": False, "prerelease": False}
+if call == "one":
+    done(found, broken)
 if call == "assets":
     done([a | ({"digest": None} if broken and how == "late" else {}) for a in found["assets"]], broken and how != "late")
 if method == "DELETE":
@@ -470,7 +477,7 @@ def _whole_or_nothing(hub):
 
 
 @_ON_LINUX
-@pytest.mark.parametrize("breaks", [(), *((call, n, how) for call in ("list", "assets", "DELETE", "CREATE", "PATCH") for n in (1, 3) for how in ("before", "after")),
+@pytest.mark.parametrize("breaks", [(), *((call, n, how) for call in ("list", "assets", "one", "DELETE", "CREATE", "PATCH") for n in (1, 3) for how in ("before", "after")),
                                     ("CREATE", 1, "half"), ("CREATE", 2, "half"), ("CREATE", 1, "wrong"), ("PATCH", -1, "after"),
                                     ("assets", 1, "late"), ("assets", 3, "late"), ("list", 1, "late"), ("list", 3, "late")])
 def test_a_release_survives_a_request_that_fails(tmp_path, monkeypatch, breaks):
@@ -514,6 +521,27 @@ def test_a_release_thats_out_keeps_the_files_people_have(tmp_path, monkeypatch, 
 
 
 @_ON_LINUX
+def test_a_draft_somebody_publishes_by_hand_meanwhile_is_left_alone(tmp_path, monkeypatch, capsys):
+    hub = _Publishing(tmp_path, monkeypatch, [HALF, BEFORE_IT])
+    hub.state.write_text(json.dumps(hub.now() | {"published by hand": True}))
+    assert hub.run() == "" and "was published already" in capsys.readouterr().out
+    assert hub.did() == [] and [r["assets"] for r in hub.ours()] == [HALF["assets"]]
+
+
+@_ON_LINUX
+def test_a_request_github_never_answers_is_given_up(tmp_path, monkeypatch):
+    hub = _Publishing(tmp_path, monkeypatch, [BEFORE_IT])
+    monkeypatch.setattr(github, "ANSWER_IN", 0.2)
+    hub.state.write_text(json.dumps(hub.now() | {"silent": True}))
+    with pytest.raises(Problem, match="didn't answer"):
+        github.GitHub("x/y").call("GET", "releases")
+    assert hub.waited == [2, 8], "a question is asked again"
+    with pytest.raises(Problem, match="didn't answer"):
+        github.GitHub("x/y").call("DELETE", "releases/1")
+    assert hub.waited == [2, 8], "and nothing else is: it may have worked"
+
+
+@_ON_LINUX
 def test_the_release_job_has_what_it_runs_and_only_from_main(tmp_path):
     jobs = _workflow("desktop.yml")["jobs"]
     checkout = jobs["release"]["steps"][0]["with"]
@@ -530,7 +558,8 @@ def test_the_image_and_the_trial_are_started_again_when_that_fails(tmp_path, fai
     run = _workflow("desktop.yml")["jobs"]["release"]["steps"][-1]["run"]
     (tmp_path / "gh").write_text(f"#!/bin/sh\necho \"$3\" >> {tmp_path}/asked\n[ $(wc -l < {tmp_path}/asked) -gt {fails} ]\n")
     (tmp_path / "sleep").write_text("#!/bin/sh\n")
-    for tool in ("gh", "sleep"):
+    (tmp_path / "timeout").write_text('#!/bin/sh\nshift\nexec "$@"\n')      # a Mac may have none
+    for tool in ("gh", "sleep", "timeout"):
         (tmp_path / tool).chmod(0o755)
     done = subprocess.run(["bash", "-e", "-c", run], env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "x/y", "GITHUB_REF_NAME": "v1.10.0"})
     asked = (tmp_path / "asked").read_text().split()
