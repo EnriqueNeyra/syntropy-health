@@ -284,6 +284,7 @@ USED = [("claude", [_claude_has("WebSearch"), _claude_asks("WebSearch")], "WebSe
 NOT_USED = [("claude", [_claude_has("EndConversation"), _claude_asks("Bash"), _claude_told(is_error=True)]),
             ("claude", [_claude_has("ToolSearch", "WebSearch"), _claude_asks("ToolSearch"), _claude_told()]),
             ("claude", [_claude_has("TodoWrite"), _claude_asks("TodoWrite"), _claude_told()]),
+            ("claude", [_claude_has("WebSearch"), {"type": "system", "subtype": "permission_denied", "tool_name": "WebSearch", "message": "A rule says no."}]),
             ("codex", [_codex_item("tool_call", line="item.started", tool="shell"), _codex_item("tool_call", tool="shell")]),
             ("codex", [_codex_item("command_execution", "declined", command="ls"), _codex_item("file_change", "failed")]),
             ("codex", [_codex_item("mcp_tool_call", "completed", server="codex", tool="list_mcp_resources"), _codex_item("todo_list"),

@@ -611,6 +611,8 @@ def _claude_used(event: dict[str, Any], state: dict[str, Any]) -> Optional[str]:
     if event.get("type") == "system" and event.get("subtype") == "init":
         state["offered"] = {name for name in event.get("tools") or [] if isinstance(name, str)}
         return None
+    if event.get("type") not in ("assistant", "user"):      # on other lines "message" can be a sentence
+        return None
     asked = state.setdefault("asked", {})
     content = (event.get("message") or {}).get("content")
     for block in content if isinstance(content, list) else []:

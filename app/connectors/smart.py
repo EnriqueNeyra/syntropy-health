@@ -351,7 +351,7 @@ def _token_credentials(tokens: dict[str, Any], previous: Optional[dict[str, Any]
     return creds
 
 
-KEPT = " The sign-in saved here is kept, and Syntropy will try again."
+KEPT = " The sign-in saved here is kept, and Syntropy will try again. If this keeps happening, choose Reconnect."
 
 
 async def _post_sign_in(client: httpx.AsyncClient, endpoint: str, *, then: str = "", **request: Any) -> httpx.Response:

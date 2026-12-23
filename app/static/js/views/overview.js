@@ -352,7 +352,7 @@ export async function render({ el, state, navigate }) {
     if (isMetric(w.id)) {
       const m = data.metrics.get(w.id.slice(2));
       const goal = (data.goals?.progress || []).find((g) => g.metric === m?.metric && g.days);
-      return m ? tile(m, editing ? "" : html`data-action="metric" data-metric="${m.metric}" role="link" tabindex="0"`, goal) : null;
+      return m ? tile(m, html`data-action="metric" data-metric="${m.metric}" role="link" tabindex="0"`, goal) : null;      // (quietCards while editing)
     }
     const def = BY_ID.get(w.id);
     if (def.records && !data.hasRecords) return null;
