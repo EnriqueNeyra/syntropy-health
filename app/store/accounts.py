@@ -160,6 +160,8 @@ def set_password(account_id: str, password: Optional[str]) -> None:
     with db() as conn:
         conn.execute("UPDATE accounts SET password_hash = ?, updated_at = ? WHERE id = ?", (stored, time.time(), account_id))
         conn.execute("DELETE FROM user_sessions WHERE account_id = ? AND device_id IS NULL", (account_id,))
+        if conn.execute("SELECT 1 FROM accounts WHERE id = ? AND role = 'owner'", (account_id,)).fetchone():
+            security.note_outdated_lock(conn, account_id)
     account = get(account_id)
     if account and account["role"] == "owner":
         if password:

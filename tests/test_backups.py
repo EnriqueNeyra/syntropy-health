@@ -12,6 +12,7 @@ import shutil
 import sqlite3
 import stat
 import struct
+import subprocess
 import sys
 import time
 import zipfile
@@ -23,7 +24,7 @@ from fastapi.testclient import TestClient
 from app import cli
 from app.core import config, db, maintenance, security, settings
 from app.services import backup_file, backups
-from app.store import connections
+from app.store import accounts, connections
 from tests.conftest import BASE, CSRF, LOCAL_CLIENT, PASSPHRASE, connect_institution
 
 SECRET = "a passphrase for this backup"
@@ -1328,7 +1329,32 @@ def test_an_older_installs_command_run_as_root_goes_on_as_the_services_account(c
     with pytest.raises(SystemExit):
         cli.main(command)
     import pwd
-    assert started == [["runuser", "-u", pwd.getpwuid(os.getuid()).pw_name, "--", sys.argv[0], *command]]
+    assert started == [["runuser", "-u", pwd.getpwuid(os.getuid()).pw_name, "--", *cli._this_command(), *command]]
+
+
+@_linux_command
+@pytest.mark.parametrize("how", ["module", "program"])
+def test_however_it_was_started_the_service_account_can_start_it_too(client, tmp_path, how):
+    """`python -m app.cli` names a file that can't be run. Here runuser is a stand-in that runs what it's given."""
+    db.close_readers()
+    program = tmp_path / "syntropy-health"
+    program.write_text(f"#!{sys.executable}\nfrom app.cli import main\nmain()\n")
+    program.chmod(0o755)
+    runuser = tmp_path / "bin" / "runuser"
+    runuser.parent.mkdir()
+    runuser.write_text('#!/bin/sh\nshift 3\necho "as the account: $*"\nexec "$@"\n')
+    runuser.chmod(0o755)
+    as_root = ("import os, runpy, sys\nfrom pathlib import Path\nos.geteuid = lambda: 0\nreal = Path.exists\n"
+               "Path.exists = lambda self, **k: str(self).startswith('/etc/systemd/') or real(self, **k)\n"
+               "sys.argv = [sys.argv[1], 'accounts']\n"
+               + ("runpy.run_module('app.cli', run_name='__main__', alter_sys=True)" if how == "module" else "runpy.run_path(sys.argv[0], run_name='__main__')"))
+    root = Path(cli.__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "-c", as_root, str(program)], cwd=root, capture_output=True, text=True,
+                          env={**os.environ, "PATH": f"{runuser.parent}:{os.environ['PATH']}", "PYTHONPATH": str(root)})
+    assert done.returncode == 0, done.stderr
+    first, *said = done.stdout.splitlines()
+    assert first == "as the account: " + (f"{sys.executable} -m app.cli accounts" if how == "module" else f"{program} accounts")
+    assert accounts.first_owner()["name"] in "\n".join(said)
 
 
 @_linux_command

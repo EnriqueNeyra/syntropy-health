@@ -388,18 +388,86 @@ def declares_a_proxy() -> bool:
     return False
 
 
-def from_a_declared_proxy(request: Any) -> bool:
-    """Whether the connection came from a proxy named in FORWARDED_ALLOW_IPS, whatever its headers say. uvicorn believes
-    X-Forwarded-For only from those, and then puts the address it gives in ``client`` with port 0, which a connection's own
-    address doesn't have. Otherwise ``client`` is still whoever connected: a proxy that sent other headers, or anyone.
+_CONNECTED = "syntropy.connected"
 
-    In Docker, a proxy on the machine itself arrives from the gateway, whichever of the machine's addresses was named."""
-    if not declares_a_proxy() or not request.client:
+
+def keep_who_connected() -> None:
+    """Has uvicorn's proxy handling, which runs before any of this app, leave the connection's own address in the request
+    beside the one it puts in its place. Every way of starting this server has that around it."""
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    handle = ProxyHeadersMiddleware.__call__
+    if getattr(handle, "keeps_who_connected", False):
+        return
+
+    async def keeping(self: Any, scope: Any, receive: Any, send: Any) -> None:
+        scope.setdefault(_CONNECTED, scope.get("client"))
+        await handle(self, scope, receive, send)
+    keeping.keeps_who_connected = True      # type: ignore[attr-defined]
+    ProxyHeadersMiddleware.__call__ = keeping       # type: ignore[method-assign]
+
+
+def who_connected(request: Any) -> Optional[Union[ipaddress.IPv4Address, ipaddress.IPv6Address]]:
+    """The address the connection itself came from, whatever its headers say: a proxy's own, not its visitor's."""
+    client = request.scope.get(_CONNECTED) or request.scope.get("client")
+    return _address(client[0]) if client else None
+
+
+def from_a_declared_proxy(request: Any) -> bool:
+    """Whether the connection came from a proxy named in FORWARDED_ALLOW_IPS. In Docker, one on the machine itself arrives
+    from the gateway, whichever of the machine's addresses was named."""
+    if not declares_a_proxy():
         return False
-    if trusts_every_proxy() or request.client.port == 0:
-        return True
-    peer = _address(request.client.host)
-    return peer is not None and (any(peer in net for net in _networks("FORWARDED_ALLOW_IPS")) or in_docker() and peer == docker_host())
+    peer = who_connected(request)
+    return trusts_every_proxy() or peer is not None and (any(peer in net for net in _networks("FORWARDED_ALLOW_IPS"))
+                                                         or in_docker() and peer == docker_host())
+
+
+def forwarded_for(request: Any) -> Optional[str]:
+    """Who the nearest proxy says it heard from: the last address in X-Forwarded-For, without the port some proxies add."""
+    values = request.headers.getlist("x-forwarded-for")
+    said = values[-1].rsplit(",", 1)[-1].strip() if values else ""
+    if said.startswith("["):
+        return said[1:].partition("]")[0]
+    return (said.partition(":")[0] if said.count(":") == 1 else said) or None
+
+
+def is_near(ip: Optional[Union[ipaddress.IPv4Address, ipaddress.IPv6Address]]) -> bool:
+    """This computer, the home network or Tailscale (not the internet)."""
+    return ip is not None and (ip.is_loopback or ip.is_private or ip.is_link_local or ip in TAILSCALE_NET)
+
+
+_proxies_noted: set[str] = set()
+
+
+def how_to_name_this_proxy(request: Any) -> str:
+    """For a request that's turned away: what a reverse proxy of one's own needs. The addresses are for whoever runs the
+    server. Its log always has them, and the page does for a visitor who's near as far as the proxy says. Anyone else is
+    someone the site is published to, who'd learn how the network behind it is laid out."""
+    yours = "If this is a reverse proxy of your own"
+    if not through_a_proxy(request):
+        if from_a_declared_proxy(request):
+            return f"{yours}, it has to pass on X-Forwarded-Proto and X-Forwarded-Host."
+        return f"{yours}, set FORWARDED_ALLOW_IPS to its address."
+    peer, setting = who_connected(request) or "an unknown address", config.env("FORWARDED_ALLOW_IPS").strip()
+    names = ", ".join(e.strip() for e in setting.split(",") if e.strip() and not _is_network(e.strip()))
+    seen = f"the server saw it connect from {peer}, and FORWARDED_ALLOW_IPS " + (f"says {setting}." if setting else "isn't set.")
+    if names:
+        seen += f" It takes addresses and networks, not names ({names})."
+    if seen not in _proxies_noted and len(_proxies_noted) < 50:
+        _proxies_noted.add(seen)
+        log.warning("Turned away a request that a reverse proxy passed on, or says so: %s If it's yours, set it to that address or its network.", seen)
+    if is_near(who_connected(request)) and is_near(_address(forwarded_for(request))):
+        return f"{yours}: {seen} Set it to {peer}, or to its network, and start the server again."
+    return f"{yours}, set FORWARDED_ALLOW_IPS to its address{', not its name' if names else ''}. The server's log says which address it saw."
+
+
+def _is_network(entry: str) -> bool:
+    try:
+        ipaddress.ip_network(entry, strict=False)
+    except ValueError:
+        return False
+    return True
 
 
 def arrived_on_this_computer(request: Any) -> bool:
@@ -428,7 +496,7 @@ def plain_http_allowed(request: Any) -> bool:
     is all that's left to tell them apart, and a device can lie about that: publish the port to 127.0.0.1 regardless."""
     if arrived_on_this_computer(request):
         return True
-    peer = _address(request.client.host if request.client else None)
+    peer = who_connected(request)
     if peer is not None and any(peer in net for net in _networks("SYNTROPY_PLAIN_HTTP_FROM")):
         return True
     if through_a_proxy(request):

@@ -5,19 +5,22 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
-- **What you've removed stays removed after restoring a backup.** Phones, computers and AI apps taken off this server since
-  the backup was made can't connect again. On a new computer everything in the backup still can, and the check says how many
-  devices and AI apps that is before you restore.
+- **What you've removed stays removed after restoring a backup.** Phones, computers and AI apps you've taken off this server
+  can't connect again, whichever backup you restore and however often. Everything else in the backup still can, as when you
+  move to a new computer or undo a restore, and the check says how many devices and AI apps that is before you restore.
 - **An owner's old password stops opening the encryption key when it's changed** on a Mac or Windows PC, even if the server was
-  too busy just then to save the new one for it. The next sign-in finishes the job.
+  too busy just then to save the new one for it. The next sign-in finishes the job, and until then Settings says so.
 - **Checking a backup before restoring it no longer puts its encryption key on the disk,** where a Time Machine or synced copy
   of the data folder could have picked it up.
 - **A file made to use up the computer's memory is refused** when it's opened as a backup or imported as a person's archive.
   Backups and archives made by every version so far are well inside the limits.
-- **Behind a reverse proxy, port 8000 answers the proxy and not other devices that claim to be one.** If your proxy is turned
-  away after this update, set `FORWARDED_ALLOW_IPS` to the address the server sees it at, or to its network.
+- **Behind a reverse proxy, port 8000 answers the proxy and not other devices that claim to be one.** `FORWARDED_ALLOW_IPS`
+  has to have the proxy's address as the server sees it, or its network (such as `172.18.0.0/16`). A container's name there,
+  or an address that has changed since, no longer works: the page that turns the proxy away says which address the server saw,
+  or its log does.
 - **On a Linux server, root leaves your data to the service's own account.** Updating, going back after an update that didn't
-  start, backing up and restoring with `sudo` now handle your records, key and backups as that account.
+  start, backing up and restoring with `sudo` now handle your records, key and backups as that account. Going back works on
+  a full disk too.
 
 ### Releases and CI
 

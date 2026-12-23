@@ -87,8 +87,8 @@ in Settings and here is more honest: **everyone on a server trusts whoever runs 
 ## The password can also open it
 
 On a Mac or Windows PC, the key is also kept in `key.json`, locked with the Syntropy Health password of each owner of the
-server (scrypt, then AES-256-GCM). It's made the next time an owner signs in or changes their password. Changing a password
-first removes what the old one opens.
+server (scrypt, then AES-256-GCM). It's made the next time an owner signs in or changes their password. A new password's lock
+takes the old one's place. If it can't be made just then, the old one goes anyway, and the next sign-in makes it.
 
 That's what lets you recover if the Keychain or Windows account is lost and you have no backup. It also means someone
 with a copy of the data folder can try passwords against it offline, at about four guesses per second per core, with 128 MB of

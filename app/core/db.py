@@ -24,7 +24,7 @@ import sys
 import threading
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Optional
 
@@ -660,10 +660,45 @@ def replace_file(source: Path, target: Path) -> None:
 def restore_pre_upgrade(since: float, path: Optional[Path] = None) -> Optional[Path]:
     """Puts back the copy made by an upgrade after ``since``, for a release that won't start. The server must be stopped.
     The files it replaces are kept, in pre-upgrade/replaced-*. Root may ask for it, and the data's owner does it. An OSError
-    means the database is still as it was."""
+    means the database is still as it was.
+
+    A full disk is often why the release didn't start, and only root may have a little room left on one. So this needs none:
+    whatever takes room is tried, and there's a way without it that only moves files."""
     path = path or config.db_path()
     copy = as_account.run(as_account.owner_of(path.parent, path), lambda: _put_back_pre_upgrade(since, path))
     return Path(copy) if copy else None
+
+
+def _no_room(exc: OSError) -> bool:
+    return exc.errno in (errno.ENOSPC, errno.EDQUOT)
+
+
+def _second_copy(copy: Path, target: Path) -> bool:
+    """Whether there was room for one."""
+    try:
+        os.close(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
+        shutil.copyfile(copy, target)
+        with open(target, "rb+") as fh:
+            os.fsync(fh.fileno())
+        return True
+    except OSError as exc:
+        target.unlink(missing_ok=True)      # the room it did take may be all there is for what comes next
+        if not _no_room(exc):
+            raise
+        log.warning("No room to copy %s, so moving it into place instead", copy)
+        return False
+
+
+def _place_for_replaced(folder: Path) -> Callable[[str], Path]:
+    """Where a file that's being replaced goes, by its name: a folder of their own or, with no room for one, beside the copies."""
+    aside = folder / f"replaced-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}"
+    try:
+        aside.mkdir(mode=0o700, exist_ok=True)
+        return lambda name: aside / name
+    except OSError as exc:
+        if not _no_room(exc):
+            raise
+        return lambda name: folder / f"{aside.name}-{name}"
 
 
 def _put_back_pre_upgrade(since: float, path: Path) -> Optional[str]:
@@ -671,38 +706,29 @@ def _put_back_pre_upgrade(since: float, path: Path) -> Optional[str]:
     if not copies:
         return None
     copy = Path(copies[0]["path"])
-    aside = copy.parent / f"replaced-{time.strftime('%Y%m%d-%H%M%S', time.gmtime())}"
-    aside.mkdir(parents=True, exist_ok=True)
     restoring = path.with_name(f"{path.name}.restoring")
     try:
         source = restoring
-        try:
-            shutil.copyfile(copy, restoring)
-            with open(restoring, "rb+") as fh:
-                os.fsync(fh.fileno())
-        except OSError as exc:
-            if exc.errno not in (errno.ENOSPC, errno.EDQUOT):
-                raise
-            # No room for a second copy, often why the new version stopped. Moving this one takes none.
-            log.warning("No room to copy %s, so moving it into place instead", copy)
+        if not _second_copy(copy, restoring):
             source = copy
-        for target in (aside, source):
             if os.name != "nt":
-                target.chmod(0o700 if target.is_dir() else 0o600)
+                with suppress(OSError):
+                    copy.chmod(0o600)
+        aside = _place_for_replaced(copy.parent)
         moved = []
         try:
             for f in (path, Path(f"{path}-wal"), Path(f"{path}-shm")):
                 if f.exists():
-                    replace_file(f, aside / f.name)
+                    replace_file(f, aside(f.name))
                     moved.append(f)
             replace_file(source, path)
         except OSError:
             for f in moved:     # with no database here at all, the next start would make an empty one
-                replace_file(aside / f.name, f)
+                replace_file(aside(f.name), f)
             raise
     finally:
         restoring.unlink(missing_ok=True)
-    log.warning("Put the database back from %s; what it replaced is in %s", copy, aside)
+    log.warning("Put the database back from %s; what it replaced is at %s", copy, aside(path.name))
     return str(copy)
 
 

@@ -640,6 +640,7 @@ def test_restoring_from_the_start_up_page_leaves_out_what_was_removed_since(reco
         if path.name == "syntropy.db":
             conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             conn.execute("DELETE FROM screens WHERE id = 'lost'")
+            conn.execute("INSERT INTO audit_log(at, actor, action, detail) VALUES (9e8, 'user', 'screen.revoked', '{\"id\": \"lost\"}')")
             conn.commit()
             for name in ("syntropy.db", "syntropy.db-wal"):
                 shutil.copyfile(tmp_path / name, data / name)

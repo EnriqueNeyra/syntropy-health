@@ -7,6 +7,7 @@ import errno
 import http.server
 import json
 import os
+import shutil
 import signal
 import socket
 import sqlite3
@@ -130,6 +131,78 @@ def test_a_full_disk_does_not_stop_the_database_going_back(machine, monkeypatch)
     assert _version() == 13
     assert not Path(f"{path}.restoring").exists()
     assert len(list((path.parent / "pre-upgrade").glob("replaced-*/syntropy.db"))) == 1
+
+
+def _full_disk(monkeypatch, fails) -> list[str]:
+    """Whatever would take room is refused when ``fails(n, name)`` says so. Returns what was tried."""
+    tried: list[str] = []
+
+    def guard(module, name, takes_room=lambda *a, **k: True):
+        real = getattr(module, name)
+
+        def attempt(*args, **kwargs):
+            if takes_room(*args, **kwargs):
+                tried.append(name)
+                if fails(len(tried) - 1, name):
+                    raise OSError(errno.ENOSPC, "No space left on device")
+            return real(*args, **kwargs)
+        monkeypatch.setattr(module, name, attempt)
+    guard(db.os, "mkdir")
+    guard(db.os, "open", lambda _path, flags, *_a, **_k: bool(flags & os.O_CREAT))
+    guard(db.os, "fsync")
+    guard(db.os, "chmod")
+    guard(db.os, "replace")
+    guard(db.shutil, "copyfile")
+    return tried
+
+
+def _files(folder: Path) -> dict[str, bytes]:
+    return {str(f.relative_to(folder)): f.read_bytes() for f in folder.rglob("*") if f.is_file()}
+
+
+def test_going_back_needs_no_room_at_all(machine, monkeypatch):
+    """Not even for a folder: a full disk as an account that isn't root finds it. Nothing it replaces is lost."""
+    started = _going_back_after_an_upgrade(machine, monkeypatch)
+    path = config.db_path()
+    Path(f"{path}-wal").write_bytes(b"")
+    newer = path.read_bytes()
+    with monkeypatch.context() as m:
+        tried = _full_disk(m, lambda _n, name: name != "replace")
+        assert db.restore_pre_upgrade(started)
+    assert {"open", "mkdir"} <= set(tried) and _version() == 13
+    kept = [f for f in (path.parent / "pre-upgrade").glob("replaced-*") if f.is_file()]
+    assert {f.name[len("replaced-20260101-000000-"):] for f in kept} == {"syntropy.db", "syntropy.db-wal"}
+    assert next(f for f in kept if f.name.endswith(".db")).read_bytes() == newer
+    assert not db.pre_upgrade_copies(path)      # the one there was is the database again, and what it replaced isn't taken for one
+    db._prune_copies(path.parent / "pre-upgrade")
+    assert all(f.exists() for f in kept)
+
+
+def test_no_room_at_any_one_step_puts_it_back_or_leaves_all_as_it_was(machine, monkeypatch):
+    started = _going_back_after_an_upgrade(machine, monkeypatch)
+    folder = config.data_dir()
+    before = _files(folder)
+    with monkeypatch.context() as m:
+        steps = _full_disk(m, lambda _n, _name: False)
+        assert db.restore_pre_upgrade(started)
+    assert {"open", "copyfile", "fsync", "mkdir", "replace"} <= set(steps)
+    for failing, name in enumerate(steps):
+        shutil.rmtree(folder / "pre-upgrade")
+        for file, content in before.items():
+            (folder / file).parent.mkdir(exist_ok=True)
+            (folder / file).write_bytes(content)
+        with monkeypatch.context() as m:
+            _full_disk(m, lambda n, _name: n == failing)
+            if name == "replace":       # moving a file takes no room of its own, and there's no way to do without it
+                with pytest.raises(OSError):
+                    db.restore_pre_upgrade(started)
+            else:
+                assert db.restore_pre_upgrade(started)
+        if name == "replace":
+            assert _files(folder) == before
+        else:
+            assert _version() == 13
+        assert not Path(f"{config.db_path()}.restoring").exists()
 
 
 def test_a_rollback_that_cannot_restore_still_starts_the_service_and_says_so(machine, monkeypatch):

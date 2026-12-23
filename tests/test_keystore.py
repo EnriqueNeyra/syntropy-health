@@ -410,37 +410,85 @@ def _stops(name: str):
     return stop
 
 
+def _what_settings_says(client) -> dict:
+    return client.get("/api/settings/encryption").json()["password_recovery"]
+
+
+def _outdated() -> set[str]:
+    with db.read() as conn:
+        return security.outdated_locks(conn)
+
+
+NEW = "a brand new password"
+
+
+def _opens(owner: str, password: str) -> bool:
+    return bool(keystore.unwrap(keystore.recovery_entries()[owner], password, security._wrap_kdf))
+
+
+def _sign_in(client, password: str) -> None:
+    assert client.post("/api/auth/login", json={"password": password}, headers=CSRF).status_code == 200
+
+
+def test_the_new_lock_takes_the_old_ones_place_in_one_step(dpapi, tmp_path, monkeypatch):
+    from app.store import accounts
+    with _start() as c:
+        _set_up(c)
+        owner, written, real = accounts.first_owner()["id"], [], keystore._write_info
+        monkeypatch.setattr(keystore, "_write_info", lambda info: written.append(set(info.get("recovery") or {})) or real(info))
+        accounts.set_password(owner, NEW)
+        assert written == [{owner}] and _opens(owner, NEW) and not _opens(owner, PASSPHRASE)
+        _sign_in(c, NEW)
+        assert len(written) == 1 and not _outdated() and _what_settings_says(c)["yours"]
+
+
 @pytest.mark.parametrize("what", ["busy", "memory", "disk", "locked"])
 def test_an_old_password_opens_nothing_even_when_the_new_lock_can_not_be_made(dpapi, tmp_path, monkeypatch, what):
     from app.store import accounts
     with _start() as c:
         _set_up(c)
         owner = accounts.first_owner()["id"]
+        assert _what_settings_says(c)["yours"]
         with monkeypatch.context() as m:
             m.setattr(security, "_wrap_kdf", _stops(what))
-            accounts.set_password(owner, "a brand new password")
-            assert owner not in keystore.recovery_entries()
-        assert c.post("/api/auth/login", json={"password": "a brand new password"}, headers=CSRF).status_code == 200
-        made = keystore.recovery_entries()[owner]
-    assert keystore.unwrap(made, "a brand new password", security._wrap_kdf)
-    assert keystore.unwrap(made, PASSPHRASE, security._wrap_kdf) is None
+            assert c.post("/api/auth/password", json={"current": PASSPHRASE, "new": NEW}, headers=CSRF).status_code == 200
+        assert owner not in keystore.recovery_entries()
+        said = _what_settings_says(c)       # until the next sign-in, no password opens it, and Settings doesn't say one does
+        assert said["applies"] and not said["yours"] and not said["accounts"]
+        _sign_in(c, NEW)
+        assert _opens(owner, NEW) and not _opens(owner, PASSPHRASE)
+        assert _what_settings_says(c)["yours"]
 
 
 def test_an_old_lock_that_can_not_be_removed_is_replaced_at_the_next_sign_in(dpapi, tmp_path, monkeypatch):
+    """Even after a restart: that it's outdated was saved with the new password."""
     from app.store import accounts
     with _start() as c:
         _set_up(c)
         owner = accounts.first_owner()["id"]
         with monkeypatch.context() as m:
             m.setattr(keystore, "_write_info", _stops("disk"))
-            accounts.set_password(owner, "a brand new password")
-        assert c.post("/api/auth/login", json={"password": "a brand new password"}, headers=CSRF).status_code == 200
+            accounts.set_password(owner, NEW)
+        assert _opens(owner, PASSPHRASE) and _outdated() == {owner}
+    _fresh_start()
+    with _start() as c:
+        assert not encryption.status()["password_recovery"]["accounts"]
+        _sign_in(c, NEW)
         made = keystore.recovery_entries()[owner]
-        assert keystore.unwrap(made, "a brand new password", security._wrap_kdf)
-        assert keystore.unwrap(made, PASSPHRASE, security._wrap_kdf) is None
+        assert _opens(owner, NEW) and not _opens(owner, PASSPHRASE)
+        assert _what_settings_says(c)["yours"]
         # And it's settled: signing in again leaves it alone.
-        assert c.post("/api/auth/login", json={"password": "a brand new password"}, headers=CSRF).status_code == 200
+        _sign_in(c, NEW)
         assert keystore.recovery_entries()[owner] == made
+
+
+def test_a_member_changing_their_password_has_no_lock_to_speak_of(dpapi, tmp_path):
+    from app.store import accounts, profiles
+    with _start() as c:
+        _set_up(c)
+        member = accounts.create(profiles.create_profile("Sam")["id"], "sams own password")
+        accounts.set_password(member["id"], NEW)
+        assert not _outdated() and member["id"] not in keystore.recovery_entries()
 
 
 def test_an_owner_stepping_down_stops_their_password_opening_it(dpapi, tmp_path):

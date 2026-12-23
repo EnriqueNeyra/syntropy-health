@@ -350,7 +350,7 @@ def _as_service_account(account: str, args: argparse.Namespace) -> None:
     from app.core import as_account
 
     uid = pwd.getpwnam(account).pw_uid if _is_root() else None
-    child = ["runuser", "-u", account, "--", sys.argv[0]]
+    child = ["runuser", "-u", account, "--", *_this_command()]
     given = None
     if getattr(args, "passphrase_file", None):
         given = _read_passphrase_file(args.passphrase_file)
@@ -411,6 +411,11 @@ def _as_service_account(account: str, args: argparse.Namespace) -> None:
 
 # What the Linux installer's command runs as the service's account (scripts/install.sh), besides backup and restore.
 _SERVICE_COMMANDS = ("serve", "mcp", "info", "accounts", "key", "dev", "pair")
+
+
+def _this_command() -> list[str]:
+    """How to start this command again: the program that was run or, for `python -m app.cli`, whose file isn't one, the same way."""
+    return [sys.argv[0]] if os.access(sys.argv[0], os.X_OK) else [sys.executable, "-m", "app.cli"]
 
 
 def _account_of_the_data() -> Optional[str]:
@@ -483,7 +488,7 @@ def _print_report(report: dict) -> None:
     if report["replaces"]:
         print(f"It would replace what's here now: {report['replaces']['holds']}. That's kept in {db_folder_name()}.")
     if report["connects"]:
-        print(f"Will be able to connect: {report['connects']}.")
+        print(f"Will be able to connect{' again' * report['connects']['again']}: {report['connects']['who']}.")
     print(report["sign_in"])
 
 
@@ -552,7 +557,7 @@ def restore(file: str, *, check_only: bool = False, key_only: bool = False, yes:
             print(f"What was here before is kept in {done['safety_copy']}.")
         print(done["sign_in"])
         if done["connects"]:
-            print(f"Able to connect: {done['connects']}.")
+            print(f"Able to connect{' again' * done['connects']['again']}: {done['connects']['who']}.")
         print("Sources may ask you to sign in again if their sign-ins have changed since the backup, and phones paired since then "
               "need pairing again. Start Syntropy Health when you're ready.")
     except backups.BackupProblem as exc:
@@ -1423,7 +1428,7 @@ def _command(argv: Optional[list[str]] = None) -> None:
 
     account = args.service_account or (_account_of_the_data() if _is_root() else None)
     if account and not args.service_account and args.command in _SERVICE_COMMANDS:
-        os.execvp("runuser", ["runuser", "-u", account, "--", sys.argv[0], *(sys.argv[1:] if argv is None else argv)])
+        os.execvp("runuser", ["runuser", "-u", account, "--", *_this_command(), *(sys.argv[1:] if argv is None else argv)])
 
     if args.command == "serve":
         serve(args.host, args.port, args.reload)
