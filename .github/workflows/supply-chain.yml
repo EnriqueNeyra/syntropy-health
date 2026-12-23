@@ -11,6 +11,9 @@ on:
 permissions:
   contents: read
 
+# What runs here is newer than anyone has looked at, so it leaves nothing in the cache that other workflows build from.
+cache-mode: read
+
 jobs:
   locked-versions:
     runs-on: ubuntu-latest

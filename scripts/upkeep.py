@@ -4,8 +4,11 @@
 
 Whoever keeps the project going, a person or a scheduled session, starts from this list and does nothing that isn't on it.
 "session" is work anyone trusted with the project can finish. "owner" needs the owner, for the reason it gives, and says so
-when it's new: since yesterday, so a daily look at this tells them of it once. A pull request that waits for the owner's yes
-has the label "needs owner".
+when it's new: since yesterday, so a daily look at this tells them of it once. "nobody" only needs time. A pull request that
+waits for the owner's yes has the label "needs owner".
+
+Whoever reads this may be able to merge, so it holds no words of anyone outside the project: what they wrote is named by its
+number and who they are. Nor does it send anyone to read what an update's own package says.
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ HERE = "EnriqueNeyra/syntropy-health"
 SETTLED = timedelta(hours=3)        # before this, whoever started something is probably still at it
 UNRELEASED = timedelta(days=3)      # finished work goes out within a day (scripts/release.py), so after this something's in the way
 NEW = timedelta(hours=24) + SETTLED
+GIVEN_UP = timedelta(days=7)        # an update that hasn't passed by then won't by itself
 YOUNG = timedelta(days=5)           # a bad version of a package is usually caught within days (.github/dependabot.yml waits as long)
 # What stops working on a day that's known. (what, the day, how many days before to say so, who renews it)
 RUNS_OUT = [
@@ -38,7 +42,7 @@ RUNS_OUT = [
 
 
 def plain(text: str) -> str:
-    """A title anyone may have written, as one short line that can't pass for part of the report."""
+    """A title or a name, as one short line that can't pass for part of the report."""
     return repr(re.sub(r"[^\w .,:/()'-]", "", text)[:70])
 
 
@@ -78,33 +82,85 @@ def _text(hub: GitHub, path: str, ref: str) -> str:
     return base64.b64decode(hub.call("GET", f"contents/{path}?ref={quote(ref)}")["content"]).decode()
 
 
-def for_a_person(hub: GitHub, pull: dict, now: datetime) -> str:
-    """Why nobody but the owner merges this one although it passed, or ""."""
+def _pins(files: list[dict]) -> set[str]:
+    """The actions and images that changed files use from now on, each with its digest."""
+    return {pin for f in files for line in (f.get("patch") or "").splitlines() if line.startswith("+")
+            for pin in re.findall(r"\S+@(?:sha256:)?[0-9a-f]{40,64}\b", line)}
+
+
+def proposed(hub: GitHub, pull: dict, files: list[dict]) -> datetime:
+    """Since when a pull request has had the very digests it has now. A rebase makes a new commit of the same ones, and the pull
+    request can also get others under the same name, so neither its commit's date nor its own says it. Every commit it had
+    started runs, which GitHub dates: it's the first of one that has them all."""
+    runs = hub.call("GET", f"actions/runs?event=pull_request&branch={quote(pull['head']['ref'], safe='')}&per_page=100")["workflow_runs"]
+    brings, seen = _pins(files), set()
+    for run in sorted(runs, key=lambda r: r["created_at"]):
+        if run["head_sha"] in seen or (run["head_repository"] or {}).get("id") != pull["head"]["repo"]["id"]:
+            continue
+        seen.add(run["head_sha"])
+        try:
+            if brings <= _pins(hub.call("GET", f"commits/{run['head_sha']}")["files"]):
+                return when(run["created_at"])
+        except Problem:
+            continue      # GitHub doesn't have that one any more
+    return when(hub.call("GET", f"commits/{pull['head']['sha']}")["commit"]["committer"]["date"])
+
+
+def not_yet(hub: GitHub, pull: dict, now: datetime) -> tuple[str, str]:
+    """Who has to do something before this one is merged although it passed, "owner" or "nobody", and why. Or two times nothing."""
     if who(pull) == "dependabot[bot]":
         files = hub.call("GET", f"pulls/{pull['number']}/files?per_page=100")
         locks = [_text(hub, "uv.lock", pull[side]["sha"]) for side in ("base", "head")] if any(f["filename"] == "uv.lock" for f in files) else ("", "")
-        return only_versions(files, *locks, now)
+        if why := only_versions(files, *locks, now):
+            return "owner", why
+        # PyPI says when each file was uploaded. For an action or an image there's only what its makers say, so its days are
+        # counted from when it was proposed here.
+        if any(f["filename"] != "uv.lock" for f in files) and now - (since := proposed(hub, pull, files)) < YOUNG:
+            return "nobody", f"what it brings was first proposed on {since:%d %B}, and is merged once that's {YOUNG.days} days ago"
     if pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
-        return "its workflow left it for a person, because of what changed in where people sign in"
-    return ""
+        return "owner", "its workflow left it for a person, because of what changed in where people sign in"
+    return "", ""
+
+
+def waiting_since(pull: dict, closed: list[dict]) -> datetime:
+    """Since when a dependency update hasn't gone in. Dependabot closes its pull request for a newer one every week or so, and what
+    doesn't pass then starts again as a new one: so it's from the first in an unbroken row. `closed` is newest first."""
+    def about(p: dict) -> str:      # dependabot/uv/python-ef958cd1d8, without which versions they are
+        return re.sub(r"-[\w.]+$", "", p["head"]["ref"])
+    since = when(pull["created_at"])
+    for before in closed:
+        if who(before) != "dependabot[bot]" or about(before) != about(pull) or when(before["created_at"]) >= since:
+            continue
+        if before["merged_at"] or since - when(before["closed_at"]) > timedelta(days=1):
+            break
+        since = when(before["created_at"])
+    return since
 
 
 def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
-    """Each has GitHub's own fields, and `checks` and `needs_a_person` from `look`."""
+    """Each has GitHub's own fields, and `checks`, `not_yet` and for a dependency update `since` from `look`."""
     out = []
     for pull in found:
         if now - when(pull["updated_at"]) < SETTLED:
             continue
         by, labels, how = who(pull), {n["name"] for n in pull["labels"]}, pull["checks"]
-        name = f"{'(new) ' if now - when(pull['updated_at']) < NEW else ''}pull request {pull['number']} {plain(pull['title'])}"
-        if "automatic fix" in labels:
+        name = f"{'(new) ' if now - when(pull['updated_at']) < NEW else ''}pull request {pull['number']}"
+        if "automatic fix" in labels:      # and its title is made from their words
             out.append(("owner", f"{name}: a fix for someone's issue, for the owner to merge or close"))
-        elif by not in (OWNER, "dependabot[bot]", "github-actions[bot]") and not re.fullmatch(r"release-[\d.]+", pull["head"]["ref"]) or pull["head"]["repo"] != pull["base"]["repo"]:
+            continue
+        if by not in (OWNER, "dependabot[bot]", "github-actions[bot]") and not re.fullmatch(r"release-[\d.]+", pull["head"]["ref"]) or pull["head"]["repo"] != pull["base"]["repo"]:
             out.append(("owner", f"{name}: from {plain(by)}, outside the project. Its code hasn't been trusted by anyone"))
-        elif "needs owner" in labels:
+            continue
+        name = f"{name} {plain(pull['title'])}"
+        if "needs owner" in labels:
             out.append(("owner", f"{name}: waits for the owner's yes, and its description says to what"))
-        elif pull["needs_a_person"]:
-            out.append(("owner", f"{name}: {pull['needs_a_person']}"))
+        elif by == "dependabot[bot]" and how == "failed":
+            # Its log is what the new version's own code printed, and its description is its makers' words: nothing to work from.
+            waited, name = now - pull["since"], name.removeprefix("(new) ")
+            out.append(("nobody", f"{name}: a check failed, so it waits for the next version") if waited < GIVEN_UP else
+                       ("owner", f"{'(new) ' if waited < GIVEN_UP + NEW else ''}{name}: this update hasn't passed since {pull['since']:%d %B}. Wait, or have the app changed for it"))
+        elif pull["not_yet"][0] == "owner":
+            out.append(("owner", f"{name}: {pull['not_yet'][1]}"))
         elif pull["mergeable_state"] == "dirty":
             out.append(("session", f"{name}: conflicts with main"))
         elif how == "failed":
@@ -113,7 +169,8 @@ def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
             if (idle := now - when(pull["updated_at"])) > timedelta(days=2):
                 out.append(("session", f"{name}: a draft nobody has touched for {idle.days} days. Leave it if its description says what it waits for"))
         elif how == "passed":
-            out.append(("session", f"{name}: passed and isn't merged"))
+            whose, why = pull["not_yet"]
+            out.append((whose, f"{name.removeprefix('(new) ')}: {why}") if whose else ("session", f"{name}: passed and isn't merged"))
         else:
             out.append(("session", f"{name}: its checks are {how}, for over {SETTLED.seconds // 3600} hours"))
     return out
@@ -134,6 +191,11 @@ def workflows(listed: list[dict], runs: list[dict]) -> list[tuple[str, str]]:
     out += [("session", f"{plain(title)} was started by hand and didn't finish: {r['html_url']}. Run it again") for title, r in by_hand.items()
             if r["conclusion"] != "success" and not (r["conclusion"] == "cancelled" and title.startswith("Rollout now "))]
     return out + [("session", f"{plain(r['name'])} fails on main: {r['html_url']}") for r in last.values() if r["conclusion"] != "success"]
+
+
+def issues(found: list[dict], now: datetime) -> list[tuple[str, str]]:
+    return [("owner", f"{'(new) ' if now - when(i['updated_at']) < NEW else ''}issue {i['number']}{' ' + plain(i['title']) if who(i) == OWNER else ''}, from {plain(who(i))}, is waiting for the owner")
+            for i in found]
 
 
 def issues_unread(failed: list[dict], now: datetime) -> list[tuple[str, str]]:
@@ -199,9 +261,13 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
     for number in [p["number"] for p in hub.call("GET", "pulls?state=open&per_page=50")]:
         pull = hub.call("GET", f"pulls/{number}")
         pull["checks"], _ = state(hub, pull["head"]["sha"])
-        found.append(pull | {"needs_a_person": for_a_person(hub, pull, now)})
+        found.append(pull | {"not_yet": not_yet(hub, pull, now)})
+    if stuck := [p for p in found if who(p) == "dependabot[bot]" and p["checks"] == "failed"]:
+        closed = hub.call("GET", "pulls?state=closed&sort=created&direction=desc&per_page=100")
+        for pull in stuck:
+            pull["since"] = waiting_since(pull, closed)
     out += pulls(found, now)
-    out += [("owner", f"{'(new) ' if now - when(i['updated_at']) < NEW else ''}issue {i['number']} {plain(i['title'])}, from {plain(who(i))}, is waiting for the owner") for i in hub.issues(state="open", labels="needs owner")]
+    out += issues(hub.issues(state="open", labels="needs owner"), now)
     if repository == f"{HERE}-site":
         out += site_behind(json.loads(_text(hub, "follows.json", main)))
     if repository == HERE:

@@ -57,8 +57,9 @@ The server checks for new releases daily (app/services/updates.py); Settings →
    the database from the copy made before upgrading it, says what happened in Settings and Alerts, and doesn't try the
    same release again automatically for a day. **Install and restart** tries it whenever the owner likes.
 
-The release key is optional until it exists: `python scripts/new_release_key.py` makes one, and says where the two halves
-go. A signature protects against someone who can publish to the repository but doesn't hold the key. Apps that have the
+The release key is optional until it exists: `python scripts/new_release_key.py` makes one, once. It puts the private half
+in GitHub's `release` environment and in one file for the owner's password manager, without showing it, and says where the
+public half goes. A signature protects against someone who can publish to the repository but doesn't hold the key. Apps that have the
 public key built in can't update to a release without a signature, and the release workflow fails rather than publish one.
 
 A Mac or Windows PC that opens another computer's server (one it joined by pairing with it) checks from **Check for

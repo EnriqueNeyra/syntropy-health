@@ -49,7 +49,7 @@ def offered() -> str:
     return found[1]
 
 
-def why_not(pull: dict, how: str, runs: list[dict], repository: str, *, for_a_person: str = "", behind: int = 0) -> str:
+def why_not(pull: dict, how: str, runs: list[dict], repository: str, *, not_yet: tuple[str, str] = ("", ""), behind: int = 0) -> str:
     """Why this one isn't merged now, or nothing when it can be."""
     labels = {label["name"].lower() for label in pull["labels"]}
     if pull["state"] != "open":
@@ -58,8 +58,9 @@ def why_not(pull: dict, how: str, runs: list[dict], repository: str, *, for_a_pe
         return "it comes from outside the project, so it's the owner's to merge"
     if labels & {"needs owner", "automatic fix"}:
         return "it waits for the owner's yes"
-    if for_a_person:
-        return f"it's the owner's to merge: {for_a_person}"
+    whose, why = not_yet
+    if whose == "owner":
+        return f"it's the owner's to merge: {why}"
     if pull["draft"]:
         return "it's a draft"
     if how == "failed":
@@ -68,6 +69,8 @@ def why_not(pull: dict, how: str, runs: list[dict], repository: str, *, for_a_pe
         return "its checks aren't done"
     if not pull["mergeable"]:
         return "it conflicts with main" if pull["mergeable"] is False else "GitHub is still working out whether it can be merged: ask again in a moment"
+    if whose:
+        return why
     if behind:
         return "it passed on an older main, and merging publishes at once: bring its branch up to date and let it pass again"
     return ""
@@ -84,7 +87,7 @@ def main(args: list[str]) -> int:
     how, runs = state(hub, sha)
     from scripts import upkeep      # which uses this module for the rest
     behind = hub.call("GET", f"compare/{quote(pull['base']['ref'])}...{sha}")["behind_by"] if repository in UP_TO_DATE else 0
-    if why := why_not(pull, how, runs, repository, for_a_person=upkeep.for_a_person(hub, pull, datetime.now(UTC)), behind=behind):
+    if why := why_not(pull, how, runs, repository, not_yet=upkeep.not_yet(hub, pull, datetime.now(UTC)), behind=behind):
         print(f"Not merged: {why}.")
         return 1
     # `sha` makes GitHub refuse if anything was pushed since it was looked at.
