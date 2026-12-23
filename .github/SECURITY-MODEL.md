@@ -59,6 +59,8 @@ hibernation files (FileVault and BitLocker cover those), and AI services you cho
 
 Files are private to the account that runs the server: 0700 for the folder and 0600 for what's in it on Mac and Linux,
 and on Windows an access list giving only that account, SYSTEM and administrators access to a folder outside the profile.
+On a Linux server the folder belongs to the service's own account, and commands run as root (`update`, `backup`, `restore`)
+have that account do the work inside it. Root itself writes one thing there, as a new file: the note that an update failed.
 
 ## Where the key lives
 

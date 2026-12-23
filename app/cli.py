@@ -37,6 +37,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -46,7 +47,7 @@ import urllib.request
 from xml.parsers.expat import ExpatError
 from xml.sax.saxutils import escape
 from pathlib import Path
-from typing import Optional
+from typing import BinaryIO, Optional
 
 from app.core import config, windows
 
@@ -242,20 +243,27 @@ def backup(dest: Optional[str], *, no_encrypt: bool = False, passphrase_file: Op
     return Path(result["path"])
 
 
-def _hand_over(made: Path, target: Path) -> None:
-    """Into its folder, which may be on another drive. There a move is a copy, so like any backup it has its real name only
-    once it's all there."""
+def _hand_over(made: int, name: str, work: int, target: Path) -> bool:
+    """The finished backup ``made``, called ``name`` in the open folder ``work``, into the folder asked for. That may be on
+    another drive, where a move is a copy, so like any backup it has its real name only once it's all there. Returns whether
+    only the person who asked can read it."""
     from app.services import backups
 
     try:
-        os.replace(made, target)
+        private = _give_to_caller(made)
+        os.replace(name, target, src_dir_fd=work)
+        if not stat.S_ISREG(os.lstat(target).st_mode):
+            target.unlink()
+            raise OSError(errno.EPERM, "it was changed while it was being moved")
     except OSError as exc:
         if exc.errno != errno.EXDEV:
             raise
         partial = target.with_name(target.name + ".partial")
+        partial.unlink(missing_ok=True)
         try:
-            fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "wb") as out, made.open("rb") as source:
+            fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as out, os.fdopen(os.dup(made), "rb") as source:
+                private = _give_to_caller(out.fileno())
                 shutil.copyfileobj(source, out, 1024 * 1024)
                 out.flush()
                 os.fsync(out.fileno())
@@ -267,27 +275,81 @@ def _hand_over(made: Path, target: Path) -> None:
         backups._sync_folder(target.parent)
     except OSError:     # not every drive can; the file is there either way
         pass
+    return private
 
 
-def _give_to_caller(path: Path) -> bool:
-    """Theirs, so they can move it without sudo, and private to them. Some drives (exFAT, a NAS that maps root to nobody)
-    don't keep this."""
+def _give_to_caller(file: int) -> bool:
+    """Theirs, so they can move it without sudo, and private to them. The open file, never whatever has its name by now. Some
+    drives (exFAT, a NAS that maps root to nobody) don't keep this."""
     uid, gid = os.environ.get("SUDO_UID"), os.environ.get("SUDO_GID")
     try:
-        path.chmod(0o600)
-        os.chown(path, int(uid) if uid and gid else 0, int(gid) if uid and gid else 0)
+        os.fchmod(file, 0o600)
+        os.fchown(file, int(uid) if uid and gid else 0, int(gid) if uid and gid else 0)
     except OSError:
         return False
     return True
 
 
+_BACKUP_NAME = re.compile(r"syntropy-backup-[\w-]+\.(syntropy|zip)")
+
+
+def _open_backup(name: str, work: int) -> int:
+    """A file the service's account made in its own folder, and never something else on this computer that it points at."""
+    made = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=work)
+    info = os.fstat(made)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.fstat(work).st_uid:
+        os.close(made)
+        raise OSError(errno.EPERM, "it isn't a file the backup made")
+    return made
+
+
+def _open_given(path: Path) -> Optional[BinaryIO]:
+    """A file named on the command line, opened by root for the service's account to read. In the data folder that account
+    says what's what, so no link there is followed: None leaves it to open the file with its own rights."""
+    data = Path(os.path.abspath(config.data_dir()))
+    whole = Path(os.path.abspath(path))
+    inside = next((whole.relative_to(d) for d in (data, data.resolve()) if whole.is_relative_to(d)), None)
+    if inside is None:
+        return open(whole, "rb")
+    at = os.open(data, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in inside.parts[:-1]:
+            below = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=at)
+            os.close(at)
+            at = below
+        return os.fdopen(os.open(inside.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=at), "rb")
+    except OSError as exc:
+        if exc.errno not in (errno.ELOOP, errno.ENOTDIR):
+            raise
+        return None
+    finally:
+        os.close(at)
+
+
+def _bring_in(files: dict[str, tuple[Path, Optional[BinaryIO]]]) -> str:
+    """Run as the service's account: a private folder of its own, with copies of these files."""
+    work = tempfile.mkdtemp(dir=config.data_dir(), prefix=".backup-work-")
+    try:
+        for name, (path, opened) in files.items():
+            fd = os.open(os.path.join(work, name), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as out, opened or open(path, "rb") as source:
+                shutil.copyfileobj(source, out, 1024 * 1024)
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    return work
+
+
 def _as_service_account(account: str, args: argparse.Namespace) -> None:
     """Run as root by the Linux installer's command. The data belongs to the service's account, and the folder or file
     named on the command line usually doesn't: that account makes the backup or reads the file in a private folder of its
-    own, and root hands it over. Otherwise `sudo syntropy-health backup /some/folder` can't write there."""
+    own, and root hands it over. Otherwise `sudo syntropy-health backup /some/folder` can't write there. Whatever happens in
+    the data folder, that account does (app.core.as_account)."""
     import pwd
 
-    entry = pwd.getpwnam(account)
+    from app.core import as_account
+
+    uid = pwd.getpwnam(account).pw_uid if _is_root() else None
     child = ["runuser", "-u", account, "--", sys.argv[0]]
     given = None
     if getattr(args, "passphrase_file", None):
@@ -302,10 +364,10 @@ def _as_service_account(account: str, args: argparse.Namespace) -> None:
         except OSError as exc:
             sys.exit(f"Couldn't write to {folder}: {exc.strerror or exc}. Nothing was backed up. Choose a folder that can be written to.")
     work = None
+    files: dict[str, tuple[Path, Optional[BinaryIO]]] = {}
     try:
-        work = Path(tempfile.mkdtemp(dir=config.data_dir(), prefix=".backup-work-"))
-        os.chown(work, entry.pw_uid, entry.pw_gid)
         if folder:
+            work = as_account.run(uid, lambda: _bring_in({}))
             cmd = [*child, "backup", str(work)]
             if args.no_encrypt:
                 cmd.append("--no-encrypt")
@@ -314,35 +376,20 @@ def _as_service_account(account: str, args: argparse.Namespace) -> None:
             done = subprocess.run(cmd, input=given, text=True if given is not None else None)
             if done.returncode:
                 sys.exit(done.returncode)
-            for made in work.iterdir():
-                target = folder / made.name
-                try:
-                    _hand_over(made, target)
-                except OSError as exc:
-                    kept = config.data_dir() / made.name
-                    os.replace(made, kept)
-                    kept.chmod(0o600)
-                    sys.exit(f"The backup was made, but it couldn't be put in {folder}: {exc.strerror or exc}. It's at {kept} for now, where "
-                             f"only an administrator can read it. Make room or choose another folder, then move it with: sudo mv {kept} {folder}/")
-                if _give_to_caller(target):
-                    print(f"Moved it to {target}, which only you can read.")
-                else:
-                    print(f"Moved it to {target}. That drive doesn't keep who can read a file, so it's up to you to keep the drive private.")
+            _hand_over_all(Path(str(work)), folder)
             return
         for given_path in (args.file, args.key_file):
             if given_path and not Path(given_path).expanduser().is_file():
                 sys.exit(f"There's no file at {given_path}.")
-        source = work / Path(args.file).name
-        shutil.copyfile(Path(args.file).expanduser(), source)
-        os.chown(source, entry.pw_uid, entry.pw_gid)
-        source.chmod(0o600)
-        cmd = [*child, "restore", str(source)]
+        source = Path(args.file).expanduser()
+        files[source.name] = (source, _open_given(source))
         if args.key_file:
-            key = work / "given.key"
-            shutil.copyfile(Path(args.key_file).expanduser(), key)
-            os.chown(key, entry.pw_uid, entry.pw_gid)
-            key.chmod(0o600)
-            cmd += ["--key-file", str(key)]
+            key = Path(args.key_file).expanduser()
+            files[f"{source.name}.key"] = (key, _open_given(key))
+        work = as_account.run(uid, lambda: _bring_in(files))
+        cmd = [*child, "restore", os.path.join(str(work), source.name)]
+        if args.key_file:
+            cmd += ["--key-file", os.path.join(str(work), f"{source.name}.key")]
         for flag, value in (("--check", args.check), ("--key-only", args.key_only), ("--yes", args.yes),
                             ("--without-key", args.without_key)):
             if value:
@@ -355,8 +402,51 @@ def _as_service_account(account: str, args: argparse.Namespace) -> None:
     except OSError as exc:
         sys.exit(f"Syntropy Health couldn't do that, and nothing was changed: {exc}")
     finally:
+        for _, opened in files.values():
+            if opened:
+                opened.close()
         if work:
-            shutil.rmtree(work, ignore_errors=True)
+            as_account.run(uid, lambda: shutil.rmtree(str(work), ignore_errors=True))
+
+
+# What the Linux installer's command runs as the service's account (scripts/install.sh), besides backup and restore.
+_SERVICE_COMMANDS = ("serve", "mcp", "info", "accounts", "key", "dev", "pair")
+
+
+def _account_of_the_data() -> Optional[str]:
+    """For the command that installers before 1.8 wrote, which starts some of those as root and which an update leaves as it is."""
+    import pwd
+
+    from app.core import as_account
+
+    uid = as_account.owner_of(config.data_dir()) if SYSTEM_UNIT.exists() else None
+    try:
+        return pwd.getpwuid(uid).pw_name if uid is not None else None
+    except KeyError:
+        return None
+
+
+def _hand_over_all(work: Path, folder: Path) -> None:
+    at = os.open(work, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for name in sorted(filter(_BACKUP_NAME.fullmatch, os.listdir(at))):
+            target = folder / name
+            made = _open_backup(name, at)
+            try:
+                private = _hand_over(made, name, at, target)
+            except OSError as exc:
+                kept = config.data_dir() / name
+                os.replace(name, kept, src_dir_fd=at)
+                sys.exit(f"The backup was made, but it couldn't be put in {folder}: {exc.strerror or exc}. It's at {kept} for now, where "
+                         f"only an administrator can read it. Make room or choose another folder, then move it with: sudo mv {kept} {folder}/")
+            finally:
+                os.close(made)
+            if private:
+                print(f"Moved it to {target}, which only you can read.")
+            else:
+                print(f"Moved it to {target}. That drive doesn't keep who can read a file, so it's up to you to keep the drive private.")
+    finally:
+        os.close(at)
 
 
 def _stop_first() -> Optional[str]:
@@ -1328,6 +1418,10 @@ def _command(argv: Optional[list[str]] = None) -> None:
     if args.data_dir:
         os.environ["SYNTROPY_DATA_DIR"] = str(Path(args.data_dir).expanduser().resolve())
 
+    account = args.service_account or (_account_of_the_data() if _is_root() else None)
+    if account and not args.service_account and args.command in _SERVICE_COMMANDS:
+        os.execvp("runuser", ["runuser", "-u", account, "--", sys.argv[0], *(sys.argv[1:] if argv is None else argv)])
+
     if args.command == "serve":
         serve(args.host, args.port, args.reload)
     elif args.command == "service":
@@ -1339,8 +1433,8 @@ def _command(argv: Optional[list[str]] = None) -> None:
             print(_service_state())
         else:
             service_control(args.action)
-    elif args.command in ("backup", "restore") and args.service_account and _systemd_system():
-        _as_service_account(args.service_account, args)
+    elif args.command in ("backup", "restore") and account and _systemd_system():
+        _as_service_account(account, args)
     elif args.command == "backup":
         backup(args.folder, no_encrypt=args.no_encrypt, passphrase_file=args.passphrase_file)
     elif args.command == "restore":

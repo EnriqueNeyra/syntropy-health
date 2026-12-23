@@ -5,6 +5,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **On a Linux server, root leaves your data to the service's own account.** Updating, going back after an update that didn't
+  start, backing up and restoring with `sudo` now handle your records, key and backups as that account.
+
 ### Releases and CI
 
 - A new issue on GitHub can be read, checked against the code and answered as soon as it's posted, and fixed as a pull

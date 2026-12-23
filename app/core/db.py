@@ -28,7 +28,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Optional
 
-from app.core import config
+from app.core import as_account, config
 from app.core.sqlite import HAS_ENCRYPTION, sqlite3
 
 log = logging.getLogger("syntropy.db")
@@ -464,7 +464,7 @@ def same_owner(target: Path, like: Path) -> None:
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         try:
             owner = like.stat()
-            os.chown(target, owner.st_uid, owner.st_gid)
+            os.chown(target, owner.st_uid, owner.st_gid, follow_symlinks=False)
         except OSError as exc:
             log.warning("Couldn't give %s to the owner of %s: %s", target, like, exc)
 
@@ -659,9 +659,14 @@ def replace_file(source: Path, target: Path) -> None:
 
 def restore_pre_upgrade(since: float, path: Optional[Path] = None) -> Optional[Path]:
     """Puts back the copy made by an upgrade after ``since``, for a release that won't start. The server must be stopped.
-    The files it replaces are kept, in pre-upgrade/replaced-*. May run as root: the files keep their owner. An OSError
+    The files it replaces are kept, in pre-upgrade/replaced-*. Root may ask for it, and the data's owner does it. An OSError
     means the database is still as it was."""
     path = path or config.db_path()
+    copy = as_account.run(as_account.owner_of(path.parent, path), lambda: _put_back_pre_upgrade(since, path))
+    return Path(copy) if copy else None
+
+
+def _put_back_pre_upgrade(since: float, path: Path) -> Optional[str]:
     copies = [c for c in pre_upgrade_copies(path) if c["created_at"] >= math.floor(since)]     # names are to the second
     if not copies:
         return None
@@ -684,7 +689,6 @@ def restore_pre_upgrade(since: float, path: Optional[Path] = None) -> Optional[P
         for target in (aside, source):
             if os.name != "nt":
                 target.chmod(0o700 if target.is_dir() else 0o600)
-            same_owner(target, path)
         moved = []
         try:
             for f in (path, Path(f"{path}-wal"), Path(f"{path}-shm")):
@@ -699,7 +703,7 @@ def restore_pre_upgrade(since: float, path: Optional[Path] = None) -> Optional[P
     finally:
         restoring.unlink(missing_ok=True)
     log.warning("Put the database back from %s; what it replaced is in %s", copy, aside)
-    return copy
+    return str(copy)
 
 
 def discard_pre_upgrade_copies(path: Optional[Path] = None) -> None:

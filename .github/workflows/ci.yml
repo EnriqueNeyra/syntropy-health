@@ -281,6 +281,16 @@ jobs:
           sudo sh -c 'syntropy-health restore /root-backups/syntropy-backup-*.syntropy --passphrase-file /root-pass --yes'
           sudo systemctl start syntropy-health
           for _ in $(seq 1 30); do curl -fs http://127.0.0.1:8000/health && break; sleep 2; done
+      - name: Root leaves the data folder to the service's account
+        run: |
+          sudo systemctl stop syntropy-health
+          sudo env SYNTROPY_DATA_DIR=/var/lib/syntropy-health /opt/syntropy-health/venv/bin/python scripts/ci_root.py
+          # As the command that installers before 1.8 wrote starts it: still root by then.
+          sudo env SYNTROPY_DATA_DIR=/var/lib/syntropy-health /opt/syntropy-health/venv/bin/syntropy-health accounts | grep -F CI
+          sudo find /var/lib/syntropy-health -user root | tee "$RUNNER_TEMP/roots.txt"
+          test ! -s "$RUNNER_TEMP/roots.txt"
+          sudo systemctl start syntropy-health
+          for _ in $(seq 1 30); do curl -fs http://127.0.0.1:8000/health && exit 0; sleep 2; done; sudo journalctl -u syntropy-health --no-pager; exit 1
       # The daily update timer: with automatic updates off (the default) its run checks and does nothing.
       - run: |
           systemctl is-enabled syntropy-health-update.timer
