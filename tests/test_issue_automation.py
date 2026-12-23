@@ -670,6 +670,9 @@ def test_what_no_fix_needs_stops_it(checkout, tmp_path, edit, why):
     ("find = getattr\nfind(1, 'x')", "made from text"),
     ("import timeit\ntimeit.timeit('1')", "made from text"),
     ("import code", "made from text"),
+    ("import pickle as p", "made from text"),
+    ("from marshal import loads", "made from text"),
+    ("eval ('1')", "made from text"),
     ("def f(x):\n    return getattr(x, '__glo' 'bals__')", "made from text"),
     ("def f(x):\n    return x.__class__.__mro__", "made from text"),
     ("import sys as s\ns.exit(0)", "end or change the tests"),
@@ -698,11 +701,14 @@ def test_what_stands_for_a_name_is_followed_from_anywhere_in_the_file(checkout, 
     "import os\nimport sys\n\n\ndef name(path):\n    return os.path.join(path, sys.platform)\n",
     "import re\n\nCOMPILED = re.compile('a')\n",
     "import platform\n\nKIND = platform.system()\n",
+    "NAMES = ['Liver Function (LFT)', 'Function', 'PT eval (initial)', 'Thyroid Function. Adult', 'pickle juice', 'marshal']\n",
+    "def middle(window, document):\n    return window[0], document['entry']\n",
     "import ast\nimport json\nfrom app.store import labs\n\n\ndef read(code, profile):\n    return ast.literal_eval(code), json.loads(profile.code), labs.UNIT, profile.signal, code.site\n",
     "import asyncio\n\n\nasync def later(run):\n    run.name = 'x'\n    return await asyncio.to_thread(run)\n"])
 def test_an_ordinary_change_says_nothing(checkout, tmp_path, code):
-    seen = change(checkout, tmp_path, lambda c: (c / "app/store/labs.py").write_text("UNIT = 'mg/dL'\n" + code))
-    assert seen.stops == seen.notes == []
+    for path in ("app/store/labs.py", "tests/test_words.py"):
+        seen = change(checkout, tmp_path / path, lambda c, path=path: (c / path).write_text("UNIT = 'mg/dL'\n" + code))
+        assert seen.stops == seen.notes == [], path
 
 
 @pytest.mark.parametrize("code, why", [
@@ -723,7 +729,7 @@ def test_every_part_of_the_app_that_starts_programs_is_known():
     assert starts and all(inner.match(f"{module}._x(") and policy.owners_only(module.replace(".", "/") + ".py") for module in starts), starts
 
 
-@pytest.mark.parametrize("line", ["Function('x')();", "f.constructor('x')();", "const { constructor: F } = f;", "f['constructor']('x');", "setTimeout('x', 1);", "(0, eval)('x');", "self.eval(x);"])
+@pytest.mark.parametrize("line", ["Function('x')();", "f.constructor('x')();", "const { constructor: F } = f;", "f['constructor']('x');", "setTimeout('x', 1);", "(0, eval)('x');", "self.eval(x);", "window['x'](u);"])
 def test_code_made_from_text_in_a_script_stops_it(checkout, tmp_path, line):
     seen = change(checkout, tmp_path, lambda c: (c / "app/static/js/range.js").write_text(f"const top = true;\n{line}\n"))
     assert "made from text" in " ".join(seen.stops)

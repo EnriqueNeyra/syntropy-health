@@ -71,6 +71,8 @@ def test_it_merges_the_very_commit_it_looked_at(monkeypatch, capsys):
 def test_what_only_has_to_wait_isnt_merged_either():
     waits = land.why_not(_pull(), "passed", GREEN, SITE, not_yet=("nobody", "it's been here since 21 December"))
     assert waits == "it's been here since 21 December"
+    for changes, how, says in (({"mergeable": False}, "passed", "conflicts"), ({}, "failed", "a check failed"), ({}, "missing", "aren't done"), ({"draft": True}, "passed", "draft")):
+        assert says in land.why_not(_pull(**changes), how, GREEN, SITE, not_yet=("nobody", "it's young")), "what someone has to do is said first"
     assert land.why_not(_pull(), "passed", GREEN, SITE, not_yet=("owner", "it adds 'x'")) == "it's the owner's to merge: it adds 'x'"
 
 

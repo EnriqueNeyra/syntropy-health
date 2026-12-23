@@ -82,6 +82,30 @@ def _text(hub: GitHub, path: str, ref: str) -> str:
     return base64.b64decode(hub.call("GET", f"contents/{path}?ref={quote(ref)}")["content"]).decode()
 
 
+def _pins(files: list[dict]) -> set[str]:
+    """The actions and images that changed files use from now on, each with its digest."""
+    return {pin for f in files for line in (f.get("patch") or "").splitlines() if line.startswith("+")
+            for pin in re.findall(r"\S+@(?:sha256:)?[0-9a-f]{40,64}\b", line)}
+
+
+def proposed(hub: GitHub, pull: dict, files: list[dict]) -> datetime:
+    """Since when a pull request has had the very digests it has now. A rebase makes a new commit of the same ones, and the pull
+    request can also get others under the same name, so neither its commit's date nor its own says it. Every commit it had
+    started runs, which GitHub dates: it's the first of one that has them all."""
+    runs = hub.call("GET", f"actions/runs?event=pull_request&branch={quote(pull['head']['ref'], safe='')}&per_page=100")["workflow_runs"]
+    brings, seen = _pins(files), set()
+    for run in sorted(runs, key=lambda r: r["created_at"]):
+        if run["head_sha"] in seen or (run["head_repository"] or {}).get("id") != pull["head"]["repo"]["id"]:
+            continue
+        seen.add(run["head_sha"])
+        try:
+            if brings <= _pins(hub.call("GET", f"commits/{run['head_sha']}")["files"]):
+                return when(run["created_at"])
+        except Problem:
+            continue      # GitHub doesn't have that one any more
+    return when(hub.call("GET", f"commits/{pull['head']['sha']}")["commit"]["committer"]["date"])
+
+
 def not_yet(hub: GitHub, pull: dict, now: datetime) -> tuple[str, str]:
     """Who has to do something before this one is merged although it passed, "owner" or "nobody", and why. Or two times nothing."""
     if who(pull) == "dependabot[bot]":
@@ -90,11 +114,9 @@ def not_yet(hub: GitHub, pull: dict, now: datetime) -> tuple[str, str]:
         if why := only_versions(files, *locks, now):
             return "owner", why
         # PyPI says when each file was uploaded. For an action or an image there's only what its makers say, so its days are
-        # counted from when the pull request got it, which GitHub writes on Dependabot's commit.
-        if any(f["filename"] != "uv.lock" for f in files):
-            since = when(hub.call("GET", f"commits/{pull['head']['sha']}")["commit"]["committer"]["date"])
-            if now - since < YOUNG:
-                return "nobody", f"what it brings has been here since {since:%d %B}, and is merged once that's {YOUNG.days} days"
+        # counted from when it was proposed here.
+        if any(f["filename"] != "uv.lock" for f in files) and now - (since := proposed(hub, pull, files)) < YOUNG:
+            return "nobody", f"what it brings was first proposed on {since:%d %B}, and is merged once that's {YOUNG.days} days ago"
     if pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
         return "owner", "its workflow left it for a person, because of what changed in where people sign in"
     return "", ""
@@ -137,9 +159,8 @@ def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
             waited, name = now - pull["since"], name.removeprefix("(new) ")
             out.append(("nobody", f"{name}: a check failed, so it waits for the next version") if waited < GIVEN_UP else
                        ("owner", f"{'(new) ' if waited < GIVEN_UP + NEW else ''}{name}: this update hasn't passed since {pull['since']:%d %B}. Wait, or have the app changed for it"))
-        elif pull["not_yet"][0]:
-            whose, why = pull["not_yet"]
-            out.append((whose, f"{name if whose == 'owner' else name.removeprefix('(new) ')}: {why}"))
+        elif pull["not_yet"][0] == "owner":
+            out.append(("owner", f"{name}: {pull['not_yet'][1]}"))
         elif pull["mergeable_state"] == "dirty":
             out.append(("session", f"{name}: conflicts with main"))
         elif how == "failed":
@@ -148,7 +169,8 @@ def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
             if (idle := now - when(pull["updated_at"])) > timedelta(days=2):
                 out.append(("session", f"{name}: a draft nobody has touched for {idle.days} days. Leave it if its description says what it waits for"))
         elif how == "passed":
-            out.append(("session", f"{name}: passed and isn't merged"))
+            whose, why = pull["not_yet"]
+            out.append((whose, f"{name.removeprefix('(new) ')}: {why}") if whose else ("session", f"{name}: passed and isn't merged"))
         else:
             out.append(("session", f"{name}: its checks are {how}, for over {SETTLED.seconds // 3600} hours"))
     return out

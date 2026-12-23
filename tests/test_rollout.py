@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import io
 import json
 import os
@@ -17,7 +18,8 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from scripts import land, release, rollout, upgrade_trial, upkeep
+from scripts import land, publish_release, release, rollout, upgrade_trial, upkeep
+from scripts.issues import github
 from scripts.issues.github import GitHub, Problem
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -348,7 +350,7 @@ def test_nothing_offers_a_release_before_its_trial():
     meta = next(s for s in _workflow("docker.yml")["jobs"]["publish"]["steps"] if s.get("id") == "meta")["with"]
     assert "latest=false" in meta["flavor"] and "latest" not in meta["tags"] and "major" not in meta["tags"]
     steps = _workflow("desktop.yml")["jobs"]["release"]["steps"]
-    assert steps[-2]["name"] == "Publish the release, on trial", "test_a_release_is_published_whole_or_not_at_all runs it"
+    assert steps[-2]["run"] == "python3 -m scripts.publish_release" and "if" not in steps[-1]
     started = steps[-1]["run"]
     assert 'rollout.yml --repo "$GITHUB_REPOSITORY" --ref main -f action=trial -f tag="$GITHUB_REF_NAME"' in started
     jobs = _workflow("rollout.yml")["jobs"]
@@ -367,28 +369,33 @@ def test_nothing_offers_a_release_before_its_trial():
 
 
 class _Publishing:
-    """GitHub's releases for desktop.yml's publishing step, with GitHub's rule for immutable ones: once published, no file of
-    theirs is added, changed or removed. The step's `gh` is this file's `_gh`, each call a new process."""
+    """GitHub's releases for scripts/publish_release.py, with GitHub's rule for immutable ones: once published, no file of theirs is
+    added, changed or removed. `gh` is this file's `_GH`, each call a new process. `breaks` is (which call, how many times, how):
+    "before" it did anything, "after" (it worked and its answer got lost), or for a file "half" and "late"."""
 
-    def __init__(self, folder, releases):
-        self.folder, self.state = folder, folder / "github.json"
-        self.state.write_text(json.dumps({"releases": releases, "break": "", "did": []}))
-        (folder / "work/release").mkdir(parents=True)
+    def __init__(self, folder, monkeypatch, releases=()):
+        self.state, self.waited = folder / "github.json", []
+        self.state.write_text(json.dumps({"releases": list(releases), "break": None, "did": [], "next": 9}))
+        (folder / "release").mkdir()
         for name in ("SHA256SUMS", "app.dmg", "install.sh"):
-            (folder / "work/release" / name).write_text(f"the new {name}")
-        (folder / "work/notes.md").write_text("- One.")
+            (folder / "release" / name).write_text(f"the new {name}")
+        (folder / "notes.md").write_text("- One.")
         (folder / "bin").mkdir()
         (folder / "bin/gh").write_text(f"#!{sys.executable}\n{_GH}")
-        (folder / "bin/sha256sum").write_text(f"#!{sys.executable}\nimport hashlib, sys\nfor f in sys.argv[2:]:\n    print(hashlib.sha256(open(f, 'rb').read()).hexdigest() + '  ' + f)\n")
-        (folder / "bin/sleep").write_text("#!/bin/sh\n")
-        for tool in (folder / "bin").iterdir():
-            tool.chmod(0o755)
+        (folder / "bin/gh").chmod(0o755)
+        for name, value in {"PATH": str(folder / "bin"), "GITHUB_REPOSITORY": "x/y", "GITHUB_REF_NAME": "v1.10.0", "STATE": str(self.state)}.items():
+            monkeypatch.setenv(name, value)
+        monkeypatch.chdir(folder)
+        for module in (publish_release, github):      # and not everyone's: the tests' own runner sleeps too
+            monkeypatch.setattr(module, "time", SimpleNamespace(sleep=self.waited.append))
 
-    def run(self, breaks=""):
-        self.state.write_text(json.dumps(self.now() | {"break": breaks}))
-        step = next(s for s in _workflow("desktop.yml")["jobs"]["release"]["steps"] if s.get("name") == "Publish the release, on trial")
-        env = {"PATH": f"{self.folder / 'bin'}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "x/y", "GITHUB_REF_NAME": "v1.10.0", "STATE": str(self.state)}
-        return subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]], cwd=self.folder / "work", env=env, capture_output=True, text=True)
+    def run(self, *breaks):
+        """What went wrong, or ""."""
+        self.state.write_text(json.dumps(self.now() | {"break": list(breaks) or None, "did": []}))
+        try:
+            return "" if publish_release.main() == 0 else "?"
+        except Problem as problem:
+            return str(problem)
 
     def now(self):
         return json.loads(self.state.read_text())
@@ -396,90 +403,138 @@ class _Publishing:
     def ours(self):
         return [r for r in self.now()["releases"] if r["tag_name"] == "v1.10.0"]
 
+    def did(self):
+        return [what for what, *_ in self.now()["did"]]
+
 
 _GH = """
-import hashlib, json, os, subprocess, sys
+import hashlib, json, os, sys
 args, state = sys.argv[1:], json.load(open(os.environ["STATE"]))
-releases, breaks = state["releases"], state["break"]
+releases = state["releases"]
+create = args[:2] == ["release", "create"]
+method = "CREATE" if create else args[args.index("--method") + 1]
+path = [] if create else next(a for a in args if a.startswith("repos/x/y/")).split("?")[0].split("/")[3:]
+call = {"GET": "list" if len(path) == 1 else "assets"}.get(method, method)
+what, times, how = state["break"] or ("", 0, "")
+broken = what == call and times != 0
+if broken:
+    state["break"][1] -= 1
 def done(answer=None, code=0):
     json.dump(state, open(os.environ["STATE"], "w"))
-    if answer is not None and "--jq" in args:
-        sys.exit(subprocess.run(["jq", "-r", args[args.index("--jq") + 1]], input=json.dumps(answer), text=True).returncode or code)
-    sys.exit(code)
-if args[0] == "api":
-    method = args[args.index("--method") + 1] if "--method" in args else "GET"
-    path = next(a for a in args if a.startswith("repos/")).split("?")[0].split("/")[3:]
-    if breaks == "asking" and method == "GET":
-        done(code=1)
-    if method == "GET" and len(path) == 1:
-        late = breaks == "late" and state.pop("late", 0) < 2 and any(r["draft"] for r in releases)
-        if late:
-            state["late"] = sum(1 for what, *_ in state["did"] if what == "LATE") + 1
-            state["did"].append(["LATE", 9, True])
-        done([r for r in releases if not (late and r["draft"])])
-    found = next(r for r in releases if str(r["id"]) == path[1])
-    if method == "GET":
-        done(found["assets"])
-    state["did"].append([method, found["id"], found["draft"]])
-    if method == "DELETE":
-        releases.remove(found)
-        done()
-    for how, field in zip(args, args[1:]):
-        if how in ("-f", "-F") and breaks != "publishing":
-            name, _, value = field.partition("=")
-            assert name in ("draft", "prerelease", "make_latest")
-            found[name] = {"true": True, "false": False}[value] if how == "-F" else value      # as gh does
-    done(found, 1 if breaks in ("publishing", "the answer") else 0)
-assert args[:2] == ["release", "create"] and "--verify-tag" in args and "--draft" in args
-flags = {"--repo", "--title", "--notes-file"}
-files = [a for i, a in enumerate(args[3:], 3) if not a.startswith("--") and args[i - 1] not in flags]
-state["did"].append(["CREATE", 9, True])
-new = {"id": 9, "tag_name": args[2], "draft": True, "prerelease": "--prerelease" in args, "assets": []}
-releases.insert(0, new)
-for file in files[:1] if breaks == "uploading" else files:
-    content = open(file, "rb").read() + (b"!" if breaks == "a file" else b"")
-    new["assets"].append({"name": os.path.basename(file), "state": "uploaded", "digest": "sha256:" + hashlib.sha256(content).hexdigest()})
-done(code=1 if breaks == "uploading" else 0)
+    if code:
+        sys.exit("gh: Server Error (HTTP 502)")
+    print("" if answer is None else json.dumps(answer))
+    sys.exit()
+if method != "GET":
+    state["did"].append([method, *([] if create else [r["draft"] for r in releases if str(r["id"]) == path[1]])])
+if broken and how == "before":
+    done(code=1)
+if create:
+    assert {"--verify-tag", "--draft", "--prerelease"} <= set(args) and args[args.index("--notes-file") + 1] == "notes.md"
+    new = {"id": state["next"], "tag_name": args[2], "draft": True, "prerelease": True, "assets": []}
+    releases.insert(0, new)
+    state["next"] += 1
+    files = [a for a in args if a.startswith("release/")]
+    for file in files[:1] if broken and how == "half" else files:
+        content = open(file, "rb").read() + (b"!" if broken and how == "wrong" else b"")
+        new["assets"].append({"name": os.path.basename(file), "state": "uploaded", "digest": "sha256:" + hashlib.sha256(content).hexdigest()})
+    done(code=broken and how != "wrong")
+if call == "list":
+    done([r for r in releases if not (broken and how == "late" and r["draft"])], broken and how != "late")
+found = next(r for r in releases if str(r["id"]) == path[1])
+if call == "assets":
+    done([a | ({"digest": None} if broken and how == "late" else {}) for a in found["assets"]], broken and how != "late")
+if method == "DELETE":
+    releases.remove(found)
+if method == "PATCH":
+    fields = json.load(sys.stdin)
+    assert found["draft"] and set(fields) == {"draft", "prerelease", "make_latest"}
+    found |= fields
+done(found, broken)
 """
 
-
-@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("jq"), reason="a workflow's own shell script, which runs on Linux")
-@pytest.mark.parametrize("breaks", ["", "asking", "uploading", "a file", "publishing"])
-def test_a_release_is_published_whole_or_not_at_all(tmp_path, breaks):
-    """Whatever breaks, nobody sees a release without all its files, and running the job again puts it right."""
-    old = {"id": 1, "tag_name": "v1.9.9", "draft": False, "prerelease": False, "assets": [{"name": "app.dmg", "state": "uploaded", "digest": "sha256:00"}]}
-    github = _Publishing(tmp_path, [old])
-    first = github.run(breaks)
-    assert (first.returncode == 0) == (not breaks), first
-    assert all(r["draft"] for r in github.ours()) == bool(breaks), "it's out although something broke"
-    if breaks == "a file":
-        assert "aren't the ones made here" in first.stdout
-    again = github.run()
-    (ours,), did = github.ours(), github.now()["did"]
-    assert again.returncode == 0 and not ours["draft"] and ours["prerelease"] and ours["make_latest"] == "false", again
-    assert {a["name"] for a in ours["assets"]} == {"SHA256SUMS", "app.dmg", "install.sh"} and old in github.now()["releases"]
-    assert not any(what == "DELETE" and not draft for what, _, draft in did), "only a draft is thrown away"
-    assert did[-1][0] == "PATCH" and [what for what, *_ in did].count("CREATE") == (2 if breaks in ("uploading", "a file", "publishing") else 1)
+_ON_LINUX = pytest.mark.skipif(sys.platform == "win32", reason="it runs on GitHub's Linux machines")
+BEFORE_IT = {"id": 1, "tag_name": "v1.9.9", "draft": False, "prerelease": False, "assets": [{"name": "app.dmg", "state": "uploaded", "digest": "sha256:00"}]}
+HALF = {"id": 5, "tag_name": "v1.10.0", "draft": True, "prerelease": True, "assets": BEFORE_IT["assets"]}
 
 
-@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("jq"), reason="a workflow's own shell script, which runs on Linux")
-def test_a_draft_thats_listed_late_is_waited_for(tmp_path):
-    github = _Publishing(tmp_path, [])
-    assert github.run("late").returncode == 0
-    (ours,), did = github.ours(), [what for what, *_ in github.now()["did"]]
-    assert not ours["draft"] and did == ["CREATE", "LATE", "LATE", "PATCH"]
+def _whole_or_nothing(hub):
+    """Nobody has been given anything but the whole release, on trial, and only drafts were thrown away."""
+    now = hub.now()
+    assert BEFORE_IT in now["releases"] and not any(what == "DELETE" and not all(draft) for what, *draft in now["did"])
+    out = [r for r in hub.ours() if not r["draft"]]
+    for r in out:
+        assert r["prerelease"] and r["make_latest"] == "false"
+        assert {a["name"]: a["digest"] for a in r["assets"]} == {f.name: "sha256:" + hashlib.sha256(f.read_bytes()).hexdigest() for f in Path("release").iterdir()}
+    return len(out)
 
 
-@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("jq"), reason="a workflow's own shell script, which runs on Linux")
-@pytest.mark.parametrize("breaks", ["", "the answer"])
-def test_a_release_thats_out_keeps_the_files_people_have(tmp_path, breaks):
-    """The job is run again after it published, with files that were built again and so aren't the same. It may have been told that
-    publishing failed when it hadn't."""
-    github = _Publishing(tmp_path, [])
-    assert (github.run(breaks).returncode == 0) == (not breaks) and not github.ours()[0]["draft"]
-    before = github.now()
-    (tmp_path / "work/release/app.dmg").write_text("built again")
-    assert (again := github.run()).returncode == 0 and "published already" in again.stdout and github.now() == before | {"break": ""}
+@_ON_LINUX
+@pytest.mark.parametrize("breaks", [(), *((call, n, how) for call in ("list", "assets", "DELETE", "CREATE", "PATCH") for n in (1, 3) for how in ("before", "after")),
+                                    ("CREATE", 1, "half"), ("CREATE", 2, "half"), ("CREATE", 1, "wrong"), ("PATCH", -1, "after"),
+                                    ("assets", 1, "late"), ("assets", 3, "late"), ("list", 1, "late"), ("list", 3, "late")])
+def test_a_release_survives_a_request_that_fails(tmp_path, monkeypatch, breaks):
+    """Once or a few times, whether or not GitHub did it all the same, with half a draft there from an earlier run."""
+    hub = _Publishing(tmp_path, monkeypatch, [HALF, BEFORE_IT])
+    assert hub.run(*breaks) == "" and _whole_or_nothing(hub) == 1 and len(hub.ours()) == 1, (breaks, hub.now())
+    assert sum(hub.waited) < 15 * 60
+    if not breaks:
+        assert hub.did() == ["DELETE", "CREATE", "PATCH"] and sum(hub.waited) <= 10
+
+
+@_ON_LINUX
+@pytest.mark.parametrize("breaks", [*((call, -1, "before") for call in ("list", "assets", "DELETE", "CREATE", "PATCH")),
+                                    ("CREATE", -1, "half"), ("CREATE", -1, "wrong"), ("assets", -1, "late")])
+def test_a_release_is_published_whole_or_not_at_all(tmp_path, monkeypatch, breaks):
+    """When GitHub never manages it, nobody sees a release. Running the job again puts it right."""
+    hub = _Publishing(tmp_path, monkeypatch, [HALF, BEFORE_IT])
+    assert "Run this job again" in hub.run(*breaks) and _whole_or_nothing(hub) == 0
+    assert hub.run() == "" and _whole_or_nothing(hub) == 1 and len(hub.ours()) == 1
+
+
+@_ON_LINUX
+def test_a_release_that_got_out_on_the_last_turn_is_known_to_be_out(tmp_path, monkeypatch):
+    """The turns run out while GitHub is failing, and what it was asked last may have worked."""
+    hub = _Publishing(tmp_path, monkeypatch, [BEFORE_IT])
+    for turns in range(2, 9):
+        monkeypatch.setattr(publish_release, "TURNS", (0,) * turns)
+        hub.state.write_text(json.dumps(hub.now() | {"releases": [BEFORE_IT]}))
+        said = hub.run("PATCH", -1, "after")
+        assert (said == "") == (_whole_or_nothing(hub) == 1), (turns, said)
+
+
+@_ON_LINUX
+def test_a_release_thats_out_keeps_the_files_people_have(tmp_path, monkeypatch, capsys):
+    """The job is run again after it published, with files that were built again and so aren't the same."""
+    hub = _Publishing(tmp_path, monkeypatch, [BEFORE_IT])
+    assert hub.run() == "" and "is published, on trial" in capsys.readouterr().out
+    before = hub.now()["releases"]
+    (tmp_path / "release/app.dmg").write_text("built again")
+    assert hub.run() == "" and "was published already" in capsys.readouterr().out and hub.now()["releases"] == before and hub.did() == []
+
+
+@_ON_LINUX
+def test_the_release_job_has_what_it_runs_and_only_from_main(tmp_path):
+    jobs = _workflow("desktop.yml")["jobs"]
+    checkout = jobs["release"]["steps"][0]["with"]
+    assert "ref" not in checkout and checkout["persist-credentials"] is False and "version" in jobs["release"]["needs"], "`version` refuses a tag that isn't on main"
+    for name in checkout["sparse-checkout"].split():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / name, tmp_path / name)
+    assert subprocess.run([sys.executable, "-c", "import scripts.publish_release"], cwd=tmp_path, env={"PATH": ""}, capture_output=True, text=True).stderr == ""
+
+
+@_ON_LINUX
+@pytest.mark.parametrize("fails, starts", [(0, 2), (3, 5), (9, 5)])
+def test_the_image_and_the_trial_are_started_again_when_that_fails(tmp_path, fails, starts):
+    run = _workflow("desktop.yml")["jobs"]["release"]["steps"][-1]["run"]
+    (tmp_path / "gh").write_text(f"#!/bin/sh\necho \"$3\" >> {tmp_path}/asked\n[ $(wc -l < {tmp_path}/asked) -gt {fails} ]\n")
+    (tmp_path / "sleep").write_text("#!/bin/sh\n")
+    for tool in ("gh", "sleep"):
+        (tmp_path / tool).chmod(0o755)
+    done = subprocess.run(["bash", "-e", "-c", run], env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "x/y", "GITHUB_REF_NAME": "v1.10.0"})
+    asked = (tmp_path / "asked").read_text().split()
+    assert len(asked) == starts and (done.returncode == 0) == (fails < 5) and asked[-1] == ("rollout.yml" if fails < 5 else "docker.yml")
 
 
 def test_a_release_that_isnt_published_yet_is_nowhere_in_the_rollout():
@@ -689,24 +744,59 @@ def test_a_dependency_update_is_judged_by_what_it_changes(files, old, new, says)
     assert (said == "") if says == "" else says in said, said
 
 
-@pytest.mark.parametrize("files, days, whose", [
-    ([(".github/workflows/ci.yml", ACTION)], 4, "nobody"), ([(".github/workflows/ci.yml", ACTION)], 6, ""),
-    ([("Dockerfile", IMAGE)], 4, "nobody"), ([("Dockerfile", IMAGE)], 6, ""),
-    ([("Dockerfile", IMAGE + "\n+RUN true")], 1, "owner"),
-    ([("uv.lock", "x")], 1, ""),                                       # PyPI says itself how old each file is
-])
-def test_a_new_action_or_image_waits_until_its_been_here_for_days(files, days, whose):
-    """Only its own makers say how old one is, so it's counted from Dependabot's commit, which GitHub dates."""
-    sha, lock = "a" * 40, base64.b64encode(_lock(A).encode()).decode()
+class _Proposed:
+    """GitHub, for a pull request of Dependabot's: `heads` are the commits it has had, as (days ago, what each changes, whose)."""
 
-    class Hub:
-        def call(self, method, path):
-            if path == f"commits/{sha}":
-                return {"commit": {"author": {"date": "2020-01-01T00:00:00Z"}, "committer": {"date": (NOW - timedelta(days=days)).isoformat()}}}
-            return [{"filename": f, "patch": patch} for f, patch in files] if path.startswith("pulls/7/files") else {"content": lock}
-    pull = _pull(user={"login": "dependabot[bot]"}, head={"ref": "dependabot/x", "sha": sha}, base={"sha": "b" * 40})
-    said = upkeep.not_yet(Hub(), pull, NOW)
-    assert said[0] == whose and bool(said[1]) == bool(whose), said
+    def __init__(self, *heads, lost=()):
+        self.heads, self.lost = [(f"{n}" * 40, *head) for n, head in enumerate(heads, 1)], lost
+        self.pull = _pull(user={"login": "dependabot[bot]"}, head={"ref": "dependabot/x/y-1", "sha": self.heads[-1][0], "repo": {"id": 1}}, base={"sha": "b" * 40, "repo": {"id": 1}})
+
+    def call(self, method, path):
+        at = lambda days: (NOW - timedelta(days=days)).isoformat()      # noqa: E731
+        files = {sha: [{"filename": f, "patch": patch} for f, patch in changed] for sha, _, changed, _ in self.heads}
+        if path.startswith("pulls/7/files"):
+            return files[self.heads[-1][0]]
+        if path.startswith("actions/runs?event=pull_request&branch=dependabot%2Fx%2Fy-1&"):      # newest first, and several for each
+            return {"workflow_runs": [{"head_sha": sha, "created_at": at(days), "head_repository": {"id": repo}} for sha, days, _, repo in reversed(self.heads) for _ in range(3)]}
+        if path.startswith("commits/"):
+            if (sha := path.removeprefix("commits/")) in self.lost:
+                raise Problem("HTTP 404")
+            return {"files": files[sha], "commit": {"committer": {"date": at(next(days for s, days, *_ in self.heads if s == sha))}}}
+        return {"content": base64.b64encode(_lock(A).encode()).decode()}
+
+
+CI, NEWER = [(".github/workflows/ci.yml", ACTION)], [(".github/workflows/ci.yml", ACTION.replace("b" * 40, "c" * 40))]
+
+
+@pytest.mark.parametrize("hub, whose, since", [
+    (_Proposed((4, CI, 1)), "nobody", "19 December"), (_Proposed((6, CI, 1)), "", ""),
+    (_Proposed((4, [("Dockerfile", IMAGE)], 1)), "nobody", "19 December"), (_Proposed((6, [("Dockerfile", IMAGE)], 1)), "", ""),
+    (_Proposed((1, [("Dockerfile", IMAGE + "\n+RUN true")], 1)), "owner", ""),
+    (_Proposed((1, [("uv.lock", "x")], 1)), "", ""),                             # PyPI says itself how old each file is
+    (_Proposed((6, CI, 1), (1, CI, 1)), "", ""),                                 # a rebase
+    (_Proposed((4, CI, 1), (3, CI, 1), (1, CI, 1)), "nobody", "19 December"),
+    (_Proposed((9, NEWER, 1), (1, CI, 1)), "nobody", "22 December"),             # the same version, and another digest
+    (_Proposed((9, CI, 1), (2, CI + [("Dockerfile", IMAGE)], 1)), "nobody", "21 December"),      # one of the two is new
+    (_Proposed((9, CI, 2), (1, CI, 1)), "nobody", "22 December"),                # someone else's branch of that name
+    (_Proposed((9, CI, 1), (1, CI, 1), lost=["1" * 40]), "nobody", "22 December"),
+])
+def test_a_new_action_or_image_waits_from_when_it_was_proposed(hub, whose, since):
+    """Only its own makers say how old one is, so the days are counted here, from the first commit with the very same digests."""
+    said = upkeep.not_yet(hub, hub.pull, NOW)
+    assert said[0] == whose and since in said[1] and bool(said[1]) == bool(whose), said
+
+
+def test_without_any_runs_the_days_are_the_commits():
+    hub = _Proposed((3, CI, 2))
+    assert upkeep.not_yet(hub, hub.pull, NOW)[0] == "nobody"
+
+
+@pytest.mark.parametrize("over, whose, says", [
+    ({}, "nobody", "it's young"), ({"mergeable_state": "dirty"}, "session", "conflicts"), ({"checks": "missing"}, "session", "are missing"),
+    ({"checks": "unfinished"}, "session", "are unfinished"), ({"checks": "failed", "since": NOW}, "nobody", "next version")])
+def test_waiting_hides_nothing_that_someone_has_to_do(over, whose, says):
+    (said, what), = upkeep.pulls([_pull(user={"login": "dependabot[bot]"}, not_yet=("nobody", "it's young")) | over], NOW)
+    assert said == whose and says in what
 
 
 def test_a_title_cant_add_a_line_to_the_report():

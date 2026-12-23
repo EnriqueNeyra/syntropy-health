@@ -59,8 +59,8 @@ def why_not(pull: dict, how: str, runs: list[dict], repository: str, *, not_yet:
     if labels & {"needs owner", "automatic fix"}:
         return "it waits for the owner's yes"
     whose, why = not_yet
-    if whose:
-        return f"it's the owner's to merge: {why}" if whose == "owner" else why
+    if whose == "owner":
+        return f"it's the owner's to merge: {why}"
     if pull["draft"]:
         return "it's a draft"
     if how == "failed":
@@ -69,6 +69,8 @@ def why_not(pull: dict, how: str, runs: list[dict], repository: str, *, not_yet:
         return "its checks aren't done"
     if not pull["mergeable"]:
         return "it conflicts with main" if pull["mergeable"] is False else "GitHub is still working out whether it can be merged: ask again in a moment"
+    if whose:
+        return why
     if behind:
         return "it passed on an older main, and merging publishes at once: bring its branch up to date and let it pass again"
     return ""

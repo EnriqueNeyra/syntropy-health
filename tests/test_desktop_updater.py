@@ -248,7 +248,8 @@ if sys.argv[1:3] == ["secret", "list"]:
     print(open(here + "/secrets").read())
 if sys.argv[1:3] == ["secret", "set"]:
     open(here + "/given", "wb").write(sys.stdin.buffer.read())
-    sys.exit(os.path.exists(here + "/refuses"))
+    if os.path.exists(here + "/fails"):
+        sys.exit(open(here + "/fails").read())
 """)
     (tools / "gh").chmod(0o755)
     (tmp_path / "secrets").write_text('[{"name": "APPLE_ID"}]')
@@ -287,7 +288,7 @@ def test_the_key_maker_makes_a_key_that_works_and_never_shows_it(key_maker, capf
     (lambda k: k.file.write_text("the one from before"), "is there already"),
     (lambda k: (k.at / "secrets").write_text("Not Found"), "couldn't be asked"),
     (lambda k: (k.at / "bin/gh").unlink(), "couldn't be asked"),
-    (lambda k: (k.at / "refuses").touch(), "GitHub didn't take it")])
+    (lambda k: (k.at / "fails").write_text('failed to set secret "X": HTTP 403: Resource not accessible'), "GitHub refused it")])
 def test_the_key_maker_makes_none_when_there_may_be_one(key_maker, capfd, before, says):
     before(key_maker)
     had = key_maker.file.read_bytes() if key_maker.file.exists() else None
@@ -295,7 +296,41 @@ def test_the_key_maker_makes_none_when_there_may_be_one(key_maker, capfd, before
         key_maker.run()
     assert says in str(stopped.value) and "PRIVATE" not in str(stopped.value) + "".join(capfd.readouterr())
     assert (key_maker.file.read_bytes() if key_maker.file.exists() else None) == had, "a key nothing uses is left behind"
-    assert (key_maker.at / "given").exists() == ("take it" in says)
+    assert (key_maker.at / "given").exists() == ("refused" in says)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="its owner has a Mac")
+@pytest.mark.parametrize("how", ["HTTP 502: Bad Gateway", "HTTP 408: Request Timeout", "read: connection reset by peer", "ctrl-c"])
+def test_a_key_github_may_have_is_kept(key_maker, capfd, monkeypatch, how):
+    """It could be the only copy of what signs every release from then on."""
+    if how == "ctrl-c":
+        import new_release_key
+        run = subprocess.run
+
+        def interrupted(call, **given):
+            done = run(call, **given)
+            if "set" in call:
+                raise KeyboardInterrupt
+            return done
+        monkeypatch.setattr(new_release_key, "subprocess", SimpleNamespace(run=interrupted))
+    else:
+        (key_maker.at / "fails").write_text(how)
+    with pytest.raises(SystemExit) as stopped:
+        key_maker.run()
+    said = str(stopped.value)
+    assert key_maker.file.read_bytes() == (key_maker.at / "given").read_bytes() and key_maker.file.stat().st_mode & 0o777 == 0o600
+    assert "isn't known" in said and str(key_maker.file) in said and "gh secret list --repo" in said and "PRIVATE" not in said + "".join(capfd.readouterr())
+    public = re.search(r'^RELEASE_PUBLIC_KEY = "(.+)"$', said, re.M).group(1)
+    assert updates.signature_is_valid(b"sums", serialization.load_pem_private_key(key_maker.file.read_bytes(), None).sign(b"sums"), public)
+    with pytest.raises(SystemExit, match="from an earlier run. If `gh secret list"):
+        key_maker.run()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="its owner has a Mac")
+def test_a_secret_whose_key_nobody_has_can_go(key_maker):
+    (key_maker.at / "secrets").write_text('[{"name": "RELEASE_SIGNING_KEY"}]')
+    with pytest.raises(SystemExit, match="If nobody has it.* no app trusts it yet.*`gh secret delete RELEASE_SIGNING_KEY --repo EnriqueNeyra/syntropy-health --env release`"):
+        key_maker.run()
 
 
 def test_the_release_workflow_can_read_the_key_from_the_code():

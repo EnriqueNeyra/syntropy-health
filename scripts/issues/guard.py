@@ -16,9 +16,8 @@ _STOPS = {
     "characters that don't show": _INVISIBLE,
     "a long encoded text": re.compile(r"[A-Za-z0-9+/=]{120,}|(?:\\x[0-9a-f]{2}){20,}|(?:\\u[0-9a-f]{4}){20,}", re.I),
     "code made from text": re.compile(
-        r"(?<![.\w])(?:exec|compile|__import__)\s*\(|\beval\b|\bwindow\s*\[|\b(?:globalThis|builtins|__builtins__|__globals__|__subclasses__)\b|"
-        r"\bnew Function\b|\bFunction\s*[(.]|\.\s*constructor\b|\bconstructor\s*:|[\"'`](?:constructor|Function)[\"'`]|\bset(?:Timeout|Interval)\s*\(\s*[\"'`]|"
-        r"\bimportlib\b|\brunpy\b|\bpickle\b|\bmarshal\b|\bctypes\b|\b__code__\b|\bCodeType\b"),
+        r"(?<![.\w])(?:eval|exec|compile|__import__)\(|\b(?:globalThis|builtins|__builtins__|__globals__|__subclasses__)\b|\bnew Function\b|"
+        r"\bimportlib\b|\brunpy\b|\bctypes\b|\b__code__\b|\bCodeType\b"),
     "a way to run a program": re.compile(r"\bsubprocess\b|\bos\.(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*)\b|\bpty\b"),
     "a way to end or change the tests": re.compile(
         r"\bos\._exit\b|\b(?:sys|pytest)\.exit\b|\bSystemExit\b|\bpytest_\w+|\bpytest_plugins\b|\bconftest\b|\bsys\.modules\b|\batexit\b|"
@@ -75,8 +74,11 @@ _USES_NOTE = {why: re.compile(pattern, re.X) for why, pattern in {
 }.items()}
 
 
-# And in JavaScript, where any object's parts can be asked for by a text. For the owner to judge.
-_IN_SCRIPTS = {
+# And in JavaScript, where any object's parts can be asked for by a text. In Python these are ordinary words ("Liver Function (LFT)").
+_SCRIPTS_STOP = {
+    _MADE: re.compile(r"\beval\b|\bwindow\s*\[|\bFunction\s*[(.]|\.\s*constructor\b|\bconstructor\s*:|[\"'`](?:constructor|Function)[\"'`]|\bset(?:Timeout|Interval)\s*\(\s*[\"'`]"),
+}
+_SCRIPTS_NOTE = {
     "it could open another page, or load something": re.compile(
         r"\b(?:self|top|parent|frames|globalThis)\.(?:open|location)\b|[=(,:]\s*(?:window|self|document)\s*(?:[;,)}]|$)|\[\s*[\"'`](?:open|location|src|href|action)[\"'`]\s*\]"),
     _LOOKED_UP: re.compile(
@@ -193,7 +195,8 @@ def look(folder: Path) -> Look:
             out.notes += [f"{why} ({path})" for why, pattern in _USES_NOTE.items()
                           if any(map(pattern.match, used)) and not (path.startswith("tests/") and why in _FINE_IN_TESTS)]
         if path.endswith(".js"):
-            out.notes += [f"{why} ({path})" for why, pattern in _IN_SCRIPTS.items() if any(map(pattern.search, added.values()))]
+            out.stops += [f"{path} has {why}" for why, pattern in _SCRIPTS_STOP.items() if any(map(pattern.search, added.values()))]
+            out.notes += [f"{why} ({path})" for why, pattern in _SCRIPTS_NOTE.items() if any(map(pattern.search, added.values()))]
         if path.endswith(".css") and any(_IN_STYLES.search(line) for line in added.values()):
             out.notes.append(f"it hides, moves or adds something in a style ({path})")
         if not path.startswith("tests/") and any(_GUARDS.search(line) for line in removed):

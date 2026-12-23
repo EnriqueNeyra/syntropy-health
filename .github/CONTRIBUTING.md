@@ -83,7 +83,7 @@ Add an entry under **Unreleased** in [CHANGELOG.md](../CHANGELOG.md).
 | Directory refresh | weekly | rebuilds the health-system directory from each vendor's published list and checks every sign-in, then opens a pull request that merges by itself unless a person should look. Opening it needs the `DIRECTORY_TOKEN` repository secret |
 | Supply chain | weekly | audits `uv.lock`, scans the published image, and tries the suite on the newest dependencies; anything wrong opens one issue. It can read GitHub's cache and not write to it, like AI tools |
 | AI tools | weekly, and pull requests that change how the tools are run | installs the latest Codex CLI and Antigravity CLI on Windows, Mac and Linux and has Ask run them against a stand-in model on the runner (no account, nothing sent out): each tool's own shell, web search and files have to be refused and Syntropy's lookups answered. Not part of "CI passed" |
-| Release | a `v*` tag on a commit on main; by hand | builds and checks the Mac and Windows apps; on a tag it also waits for CI to pass on that commit on main and publishes the release, on trial. It's a draft until every file is on it, and the files of one that's out are never changed, also when the run is started again. By hand (Actions → Release → Run workflow), it builds them without releasing anything |
+| Release | a `v*` tag on a commit on main; by hand | builds and checks the Mac and Windows apps; on a tag it also waits for CI to pass on that commit on main and publishes the release, on trial. It's a draft until every file is on it, and the files of one that's out are never changed, also when the run is started again (`scripts/publish_release.py`, which also repeats a request that failed). By hand (Actions → Release → Run workflow), it builds them without releasing anything |
 | Rollout | every two hours; after a release; by hand | with `AUTO_RELEASE` on, makes the next release when something's waiting for one (`scripts/release.py`). Tries a release's published files on Linux and its apps on a Mac and Windows against the last release's data, and offers it to everyone a day later, `:latest` included. By hand it holds a release back, skips the wait (`scripts/rollout.py`), or makes the next release without waiting for the two hours |
 | Tag release | a change to `APP_VERSION` merged into main | tags that version, which starts Release |
 | Relay | changes to `cloudflare-worker/` on main | deploys the OAuth relay to Cloudflare once its tests pass |
@@ -154,7 +154,7 @@ goes forward, and so does Docker's `:latest` if it changed the database: put it 
 `python -m scripts.upkeep` lists what's stuck: failed runs, pull requests that passed and weren't merged, a release that
 failed its trial, finished work nobody released. Each line says whose it is: `session` for whoever keeps the project going,
 `owner`, or `nobody` when it only needs time: a dependency update that didn't pass and will come again in its next version, or a new
-action or base image that hasn't been here for five days, which `scripts.land` doesn't merge before either. After a week
+action or base image that was first proposed under five days ago, which `scripts.land` doesn't merge before either. After a week
 without passing an update is the owner's. What someone outside the project wrote is there by its number and who wrote it.
 
 CI fails on a change that alters what's in someone's records, or hides any of it. If that's the intention (a unit, a corrected

@@ -361,7 +361,7 @@ def test_only_main_and_a_tag_on_main_publish_an_image():
     assert checkout["with"]["fetch-depth"] == "${{ startsWith(github.ref, 'refs/tags/v') && '0' || '1' }}"
     released = next(s for s in yaml.safe_load(_read(".github/workflows/desktop.yml"))["jobs"]["version"]["steps"] if s.get("name") == check["name"])
     assert check["if"] == released["if"] and check["run"].splitlines()[0] == released["run"].splitlines()[0]
-    assert "workflow run docker.yml" in _read(".github/workflows/desktop.yml")
+    assert 'start docker.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"' in _read(".github/workflows/desktop.yml")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a workflow's own shell script, which runs on Linux")
