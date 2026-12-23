@@ -5,10 +5,13 @@ name: Runner retry
 # and until someone pressed "Re-run failed jobs" a pull request sat red for a reason that isn't its own. This presses
 # it: when a run fails and the only jobs that didn't succeed are ones that never got a runner (and the summary job that
 # counts them), those jobs are run again. A job that ran and failed is never run again here: that's a failure to read.
-# Nor is a run that someone cancelled, which GitHub calls cancelled and not failed.
-#   workflow_run   as soon as a CI or AI tools run fails, at most three times
-#   schedule       releases and their trials, which need a Mac too: at most seven times, so for about four hours. Another
-#                  workflow starts those with its own token, and GitHub tells nobody when such a run ends
+# Nor is a run that someone cancelled, which GitHub calls cancelled and not failed, or one for a pull request that has
+# closed or has newer commits: that would take a Mac from the run that counts, or cancel it.
+#   workflow_run   as soon as a CI or AI tools run fails, at most twelve times. GitHub gives up on a job after 15 to 20
+#                  minutes, so that's about four hours: Macs have been short for two at a time
+#   schedule       releases and their trials, which need a Mac too: at most seven times. GitHub skips many scheduled runs,
+#                  so those can be hours apart. Another workflow starts releases with its own token, and GitHub tells
+#                  nobody when such a run ends
 # It runs from main with nothing checked out, so a pull request can't change what it does.
 on:
   workflow_run:      # zizmor: ignore[dangerous-triggers] nothing from the run is checked out or executed
@@ -21,20 +24,27 @@ permissions: {}
 
 jobs:
   retry:
-    if: github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4)
+    if: github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 13)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       actions: write        # to run the jobs again
+      pull-requests: read   # to see whether the run is still about the newest commit of an open one
     steps:
       - name: Run again the jobs that never got a runner
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          HEAD: ${{ github.event.workflow_run.head_sha }}
         run: |
           shopt -s inherit_errexit; set -o pipefail      # so that not being able to ask isn't taken for nothing to do
           runs="$RUN $ATTEMPT"
+          if [ "$EVENT" = pull_request ]; then
+            heads=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --paginate --jq '.[].head.sha')
+            grep -qx "$HEAD" <<<"$heads" || { echo "Its pull request has closed or has newer commits, so nothing is run again."; exit 0; }
+          fi
           if [ -z "$RUN" ]; then
             since=$(date -u -d '2 days ago' +%Y-%m-%d)
             runs=$(for workflow in desktop.yml rollout.yml; do
