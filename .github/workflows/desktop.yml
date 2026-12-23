@@ -2,9 +2,9 @@ name: Release
 
 # Builds the Mac (.dmg) and Windows (setup .exe) apps. On a tag like v1.2.0 (matching APP_VERSION in app/core/config.py)
 # on a commit on main, once CI passes on it, it also publishes the GitHub release: those apps, the Python wheel and
-# SHA256SUMS, with the changelog's section for that version as its notes. It then starts the Docker image's publish
-# (docker.yml) and the release's trial (rollout.yml). Until that has passed and a day has gone by it's a pre-release,
-# which installers, `syntropy-health update` and the apps' update checks don't install.
+# SHA256SUMS, with the changelog's section for that version as its notes, all at once: it's a draft until every file is on
+# it. It then starts the Docker image's publish (docker.yml) and the release's trial (rollout.yml). Until that has passed
+# and a day has gone by it's a pre-release, which installers, `syntropy-health update` and the apps' update checks don't install.
 # The tag is made by tag-release.yml when a change to APP_VERSION is merged into main, which starts this workflow on it.
 # Mac signing and notarization happen when these secrets exist in the `release` environment, which only v* tags can
 # use (other builds are ad-hoc signed, and macOS asks people to allow them in System Settings → Privacy & Security):
@@ -177,13 +177,43 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/*
-      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          files: release/*
-          body_path: notes.md
-          prerelease: true      # on trial: rollout.yml makes it the latest
-          make_latest: false
-      # A release published with the workflow's token doesn't start other workflows, so start them here.
+      # The release is a draft, which only those who can push are shown, until every file is on it as it was made here. So
+      # nobody is ever given half a release, and its files never change once it's published, whether or not the
+      # repository's releases are immutable. When this job is run again it starts a new draft, or leaves what's published.
+      - name: Publish the release, on trial
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          releases="repos/$GITHUB_REPOSITORY/releases"
+          this_one() { gh api "$releases?per_page=100" --jq '.[] | select(.tag_name == env.GITHUB_REF_NAME) | "\(.id) \(.draft)"'; }
+          found="$(this_one)"
+          if [[ "$found" == *false* ]]; then
+            echo "::notice::$GITHUB_REF_NAME is published already, so its files stay as they are."
+            exit 0
+          fi
+          while read -r id _; do      # left by a try that broke off
+            [ -z "$id" ] || gh api --method DELETE "$releases/$id"
+          done <<< "$found"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
+            --title "$GITHUB_REF_NAME" --notes-file notes.md release/*
+          for _ in 1 2 3 4 5; do      # a new one can take a moment to be listed
+            found="$(this_one)"
+            [ -z "$found" ] || break
+            sleep 5
+          done
+          id="${found%% *}"
+          made="$(cd release && sha256sum -- * | sed 's/ [ *]/ /' | sort)"
+          there="$(gh api "$releases/${id:?The draft is gone}/assets?per_page=100" --jq '.[] | select(.state == "uploaded") | "\(.digest // "" | ltrimstr("sha256:")) \(.name)"' | sort)"
+          if [ "$made" != "$there" ]; then
+            echo "::error::GitHub's copies of the files aren't the ones made here, so nothing is published."
+            diff <(echo "$made") <(echo "$there") || true
+            exit 1
+          fi
+          # A pre-release, so on trial: rollout.yml makes it the latest.
+          is="$(gh api --method PATCH "$releases/$id" -F draft=false -F prerelease=true -f make_latest=false --jq '"\(.draft) \(.prerelease)"')"
+          [ "$is" = "false true" ] || { echo "::error::GitHub says draft and pre-release are now: $is"; exit 1; }
+      # Only now that it's published: the trial downloads its files. What this token publishes starts no other workflow.
       - name: Publish the Docker image, and try the release
         run: |
           gh workflow run docker.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"

@@ -77,7 +77,7 @@ def make(hub: GitHub, writer: GitHub | None, now: datetime) -> str:
     config, changelog = (base64.b64decode(hub.call("GET", f"contents/{path}?ref={head}")["content"]).decode()
                          for path in ("app/core/config.py", "CHANGELOG.md"))
     checked = json.loads(base64.b64decode(hub.call("GET", f"contents/app/data/sign_in_status.json?ref={head}")["content"]))["checked"]
-    releases = hub.call("GET", "releases?per_page=50")
+    releases = rollout.published(hub)
     commits = hub.call("GET", f"compare/{rollout.last(releases)['tag_name']}...{head}")["commits"]
     runs = hub.call("GET", f"actions/workflows/ci.yml/runs?head_sha={head}&branch=main&event=push")["workflow_runs"]
     pulls = hub.call("GET", "pulls?state=open&per_page=100")
