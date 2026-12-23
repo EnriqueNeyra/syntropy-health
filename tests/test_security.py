@@ -156,6 +156,83 @@ def test_a_burst_of_wrong_codes_gets_no_more_tries_than_one_at_a_time(client):
     assert answers.count(400) == biometrics.PAIR_MAX_FAILURES and answers.count(429) == 40 - biometrics.PAIR_MAX_FAILURES
 
 
+def _at_once(n: int, run) -> list:
+    import threading
+    answers: list = []
+    threads = [threading.Thread(target=lambda: answers.append(run())) for _ in range(n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    return answers
+
+
+@pytest.mark.parametrize("path,body,wrong", [
+    ("/api/auth/login", {"password": "wrong"}, 401),
+    ("/api/auth/password", {"current": "wrong", "new": "a long new password"}, 403),
+    ("/api/invites/check", {"code": "ZZZZ-ZZZZ"}, 404),
+])
+def test_a_burst_of_wrong_passwords_gets_no_more_tries_than_one_at_a_time(client, monkeypatch, path, body, wrong):
+    import time
+    from app.store import accounts
+    # Whatever is looked up between arriving and answering takes a while, so all of them are on their way together.
+    for name in ("password_unreadable", "has_password", "verify_password", "peek_invite"):
+        monkeypatch.setattr(accounts, name, lambda *a, real=getattr(accounts, name): (time.sleep(0.05), real(*a))[1])
+    cookies = dict(client.cookies)
+
+    def guess() -> int:
+        c = TestClient(client.app, base_url=BASE, client=("10.0.0.7", 5000), cookies=cookies, headers=CSRF)
+        return c.post(path, json=body).status_code
+    answers = _at_once(30, guess)
+    assert (answers.count(wrong), answers.count(429)) == (auth.LOGIN_MAX_FAILURES, 30 - auth.LOGIN_MAX_FAILURES)
+
+
+def test_a_slow_password_check_holds_nobody_else_up(client, monkeypatch):
+    import threading
+    from app.store import accounts
+    checking, finish = threading.Event(), threading.Event()
+    real = accounts.verify_password
+
+    def slow(account_id, password):
+        if password == "slow to check":
+            checking.set()
+            assert finish.wait(30)
+        return real(account_id, password)
+    monkeypatch.setattr(accounts, "verify_password", slow)
+
+    def sign_in(address: str, password: str) -> int:
+        return TestClient(client.app, base_url=BASE, client=(address, 5000), headers=CSRF).post(
+            "/api/auth/login", json={"password": password}).status_code
+    first: list[int] = []
+    waiting = threading.Thread(target=lambda: first.append(sign_in("10.0.0.7", "slow to check")))
+    waiting.start()
+    try:
+        assert checking.wait(30)
+        assert sign_in("10.0.0.8", PASSPHRASE) == 200 and sign_in("10.0.0.7", "wrong") == 401 and not first
+    finally:
+        finish.set()
+        waiting.join()
+    assert first == [401]
+
+
+def test_right_answers_use_up_no_tries(client):
+    maria = client.post("/api/profiles", json={"name": "Maria"}).json()["id"]
+    code = client.post(f"/api/profiles/{maria}/invite").json()["code"]
+    c = TestClient(client.app, base_url=BASE, client=("10.0.0.5", 5000), headers=CSRF)
+    join = {"code": code, "password": "maria's own password", "accept_terms": True}
+    for _ in range(auth.LOGIN_MAX_FAILURES + 1):
+        assert c.post("/api/auth/login", json={"password": PASSPHRASE}).status_code == 200
+        assert c.post("/api/invites/check", json={"code": code}).status_code == 200
+        assert c.post("/api/invites/accept", json={**join, "name": "Alex"}).status_code == 409      # someone here has that name
+    # A right one in between doesn't bring the wrong ones back: an invitation isn't a password someone may have mistyped.
+    for _ in range(auth.LOGIN_MAX_FAILURES - 1):
+        assert c.post("/api/invites/check", json={"code": "ZZZZ-ZZZZ"}).status_code == 404
+    assert c.post("/api/invites/check", json={"code": code}).status_code == 200
+    assert c.post("/api/invites/check", json={"code": "ZZZZ-ZZZZ"}).status_code == 404
+    assert c.post("/api/invites/accept", json=join).status_code == 429
+    assert len(auth._all_failures) == auth.LOGIN_MAX_FAILURES
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
 def test_data_folder_and_database_are_private(client, isolated_data):
     from app.core import config

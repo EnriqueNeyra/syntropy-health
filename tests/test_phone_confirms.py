@@ -123,6 +123,89 @@ def test_network_access_and_updates_from_a_phone_take_the_password(client, monke
     assert client.post("/api/system/updates/install").status_code == 200
 
 
+ASKS = "From a phone, this takes your password."
+
+
+@pytest.mark.parametrize("path,body", [
+    ("/api/agents/tokens", {"name": "An app"}),
+    ("/api/devices/pairing-code", {}),
+    ("/api/screens/pairing-code", {}),
+])
+def test_giving_an_app_or_another_device_access_from_a_phone_takes_the_password(client, path, body):
+    phone = _phone_session(client)
+    for sent, said in ((body, ASKS), ({**body, "password": "not it"}, "That password is incorrect.")):
+        r = phone.post(path, json=sent)
+        assert r.status_code == 403 and r.json()["detail"] == said
+    made = phone.post(path, json={**body, "password": PASSPHRASE})
+    assert made.status_code == 200 and (made.json().get("token") or made.json().get("code"))
+    assert client.post(path, json=body).status_code == 200          # a browser that signed in has given it already
+
+
+def test_a_code_for_another_computer_can_still_be_asked_for_with_no_body(client):
+    assert client.post("/api/screens/pairing-code").status_code == 200
+    r = _phone_session(client).post("/api/screens/pairing-code")
+    assert r.status_code == 403 and r.json()["detail"] == ASKS
+
+
+def test_a_phone_paired_for_someone_else_asks_for_the_password_of_the_account_that_paired_it(client):
+    from tests.test_accounts import _person, _phone
+    kid = _person(client, "Kid", "child")
+    _, _, _, screens = _phone(client, kid)
+    assert screens.get("/api/status").json()["account"]["confirms_with_password"]
+    assert screens.post("/api/devices/pairing-code", json={"profile_id": kid}).status_code == 403
+    assert screens.post("/api/devices/pairing-code", json={"profile_id": kid, "password": PASSPHRASE}).status_code == 200
+
+
+def test_sharing_a_record_from_a_phone_takes_the_password_and_ending_it_does_not(client):
+    _, sam = _member()
+    phone = _phone_session(client)
+    me = phone.get("/api/status").json()["account"]["profile_id"]
+
+    def share(level, **more):
+        return phone.put(f"/api/profiles/{me}/access", json={"account_id": sam["id"], "level": level, **more})
+
+    def has():
+        return accounts.access_for(accounts.get(sam["id"])).get(me)
+    r = share("view")
+    assert r.status_code == 403 and r.json()["detail"] == ASKS and has() is None
+    assert share("view", password=PASSPHRASE).status_code == 200 and has() == "view"
+    assert share("view").status_code == 200                                              # nothing more than there was
+    assert share("manage").status_code == 403 and has() == "view"
+    assert share("manage", password=PASSPHRASE).status_code == 200 and has() == "manage"
+    assert share("view").status_code == 200 and has() == "view"
+    assert share(None).status_code == 200 and has() is None
+    assert share("everything", password=PASSPHRASE).status_code == 400
+    assert client.put(f"/api/profiles/{me}/access", json={"account_id": sam["id"], "level": "manage"}).status_code == 200
+
+
+def test_where_an_ai_is_and_its_key_take_the_password_from_a_phone_and_choosing_one_does_not(client):
+    from app.core import settings
+    phone = _phone_session(client)
+
+    def save(**body):
+        return phone.put("/api/ai/config", json=body)
+    local = {"provider": "local", "base_url": "http://127.0.0.1:9/v1", "model": "small"}
+    for body in (local, {"provider": "anthropic", "api_key": "k", "model": "m"}):
+        r = save(**body, acknowledged=True)
+        assert r.status_code == 403 and r.json()["detail"] == ASKS
+        assert not settings.get("ai.provider") and not phone.get("/api/ai/config").json()["configured"]
+        assert not phone.get("/api/ai/config").json()["cloud_acks"]
+        assert save(**body, password=PASSPHRASE).status_code == 200
+        settings.set("ai.provider", None)
+    # Which AI, which model, and the form saved with the address it already had.
+    assert save(provider="anthropic", model="m2").status_code == 200
+    assert save(provider="local", model="large").status_code == 200
+    assert save(**{**local, "model": "larger"}, label="Mine").status_code == 200
+    assert settings.get("ai.model.local") == "larger"
+    # Another address, or another key.
+    assert save(**{**local, "base_url": "http://127.0.0.1:10/v1"}).status_code == 403
+    assert save(provider="anthropic", api_key="another").status_code == 403
+    assert save(provider="anthropic", api_key="").status_code == 403
+    assert settings.get("ai.base_url.local") == "http://127.0.0.1:9/v1" and settings.get("ai.key.anthropic") == "k"
+    assert save(provider="local", base_url="http://me:secret@127.0.0.1:9").status_code == 400     # what's wrong with it, first
+    assert client.put("/api/ai/config", json={**local, "base_url": "http://127.0.0.1:10/v1"}).status_code == 200
+
+
 def test_a_phone_cant_guess_the_password_through_the_backup(client):
     phone = _phone_session(client)
     codes = [phone.post("/api/backups", json={"passphrase": SECRET, "password": f"wrong-{i}"}).status_code

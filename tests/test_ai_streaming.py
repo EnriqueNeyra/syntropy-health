@@ -27,7 +27,7 @@ def _stream_with(monkeypatch, rounds):
 
 
 def _ask(client, question="How did I sleep?"):
-    client.post("/api/ai/acknowledge")
+    client.post("/api/ai/acknowledge", json={"vendor": client.get("/api/ai/config").json()["vendor_key"]})
     return _events(client.post("/api/ai/chat", json={"messages": [{"role": "user", "content": question}]}))
 
 

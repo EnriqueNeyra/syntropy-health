@@ -7,12 +7,12 @@ import re
 import time
 import unicodedata
 from contextlib import aclosing
-from typing import AsyncIterator, Optional
+from typing import Any, AsyncIterator, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import resolve_profile
@@ -42,7 +42,9 @@ class AIConfig(BaseModel):
     allow_public_http: bool = False
     agent: Optional[str] = Field(None, max_length=20)           # with provider "agent"
     acknowledged: bool = False    # the person confirmed that an AI outside their network sees what it's asked about
+    vendor: Optional[str] = Field(None, max_length=300)         # with acknowledged: who the page said that is (vendor_key)
     make_default: bool = True     # off: connect it without changing which AI Ask uses (unless none is set up yet)
+    password: Optional[str] = Field(None, max_length=1024)      # from a phone's Syntropy tab, for a new address or key
 
 
 @router.get("/api/ai/choices")
@@ -52,26 +54,32 @@ async def get_choices() -> dict:
 
 
 @router.put("/api/ai/config")
-async def put_config(req: AIConfig, principal: auth.Principal = Depends(auth.require_whole_account)) -> dict:
+async def put_config(req: AIConfig, request: Request, principal: auth.Principal = Depends(auth.require_whole_account)) -> Any:
     if not principal.owner and (req.api_key or req.base_url or req.allow_public_http or req.label
                                 or not ai.is_set_up(req.provider, req.agent)):
         raise HTTPException(403, "Only the server's owner can set up an AI. You can choose between the ones set up.")
-    if req.acknowledged:
-        await run_in_threadpool(ai.acknowledge_cloud, provider=req.provider, agent=req.agent, base_url=req.base_url)
+    if await run_in_threadpool(ai.changes_where_it_goes, req.provider, req.api_key, req.base_url):
+        await run_in_threadpool(auth.confirm_from_phone, request, principal, req.password)
+
+    def save() -> dict:
+        agreed = ai.agreed_to(req.provider, req.agent, req.base_url, req.label, req.vendor) if req.acknowledged else None
+        saved = ai.save_config(req.provider, req.model, req.api_key, req.base_url, req.label, req.allow_public_http, req.agent,
+                               req.make_default)
+        if not agreed:
+            return saved
+        ai.acknowledge_cloud(*agreed)       # once it's saved, and to who was checked above, even if that has changed since
+        return ai.config(chat=True)
     try:
-        # Checking whether an address is private may look up its name.
-        return await run_in_threadpool(ai.save_config, req.provider, req.model, req.api_key, req.base_url, req.label,
-                                       req.allow_public_http, req.agent, req.make_default)
+        return await run_in_threadpool(save)        # checking whether an address is private may look up its name
+    except ai.ShownAnother as exc:
+        return JSONResponse({"detail": str(exc), "vendor_key": exc.vendor, "vendor_name": exc.name}, status_code=409)
     except ai.AIError as exc:
         raise HTTPException(400, str(exc))
 
 
 class Acknowledgement(BaseModel):
-    vendor: Optional[str] = Field(None, max_length=300)      # from the config or the model menu; absent: the AI in use now
+    vendor: Optional[str] = Field(None, max_length=300)      # who the page showed, from the config or the model menu
     name: Optional[str] = Field(None, max_length=200)
-    provider: Optional[str] = Field(None, max_length=40)     # instead of vendor, an AI being connected
-    agent: Optional[str] = Field(None, max_length=20)
-    base_url: Optional[str] = Field(None, max_length=500)
     summary: bool = False                                    # also sending a summary of the record, for a model with no tools
 
 
@@ -79,8 +87,9 @@ class Acknowledgement(BaseModel):
 def acknowledge(req: Optional[Acknowledgement] = None) -> dict:
     """Confirms that this AI outside the person's network sees their questions and what it looks up (asked once for each)."""
     auth.refuse_if_limited(context.principal())      # it would be agreeing for the account that paired this phone
-    req = req or Acknowledgement()
-    ai.acknowledge_cloud(req.vendor, req.name, req.summary, req.provider, req.agent, req.base_url)
+    if not req or not req.vendor:       # a page left open since before 1.7: the AI it showed may not be the one in use now
+        raise HTTPException(400, "This page is out of date. Reload it, then try again.")
+    ai.acknowledge_cloud(req.vendor, req.name, req.summary)
     return {"ok": True}
 
 
@@ -289,7 +298,7 @@ def change_chat(chat_id: str, req: ChatChange, profile: Optional[str] = None) ->
     title = req.title.strip() if req.title is not None else None
     if title == "":
         raise HTTPException(400, "A conversation needs a name.")
-    chat = chats.update_chat(prof["id"], _account(), chat_id, title=title, pinned=req.pinned)
+    chat = None if _no_saved_chats() else chats.update_chat(prof["id"], _account(), chat_id, title=title, pinned=req.pinned)
     if not chat:
         raise HTTPException(404, "Conversation not found")
     return chat
@@ -299,7 +308,7 @@ def change_chat(chat_id: str, req: ChatChange, profile: Optional[str] = None) ->
 def export_chat(chat_id: str, profile: Optional[str] = None) -> Response:
     """A conversation as a Markdown file."""
     prof = resolve_profile(profile, "view")
-    chat = chats.get_chat(prof["id"], _account(), chat_id)
+    chat = None if _no_saved_chats() else chats.get_chat(prof["id"], _account(), chat_id)
     if not chat:
         raise HTTPException(404, "Conversation not found")
     with db() as conn:

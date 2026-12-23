@@ -110,6 +110,7 @@ def test_the_sign_in_screen_can_say_how_to_reset_a_password(raw_client, monkeypa
     (("100.64.0.9", 5000), {}),                                     # Tailscale
     (("127.0.0.1", 5000), {"X-Forwarded-For": "192.168.1.77"}),     # a proxy on this computer
     (("127.0.0.1", 5000), {"Host": "evil.example.com"}),            # a web page that points its own name here
+    (("127.0.0.1", 5000), {"Host": "printer.local:8000"}),          # or a name of the home network's
 ])
 def test_the_path_to_the_program_stays_on_this_computer(raw_client, monkeypatch, client, headers):
     from app.services import updates
@@ -238,6 +239,9 @@ def test_everyone_sees_backups_and_password_resets_in_their_log(raw_client, monk
     events = maria_client.get("/api/audit").json()["events"]
     assert any(e["action"] == "export.backup" and e["who"] == "Alex" for e in events)
     assert any(e["action"] == "auth.password_reset" and e["who"] == "cli" for e in events)
+    # Which record it was about is only for those who can see that person.
+    assert all(e["profile_id"] is None for e in events if e["action"] == "auth.password_reset")
+    assert any(e["action"] == "auth.password_reset" and e["profile_id"] for e in client.get("/api/audit").json()["events"])
     # But not what else the owner did.
     assert not any(e["action"] == "auth.login" and e["who"] == "Alex" for e in events)
 

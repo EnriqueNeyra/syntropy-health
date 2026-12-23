@@ -227,14 +227,22 @@ def get_access(profile_id: str) -> dict:
 class AccessRequest(BaseModel):
     account_id: str
     level: Optional[str] = None       # 'view' or 'manage'; None removes access
+    password: Optional[str] = Field(None, max_length=1024)      # from a phone's Syntropy tab
+
+
+_MORE = {None: 0, "view": 1, "manage": 2}
 
 
 @router.put("/{profile_id}/access", dependencies=[whole_account])
-def set_access(profile_id: str, req: AccessRequest) -> dict:
+def set_access(profile_id: str, req: AccessRequest, request: Request) -> dict:
+    """Shares a person's record, or ends that. From a phone, giving someone more than they have takes the password."""
     check_access(profile_id, "manage")
     _theirs_alone(profile_id)
     if not accounts.get(req.account_id):
         raise HTTPException(404, "Account not found")
+    now = next((a["level"] for a in accounts.access_to(profile_id) if a["account_id"] == req.account_id), None)
+    if _MORE.get(req.level, 0) > _MORE[now]:
+        auth.confirm_from_phone(request, context.principal(), req.password)
     if req.level is None:
         accounts.revoke_access(req.account_id, profile_id)
     else:

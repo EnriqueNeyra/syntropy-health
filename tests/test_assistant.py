@@ -42,7 +42,7 @@ def test_chat_with_openai_compatible_model_uses_tools(client, fake_model):
     # A provider outside the network: asked to confirm it sees the data, once, before the first question.
     first = _events(client.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "How did I sleep?"}]}))
     assert first[0]["type"] == "error" and first[0]["code"] == "cloud_ack" and calls == []
-    assert client.post("/api/ai/acknowledge").json() == {"ok": True}
+    assert client.post("/api/ai/acknowledge", json={"vendor": "openrouter", "name": "OpenRouter"}).json() == {"ok": True}
     script.extend([
         {"choices": [{"message": {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function",
             "function": {"name": "get_daily_metric", "arguments": json.dumps({"metric": "sleep_duration", "days": 7})}}]}}]},

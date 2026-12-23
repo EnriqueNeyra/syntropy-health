@@ -254,12 +254,26 @@ def _may_finish(request: Request, pending: dict[str, Any]) -> str:
     A browser signed in to an account that manages that person goes straight on: whoever started it, if they still do. It
     could have been started by someone who has since lost access, and a sign-in lasts a quarter of an hour. A browser signed
     in to another account is turned away. A browser with no session is ordinary: the Mac and Windows apps and the
-    phone can come back through the system browser, or by another address. With one account on this server there's no one
-    else it could be for; with several, it asks ('ask'), naming who the records will go to."""
+    phone can come back through the system browser, or by another address. It finishes for whoever started it, so only
+    while they still manage that person ('ended' when they don't). With one account on this server there's no one else it
+    could be for; with several, it asks ('ask'), naming who the records will go to."""
     who = auth.current_user(request)
     if who is not None:
         return "go" if who.level(pending.get("profile_id")) == "manage" else "refuse"
+    if not _starter_still_manages(pending):
+        return "ended"
     return "ask" if len(accounts.list_accounts()) > 1 else "go"
+
+
+def _starter_still_manages(pending: dict[str, Any]) -> bool:
+    kind, _, account_id = (pending.get("actor") or "").partition(":")
+    if kind != "user" or not account_id:      # started before there were accounts: whoever has the server
+        return True
+    account = accounts.get(account_id)
+    return account is not None and accounts.access_for(account).get(pending.get("profile_id") or "") == "manage"
+
+
+_TURNED_AWAY = {"refuse": STARTED_ELSEWHERE, "ended": EXPIRED}
 
 
 async def _ask(choice: dict[str, Any]) -> str:
@@ -299,7 +313,7 @@ def choose_page(state: str = "") -> HTMLResponse:
 
 
 @router.post("/callback/choose", include_in_schema=False)
-async def choose(background: BackgroundTasks, state: str = Form(...), decision: str = Form(...)) -> RedirectResponse:
+async def choose(request: Request, background: BackgroundTasks, state: str = Form(...), decision: str = Form(...)) -> RedirectResponse:
     held = await run_in_threadpool(connections.pop_pending, state)
     if not held or held[0] != "choice":
         return _done(error=EXPIRED)
@@ -307,6 +321,10 @@ async def choose(background: BackgroundTasks, state: str = Form(...), decision: 
     context.ACTING_FOR.set(choice.get("actor"))
     if decision != "yes":
         return _done(error="Nothing was added, and nothing has changed.")
+    # Asked again: the question can have been open for a while.
+    verdict = await run_in_threadpool(_may_finish, request, choice if choice["action"] == "other_patient" else choice["pending"])
+    if verdict in _TURNED_AWAY:
+        return _done(error=_TURNED_AWAY[verdict])
     try:
         if choice["action"] == "other_patient":
             result = await connect.add_other_patient(choice)
@@ -391,8 +409,8 @@ async def oauth_callback(request: Request, background: BackgroundTasks, code: Op
     if not held or held[0] == "choice":
         return _done(error=EXPIRED)
     verdict = await run_in_threadpool(_may_finish, request, held[1])
-    if verdict == "refuse":
-        return _done(error=STARTED_ELSEWHERE)
+    if verdict in _TURNED_AWAY:
+        return _done(error=_TURNED_AWAY[verdict])
     popped = await run_in_threadpool(connections.pop_pending, state)
     if not popped:
         return _done(error=EXPIRED)
@@ -433,8 +451,9 @@ async def relay_complete(req: RelayTokens, request: Request, background: Backgro
     if not held or held[0] not in connect.WEARABLE_MODULES:
         return JSONResponse({"detail": EXPIRED, "problem": _problem(EXPIRED)}, status_code=400)
     verdict = await run_in_threadpool(_may_finish, request, held[1])
-    if verdict == "refuse":
-        return JSONResponse({"detail": STARTED_ELSEWHERE, "problem": _problem(STARTED_ELSEWHERE)}, status_code=403)
+    if verdict in _TURNED_AWAY:
+        why = _TURNED_AWAY[verdict]
+        return JSONResponse({"detail": why, "problem": _problem(why)}, status_code=403)
     popped = await run_in_threadpool(connections.pop_pending, req.state)
     if not popped or popped[0] not in connect.WEARABLE_MODULES:
         return JSONResponse({"detail": EXPIRED, "problem": _problem(EXPIRED)}, status_code=400)

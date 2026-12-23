@@ -5,6 +5,26 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **What your phone or a connected source sends always goes into your own record,** also when someone else on the server
+  already has readings, workouts or events with the same ids.
+- **A sign-in to a health system or wearable finishes only while whoever started it manages that person.** If their access
+  ended in the meantime, nothing is added and the page says to start again.
+- **A phone paired for someone you look after can't rename, pin or download your conversations about them,** just as it
+  couldn't read them.
+- **Wrong passwords sent all at once count one by one.** The limit on tries is checked and counted in one step, and one slow
+  password check doesn't hold up anyone else's sign-in.
+- **Setting up a server, and the names on its sign-in page, answer only to the server's own names:** `localhost`, its
+  addresses, this computer's name at home or on Tailscale, `syntropyhealth.local`, `SYNTROPY_NETWORK_ADDRESS` and
+  `SYNTROPY_ALLOWED_HOSTS`. Behind a reverse proxy on another address, named in `FORWARDED_ALLOW_IPS`, any home-network name
+  still works. If you reach port 8000 by another name, also through a proxy on the same computer, set up at `localhost` or
+  add the name to `SYNTROPY_ALLOWED_HOSTS`. A server run without a password answers a home-network name through a proxy on
+  the same computer only once it's listed there.
+- **From your phone, giving lasting access takes your password:** pairing another phone or computer, connecting an AI app,
+  sharing someone's data, and changing an AI's address or key. Ending access doesn't, and nor does a browser you signed in to.
+- **"Share my data" opens again.** Since 1.8.2 it, and "Access" beside each person you look after, showed an error where the
+  choices belong.
+- **You can invite someone from your phone.** It takes your password, and there was nowhere to type it. The same goes for
+  developer mode, a platform's mode and client ID, the redirect URI, and your own Oura, WHOOP or Google app.
 - **Installing the background server on a Mac or Windows** checks every package against the release's list before anything
   changes. If one doesn't match or can't be fetched, the version you have keeps running.
 - **What you've removed stays removed after restoring a backup.** Phones, computers and AI apps you've taken off this server

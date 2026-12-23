@@ -43,13 +43,15 @@ class TokenRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=80)
     profile_id: Optional[str] = None      # None: every profile
     expires_days: Optional[Literal[30, 90, 365]] = None      # None: until it's revoked
+    password: Optional[str] = Field(None, max_length=1024)      # from a phone's Syntropy tab
 
 
 @router.post("/api/agents/tokens", dependencies=[Depends(auth.require_whole_account)])
-def create_token(req: TokenRequest) -> dict:
+def create_token(req: TokenRequest, request: Request) -> dict:
     if req.profile_id:
         resolve_profile(req.profile_id, "view")
     principal = context.principal()
+    auth.confirm_from_phone(request, principal, req.password)      # it works long after the phone's gone
     return agents.create(req.name, req.profile_id, principal.account_id if principal else None, req.expires_days)
 
 

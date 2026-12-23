@@ -658,6 +658,7 @@ def test_another_sites_page_can_not_post_guesses(dpapi, tmp_path, monkeypatch):
         # Nor one that has pointed its own name at this computer (DNS rebinding), so that its address and origin agree.
         rebound = {"Host": "attacker.example:8000", "Origin": "http://attacker.example:8000"}
         assert c.post("/unlock", data={"password": PASSPHRASE}, headers=rebound).status_code == 403
+        assert c.post("/unlock", data={"password": PASSPHRASE}, headers={"Host": "printer.local:8000"}).status_code == 403
         assert c.app.state.problem_kind == "key" and c.get("/health").status_code == 503
         assert c.post("/unlock", data={"password": PASSPHRASE}, headers={"Host": "attacker.example:8000"}).status_code == 403
         assert c.post("/unlock", data={"password": PASSPHRASE}, follow_redirects=False).status_code == 303

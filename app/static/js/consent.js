@@ -1,6 +1,6 @@
 // What the person acknowledges, kept short: their records live on their own computer and are theirs to secure; an AI
 // outside their network sees what it's asked about; none of it is medical advice. Full text on the website.
-import { post } from "./api.js";
+import { post, put } from "./api.js";
 import { confirmDialog, html, info } from "./ui.js";
 
 export const TERMS_URL = "https://health.syntropylabs.io/terms/";
@@ -23,10 +23,25 @@ export function vendorKey(provider, agent, address) {
   try { return `host:${new URL(address.includes("://") ? address : `http://${address}`).hostname.replace(/^\[|\]$/g, "")}`; } catch { return "host:"; }
 }
 
+/** Only the question. Settings saves the answer together with the AI's settings, so nobody has agreed to one that was never connected. */
+export function askAiProvider(name) {
+  return confirmDialog(`Send your questions to ${name}?`, html`${name} will see your questions, your name and birth date, and the health records Ask looks
+    up to answer them. ${name}'s own terms and privacy policy apply. You can take this back in Settings → AI.`, { confirmLabel: "I understand" });
+}
+
+/** Saves an AI's settings, and with `acknowledged` the agreement to `vendor`. If its address has changed since this page
+ * showed it, the server saves nothing and says where it is now: that's asked about in turn. Resolves false if they don't agree. */
+export async function saveAi(settings) {
+  try { await put("/api/ai/config", settings); } catch (err) {
+    if (err.status !== 409 || !err.body?.vendor_key) throw err;
+    return (await askAiProvider(err.body.vendor_name)) && saveAi({ ...settings, vendor: err.body.vendor_key });
+  }
+  return true;
+}
+
 /** Asked once for each company or server, before Ask first uses it. Resolves true once confirmed. */
 export async function confirmAiProvider(name, vendor) {
-  const ok = await confirmDialog(`Send your questions to ${name}?`, html`${name} will see your questions, your name and birth date, and the health records Ask looks
-    up to answer them. ${name}'s own terms and privacy policy apply. You can take this back in Settings → AI.`, { confirmLabel: "I understand" });
+  const ok = await askAiProvider(name);
   if (ok) await post("/api/ai/acknowledge", { vendor, name });
   return ok;
 }

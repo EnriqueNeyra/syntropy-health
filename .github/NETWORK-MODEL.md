@@ -33,7 +33,7 @@ Reporting a problem: see [SECURITY.md](SECURITY.md).
 | **Someone in between while a phone pairs by scanning the QR code** | Nothing: the code carries the server's key |
 | **Someone in between while a device pairs with a typed code** | Nothing, unless they guess the code before it expires: 12 characters (about 60 bits) for ten minutes, 16 (about 80 bits) for an invitation's week. The device first names the code by a hash of it, which is what guesses can be tried against, and sends a challenge; only the server that made the code can answer it for the key the device sees (`POST /api/devices/pair/hello`). The code itself is sent only after that |
 | **Someone in between while a browser pairs** (only if the owner allows browsers, or while a new server is being set up from one) | Possibly the code, and what's typed after it, if the person accepts their certificate warning. A browser can't check the server's key the way the apps do. Browsers are off by default for this reason |
-| **A stolen phone that was paired** | What its app shows: everything the account that paired it can see, or only the person it sends for when someone else paired it for them. Remove it in Sources → Phones & watches (a computer or browser: Settings → Security) |
+| **A stolen phone that was paired** | What its app shows: everything the account that paired it can see, or only the person it sends for when someone else paired it for them. What can't be undone, and what gives someone or something else lasting access (pairing another device, an AI app's token, sharing a record, an AI's address or key), takes the account's password there. Remove it in Sources → Phones & watches (a computer or browser: Settings → Security) |
 | **A paired computer or browser in someone else's hands** | The sign-in screen. They still need a password |
 | **An AI app with a token** (Settings → AI) | The MCP tools at `/mcp`, through the door too, and nothing else. It has to trust the server's certificate, which the apps do by pinning; most AI apps need it added to the system's trusted certificates or a proxy of your own |
 
@@ -74,6 +74,14 @@ server makes a code for another computer when there's none to make it from.
 - The server doesn't rely on that alone. On port 8000 it answers the machine running Docker, asked for as `localhost`, and
   turns everything else away, so a port published more widely (`-p 8000:8000`, an older compose file) stops answering
   until it's published to `127.0.0.1`. `SYNTROPY_PLAIN_HTTP_FROM` names other addresses or networks that may use it.
+- Until a password exists, and for the list of names on the sign-in page, port 8000 also has to be asked for by a name of
+  the server's own: `localhost`, an address, this computer's name on the home network or Tailscale, `syntropyhealth.local`
+  or `SYNTROPY_NETWORK_ADDRESS`. That keeps a web page with some other name pointed at your computer from asking.
+  `SYNTROPY_ALLOWED_HOSTS` adds names (comma-separated). Through a reverse proxy on another address, named in
+  `FORWARDED_ALLOW_IPS`, any home-network name will do. Through one on this computer it won't, because a web page open here
+  looks the same to the server: set up at `localhost`, or add the proxy's name. In a container, the machine running Docker
+  can't be told from a proxy on it either, so once a proxy on another address is named, a page open there can use any
+  home-network name too.
 - A reverse proxy with its own HTTPS certificate in front of port 8000 keeps working for browsers, once
   `FORWARDED_ALLOW_IPS` has its address as the server sees it, or its network (`172.18.0.0/16`). A container's name doesn't
   work there. It's a way in you've chosen and run yourself, and the server's other rules (passwords) apply to it. Another

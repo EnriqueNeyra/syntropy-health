@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import json
 import logging
 import random
@@ -213,14 +214,17 @@ def _member_choice() -> Optional[dict[str, Any]]:
     return choice
 
 
-def _vendor(provider: str, agent: Optional[str] = None, base_url: Optional[str] = None) -> tuple[str, str]:
+def _vendor(provider: str, agent: Optional[str] = None, base_url: Optional[str] = None, label: Optional[str] = None) -> tuple[str, str]:
     """(key, name) of who receives what's sent: agreeing is per company, and per server for an address someone typed."""
     if provider == "agent":
         spec = ai_agents.AGENTS.get(agent or "") or {}
         return f"agent:{agent}", spec.get("vendor") or "That AI app"
     if PROVIDERS[provider].get("custom_url"):
         host = urlsplit(base_url or settings.get(f"ai.base_url.{provider}") or "").hostname or ""
-        return f"host:{host}", f"{_label(provider)} ({host})" if host else _label(provider)
+        with contextlib.suppress(UnicodeError):
+            host = host.encode("idna").decode()     # bücher.example is xn--bcher-kva.example, as the page's own vendorKey has it
+        label = (label or "").strip()[:60] or _label(provider)
+        return f"host:{host}", f"{label} ({host})" if host else label
     return provider, _label(provider)
 
 
@@ -332,6 +336,51 @@ def save_config(provider: str, model: Optional[str] = None, api_key: Optional[st
     return config(chat=True)
 
 
+class ShownAnother(AIError):
+    """Someone agreed to an AI by the address their page showed, and it's at another one now (the owner changed it)."""
+
+    def __init__(self, vendor: str, name: str) -> None:
+        super().__init__(f"Your questions would go to {name} now, which isn't what this page showed. Nothing was saved.")
+        self.vendor, self.name = vendor, name
+
+
+def agreed_to(provider: str, agent: Optional[str], base_url: Optional[str], label: Optional[str],
+              shown: Optional[str]) -> Optional[tuple[str, str]]:
+    """(key, name) of who someone agrees to along with these settings: never anyone but who they were ``shown``, or
+    ShownAnother. Without ``shown`` it's who the request itself names (a company, an AI app, an address typed). None when
+    that's nobody: only the saved address would say, which may not be the one they saw."""
+    if provider != "agent":
+        if provider not in PROVIDERS:
+            raise AIError("Unknown provider.")
+        if PROVIDERS[provider].get("custom_url"):
+            if base_url is not None:
+                try:
+                    base_url = typed_address(provider, base_url)
+                except ValueError as exc:
+                    raise AIError(str(exc)) from exc
+            elif not shown:
+                return None
+    vendor, name = _vendor(provider, agent, base_url, label)
+    if shown and shown != vendor:
+        raise ShownAnother(vendor, name)
+    return vendor, name
+
+
+def changes_where_it_goes(provider: str, api_key: Optional[str], base_url: Optional[str]) -> bool:
+    """Whether save_config would change the address questions and records go to, or the key they go with, rather than
+    only which model answers."""
+    if provider not in PROVIDERS:
+        return False
+    if api_key is not None:
+        return True
+    if base_url is None or not PROVIDERS[provider].get("custom_url"):
+        return False
+    try:
+        return typed_address(provider, base_url) != settings.get(f"ai.base_url.{provider}")
+    except ValueError:
+        return False        # save_config says what's wrong with it
+
+
 def typed_address(provider: str, typed: str) -> str:
     """An address from a form, tidied. The saved one as it's shown (with *** for a password saved in it before those
     were refused) stands for the saved one, so saving the form unchanged keeps it."""
@@ -425,16 +474,10 @@ def agreements() -> list[dict[str, Any]]:
 VENDOR_KEY = re.compile(r"^(?:[a-z]{2,20}|agent:[a-z]{2,20}|host:[A-Za-z0-9._:\-]{1,255})$")
 
 
-def acknowledge_cloud(vendor: Optional[str] = None, name: Optional[str] = None, summary: bool = False,
-                      provider: Optional[str] = None, agent: Optional[str] = None, base_url: Optional[str] = None) -> None:
-    """Records this person's agreement: to the named vendor, or the one a provider belongs to, or else the one their
-    questions go to now."""
-    if provider and (provider == "agent" or provider in PROVIDERS):
-        vendor, name = _vendor(provider, agent, base_url)
-    elif not vendor:
-        cfg = config(chat=True)
-        vendor, name = cfg.get("vendor_key"), cfg.get("vendor_name")
-    if not vendor or not VENDOR_KEY.match(vendor):
+def acknowledge_cloud(vendor: str, name: Optional[str] = None, summary: bool = False) -> None:
+    """Records this person's agreement to the vendor they were shown. (Never "the one in use now": that can have changed
+    since.)"""
+    if not VENDOR_KEY.match(vendor):
         return
     key = _ack_key(_my_account())
     saved = dict(settings.get(key) or {})

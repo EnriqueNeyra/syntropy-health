@@ -548,6 +548,46 @@ def test_an_archive_imports_elsewhere_and_again_without_doubling(client):
     assert sources == {c["display_name"] for c in connections.list_for_profile(target, "import")}
 
 
+def test_an_archive_of_rows_with_an_id_of_their_own_comes_back_to_the_same_person(client):
+    """Ids someone else had first: the archive has them as this person's rows had them."""
+    pid = _rich_person(client)
+    raw = client.get("/api/export/archive", params={"profile": pid}).content
+    second = _other(client, "Second")
+    _bring_in(client, raw, second)
+    with db.read() as conn:
+        ids = [r[0] for r in conn.execute("SELECT id FROM biometric_samples WHERE profile_id = ? ORDER BY id", (second,))]
+    assert all(i.endswith(f"@{second}") for i in ids)
+    theirs = client.get("/api/export/archive", params={"profile": second}).content
+    assert _bring_in(client, theirs, second)["samples"] == 0
+    third = _other(client, "Third")
+    assert _bring_in(client, theirs, third)["samples"] == 5 and _bring_in(client, theirs, third)["samples"] == 0
+    with db.read() as conn:
+        assert [r[0] for r in conn.execute("SELECT id FROM biometric_samples WHERE profile_id = ? ORDER BY id", (second,))] == ids
+
+
+def test_a_reading_deleted_on_the_phone_stays_deleted_when_an_older_archive_comes_in(client):
+    """For the person with the id as the phone sends it, and the one whose row has an id of its own."""
+    first = client.get("/api/profiles").json()["profiles"][0]["id"]
+    second = _other(client, "Second")
+    weight = {"id": "W1", "metric_type": "body_mass", "unit": "kg", "start_date": "2026-03-10T08:00:00Z", "end_date": "2026-03-10T08:00:00Z",
+              "source_name": "Scale"}
+
+    def stored(person):
+        with db.read() as conn:
+            return [r[0] for r in conn.execute("SELECT id FROM biometric_samples WHERE profile_id = ?", (person,))]
+    for person, value in ((first, 70), (second, 80)):
+        biometrics.insert_samples(person, None, [{**weight, "value": value}])
+    assert (stored(first), stored(second)) == (["W1"], [f"W1@{second}"])
+    older = {p: client.get("/api/export/archive", params={"profile": p}).content for p in (first, second)}
+    for person, value in ((first, 70), (second, 80)):
+        assert biometrics.delete_from_phone(person, [{"id": "W1"}]) == 1
+        assert _bring_in(client, older[person], person)["samples"] == 0 and stored(person) == []
+        assert biometrics.insert_samples(person, None, [{**weight, "value": value}])["inserted"] == 0
+    # What one of them removed says nothing about the other's: each archive is still good for someone who removed nothing.
+    third = _other(client, "Third")
+    assert _bring_in(client, older[first], third)["samples"] == 1
+
+
 def test_an_archive_import_never_overwrites_a_goal_here(client):
     pid = _rich_person(client)
     raw = client.get("/api/export/archive", params={"profile": pid}).content
