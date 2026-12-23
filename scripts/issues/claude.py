@@ -21,6 +21,10 @@ class Failed(RuntimeError):
     """The stage gave nothing that can be used: Claude couldn't be reached, a limit was hit, or the answer was refused."""
 
 
+class Locked(Failed):
+    """Claude refused the key. Nothing works until it's changed, so this turns the run red."""
+
+
 class GaveAway(Failed):
     """The answer had a piece of a credential in it. This one turns the run red."""
 
@@ -81,6 +85,8 @@ def run(stage: str, material: dict | str, folder: Path) -> dict:
         raise Failed(f"{stage} ended with code {done.returncode} and no answer") from None
     used = said.get("total_cost_usd") or 0
     print(f"{stage}: {s.model}, {said.get('num_turns')} turns, about ${used:.2f} at API prices, ended '{said.get('subtype')}'", flush=True)
+    if (code := said.get("api_error_status")) in (401, 403):
+        raise Locked(f"Claude refused the key ({code}). It's cut off, or it has run out: a new one goes in the issue-model environment.")
     if said.get("is_error") or not isinstance(said.get("structured_output"), dict):
         # What Claude Code says of a limit is its own words, not the issue's, but it isn't needed on a public page either.
         raise Failed(f"{stage} ended '{said.get('subtype')}' without an answer")

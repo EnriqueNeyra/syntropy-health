@@ -33,6 +33,7 @@ YOUNG = timedelta(days=5)           # a bad version of a package is usually caug
 RUNS_OUT = [
     ("the Mac app's Developer ID certificate", date(2027, 2, 1), 45, "owner"),
     ("the iPhone app's development certificate", date(2027, 9, 29), 45, "owner"),
+    ("the key that issues are read with (`claude setup-token`, into the issue-model environment)", date(2027, 12, 22), 21, "owner"),
 ]
 
 
@@ -128,11 +129,17 @@ def workflows(listed: list[dict], runs: list[dict]) -> list[tuple[str, str]]:
     # A release that someone stopped or hurried by hand, when that didn't work and wasn't done again.
     by_hand: dict[str, dict] = {}
     for run in runs:
-        if run["event"] == "workflow_dispatch" and run["status"] == "completed" and re.match(r"Rollout (hold|now) ", run.get("display_title") or ""):
+        if run["event"] == "workflow_dispatch" and run["status"] == "completed" and re.match(r"Rollout (hold|now) \S", run.get("display_title") or ""):
             by_hand.setdefault(run["display_title"], run)
     out += [("session", f"{plain(title)} was started by hand and didn't finish: {r['html_url']}. Run it again") for title, r in by_hand.items()
             if r["conclusion"] != "success" and not (r["conclusion"] == "cancelled" and title.startswith("Rollout now "))]
     return out + [("session", f"{plain(r['name'])} fails on main: {r['html_url']}") for r in last.values() if r["conclusion"] != "success"]
+
+
+def issues_unread(failed: list[dict], now: datetime) -> list[tuple[str, str]]:
+    """Every comment starts a run, so a green one says nothing about the red one before it. Red is a refused key above all."""
+    lately = [r for r in failed if now - when(r["created_at"]) < NEW]
+    return [("session", f"handling issues failed {len(lately)} times since yesterday, last in {lately[0]['html_url']}")] if lately else []
 
 
 def releases(found: list[dict], runs: list[dict], latest: str, tags: list[str], changelog: str, now: datetime) -> list[tuple[str, str]]:
@@ -199,6 +206,7 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
         out += site_behind(json.loads(_text(hub, "follows.json", main)))
     if repository == HERE:
         out += releases(*rollout.look(hub), [t["name"] for t in hub.call("GET", "tags?per_page=30")], _text(hub, "CHANGELOG.md", main), now)
+        out += issues_unread(hub.call("GET", "actions/workflows/issues.yml/runs?status=failure&per_page=20")["workflow_runs"], now)
         out += store(json.loads(phones.LIST.read_text()))
         out += [(whose, f"{'(new) ' if day - now.date() == timedelta(days=early) else ''}{what} runs out on {day:%d %B %Y}") for what, day, early, whose in RUNS_OUT if day - now.date() <= timedelta(days=early)]
     return out

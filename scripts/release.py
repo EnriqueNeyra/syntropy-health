@@ -72,6 +72,8 @@ def next_version(current: str) -> str:
 
 def make(hub: GitHub, writer: GitHub | None, now: datetime) -> str:
     head = hub.call("GET", "commits/main")["sha"]
+    if (mine := os.environ.get("GITHUB_SHA")) and mine != head:
+        return "main has moved on since this run started, and what stops a release may have changed with it. Start a new one"
     config, changelog = (base64.b64decode(hub.call("GET", f"contents/{path}?ref={head}")["content"]).decode()
                          for path in ("app/core/config.py", "CHANGELOG.md"))
     checked = json.loads(base64.b64decode(hub.call("GET", f"contents/app/data/sign_in_status.json?ref={head}")["content"]))["checked"]
@@ -106,6 +108,6 @@ def make(hub: GitHub, writer: GitHub | None, now: datetime) -> str:
 if __name__ == "__main__":
     try:
         repository, token = os.environ.get("GITHUB_REPOSITORY") or "EnriqueNeyra/syntropy-health", os.environ.get("WRITER_TOKEN")
-        print("Release: " + make(GitHub(repository), GitHub(repository, token) if token else None, datetime.now(UTC)))
+        print("::notice::Release: " + make(GitHub(repository), GitHub(repository, token) if token else None, datetime.now(UTC)))
     except Problem as problem:
         sys.exit(f"::error::{problem}")

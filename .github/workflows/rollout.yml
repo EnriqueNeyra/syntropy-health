@@ -3,11 +3,12 @@ name: Rollout
 # Releases, from what's merged to what everyone has, with no one in between.
 #   next     when something is waiting under Unreleased in the changelog, at most once a day: a pull request with the next
 #            version, which merges itself once its checks pass (scripts/release.py). Only with the AUTO_RELEASE repository
-#            variable set to "on", and the app that the Issues workflow writes with.
+#            variable set to "on", and the app that the Issues workflow writes with. By hand it does the same now, whatever
+#            the variable says, and no tag is needed: what stops a release still does, and the run says what that is
 #   trial    desktop.yml publishes a release as a pre-release, which no app, installer or :latest image is offered, and
 #            starts this: its published files take over the data of every version people may come from
 #   offer    a day later everyone is offered it, unless the trial failed or someone held it back (scripts/rollout.py)
-# By hand (Actions → Rollout → Run workflow, on main), with a tag:
+# By hand (Actions → Rollout → Run workflow, on main), also with a tag:
 #   hold     nobody is offered it any more. If everyone already was, the release before it is the latest again. Whoever
 #            has installed it keeps it: databases only go forward, so what's wrong is put right in a new release
 #   now      offers it to everyone without the wait, for a fix that people are waiting for. The trial still has to pass
@@ -19,11 +20,11 @@ on:
     inputs:
       action:
         type: choice
-        options: [hold, now, trial]
+        options: [hold, now, trial, next]
         required: true
       tag:
-        description: Which release, like v1.2.3
-        required: true
+        description: Which release, like v1.2.3 (not for next)
+        required: false
 
 run-name: ${{ inputs.action == 'trial' && format('Trial {0}', inputs.tag) || format('Rollout {0} {1}', inputs.action, inputs.tag) }}
 
@@ -34,9 +35,12 @@ env:
 
 jobs:
   next:
-    if: github.event_name == 'schedule' && vars.AUTO_RELEASE == 'on'
+    if: github.ref == 'refs/heads/main' && (inputs.action == 'next' || (github.event_name == 'schedule' && vars.AUTO_RELEASE == 'on'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: rollout-next
+      cancel-in-progress: false
     environment: issue-writer
     permissions:
       contents: read
@@ -82,7 +86,7 @@ jobs:
         with:
           version: "0.11.15"      # the same in the Dockerfile and the installers
           enable-cache: false
-      - run: sh scripts/install_release.sh "$TAG" "$RUNNER_TEMP/new"
+      - run: sh scripts/install_release.sh "${TAG:?Say which release, like v1.2.3}" "$RUNNER_TEMP/new"
       # On a Mac and Windows the app that people download does the serving, installed as they install it.
       - name: The Mac app
         if: runner.os == 'macOS'
@@ -163,7 +167,7 @@ jobs:
         with:
           persist-credentials: false
       - id: due
-        run: if [ -n "$TAG" ]; then python3 -m scripts.rollout now "$TAG"; else python3 -m scripts.rollout decide; fi
+        run: if [ "$GITHUB_EVENT_NAME" != schedule ]; then python3 -m scripts.rollout now "$TAG"; else python3 -m scripts.rollout decide; fi
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io

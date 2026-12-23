@@ -10,12 +10,13 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
 from scripts import land, release, rollout, upgrade_trial, upkeep
-from scripts.issues.github import Problem
+from scripts.issues.github import GitHub, Problem
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 23, 12, tzinfo=UTC)
@@ -330,6 +331,13 @@ def test_the_version_after_this_one():
     assert release.next_version("1.9.9") == "1.9.10"
 
 
+def test_a_run_from_before_main_moved_makes_nothing(monkeypatch):
+    asked = []
+    hub = SimpleNamespace(call=lambda *what: asked.append(what) or {"sha": "b" * 40})
+    monkeypatch.setenv("GITHUB_SHA", "a" * 40)      # run again later, it has the rules of then
+    assert "Start a new one" in release.make(hub, hub, NOW) and len(asked) == 1
+
+
 def _workflow(name):
     return yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
 
@@ -353,17 +361,28 @@ def test_nothing_offers_a_release_before_its_trial():
     assert [s.get("if") for s in jobs["hold"]["steps"]] == [None, None, "steps.held.outputs.image", "steps.held.outputs.image"]
     for name in ("rollout.yml", "docker-refresh.yml"):
         assert not re.search(r"scripts\.\w+[^\n]*\|(?! tr -d)", (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")), "a pipe hides that it failed"
-    assert jobs["next"]["if"] == "github.event_name == 'schedule' && vars.AUTO_RELEASE == 'on'"
+    assert jobs["next"]["if"] == "github.ref == 'refs/heads/main' && (inputs.action == 'next' || (github.event_name == 'schedule' && vars.AUTO_RELEASE == 'on'))"
 
 
 def test_the_rollout_only_runs_from_main_and_puts_no_input_in_a_command():
     text = (ROOT / ".github/workflows/rollout.yml").read_text(encoding="utf-8")
     jobs = yaml.safe_load(text)["jobs"]
-    assert all(("github.ref == 'refs/heads/main'" in job["if"] or name == "next") and "timeout-minutes" in job for name, job in jobs.items())
+    assert all("github.ref == 'refs/heads/main'" in job["if"] and "timeout-minutes" in job for job in jobs.values())
     assert all("${{" not in step.get("run", "") for job in jobs.values() for step in job["steps"])
     assert "write" not in jobs["trial"]["permissions"].values()
     assert "concurrency" not in jobs["hold"], "stopping a release waits for nothing"
     assert re.search(r"^permissions: \{\}$", text, re.M)
+
+
+def test_only_the_next_release_can_be_started_without_naming_one(monkeypatch):
+    jobs = _workflow("rollout.yml")["jobs"]
+    due = next(s["run"] for s in jobs["offer"]["steps"] if s.get("id") == "due")
+    assert '"$GITHUB_EVENT_NAME" != schedule' in due and due.index("rollout now") < due.index("else") < due.index("rollout decide")
+    assert any('"${TAG:?' in s.get("run", "") for s in jobs["trial"]["steps"])
+    monkeypatch.setattr(GitHub, "call", lambda *a, **k: [])
+    for action in ("now", "hold"):
+        with pytest.raises(Problem):
+            rollout.main([action, ""])
 
 
 def test_a_trial_of_nothing_fails():
@@ -529,9 +548,18 @@ def test_a_workflow_is_judged_by_its_last_finished_run():
                              [run(1, None, status="in_progress"), run(1, "cancelled"), run(1, "failure"), run(1, "success"), run(2, "success"), run(2, "failure"),
                               run(3, "failure", "workflow_dispatch")])
     assert [w.split("'")[1] for _, w in found] == ["Old", "W1"]
-    titles = [("Rollout hold v1.9.9", "success"), ("Rollout hold v1.9.9", "failure"), ("Rollout hold v1.10.0", "cancelled"), ("Rollout now v1.10.0", "cancelled"), ("Trial v1.10.0", "failure")]
+    titles = [("Rollout hold v1.9.9", "success"), ("Rollout hold v1.9.9", "failure"), ("Rollout hold v1.10.0", "cancelled"), ("Rollout now v1.10.0", "cancelled"), ("Trial v1.10.0", "failure"), ("Rollout hold ", "failure"), ("Rollout next ", "failure")]
     found = upkeep.workflows([], [run(4, how, "workflow_dispatch") | {"display_title": title} for title, how in titles])
     assert len(found) == 1 and "Rollout hold v1.10.0" in found[0][1]
+    mistyped = run(4, "failure", "workflow_dispatch") | {"display_title": "Rollout hold 1.10.0"}
+    assert len(upkeep.workflows([], [mistyped])) == 1, "that release still goes out"
+
+
+def test_a_failed_reading_of_an_issue_is_said_whatever_ran_after_it():
+    ago = lambda hours: {"created_at": (NOW - timedelta(hours=hours)).isoformat(), "html_url": f"u/{hours}"}      # noqa: E731
+    assert upkeep.issues_unread([ago(40)], NOW) == []
+    (whose, what), = upkeep.issues_unread([ago(2), ago(20), ago(40)], NOW)
+    assert whose == "session" and "2 times" in what and what.endswith("u/2")
 
 
 @pytest.mark.parametrize("changes, says", [
