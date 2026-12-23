@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import io
 import json
 import os
 import re
@@ -561,3 +562,12 @@ def test_a_website_that_hasnt_been_read_against_whats_out_is_said(monkeypatch, r
     monkeypatch.setattr(upkeep.phones, "in_the_app_store", lambda: ("2.2.0", NOW))
     found = [what for whose, what in upkeep.site_behind(read) if whose == "session"]
     assert len(found) == len(says) and all(s in f for s, f in zip(says, found, strict=True))
+
+
+def test_the_version_people_are_offered_is_read_from_its_files(monkeypatch):
+    asked, line = [], f"{'a' * 64}  install.sh\n{'b' * 64}  syntropy_health-1.10.0-py3-none-any.whl\n"
+    monkeypatch.setattr(upkeep.land.urllib.request, "urlopen", lambda url, timeout: asked.append(url) or io.BytesIO(line.encode()))
+    assert upkeep.land.offered() == "1.10.0" and asked[0].endswith("/releases/latest/download/SHA256SUMS")
+    line = "Not Found"
+    with pytest.raises(ValueError, match="don't say"):
+        upkeep.land.offered()

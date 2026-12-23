@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import re
 import sys
-import urllib.error
 import urllib.request
 from datetime import UTC, datetime
 from urllib.parse import quote
@@ -40,20 +39,14 @@ def state(hub: GitHub, sha: str) -> tuple[str, list[dict]]:
     return checks(runs, hub.call("GET", f"commits/{sha}/status?per_page=100")["statuses"]), runs
 
 
-class _Stay(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *_args, **_kwargs):
-        return None
-
-
 def offered() -> str:
-    """The version everyone is offered: where the releases page sends people. Asked there and not of GitHub's API, which
-    the daily check of the private repositories can't use for this one."""
-    try:
-        urllib.request.build_opener(_Stay).open(f"https://github.com/{SERVER}/releases/latest", timeout=20)
-    except urllib.error.HTTPError as answer:
-        if found := re.search(r"/releases/tag/v(\d+\.\d+\.\d+)$", answer.headers.get("Location") or ""):
-            return found[1]
-    raise ValueError("the releases page didn't say")
+    """The version everyone is offered: the one whose files the latest release gives out. Asked there and not of GitHub's API or
+    the releases page, which the daily check of the private repositories is refused."""
+    with urllib.request.urlopen(f"https://github.com/{SERVER}/releases/latest/download/SHA256SUMS", timeout=20) as answer:
+        found = re.search(r"^[0-9a-f]{64} [ *]syntropy_health-(\d+\.\d+\.\d+)-\S+\.whl$", answer.read(100_000).decode(errors="replace"), re.MULTILINE)
+    if not found:
+        raise ValueError("the latest release's files don't say")
+    return found[1]
 
 
 def why_not(pull: dict, how: str, runs: list[dict], repository: str, *, for_a_person: str = "", behind: int = 0) -> str:
