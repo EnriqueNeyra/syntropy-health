@@ -152,7 +152,10 @@ published yet can be held once it is: nobody is offered it for a day. Everything
 it is offered until notes say "Puts right v1.2.3": hold the ones on trial too, and put it right in the next. Whoever has installed a release that's taken back keeps it, since a database only
 goes forward, and so does Docker's `:latest` if it changed the database: put it right in a new one, which is then tried on both.
 `python -m scripts.upkeep` lists what's stuck: failed runs, pull requests that passed and weren't merged, a release that
-failed its trial, finished work nobody released.
+failed its trial, finished work nobody released. Each line says whose it is: `session` for whoever keeps the project going,
+`owner`, or `nobody` when it only needs time, like a dependency update that didn't pass and will come again in its next version.
+After a week of that it's the owner's. What someone outside the project wrote is there by its number and who wrote it.
+
 
 CI fails on a change that alters what's in someone's records, or hides any of it. If that's the intention (a unit, a corrected
 value), the maintainer approves a line in `EXPECTED` in `scripts/upgrade_trial.py`, and says when that release goes out.

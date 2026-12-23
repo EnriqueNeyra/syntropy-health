@@ -23,6 +23,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - A released Docker image is built from nothing in its own run, and what's published is what was tried there. The weekly runs
   that try brand-new versions of everything can no longer write to the cache that other builds use.
 - The Docker image is published only from main, or for a release's tag on a commit that's on main, as the apps already were.
+- The list of what's stuck names other people's issues and pull requests by number and writer, without their words. A
+  dependency update that doesn't pass waits for its next version, and is the maintainer's after a week.
 
 ## 1.9.4
 
