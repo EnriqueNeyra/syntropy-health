@@ -289,7 +289,7 @@ def change_chat(chat_id: str, req: ChatChange, profile: Optional[str] = None) ->
     title = req.title.strip() if req.title is not None else None
     if title == "":
         raise HTTPException(400, "A conversation needs a name.")
-    chat = chats.update_chat(prof["id"], _account(), chat_id, title=title, pinned=req.pinned)
+    chat = None if _no_saved_chats() else chats.update_chat(prof["id"], _account(), chat_id, title=title, pinned=req.pinned)
     if not chat:
         raise HTTPException(404, "Conversation not found")
     return chat
@@ -299,7 +299,7 @@ def change_chat(chat_id: str, req: ChatChange, profile: Optional[str] = None) ->
 def export_chat(chat_id: str, profile: Optional[str] = None) -> Response:
     """A conversation as a Markdown file."""
     prof = resolve_profile(profile, "view")
-    chat = chats.get_chat(prof["id"], _account(), chat_id)
+    chat = None if _no_saved_chats() else chats.get_chat(prof["id"], _account(), chat_id)
     if not chat:
         raise HTTPException(404, "Conversation not found")
     with db() as conn:

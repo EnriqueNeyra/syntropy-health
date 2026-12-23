@@ -9,6 +9,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   already has readings, workouts or events with the same ids.
 - **A sign-in to a health system or wearable finishes only while whoever started it manages that person.** If their access
   ended in the meantime, nothing is added and the page says to start again.
+- **A phone paired for someone you look after can't rename, pin or download your conversations about them,** just as it
+  couldn't read them.
 
 ### Releases and CI
 
