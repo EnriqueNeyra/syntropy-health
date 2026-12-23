@@ -11,8 +11,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   ended in the meantime, nothing is added and the page says to start again.
 - **A phone paired for someone you look after can't rename, pin or download your conversations about them,** just as it
   couldn't read them.
-- **Wrong passwords sent all at once count one by one.** The limit on tries is checked and counted in one step, and one slow
-  password check doesn't hold up anyone else's sign-in.
+- **The limit on password tries is stricter,** and one slow password check doesn't hold up anyone else's sign-in.
 - **Setting up a server, and the names on its sign-in page, answer only to the server's own names:** `localhost`, its
   addresses, this computer's name at home or on Tailscale, `syntropyhealth.local`, `SYNTROPY_NETWORK_ADDRESS` and
   `SYNTROPY_ALLOWED_HOSTS`. Behind a reverse proxy on another address, named in `FORWARDED_ALLOW_IPS`, any home-network name
@@ -27,13 +26,14 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   developer mode, a platform's mode and client ID, the redirect URI, and your own Oura, WHOOP or Google app.
 - **Installing the background server on a Mac or Windows** checks every package against the release's list before anything
   changes. If one doesn't match or can't be fetched, the version you have keeps running.
-- **What you've removed stays removed after restoring a backup.** Phones, computers and AI apps you've taken off this server
-  can't connect again, whichever backup you restore and however often. Everything else in the backup still can, as when you
-  move to a new computer or undo a restore, and the check says how many devices and AI apps that is before you restore.
+- **What you've removed stays removed after restoring a backup on the same server.** Phones, computers and AI apps you've taken
+  off it can't connect again, whichever backup you restore and however often. On a new computer, or if the records here can't
+  be read, nothing says what you had removed, so everything in the backup can connect. Before you restore, the check says how
+  many devices and AI apps could connect that can't now. Remove the ones you don't want afterwards.
 - **An owner's old password stops opening the encryption key when it's changed** on a Mac or Windows PC, even if the server was
   too busy just then to save the new one for it. The next sign-in finishes the job, and until then Settings says so.
-- **Checking a backup before restoring it no longer puts its encryption key on the disk,** where a Time Machine or synced copy
-  of the data folder could have picked it up.
+- **Checking a backup no longer leaves its encryption key on the disk while you decide whether to restore it,** where a Time
+  Machine or synced copy of the data folder could have picked it up.
 - **A file made to use up the computer's memory is refused** when it's opened as a backup or imported as a person's archive.
   Backups and archives made by every version so far are well inside the limits.
 - **Behind a reverse proxy, port 8000 answers the proxy and not other devices that claim to be one.** `FORWARDED_ALLOW_IPS`
@@ -75,22 +75,23 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   half an emoji cut off by a length limit shows as �, and an emoji in an RTF note is kept.
 - **An import says what it couldn't read.** Lines of a FHIR file, health records in an Apple Health export and any part of an
   archive were passed over without a word, or stopped the import. They're counted and named, and the rest is saved.
-- **Only pictures are opened as pictures.** A lab report or document is opened as a JPEG, PNG, HEIC, WebP, TIFF, GIF, BMP or AVIF
-  and nothing else, whatever its name says.
+- **Only pictures are opened as pictures.** A picture of a lab report or document is opened as a JPEG, PNG, HEIC, WebP, TIFF,
+  GIF, BMP or AVIF and nothing else, whatever its name says. PDFs work as before.
 - **Small import repairs.** A record with no real date no longer stops an Apple Health import, a route point that's nowhere no
   longer breaks its workout's page, and a scan with more than 30 pages says how many were read.
 
 ### Releases and CI
 
-- A new issue on GitHub can be read, checked against the code and answered as soon as it's posted, and fixed as a pull
-  request, by a workflow that treats every word of it as hostile. It's off until the maintainer turns it on, and private
-  details someone pastes by mistake are taken down before anything reads them.
+- A new issue on GitHub is read, checked against the code and answered as soon as it's posted, and fixed as a pull request
+  where it can be, by a workflow that treats every word of it as hostile. Claude does the reading, and the maintainer merges
+  those fixes. Private details someone pastes by mistake are taken down, the obvious ones before Claude reads the issue, but
+  the old text stays in the issue's history on GitHub until it's deleted there.
 - A release is on trial for a day before the apps, installers and Docker's `:latest` are offered it. In that time its
   published files, the Mac and Windows apps among them, take over the last release's data, and it can be held back, during
   the day or afterwards.
 - Every pull request is tried as an upgrade: the last release is filled with two people's made-up records, the new code
   takes them over, what each of them has and sees is compared, and the old version is put back.
-- A release can make itself, once a day, from what's been merged. It's off until the maintainer turns it on.
+- A release makes itself from what's been merged, at most once a day.
 - The script that makes the release signing key doesn't show it. The key goes straight into GitHub and into one file for a
   password manager, and a second one isn't made while there's a first.
 - A release is published with all its files at once: it's a draft until GitHub has every one as it was built, and a request
