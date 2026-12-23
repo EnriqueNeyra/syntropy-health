@@ -510,6 +510,7 @@ def test_a_release_that_never_got_a_machine_is_run_again(tmp_path):
     """GitHub tells no workflow when a run that another one started has ended, so this one looks. A run that failed by itself stays."""
     workflow = yaml.safe_load((ROOT / ".github/workflows/runner-retry.yml").read_text(encoding="utf-8"))
     assert workflow[True]["schedule"] and workflow[True]["workflow_run"]["workflows"] == ["CI", "AI tools"], "each kind of run is looked at in one way"
+    assert "run_attempt < 13" in workflow["jobs"]["retry"]["if"], "Macs can be short for hours, and after the last try a pull request waits for a person"
     script = workflow["jobs"]["retry"]["steps"][0]["run"]
     if subprocess.run(["bash", "-c", "shopt -s inherit_errexit"], capture_output=True).returncode:      # a Mac's bash is from 2007
         script = script.replace("shopt -s inherit_errexit; ", "")
