@@ -110,9 +110,9 @@ def add_labels(hub: GitHub, number: int, names: list[str]) -> None:
 # ---------------------------------------------------------------------------
 # look
 # ---------------------------------------------------------------------------
-def look(event_name: str, event: dict, setting: str, hub: GitHub, now: datetime) -> dict:
+def look(event_name: str, event: dict, setting: str, hub: GitHub, now: datetime, run: int) -> dict:
     """What to do about an event: {"go": "read" | "private" | "no", ...}. Reads who did what from GitHub's own fields, and
-    never from the text."""
+    never from the text. `run` is this run's own number."""
     level = policy.level(setting)
     if event_name == "workflow_dispatch":      # the owner, or the daily follow-up trying again
         given = event.get("inputs") or {}
@@ -129,7 +129,7 @@ def look(event_name: str, event: dict, setting: str, hub: GitHub, now: datetime)
         if sure and who(issue) != policy.OWNER:
             return {"go": "private", "where": "issue", "what": sure, "number": number, "level": level, "dry": dry}
         return {"go": "read", "number": number, "level": level, "dry": dry, "digest": text.digest(issue["title"], issue.get("body") or ""),
-                "fixes_left": came_before(hub, issue, None, now)[0] < policy.FIX_PER_DAY}
+                "fixes_left": came_before(hub, issue, None, now, run)[0] < policy.FIX_PER_DAY}
 
     if level == "off":
         return {"go": "no", "why": "the automation is off"}
@@ -154,7 +154,7 @@ def look(event_name: str, event: dict, setting: str, hub: GitHub, now: datetime)
 
     if comment and sum(ours(c) for c in hub.comments(number)) >= policy.ANSWERS_PER_ISSUE:
         return {"go": "owner", "why": f"it's had {policy.ANSWERS_PER_ISSUE} automatic replies already", **base}
-    everyones, theirs = came_before(hub, issue, comment, now)
+    everyones, theirs = came_before(hub, issue, comment, now, run)
     kind, most, most_theirs, fixes = (("comments", policy.COMMENTS_PER_DAY, policy.COMMENTS_PER_PERSON, policy.FIX_AFTER_ANSWER) if comment else
                                       ("issues", policy.READ_PER_DAY, policy.READ_PER_PERSON, policy.FIX_PER_DAY))
     if everyones >= most:
@@ -164,10 +164,13 @@ def look(event_name: str, event: dict, setting: str, hub: GitHub, now: datetime)
     return {"go": "read", "digest": text.digest(issue["title"], issue.get("body") or ""), "fixes_left": everyones < fixes, **base}
 
 
-def came_before(hub: GitHub, issue: dict, comment: dict | None, now: datetime) -> tuple[int, int]:
+def came_before(hub: GitHub, issue: dict, comment: dict | None, now: datetime, run: int) -> tuple[int, int]:
     """How many issues came in before this one in the last 24 hours, everyone's and its writer's own. For an answer, how many
     comments did, anywhere here, so that many old issues can't all be answered at once. Going by their numbers gives the same
-    count to each of several that arrive together. More of them than can be listed counts as over any limit."""
+    count to each of several that arrive together. More of them than can be listed counts as over any limit.
+
+    A comment can be deleted by whoever wrote it, but each one started a run of this workflow, which only the owner can delete.
+    So comments are counted both ways and the higher count is taken. (An issue can only be deleted by the owner.)"""
     path = "issues/comments?sort=created&direction=desc" if comment else "issues?state=all&sort=created&direction=desc"
     recent, whole = hub.lately(path, now - timedelta(days=1))
     if not whole:
@@ -175,7 +178,14 @@ def came_before(hub: GitHub, issue: dict, comment: dict | None, now: datetime) -
     number, writer = ("id", who(comment)) if comment else ("number", who(issue))
     before = [i for i in recent if "pull_request" not in i and i[number] < (comment or issue)[number]
               and (i.get("user") or {}).get("type") != "Bot" and (not comment or who(i) != policy.OWNER)]
-    return len(before), sum(who(i) == writer for i in before)
+    everyones, theirs = len(before), sum(who(i) == writer for i in before)
+    if not comment:
+        return everyones, theirs
+    runs, whole = hub.lately("actions/workflows/issues.yml/runs?event=issue_comment", now - timedelta(days=1))
+    if not whole:
+        return 10**6, 10**6
+    by = [who({"user": r["actor"]}) for r in runs if r["id"] < run and (r["actor"] or {}).get("type") != "Bot" and not r["display_title"].endswith(", edited")]
+    return max(everyones, sum(person != policy.OWNER for person in by)), max(theirs, by.count(writer))
 
 
 # ---------------------------------------------------------------------------
@@ -611,7 +621,7 @@ def main(args: list[str]) -> int:
 
     if step == "look":
         event = json.loads(Path(env("GITHUB_EVENT_PATH")).read_text(encoding="utf-8"))
-        out = look(env("GITHUB_EVENT_NAME"), event, env("ISSUE_AUTOMATION"), hub, now)
+        out = look(env("GITHUB_EVENT_NAME"), event, env("ISSUE_AUTOMATION"), hub, now, int(env("GITHUB_RUN_ID")))
         note(f"Go: {out['go']}." + (f" Because {out['why']}." if out.get("why") else ""))
         output(**{"what": [], "where": "issue", "comment": 0, "digest": "", "number": 0, "level": "off", "dry": False, "fixes_left": False, **out})
     elif step == "take-down":

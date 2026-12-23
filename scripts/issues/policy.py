@@ -30,7 +30,8 @@ def reaches(current: str, wanted: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# How often. Counted from what GitHub knows (issues, pull requests), so nothing an issue says changes it.
+# How often. Counted from what GitHub knows (issues, comments, runs, pull requests), so nothing an issue says changes it, and
+# taking a comment back doesn't either.
 # ---------------------------------------------------------------------------
 READ_PER_DAY = 15            # new issues read in any 24 hours, everyone's together
 READ_PER_PERSON = 3          # and from one person

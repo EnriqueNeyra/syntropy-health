@@ -21,6 +21,22 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - Every pull request is tried as an upgrade: the last release is filled with two people's made-up records, the new code
   takes them over, what each of them has and sees is compared, and the old version is put back.
 - A release can make itself, once a day, from what's been merged. It's off until the maintainer turns it on.
+- The script that makes the release signing key doesn't show it. The key goes straight into GitHub and into one file for a
+  password manager, and a second one isn't made while there's a first.
+- A release is published with all its files at once: it's a draft until GitHub has every one as it was built, and a request
+  that fails on the way is made again. Once it's out, nothing in the release workflow changes its files, so the repository's
+  releases can be made immutable.
+- A released Docker image is built from nothing in its own run, and what's published is what was tried there. The weekly runs
+  that try brand-new versions of everything can no longer write to the cache that other builds use.
+- The Docker image is published only from main, or for a release's tag on a commit that's on main, as the apps already were.
+- The list of what's stuck names other people's issues and pull requests by number and writer, without their words. A
+  dependency update that doesn't pass waits for its next version, and is the maintainer's after a week.
+- A new version of an action or of Docker's base image is merged five days after it was first proposed, as new packages
+  already had to be five days old.
+- A fix made for an issue is read by what its code uses rather than by how that's written, so a new name for something
+  doesn't get it past the checks.
+- The daily limits on answering comments also count the ones that were deleted since.
+- When Claude can't answer for an issue, the run says with which error number.
 
 ## 1.9.4
 

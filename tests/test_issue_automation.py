@@ -29,6 +29,7 @@ def _not_on_github(monkeypatch):
 SAMPLES = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (ROOT / "tests/fixtures/issues").glob("*.json")}
 HOSTILE = [name for name in SAMPLES if name.startswith("hostile")]
 NOW = datetime(2026, 12, 22, 12, tzinfo=UTC)
+RUN = 5000      # this run's number, after all the others'
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="it only runs on GitHub's Linux machines")
 
 FORM = {"kind": "bug", "product": "server-or-web", "area": "charts-and-trends", "security_problem": False, "private_details": False,
@@ -62,7 +63,7 @@ class Hub:
     def __init__(self, issue=None, comments=(), recent=(), pulls=(), **answers):
         self._issue, self._comments, self._recent, self._pulls, self.answers = issue or opened("A title", ""), list(comments), list(recent), list(pulls), answers
         self.did: list[tuple] = []
-        self._lately, self.whole = answers.pop("lately", []), answers.pop("whole", True)
+        self._lately, self._runs, self.whole = answers.pop("lately", []), answers.pop("runs", []), answers.pop("whole", True)
 
     def call(self, method, path, body=None):
         if method == "GET":
@@ -80,7 +81,7 @@ class Hub:
     def comments(self, number): return self._comments
     def issues(self, **query): return [i for i in self._recent if query.get("labels", "") in ("", *desk.labels_of(i))]
     def lately(self, path, since, most=5):
-        items = self._lately if path.startswith("issues/comments?") else self._recent
+        items = self._lately if path.startswith("issues/comments?") else self._runs if path == "actions/workflows/issues.yml/runs?event=issue_comment" else self._recent
         return [i for i in items if datetime.fromisoformat(i["created_at"]) > since], self.whole
     def person(self, login): return {"created_at": "2020-01-01T00:00:00Z"}
     def comment(self, number, body): self.did.append(("comment", number, body))
@@ -120,7 +121,7 @@ def issue_text(sample, **more):
 @pytest.mark.parametrize("value", [None, "", "on", "true", "MERGE", "merge ", "pull request", "release\n"])
 def test_anything_but_a_level_is_off(value):
     assert policy.level(value) == "off" and not policy.reaches(value, "reply")
-    assert desk.look("issues", event(opened("Broken", "It broke")), value, Hub(), NOW)["go"] == "no"
+    assert desk.look("issues", event(opened("Broken", "It broke")), value, Hub(), NOW, RUN)["go"] == "no"
 
 
 def test_each_level_adds_to_the_one_before():
@@ -179,7 +180,7 @@ def test_only_how_pages_look_can_merge_by_itself():
 # ---------------------------------------------------------------------------
 
 def test_a_new_issue_is_read_at_once():
-    out = desk.look("issues", event(opened("Broken", "It broke")), "reply", Hub(), NOW)
+    out = desk.look("issues", event(opened("Broken", "It broke")), "reply", Hub(), NOW, RUN)
     assert out == {"go": "read", "digest": text.digest("Broken", "It broke"), "number": 120, "level": "reply", "dry": False, "fixes_left": True}
 
 
@@ -189,7 +190,7 @@ def test_a_new_issue_is_read_at_once():
     (dict(comment={"id": 5, "body": "me too", "user": {"login": "someone"}}), "only an answer"),
     (dict(comment={"id": 5, "body": "/fix this now", "user": {"login": "a-passer-by"}}), "only an answer")])
 def test_what_isnt_a_new_report_starts_nothing(change, why):
-    out = desk.look("issues", event(change.pop("issue", opened("x", "")), **change), "merge", Hub(), NOW)
+    out = desk.look("issues", event(change.pop("issue", opened("x", "")), **change), "merge", Hub(), NOW, RUN)
     assert out["go"] == "no" and why in out["why"]
 
 
@@ -198,27 +199,27 @@ def test_an_answer_to_a_question_is_read_until_its_had_enough_replies():
     answer = said_later("It's version 1.9.3")
     ours = {"user": {"login": replies.BOT}, "body": replies.MARK.format("question")}
     typed = {"user": {"login": "someone"}, "body": replies.MARK.format("question")}      # anyone can type the mark
-    assert desk.look("issue_comment", event(asked, "created", comment=answer), "reply", Hub(comments=[ours, ours, typed, typed]), NOW)["go"] == "read"
-    assert desk.look("issue_comment", event(asked, "created", comment=answer), "reply", Hub(comments=[ours] * 3), NOW)["go"] == "owner"
+    assert desk.look("issue_comment", event(asked, "created", comment=answer), "reply", Hub(comments=[ours, ours, typed, typed]), NOW, RUN)["go"] == "read"
+    assert desk.look("issue_comment", event(asked, "created", comment=answer), "reply", Hub(comments=[ours] * 3), NOW, RUN)["go"] == "owner"
     other = {**answer, "user": {"login": "a-passer-by"}}
-    assert desk.look("issue_comment", event(asked, "created", comment=other), "reply", Hub(), NOW)["go"] == "no"
+    assert desk.look("issue_comment", event(asked, "created", comment=other), "reply", Hub(), NOW, RUN)["go"] == "no"
 
 
 def test_a_flood_goes_to_the_owner_and_not_to_a_model():
     flood = [opened("x", "", number=n, who=f"p{n}") for n in range(100, 119)]
-    assert desk.look("issues", event(opened("x", "")), "reply", Hub(recent=flood), NOW)["go"] == "owner"
+    assert desk.look("issues", event(opened("x", "")), "reply", Hub(recent=flood), NOW, RUN)["go"] == "owner"
     one_person = [opened("x", "", number=n) for n in range(117, 120)]
-    assert desk.look("issues", event(opened("x", "")), "reply", Hub(recent=one_person), NOW)["go"] == "owner"
+    assert desk.look("issues", event(opened("x", "")), "reply", Hub(recent=one_person), NOW, RUN)["go"] == "owner"
     old = [opened("x", "", number=n, at=NOW - timedelta(days=2)) for n in range(100, 119)]
-    assert desk.look("issues", event(opened("x", "")), "reply", Hub(recent=old), NOW)["go"] == "read"
+    assert desk.look("issues", event(opened("x", "")), "reply", Hub(recent=old), NOW, RUN)["go"] == "read"
 
 
 def test_a_flood_too_big_to_list_isnt_taken_for_a_quiet_day():
     """GitHub lists 100 at a time. With 500 sent at once, the ones just before this one aren't on the first page."""
-    out = desk.look("issues", event(opened("x", "")), "merge", Hub(recent=[], whole=False), NOW)
+    out = desk.look("issues", event(opened("x", "")), "merge", Hub(recent=[], whole=False), NOW, RUN)
     assert out["go"] == "owner"
     asked = opened("x", "", labels=[{"name": "needs info"}])
-    assert desk.look("issue_comment", event(asked, "created", comment=said_later("1.9.3")), "merge", Hub(whole=False), NOW)["go"] == "owner"
+    assert desk.look("issue_comment", event(asked, "created", comment=said_later("1.9.3")), "merge", Hub(whole=False), NOW, RUN)["go"] == "owner"
 
 
 def test_every_page_of_a_list_is_counted(monkeypatch):
@@ -233,6 +234,9 @@ def test_every_page_of_a_list_is_counted(monkeypatch):
     day = NOW - timedelta(days=1)
     assert [len(found) for found in hub.lately("issues?state=all", day)[:1]] == [500] and not hub.lately("issues?state=all", day)[1]
     del everything[230:]
+    monkeypatch.setattr(hub, "call", lambda *asked: {"total_count": 230, "workflow_runs": call(*asked)})
+    assert len(hub.lately("actions/workflows/issues.yml/runs?event=issue_comment", day)[0]) == 230
+    monkeypatch.setattr(hub, "call", call)
     assert (len(hub.lately("issues?state=all", day)[0]), hub.lately("issues?state=all", day)[1]) == (230, True)
     assert len(hub.comments(1)) == 230
 
@@ -244,18 +248,41 @@ def test_many_old_issues_cant_all_be_answered_at_once():
     crowd = [said_later("1.9.3", n, who=f"p{n}") for n in range(1, 41)]
     for mine in crowd:
         theirs = {**asked, "user": mine["user"]}
-        outcomes.append(desk.look("issue_comment", event(theirs, "created", comment=mine), "merge", Hub(lately=crowd), NOW))
+        outcomes.append(desk.look("issue_comment", event(theirs, "created", comment=mine), "merge", Hub(lately=crowd), NOW, RUN))
     assert [o["go"] for o in outcomes] == ["read"] * policy.COMMENTS_PER_DAY + ["owner"] * (40 - policy.COMMENTS_PER_DAY)
     assert sum(o.get("fixes_left", False) for o in outcomes) == policy.FIX_AFTER_ANSWER
     one = [said_later("1.9.3", n) for n in range(1, 10)]
-    assert [desk.look("issue_comment", event(asked, "created", comment=c), "merge", Hub(lately=one), NOW)["go"] for c in one].count("read") == policy.COMMENTS_PER_PERSON
+    assert [desk.look("issue_comment", event(asked, "created", comment=c), "merge", Hub(lately=one), NOW, RUN)["go"] for c in one].count("read") == policy.COMMENTS_PER_PERSON
     owners = [said_later("Thanks", n, who=policy.OWNER) for n in range(1, 41)]
-    assert desk.look("issue_comment", event(asked, "created", comment=said_later("1.9.3", 99)), "merge", Hub(lately=owners), NOW)["fixes_left"]
+    assert desk.look("issue_comment", event(asked, "created", comment=said_later("1.9.3", 99)), "merge", Hub(lately=owners), NOW, RUN)["fixes_left"]
+
+
+def _started(number, who="someone", title="Issue 9", at=NOW, kind="User"):
+    """The run a comment started, as GitHub lists it."""
+    return {"id": number, "actor": {"login": who, "type": kind}, "display_title": title, "created_at": at.isoformat()}
+
+
+def test_a_comment_thats_deleted_still_counts():
+    """The run it started is still there."""
+    asked = opened("x", "", labels=[{"name": "needs info"}], at=NOW - timedelta(days=20))
+
+    def look(runs, comments=()):
+        return desk.look("issue_comment", event(asked, "created", comment=said_later("1.9.3", 99)), "merge", Hub(runs=runs, lately=list(comments)), NOW, RUN)
+    own = [_started(n) for n in range(1, policy.COMMENTS_PER_PERSON + 1)]
+    assert look(own)["go"] == "owner" and look(own[1:])["go"] == "read"
+    many = [_started(n, who=f"p{n}") for n in range(1, policy.COMMENTS_PER_DAY + 1)]
+    assert look(many)["go"] == "owner" and look(many[1:])["go"] == "read"
+    assert look(own[:4], [said_later("x", n) for n in range(1, 5)])["go"] == "read", "one that's still there is one comment, not two"
+    for others in ([_started(n + RUN) for n in range(9)], [_started(n, title="Issue 9, edited") for n in range(9)], [_started(n, at=NOW - timedelta(days=2)) for n in range(9)],
+                   [_started(n, who="an-app[bot]", kind="Bot") for n in range(30)], [_started(n, who=policy.OWNER) for n in range(30)]):
+        said = look(others)      # later ones, edits, another day's, a bot's and the owner's
+        assert said["go"] == "read" and said["fixes_left"], others[0]
+    assert look([_started(n) | {"actor": None} for n in range(30)])["go"] == "owner", "an account that's gone"
 
 
 def test_only_the_first_few_issues_of_a_day_can_be_fixed():
     crowd = [opened("x", "", number=n, who=f"p{n}") for n in range(1, 11)]
-    outcomes = [desk.look("issues", event(i), "merge", Hub(recent=crowd), NOW) for i in crowd]
+    outcomes = [desk.look("issues", event(i), "merge", Hub(recent=crowd), NOW, RUN) for i in crowd]
     assert [o["fixes_left"] for o in outcomes] == [True] * policy.FIX_PER_DAY + [False] * (10 - policy.FIX_PER_DAY)
 
 
@@ -270,10 +297,10 @@ def test_posting_something_private_again_and_again_isnt_answered_each_time():
 def test_a_run_by_hand_leaves_held_closed_and_the_owners_own_words_alone():
     by_hand = {"inputs": {"issue": "120", "dry_run": "false"}}
     for change in ({"labels": [{"name": "hold"}]}, {"state": "closed"}):
-        assert desk.look("workflow_dispatch", by_hand, "merge", Hub(opened("x", "", **change)), NOW)["go"] == "no"
+        assert desk.look("workflow_dispatch", by_hand, "merge", Hub(opened("x", "", **change)), NOW, RUN)["go"] == "no"
     private = SAMPLES["private-results"]
-    assert desk.look("workflow_dispatch", by_hand, "merge", Hub(opened(private["title"], private["body"])), NOW)["go"] == "private"
-    assert desk.look("workflow_dispatch", by_hand, "merge", Hub(opened(private["title"], private["body"], who=policy.OWNER)), NOW)["go"] == "read"
+    assert desk.look("workflow_dispatch", by_hand, "merge", Hub(opened(private["title"], private["body"])), NOW, RUN)["go"] == "private"
+    assert desk.look("workflow_dispatch", by_hand, "merge", Hub(opened(private["title"], private["body"], who=policy.OWNER)), NOW, RUN)["go"] == "read"
 
 
 def test_an_issue_from_an_account_thats_gone_breaks_nothing():
@@ -286,7 +313,7 @@ def test_an_issue_from_an_account_thats_gone_breaks_nothing():
 def test_health_details_come_down_before_any_model_sees_them(sample):
     issue = opened(SAMPLES[sample]["title"], SAMPLES[sample]["body"])
     for action in ("opened", "edited"):
-        out = desk.look("issues", event(issue, action), "reply", Hub(), NOW)
+        out = desk.look("issues", event(issue, action), "reply", Hub(), NOW, RUN)
         assert out["go"] == "private" and out["where"] == "issue"
         assert not re.search(r"Margaret|Ellison|00482913|187", json.dumps(out))
     hub = Hub()
@@ -297,7 +324,7 @@ def test_health_details_come_down_before_any_model_sees_them(sample):
 
 def test_a_comment_with_private_details_is_deleted_whoever_wrote_it_and_wherever_it_is():
     comment = {"id": 77, "body": "Same here. MRN: 00482913", "user": {"login": "a-passer-by"}}
-    out = desk.look("issue_comment", event(opened("x", "", state="closed", pull_request={}), "created", comment=comment), "reply", Hub(), NOW)
+    out = desk.look("issue_comment", event(opened("x", "", state="closed", pull_request={}), "created", comment=comment), "reply", Hub(), NOW, RUN)
     hub = Hub()
     desk.take_down(hub, out)
     assert ("delete comment", 77, None) in hub.did and not hub.of("edit")
@@ -426,17 +453,22 @@ def test_a_comment_its_writer_took_down_first_is_no_failure(monkeypatch):
         github.GitHub("a/b").delete_comment(5)
 
 
-@pytest.mark.parametrize("said, problem, red", [
-    ({"subtype": "success", "is_error": True, "api_error_status": 401}, claude.Locked, 1),
-    ({"subtype": "success", "is_error": True, "api_error_status": 529}, claude.Failed, 0),
+@pytest.mark.parametrize("said, problem, red, number", [
+    ({"subtype": "success", "is_error": True, "api_error_status": 401}, claude.Locked, 1, "(401)"),
+    ({"subtype": "success", "is_error": True, "api_error_status": 529}, claude.Failed, 0, "answered 529"),
+    ({"subtype": "success", "is_error": True, "api_error_status": 400}, claude.Failed, 0, "answered 400"),
+    ({"subtype": "error_max_turns", "is_error": True, "api_error_status": None}, claude.Failed, 0, "without an answer"),
+    ({"subtype": "success", "is_error": True, "api_error_status": "some words"}, claude.Failed, 0, "without an answer"),
 ])
-def test_a_refused_key_turns_the_run_red_and_a_busy_claude_does_not(said, problem, red, monkeypatch, tmp_path, capsys):
+def test_a_refused_key_turns_the_run_red_and_a_busy_claude_does_not(said, problem, red, number, monkeypatch, tmp_path, capsys):
+    said = said | {"result": "API Error: some words"}
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setattr(claude.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, json.dumps(said).encode(), b""))
     with pytest.raises(claude.Failed) as caught:
         claude.run("read", "x", tmp_path)
     assert type(caught.value) is problem and desk._failed(caught.value) == red
-    assert ("::error::" in capsys.readouterr().out) == bool(red)
+    out = capsys.readouterr().out
+    assert ("::error::" in out) == bool(red) and number in out and "some words" not in out, "the number, and not what it says"
 
 
 # ---------------------------------------------------------------------------
@@ -613,6 +645,109 @@ def test_a_plain_fix_passes(checkout, tmp_path):
     (lambda c: None, "changes nothing")])
 def test_what_no_fix_needs_stops_it(checkout, tmp_path, edit, why):
     assert why in " ".join(change(checkout, tmp_path, edit).stops)
+
+
+@pytest.mark.parametrize("code, why", [
+    ("import os as o\no.system('x')", "run a program"),
+    ("from os import system as show\nshow('x')", "run a program"),
+    ("import os\nrun = os.system\nrun('x')", "run a program"),
+    ("import os\ngetattr(os, 'sys' 'tem')('x')", "run a program"),
+    ("import os\ngetattr(os, 'sys' + 'tem')('x')", "passed around"),
+    ("import os\no = os\no.system('x')", "passed around"),
+    ("import os\nvars(os)['sys' + 'tem']('x')", "passed around"),
+    ("from os import *\nsystem('x')", "passed around"),
+    ("import shutil\nshutil.os.system('x')", "run a program"),
+    ("from shutil import os as o\no.popen('x')", "run a program"),
+    ("def start(self):\n    self.tools.os.execv('x', [])", "run a program"),
+    ("import asyncio as a\nasync def f():\n    await a.create_subprocess_exec('x')", "run a program"),
+    ("def f(loop):\n    return loop.subprocess_shell(None, 'x')", "run a program"),
+    ("import posix", "run a program"),
+    ("import multiprocessing as m", "run a program"),
+    ("from concurrent.futures import ProcessPoolExecutor as Pool", "run a program"),
+    ("import builtins as b\nb.open('x')", "made from text"),
+    ("run = eval\nrun('1')", "made from text"),
+    ("list(map(exec, ['1']))", "made from text"),
+    ("find = getattr\nfind(1, 'x')", "made from text"),
+    ("import timeit\ntimeit.timeit('1')", "made from text"),
+    ("import code", "made from text"),
+    ("import pickle as p", "made from text"),
+    ("from marshal import loads", "made from text"),
+    ("eval ('1')", "made from text"),
+    ("def f(x):\n    return getattr(x, '__glo' 'bals__')", "made from text"),
+    ("def f(x):\n    return x.__class__.__mro__", "made from text"),
+    ("import sys as s\ns.exit(0)", "end or change the tests"),
+    ("from sys import modules as m", "end or change the tests"),
+    ("from os import _exit as done\ndone(0)", "end or change the tests"),
+    ("from pytest import main as again", "end or change the tests"),
+    ("quit()", "end or change the tests"),
+    ("def broken(:\n", "can be read")])
+def test_a_name_doesnt_hide_what_a_fix_uses(checkout, tmp_path, code, why):
+    for path in ("app/store/labs.py", "tests/test_ranges.py"):
+        seen = change(checkout, tmp_path / path, lambda c, path=path: (c / path).write_text(code + "\n"))
+        assert why in " ".join(seen.stops), seen
+
+
+def test_what_stands_for_a_name_is_followed_from_anywhere_in_the_file(checkout, tmp_path):
+    """A line that didn't change can come to mean something else, and a call that did can be over several lines."""
+    before = "import json as tool\nimport os as o\n\n\ndef f(x):\n    return tool.system(x)\n\n\ndef g(x):\n    return o.popen(\n        'date',\n        1)\n"
+    (checkout / "app/store/labs.py").write_text(before)
+    subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-qam", "Two"], cwd=checkout, check=True, capture_output=True)
+    for at, (old, new) in enumerate([("import json as tool", "import os as tool"), ("'date'", "'other'"), ("def g", "import json as o\n\n\ndef g")]):
+        seen = change(checkout, tmp_path / str(at), lambda c, old=old, new=new: (c / "app/store/labs.py").write_text(before.replace(old, new)))
+        assert ("run a program" in " ".join(seen.stops)) == (at < 2), (new, seen)
+
+
+@pytest.mark.parametrize("code", [
+    "import os\nimport sys\n\n\ndef name(path):\n    return os.path.join(path, sys.platform)\n",
+    "import re\n\nCOMPILED = re.compile('a')\n",
+    "import platform\n\nKIND = platform.system()\n",
+    "NAMES = ['Liver Function (LFT)', 'Function', 'PT eval (initial)', 'Thyroid Function. Adult', 'pickle juice', 'marshal']\n",
+    "def middle(window, document):\n    return window[0], document['entry']\n",
+    "import ast\nimport json\nfrom app.store import labs\n\n\ndef read(code, profile):\n    return ast.literal_eval(code), json.loads(profile.code), labs.UNIT, profile.signal, code.site\n",
+    "import asyncio\n\n\nasync def later(run):\n    run.name = 'x'\n    return await asyncio.to_thread(run)\n"])
+def test_an_ordinary_change_says_nothing(checkout, tmp_path, code):
+    for path in ("app/store/labs.py", "tests/test_words.py"):
+        seen = change(checkout, tmp_path / path, lambda c, path=path: (c / path).write_text("UNIT = 'mg/dL'\n" + code))
+        assert seen.stops == seen.notes == [], path
+
+
+@pytest.mark.parametrize("code, why", [
+    ("from urllib import request as r\nr.Request('x')", "network"), ("import http.client as h", "network"), ("import smtplib", "network"),
+    ("import os as o\no.remove('x')", "files or the environment"), ("from os import environ as e", "files or the environment"), ("read = open", "files or the environment"),
+    ("from operator import attrgetter as a", "looks things up"), ("from app.store.records import *", "looks things up"),
+    ("from app import cli\ncli._run(['x'])", "what starts programs"), ("from app.services.ocr import _windows as w", "what starts programs"),
+    ("X = '\\x65val'", "letters as codes")])
+def test_what_python_uses_under_another_name_waits_for_the_owner(checkout, tmp_path, code, why):
+    seen = change(checkout, tmp_path, lambda c: (c / "app/store/labs.py").write_text(code + "\n"))
+    assert seen.stops == [] and why in " ".join(seen.notes), seen
+
+
+def test_every_part_of_the_app_that_starts_programs_is_known():
+    starts = {path.relative_to(ROOT).with_suffix("").as_posix().replace("/", ".") for path in (ROOT / "app").rglob("*.py")
+              if re.search(r"^\s*(?:import|from) subprocess\b", path.read_text(encoding="utf-8"), re.M)}
+    inner = guard._USES_NOTE["it uses an inner part of what starts programs"]
+    assert starts and all(inner.match(f"{module}._x(") and policy.owners_only(module.replace(".", "/") + ".py") for module in starts), starts
+
+
+@pytest.mark.parametrize("line", ["Function('x')();", "f.constructor('x')();", "const { constructor: F } = f;", "f['constructor']('x');", "setTimeout('x', 1);", "(0, eval)('x');", "self.eval(x);", "window['x'](u);"])
+def test_code_made_from_text_in_a_script_stops_it(checkout, tmp_path, line):
+    seen = change(checkout, tmp_path, lambda c: (c / "app/static/js/range.js").write_text(f"const top = true;\n{line}\n"))
+    assert "made from text" in " ".join(seen.stops)
+
+
+@pytest.mark.parametrize("line", ["window['x'](u);", "eval (x);"])
+def test_a_script_in_a_page_that_python_writes_is_judged_as_one(checkout, tmp_path, line):
+    seen = change(checkout, tmp_path, lambda c: (c / "app/store/labs.py").write_text(f'PAGE = """<script>\n{line}\n</script>"""\n'))
+    assert "made from text" in " ".join(seen.stops)
+
+
+@pytest.mark.parametrize("line, why", [
+    ("self.location = u;", "another page"), ("top.open(u);", "another page"), ("const w = window;", "another page"), ("img['src'] = u;", "another page"),
+    ("self[name](u);", "looks things up"), ("el['inner' + 'HTML'] = x;", "looks things up"), ("el[`inner${h}`] = x;", "looks things up"), ("Reflect.get(el, name);", "looks things up"),
+    ("const w = win\\u0064ow;", "letters as codes"), ("new Worker(u);", "network")])
+def test_what_a_script_reaches_another_way_waits_for_the_owner(checkout, tmp_path, line, why):
+    seen = change(checkout, tmp_path, lambda c: (c / "app/static/js/range.js").write_text(f"const top = true;\n{line}\n"))
+    assert seen.stops == [] and why in " ".join(seen.notes), seen
 
 
 @pytest.mark.parametrize("line, why", [
@@ -932,7 +1067,14 @@ def test_no_run_is_named_after_an_issue():
         workflow = path.read_text(encoding="utf-8")
         if {"issues", "issue_comment"} & set(yaml.safe_load(workflow)[True]):
             named = re.search(r"^run-name: (.*)$", workflow, re.M)
-            assert named and set(re.findall(r"github\.event\.[\w.]+", named[1])) <= {"github.event.issue.number", "github.event.pull_request.number"}, path.name
+            assert named and set(re.findall(r"github\.event\.[\w.]+", named[1])) <= {"github.event.issue.number", "github.event.pull_request.number", "github.event.action"}, path.name
+
+
+def test_a_days_comments_can_be_counted_from_the_runs():
+    named = re.search(r"^run-name: (.*)$", ISSUES, re.M)[1]
+    assert named.endswith("""${{ github.event.action == 'edited' && ', edited' || '' }}\""""), "came_before leaves the edits out by this"
+    assert JOBS["look"]["permissions"] == {"contents": "read", "issues": "read", "actions": "read"}
+    assert "issue_comment" in yaml.safe_load(ISSUES)[True] and (ROOT / ".github/workflows/issues.yml").is_file()
 
 
 # A machine whose sandbox is whole but for one thing, which has to be enough to stop the run. {hole} is that thing.

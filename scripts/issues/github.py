@@ -11,6 +11,7 @@ from datetime import datetime
 
 
 LOST = re.compile(rb"timeout|connection reset|no such host|EOF|HTTP 50[234]", re.I)
+ANSWER_IN = 60      # seconds: gh itself waits for as long as GitHub leaves a line open
 
 
 class Problem(RuntimeError):
@@ -36,8 +37,11 @@ class GitHub:
         env = {**os.environ, **({"GH_TOKEN": self.token} if self.token else {})}
         where = path.lstrip("/") if path == "graphql" or path.startswith("/") else f"repos/{self.repository}/{path}"
         for wait in (2, 8, None):
-            done = subprocess.run(["gh", "api", "--method", method, where, *(["--input", "-"] if body is not None else [])],
-                                  input=json.dumps(body).encode() if body is not None else None, env=env, capture_output=True)
+            command = ["gh", "api", "--method", method, where, *(["--input", "-"] if body is not None else [])]
+            try:
+                done = subprocess.run(command, input=json.dumps(body).encode() if body is not None else None, env=env, capture_output=True, timeout=ANSWER_IN)
+            except subprocess.TimeoutExpired:
+                done = subprocess.CompletedProcess(command, 1, b"", b"timeout: GitHub didn't answer")
             # A question that got lost on the way is asked again. Anything that changes something isn't: it may have worked.
             if not done.returncode or method != "GET" or wait is None or not LOST.search(done.stderr):
                 break
@@ -58,6 +62,7 @@ class GitHub:
         found: dict[int, dict] = {}
         for page in range(1, most + 1):
             got = self.call("GET", f"{path}&per_page=100&page={page}")
+            got = got["workflow_runs"] if isinstance(got, dict) else got
             fresh = [i for i in got if when(i["created_at"]) > since]
             found |= {i["id"]: i for i in fresh}
             if len(got) < 100 or len(fresh) < len(got):

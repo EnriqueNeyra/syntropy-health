@@ -1,7 +1,8 @@
 name: Docker image
 
 # Publishes ghcr.io/enriqueneyra/syntropy-health for amd64 and arm64 (Raspberry Pi, ARM NAS boxes):
-#   :1.2.3   for a release (the Release workflow starts this on the release's tag)
+#   :1.2.3   for a release: the Release workflow starts this on the release's tag, once it's published. A tag on a commit
+#            that isn't on main publishes nothing
 #   :main    on every push to main, for trying what's next
 # Pull requests build the image and run it, without publishing, and with no permission to. :latest and :1.2 move to a
 # release once it's offered to everyone (rollout.yml), and docker-refresh.yml brings them up to date each week.
@@ -13,9 +14,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  release:
-    types: [published]
-  workflow_dispatch:
+  workflow_dispatch:      # by hand on another branch it only builds
 
 permissions:
   contents: read
@@ -75,11 +74,16 @@ jobs:
 
   publish:
     needs: image
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     concurrency:
       group: docker-publish-${{ github.ref }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    # A release is built here from nothing: what the cache holds comes from other runs. What's published is then made of the
+    # very layers that were just built and tried, which stay on this machine.
+    env:
+      CACHE_FROM: ${{ !startsWith(github.ref, 'refs/tags/v') && 'type=gha' || '' }}
+      CACHE_TO: ${{ !startsWith(github.ref, 'refs/tags/v') && 'type=gha,mode=max' || '' }}
     permissions:
       contents: read
       packages: write
@@ -89,6 +93,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ startsWith(github.ref, 'refs/tags/v') && '0' || '1' }}      # main's history, for the check below
+      # As in desktop.yml, and before anything of the tag's own is run.
+      - name: A release's commit is on main
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$GITHUB_REF_NAME is on $GITHUB_SHA, which isn't on main, so no image is published."; exit 1; }
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - id: meta
@@ -110,7 +121,7 @@ jobs:
         run: python3 scripts/release_key.py
         env:
           SYNTROPY_RELAY_KEY: ${{ secrets.SYNTROPY_RELAY_KEY }}
-      # A release starts from nothing cached, so it has the distribution's fixes of today.
+      # Not from a layer of the runner's own either, so a release has the distribution's fixes of today.
       - name: Build for the checks
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -118,8 +129,8 @@ jobs:
           load: true
           no-cache: ${{ startsWith(github.ref, 'refs/tags/v') }}
           tags: syntropy-health:test
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: ${{ env.CACHE_FROM }}
+          cache-to: ${{ env.CACHE_TO }}
       - name: The published image carries the relay key
         if: github.repository == 'EnriqueNeyra/syntropy-health'
         run: docker run --rm syntropy-health:test python -c 'from app.core import config; assert config.official_build()'
@@ -138,8 +149,6 @@ jobs:
           load: true
           no-cache: true
           tags: syntropy-health:arm64
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
       - name: Smoke test on arm64
         if: startsWith(github.ref, 'refs/tags/v')
         run: sh scripts/docker_smoke.sh syntropy-health:arm64 linux/arm64
@@ -158,8 +167,8 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: ${{ env.CACHE_FROM }}
+          cache-to: ${{ env.CACHE_TO }}
           provenance: mode=max
           sbom: true
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

@@ -1,0 +1,5 @@
+# actionlint (1.7.12) doesn't know this key yet. GitHub's documentation has it under "Workflow syntax", as cache-mode.
+paths:
+  .github/workflows/{ai-tools,supply-chain}.yml:
+    ignore:
+      - unexpected key "cache-mode" for "workflow" section
