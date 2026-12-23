@@ -519,7 +519,7 @@ def test_a_release_that_never_got_a_machine_is_run_again(tmp_path):
     broke = {"name": "apps / mac", "conclusion": "failure", "runner_name": "a", "steps": [{}]}
     answers = {"workflows/desktop.yml": {"workflow_runs": [{"id": 1, "run_attempt": 2}, {"id": 2, "run_attempt": 1}, {"id": 3, "run_attempt": 8}]},
                "workflows/rollout.yml": {"workflow_runs": [{"id": 4, "run_attempt": 1}]},
-               "runs/1/": {"jobs": [ok, waited]}, "runs/2/": {"jobs": [waited, broke]}, "runs/3/": {"jobs": [waited]}, "runs/4/": {"jobs": [waited]}, "runs/9/": {"jobs": [waited]}}
+               "runs/1/": {"jobs": [ok, waited]}, "runs/2/": {"jobs": [waited, broke]}, "runs/3/": {"jobs": [waited]}, "runs/4/": {"jobs": [waited]}, "runs/9/": {"jobs": [waited]}, "pulls?state=open": [{"head": {"sha": "newest"}}]}
     (tmp_path / "answers.json").write_text(json.dumps(answers))
     for name, text in {"gh": f'''#!{sys.executable}
 import json, subprocess, sys
@@ -535,8 +535,11 @@ sys.exit(subprocess.run(["jq", "-r", sys.argv[sys.argv.index("--jq") + 1]], inpu
         (tmp_path / name).chmod(0o755)
 
     def run(**env):
-        env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "x/y", "GITHUB_STEP_SUMMARY": str(tmp_path / "page"), "RUN": "", "ATTEMPT": "", **env}
+        env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "GITHUB_REPOSITORY": "x/y", "GITHUB_STEP_SUMMARY": str(tmp_path / "page"), "RUN": "", "ATTEMPT": "", "EVENT": "", "HEAD": "", **env}
         return subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True)
     assert re.findall(r"AGAIN (\d+)", (done := run()).stdout) == ["1", "4"] and done.returncode == 0, done
     assert re.findall(r"AGAIN (\d+)", run(RUN="9", ATTEMPT="1").stdout) == ["9"]
+    assert re.findall(r"AGAIN (\d+)", run(RUN="9", ATTEMPT="1", EVENT="pull_request", HEAD="newest").stdout) == ["9"]
+    stale = run(RUN="9", ATTEMPT="1", EVENT="pull_request", HEAD="older")
+    assert "AGAIN" not in stale.stdout and stale.returncode == 0, "running an old commit again would cancel the newest one's run"
     assert run(RUN="7", ATTEMPT="1").returncode != 0, "not being able to ask isn't nothing to do"
