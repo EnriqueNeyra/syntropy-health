@@ -124,6 +124,20 @@ resolve_package() {
   fi
 }
 
+# A path that exists, as it's written from any folder. A requirement, such as a name or an address, stays as it is.
+from_anywhere() {
+  if [ "${1#/}" = "$1" ] && { [ -e "$1" ] || [ -e "${1%%\[*}" ]; }; then printf '%s/%s\n' "$PWD" "$1"; else printf '%s\n' "$1"; fi
+}
+
+# try_install NAME [OPTIONS]: PACKAGE and what LOCK lists, each file checked against it, in an environment under WORK. It runs
+# there, beside a project file of WORK's own, so that uv takes no settings from a project in the person's folder or above.
+try_install() {
+  name="$1"; shift
+  echo "[tool.uv.workspace]" > "$WORK/pyproject.toml"
+  (cd "$WORK" && uv venv --quiet --python 3.12 "$name" \
+    && uv pip install --quiet --python "$name/bin/python" "$@" -c "$LOCK" "$PACKAGE")
+}
+
 # install_service PROGRAM [ARGUMENTS]: keeps the service's port unless --port was given, and sets PORT to the one it uses.
 install_service() {
   program="$1"; shift
@@ -292,10 +306,14 @@ $(grep -o '"[0-9a-f]\{32\}"' "$DATA/key.json" 2>/dev/null | tr -d '"' || true)"
   # Every file is checked against the release's list as it goes into an environment that's thrown away. The one people use
   # is then put together from those files alone, without the network. Until that starts, nothing installed has changed.
   if [ -n "$LOCK" ]; then
-    if ! uv venv --quiet --python 3.12 "$WORK/check" \
-        || ! uv pip install --quiet --python "$WORK/check/bin/python" -c "$LOCK" "$PACKAGE"; then
-      die "couldn't get everything Syntropy Health needs as the release lists it, so nothing was installed or changed. Try again later."
-    fi
+    LOCK="$(from_anywhere "$LOCK")"; PACKAGE="$(from_anywhere "$PACKAGE")"
+    # Every step takes the files from one cache. For someone who has uv keep none, it goes with the work folder.
+    if [ -n "${UV_NO_CACHE:-}" ]; then unset UV_NO_CACHE; export UV_CACHE_DIR="$WORK/cache"; fi
+    case "${UV_CACHE_DIR:-/}" in /*) ;; *) export UV_CACHE_DIR="$PWD/$UV_CACHE_DIR";; esac
+    try_install check \
+      || die "couldn't get everything Syntropy Health needs as the release lists it, so nothing was installed or changed. Try again later."
+    try_install again --offline 2>/dev/null \
+      || die "uv didn't keep the files it had just checked, which this needs until it's done, so nothing was installed or changed. Either uv's settings say so (no-cache in uv.toml) or your package index does (Cache-Control: no-store)."
   fi
   uv tool install --quiet --force --python 3.12 ${LOCK:+--offline --constraints "$LOCK"} "$PACKAGE"
   printf '%s\n' "$RECORD" > "$(uv tool dir)/syntropy-health/syntropy-source.txt"

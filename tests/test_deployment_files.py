@@ -78,12 +78,14 @@ def test_the_windows_installer_stops_the_server_before_replacing_its_files():
 
 
 def test_the_windows_installer_checks_every_file_before_it_stops_the_server():
-    """What test_a_mac_server_takes_only_the_files_the_release_lists shows of install.sh, as far as reading can. CI runs it."""
+    """What the tests of install.sh with the real uv show, as far as reading can. CI runs it."""
     script = _read("scripts/install.ps1")
-    check = script.index('uv pip install --quiet --python (Join-Path $check "Scripts\\python.exe") @pinned $Source')
-    refused = script.index("nothing was installed or changed")
-    offline = script.index('$pinned += "--offline"')
-    assert check < refused < offline < script.index("Invoke-Quiet $Command service stop") < script.index("uv tool install --quiet")
+    order = ['$env:UV_CACHE_DIR = Join-Path $work "cache"', '-Value "[tool.uv.workspace]"', "Push-Location $work",
+             "uv pip install --quiet --python check\\Scripts\\python.exe @pinned $Source", "as the release lists it, so nothing was installed or changed",
+             "uv pip install --quiet --python again\\Scripts\\python.exe --offline @pinned $Source", "uv didn't keep the files", "Pop-Location",
+             '$pinned += "--offline"', "Invoke-Quiet $Command service stop", "uv tool install --quiet", "$env:UV_NO_CACHE = $noCache"]
+    assert [script.count(step) for step in order] == [1] * len(order)
+    assert sorted(order, key=script.index) == order
 
 
 def test_nothing_in_the_windows_installer_redirects_stderr_outside_its_helper():

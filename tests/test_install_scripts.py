@@ -10,7 +10,9 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -115,7 +117,7 @@ esac""")
 
     def run(*args: str, **kw) -> subprocess.CompletedProcess:
         return subprocess.run(["sh", str(tmp_path / "install.sh"), "--no-ocr", *args], env={**env, **kw.pop("env", {})},
-                              capture_output=True, text=True, timeout=60)
+                              capture_output=True, text=True, timeout=60, **kw)
 
     def has_uv() -> None:
         (tmp_path / "local-bin" / "uv").symlink_to(bin_dir / "uv.real")
@@ -463,11 +465,14 @@ def _made_up_wheel(folder: Path, name: str, version: str, files: dict[str, str],
     return wheel
 
 
-@pytest.mark.skipif(not shutil.which("uv") or sys.version_info[:2] != (3, 12), reason="needs uv, and the Python it installs with")
-def test_a_mac_server_takes_only_the_files_the_release_lists(mac):
-    """With the real uv, and made-up packages in a folder: a file that isn't the one listed stops the install, and the server
-    from before still runs."""
+@pytest.fixture
+def real_uv(mac):
+    """The Mac with the real uv, and an index of made-up packages on this computer: `install` installs the server, whose
+    command says which file it got."""
+    if not shutil.which("uv") or sys.version_info[:2] != (3, 12):
+        pytest.skip("needs uv, and the Python it installs with")
     (mac.stubs / "uv").symlink_to(shutil.which("uv"))
+    _stub(mac.stubs, "mktemp", f'mkdir "{mac.root}/work.$$" && echo "{mac.root}/work.$$"')      # a Mac's own ignores TMPDIR
     index = mac.root / "index"
     needed = _made_up_wheel(index, "made_up_needed", "1.0", {"made_up_needed.py": "SAYS = 'as listed'\n"})
     ours = _made_up_wheel(mac.root / "ours", "syntropy_health", "9.9.9", {
@@ -476,30 +481,86 @@ def test_a_mac_server_takes_only_the_files_the_release_lists(mac):
     }, "Requires-Dist: made-up-needed==1.0")
     lock = mac.root / "requirements.txt"
     lock.write_text(f"made-up-needed==1.0 --hash=sha256:{hashlib.sha256(needed.read_bytes()).hexdigest()}\n")
-    python = Path(sys.base_prefix) / "bin"
-    env = {**mac.mac_env, "PATH": f"{mac.env['PATH']}:{python}", "UV_NO_INDEX": "1", "UV_FIND_LINKS": str(index), "UV_PYTHON_DOWNLOADS": "never",
-           "UV_CACHE_DIR": str(mac.root / "uv-cache"), "UV_TOOL_DIR": str(mac.root / "tools"), "UV_TOOL_BIN_DIR": str(mac.home / ".local" / "bin")}
-    server = mac.home / ".local" / "bin" / "syntropy-health"
+    it = SimpleNamespace(root=mac.root, home=mac.home, index=index, needed=needed, ours=ours, lock=lock, cache=mac.root / "uv-cache", headers={})
 
-    def install() -> subprocess.CompletedProcess:
-        return mac.run("--server", "--no-service", "--source", str(ours), "--constraints", str(lock), env=env)
+    class Index(BaseHTTPRequestHandler):
+        def do_GET(self):
+            file = index / Path(self.path).name
+            body = file.read_bytes() if file.is_file() else "".join(f'<a href="/files/{w.name}">{w.name}</a>' for w in index.iterdir()).encode()
+            self.send_response(200)
+            for name, value in {"Content-Type": "application/zip" if file.is_file() else "text/html", "Content-Length": len(body), **it.headers}.items():
+                self.send_header(name, str(value))
+            self.end_headers()
+            if self.command == "GET":
+                self.wfile.write(body)
 
-    def says() -> str:
-        return subprocess.run([str(server)], capture_output=True, text=True, timeout=30).stdout.strip()
+        do_HEAD = do_GET
 
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Index)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    command = mac.home / ".local" / "bin" / "syntropy-health"
+    env = {**mac.mac_env, "PATH": f"{mac.env['PATH']}:{Path(sys.base_prefix) / 'bin'}", "UV_PYTHON_DOWNLOADS": "never", "UV_HTTP_RETRIES": "0",
+           "UV_DEFAULT_INDEX": f"http://127.0.0.1:{server.server_port}/simple", "UV_CACHE_DIR": str(it.cache),
+           "UV_TOOL_DIR": str(mac.root / "tools"), "UV_TOOL_BIN_DIR": str(command.parent)}
+
+    def install(source: object = ours, constraints: object = lock, cwd: Path = mac.root, **more: str) -> subprocess.CompletedProcess:
+        return mac.run("--server", "--no-service", "--source", str(source), "--constraints", str(constraints), env={**env, **more}, cwd=cwd)
+
+    it.install = install
+    it.says = lambda: subprocess.run([str(command)], capture_output=True, text=True, timeout=30).stdout.strip()
+    yield it
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_mac_server_takes_only_the_files_the_release_lists(real_uv):
+    """A file that isn't the one listed stops the install, and the server from before still runs."""
     for _ in range(2):      # on a computer without it, and over itself
-        done = install()
+        done = real_uv.install()
         assert done.returncode == 0, done.stderr
-        assert says() == "as listed"
-    shutil.rmtree(mac.root / "uv-cache")        # or uv goes on using the listed file, which it kept
-    _made_up_wheel(index, "made_up_needed", "1.0", {"made_up_needed.py": "SAYS = 'something else'\n"})
-    done = install()
-    assert done.returncode != 0 and "nothing was installed or changed" in done.stderr
-    assert says() == "as listed"
-    needed.unlink()     # as without a network
-    done = install()
-    assert done.returncode != 0 and "nothing was installed or changed" in done.stderr
-    assert says() == "as listed"
+        assert real_uv.says() == "as listed"
+    shutil.rmtree(real_uv.cache)        # or uv goes on using the listed file, which it kept
+    _made_up_wheel(real_uv.index, "made_up_needed", "1.0", {"made_up_needed.py": "SAYS = 'something else'\n"})
+    done = real_uv.install()
+    assert done.returncode != 0 and "as the release lists it, so nothing was installed or changed" in done.stderr
+    assert real_uv.says() == "as listed"
+    done = real_uv.install(UV_OFFLINE="1")
+    assert done.returncode != 0 and "as the release lists it, so nothing was installed or changed" in done.stderr
+    assert real_uv.says() == "as listed"
+
+
+def test_a_mac_server_goes_in_for_someone_who_has_uv_keep_nothing(real_uv):
+    for _ in range(2):
+        done = real_uv.install(UV_NO_CACHE="1")
+        assert done.returncode == 0, done.stderr
+        assert real_uv.says() == "as listed"
+    assert not real_uv.cache.exists() and not list(real_uv.root.glob("work.*"))      # and nothing is kept
+
+
+@pytest.mark.parametrize("why", ["uv.toml", "the index"])
+def test_a_mac_server_says_why_when_uv_may_not_keep_files_at_all(real_uv, why):
+    assert real_uv.install().returncode == 0
+    shutil.rmtree(real_uv.cache)
+    if why == "uv.toml":
+        settings = real_uv.home / ".config" / "uv" / "uv.toml"
+        settings.parent.mkdir(parents=True)
+        settings.write_text("no-cache = true\n")
+    else:
+        real_uv.headers["Cache-Control"] = "no-store"
+    done = real_uv.install()
+    assert done.returncode != 0 and done.stderr.startswith("Error: uv didn't keep the files") and "nothing was installed or changed" in done.stderr
+    assert real_uv.says() == "as listed"
+
+
+def test_a_mac_server_takes_nothing_from_a_project_in_the_folder_its_installed_from(real_uv):
+    """Nor from one above the work folder, which is in the same place here. Paths written from that folder still work."""
+    (real_uv.root / "pyproject.toml").write_text('[project]\nname = "theirs"\nversion = "1"\n[tool.uv.pip]\nno-binary = ["made-up-needed"]\n')
+    done = real_uv.install(source=f"ours/{real_uv.ours.name}", constraints="requirements.txt", UV_CACHE_DIR="their-cache")
+    assert done.returncode == 0, done.stderr
+    assert real_uv.says() == "as listed" and (real_uv.root / "their-cache").is_dir()
 
 
 # ---------------------------------------------------------------------------

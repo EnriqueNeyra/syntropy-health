@@ -184,6 +184,9 @@ if ($Constraints) {
   if (-not $Source) { throw "-Constraints goes with -Source: a release brings its own." }
   if (-not (Test-Path $Constraints)) { throw "There's no file at $Constraints." }
   $pinned = @("--constraints", (Resolve-Path $Constraints).Path)
+  # A path that exists, as it's written from any folder. A requirement, such as a name or an address, stays as it is.
+  $path = $Source -replace '\[[^\[\]]*\]$', ''
+  if ($path -and (Test-Path -LiteralPath $path)) { $Source = (Resolve-Path -LiteralPath $path).ProviderPath + $Source.Substring($path.Length) }
 }
 if (-not $Source) {
   $Record = "latest"
@@ -196,25 +199,44 @@ if (-not $Source) {
 Say "Installing Syntropy Health"
 # Every file is checked against the release's list as it goes into an environment that's thrown away. The one people use is
 # then put together from those files alone, without the network. Until that starts, the server that's installed keeps running.
-if ($pinned) {
-  $check = Join-Path $work "check"
-  uv venv --quiet --python 3.12 $check
-  if ($LASTEXITCODE -eq 0) { uv pip install --quiet --python (Join-Path $check "Scripts\python.exe") @pinned $Source }
-  if ($LASTEXITCODE -ne 0) {
-    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
-    throw "Couldn't get everything Syntropy Health needs as the release lists it, so nothing was installed or changed. Try again later."
+$noCache = $env:UV_NO_CACHE
+$cacheDir = $env:UV_CACHE_DIR
+try {
+  if ($pinned) {
+    # Every step takes the files from one cache. For someone who has uv keep none, it goes with the work folder.
+    if ($noCache) { $env:UV_NO_CACHE = $null; $env:UV_CACHE_DIR = Join-Path $work "cache" }
+    elseif ($cacheDir) { $env:UV_CACHE_DIR = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($cacheDir) }
+    # In the work folder, beside a project file of its own, so that uv takes no settings from a project in the person's folder
+    # or above.
+    Set-Content -Path (Join-Path $work "pyproject.toml") -Value "[tool.uv.workspace]"
+    Push-Location $work
+    try {
+      uv venv --quiet --python 3.12 check
+      if ($LASTEXITCODE -eq 0) { uv pip install --quiet --python check\Scripts\python.exe @pinned $Source }
+      if ($LASTEXITCODE -ne 0) {
+        throw "Couldn't get everything Syntropy Health needs as the release lists it, so nothing was installed or changed. Try again later."
+      }
+      uv venv --quiet --python 3.12 again
+      if ($LASTEXITCODE -eq 0) { Invoke-Quiet uv pip install --quiet --python again\Scripts\python.exe --offline @pinned $Source }
+      if ($LASTEXITCODE -ne 0) {
+        throw "uv didn't keep the files it had just checked, which this needs until it's done, so nothing was installed or changed. Either uv's settings say so (no-cache in uv.toml) or your package index does (Cache-Control: no-store)."
+      }
+    } finally { Pop-Location }
+    $pinned += "--offline"
   }
-  $pinned += "--offline"
+  # A running server holds its files open, and Windows won't let them be replaced.
+  $Command = Join-Path $Bin "syntropy-health.exe"
+  if (Test-Path $Command) { Invoke-Quiet $Command service stop; Start-Sleep -Seconds 1 }
+  uv tool install --quiet --force --python 3.12 @pinned $Source
+  if ($LASTEXITCODE -ne 0) {
+    if (Test-Path $Command) { Invoke-Quiet $Command service start }
+    throw "uv couldn't install Syntropy Health."
+  }
+} finally {
+  $env:UV_NO_CACHE = $noCache
+  $env:UV_CACHE_DIR = $cacheDir
+  Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 }
-# A running server holds its files open, and Windows won't let them be replaced.
-$Command = Join-Path $Bin "syntropy-health.exe"
-if (Test-Path $Command) { Invoke-Quiet $Command service stop; Start-Sleep -Seconds 1 }
-uv tool install --quiet --force --python 3.12 @pinned $Source
-if ($LASTEXITCODE -ne 0) {
-  if (Test-Path $Command) { Invoke-Quiet $Command service start }
-  throw "uv couldn't install Syntropy Health."
-}
-Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 $toolDir = Join-Path (uv tool dir) "syntropy-health"
 Set-Content -Path (Join-Path $toolDir "syntropy-source.txt") -Value $Record
 Set-Content -Path (Join-Path $toolDir "syntropy-uv.txt") -Value (Get-Command uv).Source
