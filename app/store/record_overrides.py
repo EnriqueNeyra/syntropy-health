@@ -72,7 +72,7 @@ def clear(profile_id: str, rec: dict[str, Any]) -> None:
 
 
 def bring_in(profile_id: str, rows: Iterable[dict[str, Any]]) -> int:
-    """From an archive. What's here already stays: as everywhere in an archive import, nothing here is overwritten."""
+    """From an archive. What's here already stays."""
     added = 0
     with db() as conn:
         for r in rows:

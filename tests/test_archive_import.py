@@ -1,10 +1,11 @@
-"""An archive brought back in: every figure as it was kept, whichever version made the archive, and nothing here changed."""
+"""An archive brought back in: every figure as it was kept, whichever version made the archive, and the newer of two versions stands."""
 
 from __future__ import annotations
 
 import base64
 import io
 import json
+import time
 import zipfile
 from typing import Any, Callable
 
@@ -46,6 +47,12 @@ def _as_1_9_4_wrote_it(raw: bytes) -> bytes:
     def before(row: dict[str, Any]) -> dict[str, Any]:
         return {**{k: v for k, v in row.items() if k not in ("tz_offset_min", "flag")}, "unit": "%" if row["unit"] == "percent" else row["unit"]}
     return _rewrite(raw, "samples.ndjson", _each_line(before))
+
+
+def _made(raw: bytes, hours_ago: float) -> bytes:
+    """As if the archive had been made then."""
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - hours_ago * 3600))
+    return _rewrite(raw, "manifest.json", lambda data: json.dumps({**json.loads(data), "created_at": at}).encode())
 
 
 def _source(pid: str, provider: str = "apple_health_export", kind: str = "import") -> str:
@@ -96,6 +103,17 @@ def test_what_a_phone_calls_a_percentage_is_still_a_fraction(client):
     assert _stored(pid) == {"a": (0.04, "%"), "b": (0.4, "%")}
 
 
+def test_a_value_an_earlier_version_brought_in_wrong_is_corrected_by_a_new_archive(client):
+    pid = _other(client, "First")
+    biometrics.insert_samples(pid, _source(pid), [_reading("a", "blood_alcohol_content", 0.0004, "%")])
+    raw, target = _raw(client, pid), _other(client, "Second")
+    _bring_in(client, raw, target)
+    with db.db() as conn:
+        conn.execute("UPDATE biometric_samples SET value = 4, created_at = ? WHERE profile_id = ?", (time.time() - 3600, target))
+    assert _bring_in(client, _made(raw, 2), target)["newer_here"] == 1 and _stored(target) == {"a": (4, "%")}
+    assert _bring_in(client, _made(raw, 0), target)["updated"] == 1 and _stored(target) == {"a": (0.04, "%")}
+
+
 def test_a_value_an_earlier_version_brought_in_wrong_is_right_once_its_source_is_removed_and_imported_again(client):
     pid = _other(client, "First")
     biometrics.insert_samples(pid, _source(pid), [_reading("a", "blood_alcohol_content", 0.0004, "%")])
@@ -110,7 +128,7 @@ def test_a_value_an_earlier_version_brought_in_wrong_is_right_once_its_source_is
 
 
 # ---------------------------------------------------------------------------
-# Nothing here is changed
+# The newer of two versions stands
 # ---------------------------------------------------------------------------
 
 def _everything(pid: str) -> dict[str, list[tuple]]:
@@ -131,31 +149,18 @@ def test_an_older_archive_leaves_newer_figures_as_they_are(client):
     biometrics.insert_samples(pid, source, [steps])
     activity.insert_workouts(pid, source, [WORKOUT])
     activity.insert_events(pid, source, [EVENT])
-    raw = _raw(client, pid)
+    raw = _made(_raw(client, pid), 1)
     biometrics.insert_samples(pid, source, [{**steps, "value": 9000}])
     activity.insert_workouts(pid, source, [{**WORKOUT, "distance_m": 5000}])
     activity.insert_events(pid, source, [{**EVENT, "value_label": "Severe"}])
     before = _everything(pid)
     result = _bring_in(client, raw, pid)
     assert _everything(pid) == before
-    assert (result["samples"], result["workouts"], result["journal"]) == (0, 0, 0)
+    assert (result["samples"], result["workouts"], result["journal"], result["updated"], result["newer_here"]) == (0, 0, 0, 0, 3)
     # What was deleted here since comes back, and only that.
     with db.db() as conn:
         conn.execute("DELETE FROM workouts WHERE profile_id = ?", (pid,))
     assert _bring_in(client, raw, pid)["workouts"] == 1
-
-
-def test_an_older_archive_doesnt_take_away_stages_a_night_has_gained(client):
-    """A phone sends a Health Connect night whole, so a stage it leaves out is gone. An archive leaves out what it's too old for."""
-    night = "hc-0f6b1b5e-1111-4222-8333-444455556666-"
-    pid = _other(client)
-    source = _source(pid, "android", "device")
-    stages = [_reading(f"{night}{i}", "sleep_core", 1800, "seconds", f"2026-02-01T0{i}:00:00Z") for i in range(3)]
-    biometrics.insert_samples(pid, source, stages[:2])
-    raw = _raw(client, pid)
-    biometrics.insert_samples(pid, source, stages)
-    _bring_in(client, raw, pid)
-    assert sorted(_stored(pid)) == [s["id"] for s in stages]
 
 
 def test_an_older_archive_leaves_health_records_and_who_they_are_about(client):
@@ -167,13 +172,13 @@ def test_an_older_archive_leaves_health_records_and_who_they_are_about(client):
 
     first, target = _other(client, "First"), _other(client, "Second")
     _import(client, file("Older", 90), first)
-    older = _raw(client, first)
+    older = _made(_raw(client, first), 2)
     source = connections.list_for_profile(first, "import")[0]["id"]
     with db.db() as conn:       # the same source, as a later archive has it
         for table in ("clinical_records", "patient_identities", "fhir_references"):
             conn.execute(f"UPDATE {table} SET raw_json = replace(raw_json, 'Older', 'Newer') WHERE connection_id = ?", (source,))
         conn.execute("UPDATE patient_identities SET address_json = replace(address_json, 'Older', 'Newer') WHERE connection_id = ?", (source,))
-    _bring_in(client, _raw(client, first), target)
+    _bring_in(client, _made(_raw(client, first), 1), target)
     made = connections.list_for_profile(target, "import")[0]["id"]
 
     def held() -> list:
@@ -182,8 +187,14 @@ def test_an_older_archive_leaves_health_records_and_who_they_are_about(client):
                     for table in ("clinical_records", "patient_identities", "fhir_references")]
     before = held()
     assert "Newer" in str(before) and "Older" not in str(before)
-    assert _bring_in(client, older, target)["clinical"]["inserted"] == 0
+    result = _bring_in(client, older, target)
+    assert (result["clinical"]["inserted"], result["newer_here"]) == (0, 2)      # the patient and the medication
     assert held() == before and len(records.list_records(target)["items"]) == 1
+    third = _other(client, "Third")
+    for raw in (older, _made(_raw(client, first), 1)):
+        _bring_in(client, raw, third)
+    with db.read() as conn:
+        assert conn.execute("SELECT address_json FROM patient_identities WHERE profile_id = ?", (third,)).fetchone()[0] == '["Newer"]'
 
 
 # ---------------------------------------------------------------------------
@@ -221,7 +232,7 @@ def test_an_archive_from_before_it_said_so_still_leaves_out_what_an_export_would
 
 
 # ---------------------------------------------------------------------------
-# What's here says what it said before
+# What counts as the same thing
 # ---------------------------------------------------------------------------
 
 NIGHT, SERIES = "hc-0f6b1b5e-1111-4222-8333-444455556666-", "hc-1f6b1b5e-1111-4222-8333-444455556666-"
@@ -234,127 +245,115 @@ def _stage(n: int, kind: str, start: int, end: int, night: str = NIGHT) -> dict[
             "source_name": "Watch"}
 
 
-def _sent(pid: str, source: str, *rows: dict[str, Any], **kw: Any) -> None:
-    biometrics.insert_samples(pid, source, list(rows), **kw)
+def _summary(name: str, day: int = 9, start: str = "00", end: str = "08", **hours: float) -> list[dict[str, Any]]:
+    """A sleep as a ring sums it up."""
+    return [{"id": f"{name}-{m}", "metric_type": m, "value": h * 3600, "unit": "s", "start_date": f"2026-02-{day:02d}T{start}:00:00Z",
+             "end_date": f"2026-02-{day:02d}T{end}:00:00Z", "source_name": "Watch", "metadata": {"day": f"2026-02-{day:02d}"}} for m, h in hours.items()]
 
 
-def _phone(client) -> tuple[str, str]:
-    pid = _other(client, "First")
-    return pid, _source(pid, "health_connect", "device")
+def _total(rid: str, value: int, at: str = "2026-02-12T08:00:00Z", **more: Any) -> dict[str, Any]:
+    return _reading(rid, "step_count", value, "count", at, metadata={"daily_total": True, "day": at[:10]}, **more)
 
 
-def _adds_nothing(client, pid: str, raw: bytes) -> None:
-    before = _stored(pid, "metric_type, value, start_date, end_date"), _daily(pid)
-    assert _bring_in(client, raw, pid)["samples"] == 0
-    assert (_stored(pid, "metric_type, value, start_date, end_date"), _daily(pid)) == before
-
-
-def test_a_record_edited_to_fewer_parts_doesnt_get_the_old_ones_back(client):
-    pid, phone = _phone(client)
-    _sent(pid, phone, _stage(0, "core", 0, 1), _stage(1, "deep", 1, 3), _stage(2, "rem", 3, 5), _stage(3, "core", 5, 8),
-          *(_reading(f"{SERIES}{i}", "heart_rate", 60 + i, "count/min", f"2026-02-03T10:0{i}:00Z") for i in range(6)))
-    raw = _raw(client, pid)
-    _sent(pid, phone, _stage(0, "core", 0, 4), _stage(1, "deep", 4, 8), *(_reading(f"{SERIES}{i}", "heart_rate", 60 + i, "count/min", f"2026-02-03T10:0{i}:00Z") for i in range(3)))
-    assert ("sleep_duration", "2026-02-03", 8.0) in _daily(pid)
-    _adds_nothing(client, pid, raw)
-    # To someone who has none of it, all of it comes.
-    fresh = _other(client, "Second")
-    assert _bring_in(client, raw, fresh)["samples"] == 10 and ("sleep_duration", "2026-02-03", 8.0) in _daily(fresh)
-
-
-def test_a_record_deleted_on_the_phone_doesnt_come_back(client):
-    pid, phone = _phone(client)
-    _sent(pid, phone, _stage(0, "core", 0, 4), _stage(1, "deep", 4, 8), _reading(f"{SERIES[:-1]}", "body_mass", 70, "kg"))
-    raw = _raw(client, pid)
-    biometrics.delete_from_phone(pid, [{"id": NIGHT[3:-1]}, {"id": SERIES[3:-1]}])
-    assert _stored(pid) == {}
-    _adds_nothing(client, pid, raw)
-
-
-@pytest.mark.parametrize("new_id", ["ring-b", "ring-a"], ids=["under a new id", "with one figure less"])
-def test_a_night_its_source_worked_out_again_isnt_added_to(client, new_id):
-    pid = _other(client, "First")
-    ring = _source(pid, "oura", "wearable")
-
-    def night(name: str, **hours: float) -> list[dict[str, Any]]:
-        return [{"id": f"{name}-{m}", "metric_type": m, "value": h * 3600, "unit": "s", "start_date": "2026-02-02T22:00:00Z", "end_date": "2026-02-03T06:00:00Z",
-                 "source_name": "Watch", "metadata": {"day": "2026-02-03"}} for m, h in hours.items()]
-    _sent(pid, ring, *night("ring-a", sleep_total_duration=8, sleep_deep=2, sleep_rem=2), _reading("nap", "sleep_nap", 1800, "s", "2026-02-03T13:00:00Z", metadata={"day": "2026-02-03"}))
-    raw = _raw(client, pid)
-    _sent(pid, ring, *night(new_id, sleep_total_duration=7, sleep_deep=1), deleted_prefixes=["ring-a-"])
-    _adds_nothing(client, pid, raw)
-
-
-def test_a_night_that_lost_a_figure_doesnt_get_the_old_one_back(client):
-    """Each source's own way of naming the rows one record makes."""
-    pid = _other(client, "First")
-    strap = _source(pid, "whoop", "wearable")
-    records = ["oura-0f6b1b5e-1111-4222-8333-444455556666-", "whoop-slp-77-", "gh-sleep-88-", "garmin-sleep-2026-02-09-"]
-    rows = [_reading(f"{r}{m}", metric, 50 + i, unit, f"2026-02-{3 + 2 * i:02d}T06:00:00Z", source_name=f"Source {i}")
-            for i, r in enumerate(records) for m, metric, unit in (("resp", "respiratory_rate", "count/min"), ("hrv", "hrv_rmssd", "ms"))]
-    beats = [_reading(f"oura-hr-2026-02-20T08:0{i}:00+00:00", "heart_rate", 60 + i, "count/min", f"2026-02-20T08:0{i}:00Z") for i in range(4)]
-    _sent(pid, strap, *rows, *beats)
-    raw = _raw(client, pid)
-    biometrics.insert_samples(pid, strap, [], deleted_ids=[r["id"] for r in rows if r["id"].endswith("hrv")] + [beats[0]["id"]])
+def _archive(client, pid: str, hours_ago: float, *rows: dict[str, Any]) -> bytes:
+    """Of someone who has these and nothing else."""
     with db.db() as conn:
-        conn.execute("DELETE FROM sample_tombstones")
-    assert _bring_in(client, raw, pid)["samples"] == 1      # a heartbeat is a reading by itself
-    assert sorted(_stored(pid)) == sorted([r["id"] for r in rows if r["id"].endswith("resp")] + [b["id"] for b in beats])
+        conn.execute("DELETE FROM biometric_samples WHERE profile_id = ?", (pid,))
+    biometrics.insert_samples(pid, _source(pid), list(rows))
+    biometrics.rebuild_daily(pid)
+    return _made(_raw(client, pid), hours_ago)
 
 
-def test_another_sleep_on_the_same_day_is_added(client):
+def _beats(n: int) -> list[dict[str, Any]]:
+    return [_reading(f"{SERIES}{i}", "heart_rate", 60 + i, "count/min", f"2026-02-03T10:0{i}:00Z") for i in range(n)]
+
+
+# What a source had at noon, and what it had of the same in the evening.
+CHANGES = {
+    "a reading": ([_reading("a", "step_count", 3000, "count")], [_reading("a", "step_count", 9000, "count")]),
+    "a record with more parts": (_beats(2), _beats(5)),
+    "a record with fewer parts": ([_stage(0, "core", 0, 1), _stage(1, "deep", 1, 3), _stage(2, "rem", 3, 5), _stage(3, "core", 5, 8)],
+                                  [_stage(0, "core", 0, 4), _stage(1, "deep", 4, 8)]),
+    "a night with a figure less": (_summary("oura-n", sleep_total_duration=8, sleep_rem=2), _summary("oura-n", sleep_total_duration=8)),
+    "a night under another id": (_summary("oura-n", sleep_total_duration=8, sleep_rem=2), _summary("oura-m", end="07", sleep_total_duration=7)),
+    "a day's total under another id": ([_total("p", 4000)], [_total("q", 9000, "2026-02-12T03:00:00Z")]),
+}
+
+
+@pytest.mark.parametrize("noon, evening", CHANGES.values(), ids=CHANGES)
+def test_the_newer_of_two_archives_stands_whichever_comes_first(client, noon, evening):
+    source = _other(client, "First")
+    older, newer = _archive(client, source, 5, *noon), _archive(client, source, 1, *evening)
+    for order in ((older, newer), (newer, older)):
+        pid = _other(client, "Second")
+        first, second, again = (_bring_in(client, raw, pid) for raw in (*order, order[1]))
+        assert set(_stored(pid)) == {r["id"] for r in evening} and _daily(pid) == _daily(source)
+        assert first["newer_here"] == 0 and (again["samples"], again["updated"]) == (0, 0)
+        assert sum(c["sample_count"] for c in connections.list_for_profile(pid)) == len(evening)
+        if order[1] is newer:
+            assert (second["updated"] or second["samples"]) and not second["newer_here"]
+        else:
+            assert (second["samples"], second["updated"], second["newer_here"]) == (0, 0, len([r for r in noon if r not in evening]))
+
+
+ALONGSIDE = {
+    "a day's total beside single readings": ([_reading("a", "step_count", 500, "count", "2026-02-12T09:00:00Z")], [_total("t", 9000)], ("step_count", "2026-02-12", 9000)),
+    "a night's summary beside its stages": ([_stage(0, "core", 0, 4)], _summary("oura-n", 3, "00", "06", sleep_total_duration=7.5), ("sleep_duration", "2026-02-03", 7.5)),
+    "a second sleep that day": (_summary("oura-n", sleep_total_duration=6), _summary("oura-m", start="17", end="19", sleep_total_duration=2), ("sleep_duration", "2026-02-09", 8)),
+    "another nap": ([_reading("oura--nap-a", "sleep_nap", 1800, "s")], [_reading("oura--nap-b", "sleep_nap", 1800, "s", "2026-02-02T08:00:00Z")], ("sleep_nap", "2026-02-02", 0.5)),
+}
+
+
+@pytest.mark.parametrize("here, comes, day", ALONGSIDE.values(), ids=ALONGSIDE)
+def test_what_isnt_the_same_thing_comes_in_whatever_is_newer(client, here, comes, day):
+    for hours_ago in (5, 0):
+        pid = _other(client, "Has some")
+        biometrics.insert_samples(pid, _source(pid, "ios", "device"), here)
+        with db.db() as conn:
+            conn.execute("UPDATE biometric_samples SET created_at = created_at - 3600 WHERE profile_id = ?", (pid,))
+        result = _bring_in(client, _archive(client, _other(client, "Other"), hours_ago, *comes), pid)
+        assert (result["samples"], result["updated"], result["newer_here"]) == (len(comes), 0, 0)
+        assert day in _daily(pid) and len(_stored(pid)) == len(here) + len(comes)
+
+
+def test_an_older_archive_doesnt_bring_back_a_figure_its_record_has_lost(client):
+    """Each source's own way of naming the rows one record makes. A heartbeat is a reading by itself."""
+    rings = ["oura-0f6b1b5e-1111-4222-8333-444455556666-", "whoop-slp-77-", "gh-sleep-88-", "garmin-sleep-2026-02-09-"]
+    resp, hrv = ([_reading(f"{r}{name}", metric, 50 + i, unit, f"2026-02-{3 + 2 * i:02d}T06:00:00Z", source_name=f"Source {i}") for i, r in enumerate(rings)]
+                 for name, metric, unit in (("resp", "respiratory_rate", "count/min"), ("hrv", "hrv_rmssd", "ms")))
+    beats = [_reading(f"oura-hr-2026-02-20T08:0{i}:00+00:00", "heart_rate", 60 + i, "count/min", f"2026-02-20T08:0{i}:00Z") for i in range(4)]
+    raw, pid = _archive(client, _other(client, "First"), 1, *resp, *hrv, *beats), _other(client, "Second")
+    biometrics.insert_samples(pid, _source(pid, "oura", "wearable"), [*resp, *beats[1:]])
+    result = _bring_in(client, raw, pid)
+    assert (result["samples"], result["newer_here"]) == (1, len(rings))
+    assert sorted(_stored(pid)) == sorted(r["id"] for r in (*resp, *beats))
+
+
+def test_a_night_thats_the_same_under_another_id_is_kept_once(client):
+    pid = _other(client, "Second")
+    here, there = (_summary(name, sleep_total_duration=8, sleep_rem=2) for name in ("oura-n", "oura-m"))
+    _bring_in(client, _archive(client, _other(client, "First"), 5, *here), pid)
+    result = _bring_in(client, _archive(client, _other(client, "Third"), 1, *there), pid)
+    assert (result["samples"], result["updated"], result["newer_here"]) == (0, 0, 0) and set(_stored(pid)) == {r["id"] for r in here}
+
+
+def test_what_a_phone_sent_since_the_archive_stays(client):
     pid = _other(client, "First")
-    strap = _source(pid, "whoop", "wearable")
-
-    def sleep(name: str, start: str, end: str, hours: float) -> dict[str, Any]:
-        return {"id": f"whoop-slp-{name}-total", "metric_type": "sleep_total_duration", "value": hours * 3600, "unit": "s", "start_date": start, "end_date": end, "source_name": "Watch"}
-    evening = sleep("2", "2026-02-03T17:00:00Z", "2026-02-03T19:00:00Z", 2)
-    _sent(pid, strap, sleep("1", "2026-02-03T08:00:00Z", "2026-02-03T15:00:00Z", 6), evening)
-    raw, target = _raw(client, pid), _other(client, "Second")
-    _sent(target, _source(target, "whoop", "wearable"), sleep("3", "2026-02-03T08:30:00Z", "2026-02-03T15:00:00Z", 5))
-    assert _bring_in(client, raw, target)["samples"] == 1
-    assert ("sleep_duration", "2026-02-03", 7.0) in _daily(target)
+    phone = _source(pid, "health_connect", "device")
+    biometrics.insert_samples(pid, phone, [*_beats(2), _total("p", 4000)])
+    raw = _made(_raw(client, pid), 1)
+    biometrics.insert_samples(pid, phone, [*_beats(5), _total("p", 9000)])
+    before = _everything(pid)
+    assert _bring_in(client, raw, pid)["newer_here"] == 1       # the total: two of the five beats are the same
+    assert _everything(pid) == before
 
 
-def test_an_older_sum_doesnt_stand_in_for_what_it_was_the_sum_of(client):
-    """A day's total and a night's summary count instead of the readings they're made of, which here say more by now."""
-    pid, target = _other(client, "First"), _other(client, "Second")
-    _sent(pid, _source(pid), _reading("hx_total", "step_count", 4000, "count", "2026-02-09T08:00:00Z", metadata={"daily_total": True}),
-          {**_stage(0, "core", 0, 5), "id": "hx_night", "metric_type": "sleep_total_duration", "metadata": {"day": "2026-02-03"}})
-    raw = _raw(client, pid)
-    _sent(target, _source(target, kind="device"), *(_reading(f"p{i}", "step_count", 3000, "count", f"2026-02-09T1{i}:00:00Z") for i in range(3)),
-          _stage(0, "core", 0, 4), _stage(1, "deep", 4, 8))
-    assert {("step_count", "2026-02-09", 9000.0), ("sleep_duration", "2026-02-03", 8.0)} <= set(_daily(target))
-    _adds_nothing(client, target, raw)
-
-
-def test_hours_arent_added_to_a_day_whose_total_is_here(client):
-    pid, target = _other(client, "First"), _other(client, "Second")
-    _sent(pid, _source(pid), *(_reading(f"hx_{i}", "step_count", 500, "count", f"2026-02-09T1{i}:00:00Z") for i in range(3)))
-    raw = _raw(client, pid)
-    _sent(target, _source(target), _reading("hx_day", "step_count", 9000, "count", "2026-02-09T08:00:00Z", metadata={"daily_total_if_alone": True}))
-    assert _daily(target) == [("step_count", "2026-02-09", 9000.0)]
-    _adds_nothing(client, target, raw)
-
-
-def test_a_days_total_sent_again_from_another_time_zone_stays(client):
-    def total(value: int, offset: str) -> None:
-        r = client.post("/api/ingest/healthkit-export", headers={"automation-aggregation": "Days"}, json={"data": {"metrics": [
-            {"name": "step_count", "units": "count", "data": [{"date": f"2026-02-09 00:00:00 {offset}", "qty": value, "source": "Watch"}]}]}})
-        assert r.status_code == 200, r.text
-    pid = client.get("/api/profiles").json()["profiles"][0]["id"]
-    total(4000, "-0500")
-    raw = _raw(client, pid)
-    total(9000, "+0100")
-    assert _daily(pid) == [("step_count", "2026-02-09", 9000.0)]
-    _adds_nothing(client, pid, raw)
-
-
-def test_what_a_source_is_stays(client):
-    pid, phone = _phone(client)
-    _sent(pid, phone, _reading("a", "step_count", 1000, "count", device_name="iPhone 15"))
-    raw = _raw(client, pid)
-    _sent(pid, phone, _reading("b", "step_count", 2000, "count", "2026-02-02T08:00:00Z", device_name="Apple Watch Series 9"))
+def test_an_older_archive_doesnt_say_what_a_source_is(client):
+    pid = _other(client, "First")
+    phone = _source(pid, "health_connect", "device")
+    biometrics.insert_samples(pid, phone, [_reading("a", "step_count", 1000, "count", device_name="iPhone 15")])
+    raw = _made(_raw(client, pid), 1)
+    biometrics.insert_samples(pid, phone, [_reading("b", "step_count", 2000, "count", "2026-02-02T08:00:00Z", device_name="Apple Watch Series 9")])
     assert biometrics.source_kinds(pid) == {"Watch": "watch"}
     _bring_in(client, _rewrite(raw, "samples.ndjson", _each_line(lambda r: {**r, "id": "c", "start_date": "2026-02-03T08:00:00Z", "end_date": "2026-02-03T08:00:00Z"})), pid)
     assert biometrics.source_kinds(pid) == {"Watch": "watch"} and len(_stored(pid)) == 3
@@ -363,10 +362,11 @@ def test_what_a_source_is_stays(client):
     assert biometrics.source_kinds(fresh) == {"Watch": "phone"}
 
 
-def test_an_import_that_was_cut_off_is_finished_by_the_next(client, monkeypatch):
-    """Its own first half isn't what was here before."""
-    pid, phone = _phone(client)
-    _sent(pid, phone, *(_stage(i, "deep" if i % 2 else "core", i, i + 1) for i in range(8)))
+@pytest.mark.parametrize("then", [5, 1], ids=["the same archive", "a newer one"])
+def test_an_import_that_was_cut_off_is_finished_by_the_next(client, monkeypatch, then):
+    pid = _other(client, "First")
+    phone = _source(pid, "health_connect", "device")
+    biometrics.insert_samples(pid, phone, [_stage(i, "deep" if i % 2 else "core", i, i + 1) for i in range(8)])
     raw, target = _raw(client, pid), _other(client, "Second")
     by_source, insert, calls = exports._by_source, biometrics.insert_samples, []
     monkeypatch.setattr(exports, "_by_source", lambda rows, size: by_source(rows, 3))
@@ -377,11 +377,10 @@ def test_an_import_that_was_cut_off_is_finished_by_the_next(client, monkeypatch)
             raise OSError("the computer went to sleep")
         return insert(*args, **kw)
     monkeypatch.setattr(biometrics, "insert_samples", stops)
-    r = client.post("/api/imports/archive", files={"file": ("archive.zip", raw, "application/zip")}, data={"profile_id": target})
+    r = client.post("/api/imports/archive", files={"file": ("archive.zip", _made(raw, 5), "application/zip")}, data={"profile_id": target})
     assert _wait(client, r.json()["job_id"])["status"] == "error" and len(_stored(target)) == 3
-    assert _bring_in(client, raw, target)["samples"] == 5
+    assert _bring_in(client, _made(raw, then), target)["newer_here"] == 0
     assert _daily(target) == _daily(pid) and len(_stored(target)) == 8
-    assert all("readings_unfinished" not in (c["metadata"] or {}) for c in connections.list_for_profile(target))
 
 
 # ---------------------------------------------------------------------------
@@ -435,10 +434,24 @@ def test_two_hospitals_files_under_one_id_each_stay_with_their_own(client):
     _with_files(pid, "North", ["1", "a"]), _with_files(pid, "South", ["1", "b"])
     raw, target = _raw(client, pid), _other(client, "Second")
     assert "unread" not in _bring_in(client, raw, target) and _files(target) == _files(pid)
-    # An archive that doesn't say whose is only believed where there's one answer.
+    # An archive that doesn't say whose: neither is put with a record it may not belong to, and neither is lost.
     raw, target = _before_the_index_said_whose(raw, {i: i for i in ("1", "a", "b")}), _other(client, "Third")
-    assert _bring_in(client, raw, target)["unread"] == "2 documents (Letter, Letter)"
-    assert sorted(_files(target)) == ["North a", "South b"]
+    for _ in range(2):
+        assert "unread" not in _bring_in(client, raw, target)
+        found = _files(target)
+        assert sorted(found) == ["Letter", "North a", "South b"]
+        assert sorted(found["Letter"]) == sorted(pdf_with(f"{name} 1 ") for name in ("North", "South"))
+
+
+def test_a_record_two_sources_have_keeps_its_file(client):
+    """A portal and Apple Health's copy of it, in an archive that doesn't say which of the two the file is from."""
+    pid = _other(client, "First")
+    _with_files(pid, "Clinic", ["1"])
+    sync.import_fhir_resources(pid, "Copy", [{**_letter("1"), "description": "Clinic 1"}])
+    raw, target = _before_the_index_said_whose(_raw(client, pid), {"1": "1"}), _other(client, "Second")
+    for _ in range(2):
+        assert "unread" not in _bring_in(client, raw, target)
+        assert _files(target) == {"Clinic 1": [pdf_with("Clinic 1 ")]} and len(records.list_records(target)["items"]) == 2
 
 
 @pytest.mark.parametrize("inside", [False, True], ids=["beside it", "inside it"])

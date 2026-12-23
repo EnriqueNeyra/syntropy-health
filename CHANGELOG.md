@@ -14,12 +14,13 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 - **If you've ever used Settings → Your data → Import an archive, check these figures.** Versions 1.7.0 to 1.9.4 brought in a
   percentage of 1% or less 100 times too large: a blood alcohol of 0.04% as 4%, an AFib history of 0.5% as 50%. Look at Blood
-  alcohol, AFib history, Walking asymmetry and Perfusion index in Trends, for the person the archive was imported into. Archives
-  now come in right, but what's already here isn't changed. To see the right figures, add a person in Settings and import the
-  same archive there. You can also remove a wrong reading in Trends, but that's for good: importing again won't bring back the
-  right one.
-- **Importing an archive only ever adds.** One older than what's here put older figures back: a day's steps, a workout's
-  distance, a night's stages. What's already here now stays, and an edited night doesn't get its old stages back.
+  alcohol, AFib history, Walking asymmetry and Perfusion index in Trends, for the person the archive was imported into. Updating
+  doesn't change what's already here, but archives now come in right, and a new one from the same server corrects it. If you
+  only have the old one, add a person in Settings and import it there to see the right figures. You can also remove a wrong
+  reading in Trends, but that's for good: importing again won't bring back the right one.
+- **Importing an archive keeps the newer of two versions.** One older than what's here put older figures back: a day's steps, a
+  workout's distance, a night's stages. What's newer here now stays, a later archive still updates the rest, and the import says
+  how many it updated and how many it left out.
 - **An archive says where each reading was taken and which are left out of your charts.** Steps from a trip landed on another
   day, and readings that can't be right started to count. Archives made from now on carry both, and earlier versions can
   still import them.
@@ -27,7 +28,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   67.6 into 27.6, and importing a good copy didn't correct it. A damaged part is now left out whole and named, and the rest
   comes in. Copy the file again and import it to get what was missing.
 - **Documents in an archive stay with their records.** Some PDFs didn't come in, though nothing was wrong with them, and an
-  earlier report's PDF could end up with the corrected report. Archives you already have work too.
+  earlier report's PDF could end up with the corrected report. Archives you already have work too. Where one doesn't say which of
+  two records a PDF belongs to, it comes in as a document by itself.
 - **One odd name or character no longer stops an import or a portal's sync.** A name with a part withheld is the rest of it,
   half an emoji cut off by a length limit shows as �, and an emoji in an RTF note is kept.
 - **An import says what it couldn't read.** Lines of a FHIR file, health records in an Apple Health export and any part of an

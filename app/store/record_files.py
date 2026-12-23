@@ -235,13 +235,6 @@ def for_record(connection_id: str, resource_type: str, resource_id: str) -> list
     return [dict(r) for r in rows]
 
 
-def stored_before(connection_id: str, resource_type: str, resource_id: str, when: float) -> set[str]:
-    """The files a record had by then, each by its checksum (one too large to keep has none, and counts too)."""
-    with read() as conn:
-        return {r[0] or "" for r in conn.execute("SELECT sha256 FROM record_files WHERE connection_id = ? AND resource_type = ? AND resource_id = ? AND stored_at < ?",
-                                                 (connection_id, resource_type, resource_id, when))}
-
-
 def delete_for_record(connection_id: str, resource_type: str, resource_id: str) -> None:
     with db() as conn:
         conn.execute("DELETE FROM record_files WHERE connection_id = ? AND resource_type = ? AND resource_id = ?", (connection_id, resource_type, resource_id))

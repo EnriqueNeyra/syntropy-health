@@ -114,11 +114,12 @@ def _imports_of(conn: Any, profile_id: str) -> set[str]:
     return {r[0] for r in conn.execute("SELECT id FROM connections WHERE profile_id = ? AND kind = 'import'", (profile_id,))}
 
 
-def store_workouts(profile_id: str, connection_id: Optional[str], workouts: Iterable[dict[str, Any]], only_add: bool = False) -> dict[str, int]:
+def store_workouts(profile_id: str, connection_id: Optional[str], workouts: Iterable[dict[str, Any]], as_of: Optional[float] = None) -> dict[str, int]:
     """Stores workouts: the same id again with changed figures corrects the stored one (a detail a re-send leaves out stays
-    as it is), and the same (start, end, source) under another id is kept once. ``only_add`` corrects nothing (an archive)."""
-    now = time.time()
-    inserted = updated = rejected = 0
+    as it is), and the same (start, end, source) under another id is kept once. ``as_of`` is when the archive they come from was
+    made: they're stored as of then, and what's here from later stands (``newer_here``)."""
+    now = time.time() if as_of is None else as_of
+    inserted = updated = rejected = newer_here = 0
     with db() as conn:
         imports = _imports_of(conn, profile_id)
         check_source(conn, profile_id, connection_id)
@@ -137,8 +138,6 @@ def store_workouts(profile_id: str, connection_id: Optional[str], workouts: Iter
                 extras = {"metadata_json": dumps(w.get("metadata") or None), "heart_rate_json": dumps(thin(w.get("heart_rate") or []) or None),
                           "route_json": dumps(thin(w.get("route") or []) or None)}
                 offset = item_offset(w.get("tz_offset_min"), w["start"])
-                if row and only_add:
-                    continue
                 if row:
                     fresh = {**values, "start_date": start, "end_date": end, **extras}
                     # Whatever this send leaves out stays as stored, and a default filled in above isn't a change.
@@ -146,6 +145,9 @@ def store_workouts(profile_id: str, connection_id: Optional[str], workouts: Iter
                                and not (k == "name" and not w.get("name")) and not (k == "source_name" and not w.get("source_name"))}
                     # Where it happened, sent for a workout stored before the phone said: the day it belongs to can move.
                     if changes or (offset is not None and offset != row["tz_offset_min"]):
+                        if as_of is not None and (row["updated_at"] or row["created_at"]) > as_of:
+                            newer_here += 1
+                            continue
                         sets = "".join(f"{k} = ?, " for k in changes)
                         conn.execute(f"UPDATE workouts SET {sets}tz_offset_min = COALESCE(?, tz_offset_min), updated_at = ? WHERE rowid = ?",
                                      (*changes.values(), offset, now, row["rowid"]))
@@ -165,16 +167,16 @@ def store_workouts(profile_id: str, connection_id: Optional[str], workouts: Iter
                 inserted += 1
             except _ITEM_ERRORS:
                 rejected += 1
-    return {"inserted": inserted, "updated": updated, "rejected": rejected}
+    return {"inserted": inserted, "updated": updated, "rejected": rejected, **({} if as_of is None else {"newer_here": newer_here})}
 
 
 def insert_workouts(profile_id: str, connection_id: Optional[str], workouts: Iterable[dict[str, Any]]) -> int:
     return store_workouts(profile_id, connection_id, workouts)["inserted"]
 
 
-def store_events(profile_id: str, connection_id: Optional[str], events: Iterable[dict[str, Any]], only_add: bool = False) -> dict[str, int]:
-    now = time.time()
-    inserted = updated = rejected = 0
+def store_events(profile_id: str, connection_id: Optional[str], events: Iterable[dict[str, Any]], as_of: Optional[float] = None) -> dict[str, int]:
+    now = time.time() if as_of is None else as_of
+    inserted = updated = rejected = newer_here = 0
     with db() as conn:
         check_source(conn, profile_id, connection_id)
         imports = _imports_of(conn, profile_id)
@@ -189,13 +191,14 @@ def store_events(profile_id: str, connection_id: Optional[str], events: Iterable
                 event_id, row = _own_row(conn, "health_events", e["id"], profile_id)
                 metadata = dumps(e.get("metadata") or None)
                 offset = item_offset(e.get("tz_offset_min"), e["start"])
-                if row and only_add:
-                    continue
                 if row:
                     fresh = {"name": name if e.get("name") else None, "start_date": start, "end_date": end, "value": value,
                              "value_label": e.get("value_label"), "metadata_json": metadata}
                     changes = {k: v for k, v in fresh.items() if v is not None and v != row[k]}
                     if (changes or (offset is not None and offset != row["tz_offset_min"])) and not row["manual"]:
+                        if as_of is not None and (row["updated_at"] or row["created_at"]) > as_of:
+                            newer_here += 1
+                            continue
                         sets = "".join(f"{k} = ?, " for k in changes)
                         conn.execute(f"UPDATE health_events SET {sets}tz_offset_min = COALESCE(?, tz_offset_min), updated_at = ? WHERE rowid = ?",
                                      (*changes.values(), offset, now, row["rowid"]))
@@ -219,7 +222,7 @@ def store_events(profile_id: str, connection_id: Optional[str], events: Iterable
                 inserted += 1
             except _ITEM_ERRORS:
                 rejected += 1
-    return {"inserted": inserted, "updated": updated, "rejected": rejected}
+    return {"inserted": inserted, "updated": updated, "rejected": rejected, **({} if as_of is None else {"newer_here": newer_here})}
 
 
 def insert_events(profile_id: str, connection_id: Optional[str], events: Iterable[dict[str, Any]]) -> int:

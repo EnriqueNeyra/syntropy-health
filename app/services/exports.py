@@ -35,7 +35,7 @@ from app.connectors import note_text
 from app.core import config, db, private_files
 from app.core.db import read
 from app.services.sync import SOURCE_TAG, SOURCE_URN
-from app.store import activity, biometrics, chats, connections, goals, record_files, record_overrides, records
+from app.store import activity, biometrics, chats, connections, goals, record_files, record_overrides, records, sample_counts
 
 log = logging.getLogger("syntropy.exports")
 
@@ -671,60 +671,65 @@ class _Unread:
         return ", ".join(parts)
 
 
-def _read_documents(z: zipfile.ZipFile, profile_id: str, unread: _Unread, placed: dict[tuple[str, str, str], tuple[str, str]], since: float) -> int:
+def _read_documents(z: zipfile.ZipFile, profile_id: str, unread: _Unread, placed: dict[tuple[str, str, str], tuple[str, str]], as_of: float) -> int:
     """Each file goes to the record it came with, wherever the import put that (``placed``). An archive from before the index said
-    which source a file is from goes by the record's id, where only one record in it has that id."""
+    which source a file is from goes by the record's id. Two sources can have the same record: then either is right. Where they're
+    two records that only share an id, the file comes in as a document by itself."""
+    from app.services import sync
     by_id: dict[tuple[str, str], list[tuple[str, str]]] = collections.defaultdict(list)
     for (_, kind, item_id), here in placed.items():
         by_id[(kind, item_id)].append(here)
-    files: dict[tuple[str, str, str], list[dict[str, Any]]] = collections.defaultdict(list)
-    added = 0
-
-    def lost(item: dict[str, Any]) -> None:
-        unread.missing["documents"] += 1
-        unread.names.append(str(item.get("name") or item["path"].rsplit("/", 1)[-1])[:100])
-
-    def read_file(item: dict[str, Any]) -> Optional[bytes]:
-        try:
-            if z.getinfo(item["path"]).file_size > record_files.MAX_FILE:
-                return None
-            with z.open(item["path"]) as member:
-                data = member.read(record_files.MAX_FILE + 1)
-        except KeyError:
-            return None
-        except _DAMAGED:
-            unread.damaged.add("documents")
-            return None
-        return data if len(data) <= record_files.MAX_FILE else None
-
     index = unread.whole("documents", "documents.json")
+    added = 0
     for item in index if isinstance(index, list) else []:
         if not isinstance(item, dict) or not isinstance(item.get("path"), str) or not isinstance(item.get("content_type"), str):
             continue
-        kind, item_id = str(item.get("resource_type")), _fhir_id(item.get("resource_id"))
-        whose = [placed.get((str(item["source"]), kind, item_id))] if item.get("source") else by_id[(kind, item_id)]
-        if len(whose) == 1 and whose[0]:
-            files[(whose[0][0], kind, whose[0][1])].append(item)
-        elif (data := read_file(item)) is not None and any(
-                hashlib.sha256(data).hexdigest() in record_files.stored_before(here[0], kind, here[1], math.inf) for here in whose if here):
-            added += 1      # it came inside its record
-        else:
-            lost(item)
-    for (connection_id, kind, item_id), items in files.items():
-        digests = []
-        for item in items:
-            data = read_file(item)
-            digests.append(hashlib.sha256(data).hexdigest() if data is not None else None)
-            if data is None:
-                lost(item)
-        # A record that has a file this archive doesn't know has moved on since: an earlier version isn't put beside it.
-        if not record_files.stored_before(connection_id, kind, item_id, since) <= set(digests):
+        kind, record, name = str(item.get("resource_type")), _fhir_id(item.get("resource_id")), str(item.get("name") or "")
+        whose = placed.get((str(item["source"]), kind, record)) if item.get("source") else None
+        homes = [whose] if whose else [] if item.get("source") else by_id[(kind, record)]
+        data = _document(z, item["path"], unread) if homes else None
+        if data is None:
+            unread.missing["documents"] += 1
+            unread.names.append((name or item["path"].rsplit("/", 1)[-1])[:100])
             continue
-        for item, digest in zip(items, digests):
-            if digest and (data := read_file(item)) is not None:
-                record_files.save(profile_id, connection_id, kind, item_id, item.get("name"), item["content_type"], data)
-                added += 1
+        connection_id, record = homes[0]
+        if len(homes) > 1 and not _one_record(kind, homes):
+            digest = hashlib.sha256(data).hexdigest()
+            with read() as conn:
+                here = conn.execute("SELECT connection_id, resource_type, resource_id FROM record_files WHERE profile_id = ? AND sha256 = ?",
+                                    (profile_id, digest)).fetchone()
+            if here:
+                connection_id, kind, record = here
+            else:
+                kind, record = "DocumentReference", f"doc-{digest[:16]}"
+                connection_id = sync.import_fhir_resources(profile_id, "Imported archive", [{
+                    "resourceType": kind, "id": record, "status": "current", "type": {"text": "Document"}, "description": name or "Document",
+                    "content": [{"attachment": {"contentType": item["content_type"], "title": name}}]}], as_of=as_of)["connection_id"]
+        record_files.save(profile_id, connection_id, kind, record, name or None, item["content_type"], data)
+        added += 1
     return added
+
+
+def _document(z: zipfile.ZipFile, path: str, unread: _Unread) -> Optional[bytes]:
+    try:
+        if z.getinfo(path).file_size > record_files.MAX_FILE:
+            return None
+        with z.open(path) as member:
+            data = member.read(record_files.MAX_FILE + 1)
+    except KeyError:
+        return None
+    except _DAMAGED:
+        unread.damaged.add("documents")
+        return None
+    return data if len(data) <= record_files.MAX_FILE else None
+
+
+def _one_record(kind: str, homes: list[tuple[str, str]]) -> bool:
+    """Whether these are one record that several sources have (a portal and Apple Health's copy): the same name and date too."""
+    with read() as conn:
+        found = {tuple(conn.execute("SELECT title, effective_at FROM clinical_records WHERE connection_id = ? AND resource_type = ? AND resource_id = ?",
+                                    (connection_id, kind, record)).fetchone() or (None,)) for connection_id, record in homes}
+    return len(found) == 1 and all(*found)
 
 
 @dataclass
@@ -739,7 +744,7 @@ def build_archive(profile: dict[str, Any], account_id: Optional[str]) -> BuiltAr
     profile_id = profile["id"]
     folder = Path(tempfile.mkdtemp(dir=config.data_dir(), prefix=".backup-work-"))
     target = private_files.create(folder / "archive.zip.encrypted", streaming=True)
-    date = time.strftime("%Y-%m-%d")
+    date, made = time.strftime("%Y-%m-%d"), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())       # as of the start: what comes in meanwhile may not be in it
     counts: dict[str, int] = {}
     try:
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as z:
@@ -766,7 +771,7 @@ def build_archive(profile: dict[str, Any], account_id: Optional[str]) -> BuiltAr
                 counts["records"] = conn.execute("SELECT COUNT(*) FROM clinical_records WHERE profile_id = ?", (profile_id,)).fetchone()[0]
             z.writestr("manifest.json", json.dumps({
                 "format": ARCHIVE_FORMAT, "version": ARCHIVE_VERSION, "app_version": config.APP_VERSION,
-                "schema_version": db.newest_schema(), "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "schema_version": db.newest_schema(), "created_at": made,
                 "person": {k: profile.get(k) for k in ("id", "name", "relationship", "birth_date", "sex")},
                 "counts": counts, "sources": sources}, indent=2, ensure_ascii=False))
             z.writestr("README.txt", _README.format(name=profile["name"], date=date, whose="this account's" if account_id else "these"))
@@ -798,27 +803,12 @@ def _source_for(profile_id: str, origin: Optional[str], sources: dict[str, dict[
     return conn["id"]
 
 
-def _readings_since(profile_id: str, archive: str) -> float:
-    """When the import of this archive's readings began. One that was cut off began then: what it had stored isn't what was here
-    before, and the rest of each night still has to join it."""
-    since = time.time()
-    for conn in connections.list_for_profile(profile_id, "import"):
-        if began := (conn.get("metadata") or {}).get(_CUT_OFF):
-            if began["archive"] == archive:
-                since = min(since, began["since"])
-            else:
-                _mark(conn["id"], None)     # another archive has come since, and what it brought is what's here
-    return since
-
-
-def _mark(connection_id: Optional[str], value: Optional[dict[str, Any]]) -> None:
-    conn = connections.get(connection_id) if connection_id else None
-    if conn:
-        kept = {k: v for k, v in (conn.get("metadata") or {}).items() if k != _CUT_OFF}
-        connections.update(conn["id"], metadata={**kept, _CUT_OFF: value} if value else kept)
-
-
-_CUT_OFF = "readings_unfinished"
+def _made_at(manifest: dict[str, Any]) -> float:
+    """When the archive was made: what it holds is that old, whenever it comes in."""
+    try:
+        return min(time.time(), biometrics.parse_ts(manifest["created_at"]).timestamp())
+    except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
+        return time.time()
 
 
 def _lines(z: zipfile.ZipFile, name: str) -> Iterator[dict[str, Any]]:
@@ -852,8 +842,9 @@ def _by_source(rows: Iterator[dict[str, Any]], size: int) -> Iterator[tuple[Opti
 
 
 def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_progress: Any = None) -> dict[str, Any]:
-    """Safe to run twice: rows keep their ids, so what's already here is left alone, and nothing here is overwritten. A goal
-    or conversation that's already here stays as it is and is counted as kept. Conversations that don't fit are counted as
+    """Safe to run twice: rows keep their ids. Where what's here is another version of the same thing, the newer of the two stands,
+    going by when this archive was made: ``updated`` and ``newer_here`` count them. Two versions of a health record are both kept.
+    A goal or conversation that's already here stays as it is and is counted as kept. Conversations that don't fit are counted as
     skipped; the archive has the newest first, so those are the oldest. What can't be read is left out, and ``unread`` says how
     much of what."""
     from app.services import sync
@@ -865,10 +856,8 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
     except (UnicodeDecodeError, *_DAMAGED) as exc:
         raise ValueError(DAMAGED_ARCHIVE) from exc
     with z:
-        started = time.time()
         try:
-            manifest_text = _whole_member(z, "manifest.json")
-            manifest = json.loads(manifest_text)
+            manifest = json.loads(_whole_member(z, "manifest.json"))
         except (KeyError, ValueError) as exc:
             raise ValueError("This file isn't an archive from Syntropy Health.") from exc
         except _DAMAGED as exc:
@@ -879,36 +868,37 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
             raise ValueError("This archive was made by a newer version of Syntropy Health. Install the latest version to import it.")
         sources = {s["id"]: s for s in manifest.get("sources") or [] if isinstance(s, dict) and s.get("id")}
         made: dict[Optional[str], str] = {}
-        out: dict[str, Any] = {"samples": 0, "workouts": 0, "journal": 0, "goals": 0, "goals_kept": 0, "chats": 0, "chats_kept": 0, "chats_skipped": 0}
+        as_of = _made_at(manifest)
+        out: dict[str, Any] = {"samples": 0, "workouts": 0, "journal": 0, "updated": 0, "newer_here": 0, "goals": 0,
+                               "goals_kept": 0, "chats": 0, "chats_kept": 0, "chats_skipped": 0}
         unread = _Unread(z, manifest)
         placed: dict[tuple[str, str, str], tuple[str, str]] = {}
         if resources := unread.whole("records", "fhir.json", _bundle_resources):
-            out["clinical"] = sync.import_fhir_resources(profile_id, "Imported archive", resources, only_add=True, placed=placed)
+            out["clinical"] = sync.import_fhir_resources(profile_id, "Imported archive", resources, as_of=as_of, placed=placed)
             unread.missing["records"] += out["clinical"]["not_read"]
+            out["newer_here"] += out["clinical"]["newer_here"]
         by_unit = {s["id"] for s in sources.values() if s.get("provider") == "apple_health_export"}
-        archive = hashlib.sha256(manifest_text).hexdigest()
-        since = _readings_since(profile_id, archive)
-        marked: set[Optional[str]] = set()
+
+        def store(kind: str, keep: Any, origin: Optional[str], group: list[dict[str, Any]]) -> None:
+            result = keep(profile_id, _source_for(profile_id, origin, sources, made), group, as_of=as_of)
+            out[kind] += result["inserted"]
+            out["updated"] += result["updated"]
+            out["newer_here"] += result["newer_here"]
+            unread.missing[kind] += result["rejected"]
+
+        brought: set[str] = set()
         for origin, group in _by_source((_as_sample(s, by_unit) for s in unread.rows("samples", "samples.ndjson")), 5000):
-            source = _source_for(profile_id, origin, sources, made)
-            if source not in marked:
-                _mark(source, {"archive": archive, "since": since})
-                marked.add(source)
-            result = biometrics.insert_samples(profile_id, source, group, only_add_since=since)
-            out["samples"] += result["inserted"]
-            unread.missing["samples"] += result["rejected"]
+            store("samples", biometrics.insert_samples, origin, group)
+            brought.update(r for s in group if (r := biometrics.record_of(s.get("id"))))
             if on_progress:
                 on_progress(out["samples"])
-        for source in marked:
-            _mark(source, None)
+        if not unread.missing["samples"] and (gone := biometrics.left_over(profile_id, brought, as_of)):
+            out["updated"] += biometrics.insert_samples(profile_id, None, [], deleted_ids=gone)["removed"]
+        sample_counts.forget()      # what a newer version took the place of can have been another source's
         for origin, group in _by_source((_as_workout(w) for w in unread.rows("workouts", "workouts.ndjson")), 200):
-            result = activity.store_workouts(profile_id, _source_for(profile_id, origin, sources, made), group, only_add=True)
-            out["workouts"] += result["inserted"]
-            unread.missing["workouts"] += result["rejected"]
+            store("workouts", activity.store_workouts, origin, group)
         for origin, group in _by_source((_as_event(e) for e in unread.rows("journal", "journal.ndjson")), 500):
-            result = activity.store_events(profile_id, _source_for(profile_id, origin, sources, made), group, only_add=True)
-            out["journal"] += result["inserted"]
-            unread.missing["journal"] += result["rejected"]
+            store("journal", activity.store_events, origin, group)
         if wanted := unread.whole("goals", "goals.json"):
             here = goals.get(profile_id)
             for metric, goal in (wanted.items() if isinstance(wanted, dict) else []):
@@ -922,7 +912,7 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
                     unread.missing["goals"] += 1
         for chat in unread.rows("chats", "chats.ndjson"):
             out[_bring_in_chat(profile_id, account_id, chat)] += 1
-        out["documents"] = _read_documents(z, profile_id, unread, placed, started)
+        out["documents"] = _read_documents(z, profile_id, unread, placed, as_of)
         if (wanted := unread.whole("corrections", "corrections.json")) is not None:
             out["corrections"] = record_overrides.bring_in(profile_id, wanted if isinstance(wanted, list) else [])
         if said := unread.said():
