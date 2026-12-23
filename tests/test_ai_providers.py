@@ -287,6 +287,11 @@ def test_an_address_changed_while_a_choice_is_saved_isnt_agreed_to(raw_client, v
     ({"provider": "openai", "api_key": "sk-test", "model": "gpt-test"}, [("openai", "OpenAI")]),
     ({"provider": "agent", "agent": "claude"}, [("agent:claude", "Anthropic")]),
     ({"provider": "custom", "base_url": "https://Two.example/v1", "model": "m", "label": "Box"}, [("host:two.example", "Box (two.example)")]),
+    # As a browser has it, which is what the page says was shown.
+    ({"provider": "custom", "base_url": "https://bücher.example/v1", "model": "m", "label": "Box", "vendor": "host:xn--bcher-kva.example"},
+     [("host:xn--bcher-kva.example", "Box (xn--bcher-kva.example)")]),
+    ({"provider": "custom", "base_url": "https://bücher.example/v1", "model": "m", "label": "Box"},
+     [("host:xn--bcher-kva.example", "Box (xn--bcher-kva.example)")]),
     ({"provider": "custom", "model": "m"}, []),            # only the saved address says where that is
 ])
 def test_agreeing_without_saying_who_was_shown_covers_only_who_the_request_names(client, monkeypatch, named, agreed):

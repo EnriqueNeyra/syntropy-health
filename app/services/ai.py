@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import json
 import logging
 import random
@@ -220,6 +221,8 @@ def _vendor(provider: str, agent: Optional[str] = None, base_url: Optional[str] 
         return f"agent:{agent}", spec.get("vendor") or "That AI app"
     if PROVIDERS[provider].get("custom_url"):
         host = urlsplit(base_url or settings.get(f"ai.base_url.{provider}") or "").hostname or ""
+        with contextlib.suppress(UnicodeError):
+            host = host.encode("idna").decode()     # bücher.example is xn--bcher-kva.example, as the page's own vendorKey has it
         label = (label or "").strip()[:60] or _label(provider)
         return f"host:{host}", f"{label} ({host})" if host else label
     return provider, _label(provider)
