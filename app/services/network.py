@@ -388,6 +388,20 @@ def declares_a_proxy() -> bool:
     return False
 
 
+def from_a_declared_proxy(request: Any) -> bool:
+    """Whether the connection came from a proxy named in FORWARDED_ALLOW_IPS, whatever its headers say. uvicorn believes
+    X-Forwarded-For only from those, and then puts the address it gives in ``client`` with port 0, which a connection's own
+    address doesn't have. Otherwise ``client`` is still whoever connected: a proxy that sent other headers, or anyone.
+
+    In Docker, a proxy on the machine itself arrives from the gateway, whichever of the machine's addresses was named."""
+    if not declares_a_proxy() or not request.client:
+        return False
+    if trusts_every_proxy() or request.client.port == 0:
+        return True
+    peer = _address(request.client.host)
+    return peer is not None and (any(peer in net for net in _networks("FORWARDED_ALLOW_IPS")) or in_docker() and peer == docker_host())
+
+
 def arrived_on_this_computer(request: Any) -> bool:
     """Whether the connection was made to one of this computer's own loopback addresses, which only it can do. (The
     address connected *to*: a proxy's headers don't change it.) A socket file counts: only this computer can open one."""
@@ -403,7 +417,7 @@ def plain_http_allowed(request: Any) -> bool:
     """Whether a request that didn't come through the network door may be answered. Yes on this computer. Over a network
     interface, only for:
     - an address named in SYNTROPY_PLAIN_HTTP_FROM (addresses or networks, comma-separated);
-    - a reverse proxy the server was told about (FORWARDED_ALLOW_IPS), which says so in its headers;
+    - a reverse proxy the server was told about (FORWARDED_ALLOW_IPS), which says in its headers that it's passing it on;
     - in Docker, the machine running Docker (the container's gateway), opening it by a name that means itself
       (localhost): what a port published to 127.0.0.1 looks like from there.
 
@@ -418,7 +432,7 @@ def plain_http_allowed(request: Any) -> bool:
     if peer is not None and any(peer in net for net in _networks("SYNTROPY_PLAIN_HTTP_FROM")):
         return True
     if through_a_proxy(request):
-        return declares_a_proxy()
+        return from_a_declared_proxy(request)
     if in_docker() and peer is not None and peer == docker_host():
         host = (request.headers.get("host") or "").lower()
         host = host[1:host.find("]")] if host.startswith("[") and "]" in host else host.rsplit(":", 1)[0] if host.count(":") == 1 else host

@@ -8,6 +8,7 @@ import ipaddress
 
 import pytest
 from fastapi.testclient import TestClient
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.services import door as door_module, network
 from tests.conftest import CSRF
@@ -71,6 +72,40 @@ def test_a_reverse_proxy_the_server_was_told_about_is_answered(client, monkeypat
     monkeypatch.setenv("FORWARDED_ALLOW_IPS", "172.18.0.5")
     assert behind.get("/api/status", headers=proxied).status_code == 200
     assert _turned_away(behind.get("/api/status"))                                           # straight to the port
+
+
+PROXY = "172.18.0.5"
+SAYS_A_PROXY = [{"X-Forwarded-For": "203.0.113.9"}, {"X-Forwarded-For": "172.18.0.5"}, {"X-Forwarded-For": "192.168.1.30:51000"},
+                {"X-Real-IP": "172.18.0.5"}, {"X-Forwarded-Proto": "https"}, {"X-Forwarded-Host": "health.example.com"}, {"Forwarded": "for=172.18.0.5"}]
+
+
+def _through_uvicorn(app, peer, trusted) -> TestClient:
+    """The app inside uvicorn's own proxy handling, as every way of starting it has it."""
+    return _at(ProxyHeadersMiddleware(app, trusted_hosts=trusted), base="http://172.18.0.2:8000", client=peer)
+
+
+@pytest.mark.parametrize("headers", SAYS_A_PROXY)
+def test_only_the_proxy_itself_can_say_it_passed_a_request_on(client, monkeypatch, headers):
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", PROXY)
+    assert _turned_away(_through_uvicorn(client.app, OTHER, PROXY).get("/api/status", headers=headers))
+    if headers != {"X-Forwarded-For": "192.168.1.30:51000"}:        # nginx, Caddy and Cloudflare Tunnel give an address alone
+        assert _through_uvicorn(client.app, (PROXY, 40000), PROXY).get("/api/status", headers=headers).status_code == 200
+
+
+@pytest.mark.parametrize("named", ["172.18.0.0/16", "10.0.0.1, 172.18.0.5", "*"])
+def test_a_proxy_can_be_named_by_its_network_among_others_or_as_anyone(client, monkeypatch, named):
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", named)
+    for headers in SAYS_A_PROXY[:2] + SAYS_A_PROXY[3:]:
+        assert _through_uvicorn(client.app, (PROXY, 40000), named).get("/api/status", headers=headers).status_code == 200, headers
+
+
+def test_in_docker_a_proxy_on_the_machine_itself_is_answered_by_whichever_address_it_was_named(client, in_docker, monkeypatch):
+    passed_on = {"X-Forwarded-For": "203.0.113.9", "X-Forwarded-Host": "health.example.com"}
+    assert _turned_away(_through_uvicorn(client.app, GATEWAY, "127.0.0.1").get("/api/status", headers=passed_on))      # none named
+    for named in (GATEWAY[0], "192.168.1.10"):
+        monkeypatch.setenv("FORWARDED_ALLOW_IPS", named)
+        assert _through_uvicorn(client.app, GATEWAY, named).get("/api/status", headers=passed_on).status_code == 200
+        assert _turned_away(_through_uvicorn(client.app, OTHER, named).get("/api/status", headers=passed_on))
 
 
 def test_addresses_named_for_plain_http_are_answered(client, monkeypatch):

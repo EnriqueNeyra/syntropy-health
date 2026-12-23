@@ -75,8 +75,9 @@ server makes a code for another computer when there's none to make it from.
   turns everything else away, so a port published more widely (`-p 8000:8000`, an older compose file) stops answering
   until it's published to `127.0.0.1`. `SYNTROPY_PLAIN_HTTP_FROM` names other addresses or networks that may use it.
 - A reverse proxy with its own HTTPS certificate in front of port 8000 keeps working for browsers, once
-  `FORWARDED_ALLOW_IPS` names its address: it's a way in you've chosen and run yourself, and the server's other rules
-  (passwords) apply to it. Don't publish port 8000 to anything but the proxy.
+  `FORWARDED_ALLOW_IPS` names its address, or its network (`172.18.0.0/16`), as the server sees it: it's a way in you've
+  chosen and run yourself, and the server's other rules (passwords) apply to it. Another device that says it's passing a
+  request on is turned away, unless the setting is `*`. Don't publish port 8000 to anything but the proxy.
   Phones and the desktop apps still pair through the door, because they pin the server's own key.
 
 ## What this can't do

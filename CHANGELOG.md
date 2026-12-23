@@ -14,6 +14,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   of the data folder could have picked it up.
 - **A file made to use up the computer's memory is refused** when it's opened as a backup or imported as a person's archive.
   Backups and archives made by every version so far are well inside the limits.
+- **Behind a reverse proxy, port 8000 answers the proxy and not other devices that claim to be one.** If your proxy is turned
+  away after this update, set `FORWARDED_ALLOW_IPS` to the address the server sees it at, or to its network.
 - **On a Linux server, root leaves your data to the service's own account.** Updating, going back after an update that didn't
   start, backing up and restoring with `sudo` now handle your records, key and backups as that account.
 
