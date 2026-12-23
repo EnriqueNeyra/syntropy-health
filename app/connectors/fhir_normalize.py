@@ -222,7 +222,7 @@ def rtf_to_text(rtf: str) -> str:
             if drop:
                 text, drop = text[drop:], max(0, drop - len(text))
             out.append(text)
-    return note_text.tidy("\n".join(line.strip() for line in "".join(out).split("\n")).strip())
+    return note_text.tidy("\n".join(line.strip() for line in note_text.whole("".join(out)).split("\n")).strip())
 
 
 def _clinical_document(raw: bytes, text: str) -> Optional[str]:
@@ -343,27 +343,33 @@ def _base(res: dict[str, Any], category: str, title: str, **extra: Any) -> dict[
 # Patient
 # ---------------------------------------------------------------------------
 
+def _of(kind: type, values: Any) -> list[Any]:
+    """The entries that are what they should be: where a part of a name is withheld, FHIR has null in its place."""
+    return [v for v in values if isinstance(v, kind)] if isinstance(values, list) else []
+
+
 def normalize_patient(res: dict[str, Any]) -> dict[str, Any]:
-    names = res.get("name") or []
+    res = note_text.whole(res)
+    names = _of(dict, res.get("name"))
     official = next((n for n in names if n.get("use") == "official"), names[0] if names else {})
-    given = " ".join(official.get("given") or [])
+    given = " ".join(_of(str, official.get("given")))
     full = official.get("text") or f"{given} {official.get('family') or ''}".strip() or "Unknown"
     mrn = None
-    for ident in res.get("identifier") or []:
-        codes = [c.get("code") for c in (ident.get("type") or {}).get("coding", [])]
+    for ident in _of(dict, res.get("identifier")):
+        codes = [c.get("code") for c in _of(dict, (ident.get("type") or {}).get("coding"))]
         if "MR" in codes or "mrn" in (ident.get("system") or "").lower():
             mrn = ident.get("value")
             break
     addresses = []
-    for a in res.get("address") or []:
-        line = ", ".join(a.get("line") or [])
+    for a in _of(dict, res.get("address")):
+        line = ", ".join(_of(str, a.get("line")))
         parts = [p for p in (line, a.get("city"), a.get("state"), a.get("postalCode")) if p]
         if parts:
             addresses.append(", ".join(parts))
     return {
         "id": res.get("id"), "name": full, "given": given, "family": official.get("family"),
         "gender": res.get("gender"), "birth_date": res.get("birthDate"), "mrn": mrn,
-        "telecom": [{"system": t.get("system"), "value": t.get("value")} for t in res.get("telecom") or [] if t.get("value")],
+        "telecom": [{"system": t.get("system"), "value": t.get("value")} for t in _of(dict, res.get("telecom")) if t.get("value")],
         "address": addresses, "raw": res,
     }
 
@@ -1537,9 +1543,10 @@ def normalize_report(resources: list[dict[str, Any]],
     source retracted or a panel's empty header isn't counted: dropping those is right."""
     index: dict[str, dict[str, Any]] = {}
     aliases: dict[str, str] = {}       # a bundle's fullUrl or urn:uuid -> Type/id
-    for r in resources:
+    for i, r in enumerate(resources):
         if not isinstance(r, dict):
             continue
+        r = resources[i] = note_text.whole(r)       # in the caller's list too: it stores what these refer to
         full_url = r.pop("_full_url", None)
         if r.get("id"):
             key = f"{r.get('resourceType')}/{r.get('id')}"

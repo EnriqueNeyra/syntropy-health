@@ -199,7 +199,7 @@ def _source_keys(resources: list[dict[str, Any]], bundles: list[dict[str, Any]])
         source = (bundle.get("meta") or {}).get("source") if isinstance(bundle.get("meta"), dict) else None
         if source:
             keys.append(f"source|{source}")
-    return sorted(hashlib.sha256(f"{k}|{born}".encode()).hexdigest()[:32] for k in keys if k)
+    return sorted(hashlib.sha256(f"{k}|{born}".encode(errors="replace")).hexdigest()[:32] for k in keys if k)
 
 
 def import_fhir_file(profile_id: str, filename: str, raw: bytes) -> dict[str, Any]:

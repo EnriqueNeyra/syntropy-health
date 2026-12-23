@@ -20,6 +20,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   still import them.
 - **One damaged file no longer stops an Apple Health import.** A health record or a workout's route that can't be read is left
   out and named, and the rest comes in. An export damaged part way keeps what came before.
+- **One odd name or character no longer stops an import or a portal's sync.** A name with a part withheld is the rest of it,
+  half an emoji cut off by a length limit shows as �, and an emoji in an RTF note is kept.
 
 ### Releases and CI
 
