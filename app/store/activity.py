@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
 from app.core.db import db, note_deleted, read, dumps, row_to_dict, rows_to_dicts
-from app.store.biometrics import EARLIEST_YEAR, _tz as local_tz, check_source, id_held_elsewhere, item_offset, parse_ts, source_kind, source_kinds, to_utc_iso
+from app.store.biometrics import EARLIEST_YEAR, _tz as local_tz, check_source, item_offset, own_row, parse_ts, source_kind, source_kinds, to_utc_iso
 from app.core.sqlite import sqlite3
 
 WORKOUT_FIELDS = (
@@ -98,12 +98,6 @@ def _when(item: dict[str, Any]) -> tuple[str, str]:
     return start, end
 
 
-def _own_row(conn: Any, table: str, item_id: str, profile_id: str) -> tuple[str, Any]:
-    """The id this person's copy goes under (see ``id_held_elsewhere``), and the row already stored there, if any."""
-    own = id_held_elsewhere(conn, table, item_id, profile_id) or item_id
-    return own, conn.execute(f"SELECT rowid, * FROM {table} WHERE id = ?", (own,)).fetchone()
-
-
 def _move_from_import(conn: Any, table: str, row: Any, connection_id: Optional[str], imports: set[str]) -> None:
     """An export can be imported again, but a phone never re-sends: what both delivered now belongs to the phone."""
     if row["connection_id"] in imports and connection_id and connection_id not in imports:
@@ -133,7 +127,7 @@ def store_workouts(profile_id: str, connection_id: Optional[str], workouts: Iter
                 values["duration_s"] = workout_length(values["duration_s"])
                 values["source_name"] = source
                 values["name"] = str(w.get("name") or "Workout")[:120]
-                workout_id, row = _own_row(conn, "workouts", w["id"], profile_id)
+                workout_id, row = own_row(conn, "workouts", "rowid, *", w["id"], profile_id)
                 extras = {"metadata_json": dumps(w.get("metadata") or None), "heart_rate_json": dumps(thin(w.get("heart_rate") or []) or None),
                           "route_json": dumps(thin(w.get("route") or []) or None)}
                 offset = item_offset(w.get("tz_offset_min"), w["start"])
@@ -183,7 +177,7 @@ def store_events(profile_id: str, connection_id: Optional[str], events: Iterable
                 event_type = str(e["event_type"])[:80]
                 category = str(e.get("category") or "other")[:40]
                 name = str(e.get("name") or event_type)[:120]
-                event_id, row = _own_row(conn, "health_events", e["id"], profile_id)
+                event_id, row = own_row(conn, "health_events", "rowid, *", e["id"], profile_id)
                 metadata = dumps(e.get("metadata") or None)
                 offset = item_offset(e.get("tz_offset_min"), e["start"])
                 if row:

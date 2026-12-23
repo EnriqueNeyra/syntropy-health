@@ -86,7 +86,7 @@ OWNERS_ONLY = {
     "the desktop apps and the relay": ("desktop/*", "cloudflare-worker/*", "app/api/desktop.py"),
     "updates": ("app/services/updates.py", "app/static/js/updates.js", "app/cli.py", "app/__main__.py"),
     "sign-in and who may see whose records": (
-        "app/api/deps.py", "app/api/system.py", "app/api/profiles.py", "app/api/settings.py", "app/store/accounts.py",
+        "app/api/deps.py", "app/api/system.py", "app/api/profiles.py", "app/api/settings.py", "app/store/accounts.py", "app/store/biometrics.py",
         "app/store/profiles.py", "app/main.py", "app/static/js/sign-in.js", "app/static/js/onboarding.js",
         "app/static/js/consent.js", "app/static/js/views/people.js", "tests/test_auth.py", "tests/test_access_*.py",
         "tests/test_accounts.py", "tests/test_passwords.py", "tests/test_exposure.py", "tests/test_proxy_trust.py",

@@ -5,6 +5,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **What your phone or a connected source sends always goes into your own record,** also when someone else on the server
+  already has readings, workouts or events with the same ids.
+
 ### Releases and CI
 
 - A new issue on GitHub can be read, checked against the code and answered as soon as it's posted, and fixed as a pull

@@ -1860,6 +1860,71 @@ def test_a_reading_removed_under_its_plain_id_for_a_second_person_stays_removed(
     assert _daily(jordan, "step_count") == {}
 
 
+def _both_ids_taken(client):
+    """Alex has a row under an id Jordan's phone will send, and another under the id Jordan's copy would go by."""
+    alex = _profile(client)
+    jordan = client.post("/api/profiles", json={"name": "Jordan"}).json()["id"]
+    day_before = YESTERDAY - timedelta(days=1)
+    held = ["UUID1", f"UUID1@{jordan}"]
+    biometrics.insert_samples(alex, None, [_s(held[0], value=1), _s(held[1], value=2, start=_iso(day_before))])
+    activity.store_workouts(alex, None, [{"id": i, "name": "Alex's", "start": _iso(d), "end": _iso(d, "13:00:00")}
+                                         for i, d in zip(held, (YESTERDAY, day_before))])
+    activity.store_events(alex, None, [{"id": i, "event_type": "headache", "name": "Alex's", "start": _iso(d)}
+                                       for i, d in zip(held, (YESTERDAY, day_before))])
+    return alex, jordan
+
+
+def _everything_of(profile):
+    with read() as conn:
+        return {table: [tuple(r) for r in conn.execute(f"SELECT * FROM {table} WHERE profile_id = ? ORDER BY id", (profile,))]
+                for table in ("biometric_samples", "workouts", "health_events")}
+
+
+def test_a_persons_data_is_theirs_whatever_ids_someone_else_already_has(client):
+    alex, jordan = _both_ids_taken(client)
+    before = _everything_of(alex)
+    run = {"id": "UUID1", "name": "Jordan's run", "start": _iso(YESTERDAY), "end": _iso(YESTERDAY, "13:00:00")}
+    ache = {"id": "UUID1", "event_type": "migraine", "name": "Jordan's", "start": _iso(YESTERDAY), "value": 3}
+    assert biometrics.insert_samples(jordan, None, [_s("UUID1", value=500)])["inserted"] == 1
+    assert activity.store_workouts(jordan, None, [run])["inserted"] == activity.store_events(jordan, None, [ache])["inserted"] == 1
+    first = _everything_of(jordan)
+
+    # The same day again, and then corrected: one row each, the same one.
+    again = [biometrics.insert_samples(jordan, None, [_s("UUID1", value=500)]), activity.store_workouts(jordan, None, [run]),
+             activity.store_events(jordan, None, [ache])]
+    assert [(r["inserted"], r["updated"]) for r in again] == [(0, 0)] * 3 and _everything_of(jordan) == first
+    fixed = [biometrics.insert_samples(jordan, None, [_s("UUID1", value=600)]),
+             activity.store_workouts(jordan, None, [{**run, "distance_m": 5000}]),
+             activity.store_events(jordan, None, [{**ache, "value": 4}])]
+    assert [(r["inserted"], r["updated"]) for r in fixed] == [(0, 1)] * 3
+    assert {t: [r[0] for r in rows] for t, rows in _everything_of(jordan).items()} == {t: [r[0] for r in rows] for t, rows in first.items()}
+    assert _daily(jordan, "step_count")[YESTERDAY.isoformat()]["value"] == 600
+    assert _everything_of(alex) == before
+
+    # Deleted on Jordan's phone, by the id the phone knows.
+    assert biometrics.delete_from_phone(jordan, [{"id": "UUID1", "kind": k} for k in ("sample", "workout", "event")]) == 3
+    assert not any(_everything_of(jordan).values()) and _everything_of(alex) == before
+
+
+@pytest.mark.parametrize("by", ["the id shown", "the plain id"])
+def test_a_reading_removed_whatever_its_id_was_stays_removed(client, by):
+    _, jordan = _both_ids_taken(client)
+    biometrics.insert_samples(jordan, None, [_s("UUID1", value=500)])
+    shown = biometrics.recent_samples(jordan)[0]["id"]
+    assert biometrics.delete_sample(jordan, shown if by == "the id shown" else "UUID1")
+    assert biometrics.insert_samples(jordan, None, [_s("UUID1", value=500)])["inserted"] == 0
+    assert biometrics.insert_samples(jordan, None, [_s("UUID1", value=501)])["inserted"] == 0       # corrected since
+    assert _daily(jordan, "step_count") == {}
+
+
+def test_a_second_persons_row_is_still_theirs_once_the_first_persons_is_gone(client):
+    alex, jordan = _two_people_one_id(client)
+    assert biometrics.delete_sample(alex, "UUID1")
+    assert biometrics.insert_samples(jordan, None, [_s("UUID1", value=250)])["updated"] == 1
+    assert [s["id"] for s in biometrics.recent_samples(jordan)] == [f"UUID1@{jordan}"]
+    assert _daily(jordan, "step_count")[YESTERDAY.isoformat()]["value"] == 250
+
+
 def test_a_reading_is_listed_in_the_unit_its_daily_figure_uses(client):
     profile = _profile(client)
     d = TODAY - timedelta(days=3)

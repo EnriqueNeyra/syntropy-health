@@ -547,6 +547,23 @@ def test_an_archive_imports_elsewhere_and_again_without_doubling(client):
     assert sources == {c["display_name"] for c in connections.list_for_profile(target, "import")}
 
 
+def test_an_archive_of_rows_with_an_id_of_their_own_comes_back_to_the_same_person(client):
+    """Ids someone else had first: the archive has them as this person's rows had them."""
+    pid = _rich_person(client)
+    raw = client.get("/api/export/archive", params={"profile": pid}).content
+    second = _other(client, "Second")
+    _bring_in(client, raw, second)
+    with db.read() as conn:
+        ids = [r[0] for r in conn.execute("SELECT id FROM biometric_samples WHERE profile_id = ? ORDER BY id", (second,))]
+    assert all(i.endswith(f"@{second}") for i in ids)
+    theirs = client.get("/api/export/archive", params={"profile": second}).content
+    assert _bring_in(client, theirs, second)["samples"] == 0
+    third = _other(client, "Third")
+    assert _bring_in(client, theirs, third)["samples"] == 5 and _bring_in(client, theirs, third)["samples"] == 0
+    with db.read() as conn:
+        assert [r[0] for r in conn.execute("SELECT id FROM biometric_samples WHERE profile_id = ? ORDER BY id", (second,))] == ids
+
+
 def test_an_archive_import_never_overwrites_a_goal_here(client):
     pid = _rich_person(client)
     raw = client.get("/api/export/archive", params={"profile": pid}).content

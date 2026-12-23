@@ -23,6 +23,7 @@ import copy
 import json
 import math
 import re
+import secrets
 import threading
 import time
 from calendar import monthrange
@@ -163,12 +164,34 @@ def source_priority(source_name: Optional[str]) -> int:
 # Ingest
 # ---------------------------------------------------------------------------
 
-def id_held_elsewhere(conn: Any, table: str, item_id: str, profile_id: str) -> Optional[str]:
-    """When a row's id (HealthKit's own UUID) is already stored for someone else, the id to store it under for this
-    person instead; None when it's free or already theirs. A phone first paired to the wrong person and then to the
-    right one sends the same samples again, which must reach the second person rather than count as duplicates."""
-    row = conn.execute(f"SELECT profile_id FROM {table} WHERE id = ?", (item_id,)).fetchone()
-    return f"{item_id}@{profile_id}" if row and row[0] != profile_id else None
+# An item's id (HealthKit's own UUID, a provider's id for a day) is its row's id, unless someone else has a row under it: a
+# phone first paired to the wrong person and then to the right one sends the same samples again, which must reach the second
+# person rather than count as duplicates, and a provider can call two people's days the same. Then this person's row is
+# id@person, and if someone else has that one too, id@person@ and something random. Whose a row is, its profile_id says and
+# never its id: a row of someone else's is neither read, changed nor removed for this person.
+
+def _own_ids(item_id: str, profile_id: str) -> tuple[str, tuple[str, ...]]:
+    """The condition, and its values, for the ids this person's row for an item can have. (The + is explained in _family.)"""
+    own = f"{item_id}@{profile_id}"
+    return "+profile_id = ? AND (id IN (?, ?) OR (id >= ? AND id < ?))", (profile_id, item_id, own, f"{own}@", _prefix_end(f"{own}@"))
+
+
+def own_row(conn: Any, table: str, columns: str, item_id: str, profile_id: str) -> tuple[str, Any]:
+    """This person's row for an item, whichever of its ids it's under, and that id; or None and the id to store it under.
+    ``columns`` has to include id and profile_id."""
+    row = conn.execute(f"SELECT {columns} FROM {table} WHERE id = ?", (item_id,)).fetchone()
+    if row and row["profile_id"] == profile_id:
+        return item_id, row
+    where, ids = _own_ids(item_id, profile_id)
+    own = conn.execute(f"SELECT {columns} FROM {table} WHERE {where} LIMIT 1", ids).fetchone()
+    if own:
+        return own["id"], own
+    if row is None:
+        return item_id, None
+    free = f"{item_id}@{profile_id}"
+    if conn.execute(f"SELECT 1 FROM {table} WHERE id = ?", (free,)).fetchone():
+        free = f"{free}@{secrets.token_hex(8)}"
+    return free, None
 
 
 def meta_day(meta: Any, start: Optional[str] = None) -> Optional[str]:
@@ -335,11 +358,11 @@ def _remove_samples(conn: Any, profile_id: str, ids: Iterable[str], prefixes: It
                     changed: set[str], tz: tzinfo) -> int:
     """Removes readings, noting which days to work out again. A prefix is an id's family: what Oura's one sleep period or
     Health Connect's one record became. It's a range on the primary key, so ``_`` and ``%`` in an id mean nothing, and
-    the id@person form from ``id_held_elsewhere`` comes along."""
+    the id@person forms (see ``own_row``) come along."""
     rows: list[Any] = []
     for item in ids:
-        rows += conn.execute(f"SELECT {_SAMPLE_COLUMNS} FROM biometric_samples WHERE profile_id = ? AND id IN (?, ?)",
-                             (profile_id, item, f"{item}@{profile_id}")).fetchall()
+        where, own = _own_ids(item, profile_id)
+        rows += conn.execute(f"SELECT {_SAMPLE_COLUMNS} FROM biometric_samples WHERE {where}", own).fetchall()
     for prefix in prefixes:
         rows += _family(conn, _SAMPLE_COLUMNS, profile_id, prefix)
     removed = set()
@@ -570,10 +593,7 @@ def insert_samples(
                 continue
             source = s.get("source_name") or "Unknown"
             meta_json = dumps(meta) if meta else None
-            row = conn.execute(f"SELECT {_SAMPLE_COLUMNS} FROM biometric_samples WHERE id = ?", (sample_id,)).fetchone()
-            if row and row["profile_id"] != profile_id:
-                sample_id = f"{sample_id}@{profile_id}"
-                row = conn.execute(f"SELECT {_SAMPLE_COLUMNS} FROM biometric_samples WHERE id = ?", (sample_id,)).fetchone()
+            sample_id, row = own_row(conn, "biometric_samples", _SAMPLE_COLUMNS, sample_id, profile_id)
             s["id"] = sample_id
             if row is None and removed_readings and _was_removed(removed_readings, s, source):
                 continue
@@ -715,13 +735,17 @@ def delete_sample(profile_id: str, sample_id: str) -> bool:
     affected: set[str] = set()
     changed: set[str] = set()
     with db() as conn:
+        where, own = _own_ids(sample_id, profile_id)
         found = conn.execute("SELECT id, metric_type, start_date, end_date, source_name, value FROM biometric_samples "
-                             "WHERE profile_id = ? AND id IN (?, ?)", (profile_id, sample_id, f"{sample_id}@{profile_id}")).fetchall()
+                             f"WHERE {where}", own).fetchall()
         n = _remove_samples(conn, profile_id, [sample_id], (), affected, changed, tz)
         if not n:
             return False
         now = time.time()
-        for item in [sample_id, *(_removed_reading(r["metric_type"], r["start_date"], r["end_date"], r["source_name"] or "Unknown",
+        # Removed under an id with something random at its end, it stays out by the part that's the same each time.
+        base = f"@{profile_id}@"
+        known_as = sample_id[:sample_id.rindex(base) + len(base) - 1] if base in sample_id else sample_id
+        for item in [known_as, *(_removed_reading(r["metric_type"], r["start_date"], r["end_date"], r["source_name"] or "Unknown",
                                                    r["value"], r["id"]) for r in found)]:
             conn.execute("INSERT OR REPLACE INTO sample_tombstones(profile_id, sample_id, deleted_at) VALUES (?, ?, ?)",
                          (profile_id, item, now))
@@ -743,8 +767,8 @@ def _by_date(profile_id: str, items: list[tuple[str, str]]) -> list[tuple[str, s
     with read() as conn:
         for item_id, kind in items:
             if kind == "sample":
-                row = conn.execute("SELECT start_date FROM biometric_samples WHERE id IN (?, ?)",
-                                   (item_id, f"{item_id}@{profile_id}")).fetchone()
+                where, own = _own_ids(item_id, profile_id)
+                row = conn.execute(f"SELECT start_date FROM biometric_samples WHERE {where}", own).fetchone()
                 parts = [row] if row else _family(conn, "start_date", profile_id, f"{_hc_record(item_id)}-")
                 if parts:
                     dates[item_id] = parts[0][0]
@@ -781,8 +805,9 @@ def delete_from_phone(profile_id: str, items: Iterable[dict[str, Any]]) -> int:
                              (profile_id, item_id, now))
             elif kind in ("workout", "event"):
                 table = "workouts" if kind == "workout" else "health_events"
-                total += conn.execute(f"DELETE FROM {table} WHERE profile_id = ? AND id IN (?, ?, ?)",
-                                      (profile_id, item_id, f"hc-{item_id}", f"{item_id}@{profile_id}")).rowcount
+                for known in (item_id, f"hc-{item_id}"):
+                    where, own = _own_ids(known, profile_id)
+                    total += conn.execute(f"DELETE FROM {table} WHERE {where}", own).rowcount
         if affected:
             _rollup(conn, profile_id, sorted(affected), changed, tz, orders)
         return at if at < len(found) else None

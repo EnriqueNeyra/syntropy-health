@@ -238,6 +238,9 @@ def test_everyone_sees_backups_and_password_resets_in_their_log(raw_client, monk
     events = maria_client.get("/api/audit").json()["events"]
     assert any(e["action"] == "export.backup" and e["who"] == "Alex" for e in events)
     assert any(e["action"] == "auth.password_reset" and e["who"] == "cli" for e in events)
+    # Which record it was about is only for those who can see that person.
+    assert all(e["profile_id"] is None for e in events if e["action"] == "auth.password_reset")
+    assert any(e["action"] == "auth.password_reset" and e["profile_id"] for e in client.get("/api/audit").json()["events"])
     # But not what else the owner did.
     assert not any(e["action"] == "auth.login" and e["who"] == "Alex" for e in events)
 

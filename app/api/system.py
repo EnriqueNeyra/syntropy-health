@@ -626,6 +626,8 @@ def audit_log(limit: int = 100, principal: auth.Principal = Depends(auth.require
                     ai_agents.AGENTS.get(ref.partition(":")[0], {}).get("label") if kind == "agent" and ":" in ref else None) or e["actor"]
         detail = _ai_lookup_detail(e["detail"], e["actor"] in own_apps) if (e["action"] or "").startswith("mcp.") else e["detail"]
         e["detail"] = _readable_detail(e["action"], detail, known)
+        if e["profile_id"] not in principal.access:      # what everyone is told doesn't say which record it was about
+            e["profile_id"] = None
     return {"events": events}
 
 
