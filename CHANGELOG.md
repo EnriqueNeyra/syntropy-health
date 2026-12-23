@@ -12,6 +12,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   too busy just then to save the new one for it. The next sign-in finishes the job.
 - **Checking a backup before restoring it no longer puts its encryption key on the disk,** where a Time Machine or synced copy
   of the data folder could have picked it up.
+- **A file made to use up the computer's memory is refused** when it's opened as a backup or imported as a person's archive.
+  Backups and archives made by every version so far are well inside the limits.
 - **On a Linux server, root leaves your data to the service's own account.** Updating, going back after an update that didn't
   start, backing up and restoring with `sudo` now handle your records, key and backups as that account.
 

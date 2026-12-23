@@ -149,15 +149,33 @@ def test_tampering_is_noticed_however_it_is_done():
             _read(bad)
 
 
-def test_a_file_can_not_ask_for_all_the_memory():
+def _asking_for(**kdf) -> bytes:
     raw = _sealed(10)
     start = len(backup_file.MAGIC) + 4
     size = struct.unpack(">I", raw[len(backup_file.MAGIC):start])[0]
     header = json.loads(raw[start:start + size])
-    header["kdf"]["n"] = 2**30
+    header["kdf"].update(kdf)
     new = json.dumps(header).encode()
-    with pytest.raises(backup_file.Damaged):
-        _read(backup_file.MAGIC + struct.pack(">I", len(new)) + new + raw[start + size:])
+    return backup_file.MAGIC + struct.pack(">I", len(new)) + new + raw[start + size:]
+
+
+@pytest.mark.parametrize("kdf", [{"n": 2**30}, {"n": 2**22, "r": 32}, {"n": 2**21}, {"n": 2**17, "r": 65}, {"p": 17}, {"r": 0}, {"p": -1}, {"n": 3}])
+def test_a_file_can_not_ask_for_all_the_memory(monkeypatch, kdf):
+    raw = _asking_for(**kdf)
+    monkeypatch.setattr(backup_file, "_scrypt", lambda *a: pytest.fail("it was given the memory"))
+    with pytest.raises(backup_file.Damaged, match="unreasonable"):
+        _read(raw)
+
+
+def test_what_every_version_has_asked_for_is_well_inside_the_limit(monkeypatch):
+    """2**17 and 8 since the first sealed backup, in 1.7.0: a new version may ask for more, and this one still opens it."""
+    asked = []
+    files = [_asking_for(n=n, r=8, p=1) for n in (2**17, 2**20)]
+    monkeypatch.setattr(backup_file, "_scrypt", lambda passphrase, salt, n, r, p: asked.append((n, r, p)) or b"x" * 32)
+    for raw in files:
+        with pytest.raises(backup_file.WrongPassphrase):
+            _read(raw)
+    assert asked == [(2**17, 8, 1), (2**20, 8, 1)]
 
 
 def test_a_short_passphrase_is_refused(client, tmp_path):
