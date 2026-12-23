@@ -51,6 +51,35 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   with Antigravity CLI. Those tools are switched off when Ask starts either; this catches one that runs anyway.
 - **The number cards on Overview still open after you've removed a card.** They stopped until the page was opened again.
 
+### Imports and archives
+
+- **If you've ever used Settings → Your data → Import an archive, check these figures.** Versions 1.7.0 to 1.9.4 brought in a
+  percentage of 1% or less 100 times too large: a blood alcohol of 0.04% as 4%, an AFib history of 0.5% as 50%. Look at Blood
+  alcohol, AFib history, Walking asymmetry and Perfusion index in Trends, for the person the archive was imported into. Updating
+  doesn't change what's already here, but archives now come in right, and a new one from the same server corrects it. If you
+  only have the old one, add a person in Settings and import it there to see the right figures. You can also remove a wrong
+  reading in Trends, but that's for good: importing again won't bring back the right one.
+- **An older archive no longer puts back an older figure for the same reading or workout,** such as a workout's distance. The
+  newer one stays, a later archive still updates an older one, and the import says how many it updated and how many it left out.
+  A night or heart rate you've deleted on an Android phone since the archive was made stays deleted.
+- **An archive says where each reading was taken and which are left out of your charts.** Steps from a trip landed on another
+  day, and readings that can't be right started to count. Archives made from now on carry both, and earlier versions can
+  still import them.
+- **A damaged zip can't bring in wrong figures.** One wrong bit in an archive or an Apple Health export could turn a weight of
+  67.6 into 27.6, and importing a good copy didn't correct it. A damaged part is now left out whole and named, and the rest
+  comes in. Copy the file again and import it to get what was missing.
+- **Documents in an archive stay with their records.** Some PDFs didn't come in, though nothing was wrong with them, and an
+  earlier report's PDF could end up with the corrected report. Archives you already have work too. Where one doesn't say which of
+  two records a PDF belongs to, it comes in as a document by itself.
+- **One odd name or character no longer stops an import or a portal's sync.** A name with a part withheld is the rest of it,
+  half an emoji cut off by a length limit shows as �, and an emoji in an RTF note is kept.
+- **An import says what it couldn't read.** Lines of a FHIR file, health records in an Apple Health export and any part of an
+  archive were passed over without a word, or stopped the import. They're counted and named, and the rest is saved.
+- **Only pictures are opened as pictures.** A lab report or document is opened as a JPEG, PNG, HEIC, WebP, TIFF, GIF, BMP or AVIF
+  and nothing else, whatever its name says.
+- **Small import repairs.** A record with no real date no longer stops an Apple Health import, a route point that's nowhere no
+  longer breaks its workout's page, and a scan with more than 30 pages says how many were read.
+
 ### Releases and CI
 
 - A new issue on GitHub can be read, checked against the code and answered as soon as it's posted, and fixed as a pull

@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import re
 import zipfile
 import zlib
@@ -142,7 +143,10 @@ def convert_unit(metric: str, value: float, unit: str) -> tuple[float, str]:
 
 def _parse_date(value: str) -> str:
     dt = datetime.strptime(value, "%Y-%m-%d %H:%M:%S %z")
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except OverflowError as exc:        # "no date" is the first day of year 1, which is before it anywhere east of UTC
+        raise ValueError("no real date") from exc
 
 
 def _sample_id(*parts: str) -> str:
@@ -155,16 +159,17 @@ def _quantity_text(value: Optional[str]) -> tuple[Optional[float], str]:
         return None, ""
     parts = value.strip().split(" ", 1)
     try:
-        return float(parts[0]), (parts[1] if len(parts) > 1 else "")
+        return _float(parts[0]), (parts[1] if len(parts) > 1 else "")
     except ValueError:
         return None, ""
 
 
 def _float(value: Optional[str]) -> Optional[float]:
     try:
-        return float(value) if value not in (None, "") else None
+        number = float(value) if value not in (None, "") else None
     except ValueError:
         return None
+    return number if number is not None and math.isfinite(number) else None
 
 
 def parse_gpx(data: bytes, room: Optional[int] = None) -> list[dict[str, Any]]:
@@ -444,6 +449,10 @@ MAX_XML_ELEMENT = 64 * 1024 * 1024            # one Record or Workout, with all 
 MAX_XML_PARTS = 1_000_000                     # the same, in elements: a second-by-second route of 11 days
 MAX_XML_DEPTH = 32                            # real exports go 4 deep
 MAX_RATIO = 200
+# What reading a file inside a zip raises when it's damaged, cut off, locked with a password or packed in a way Python can't read.
+UNREADABLE = (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, OSError, EOFError)
+INCOMPLETE = "This zip file is incomplete. Copy it again, or export from the Health app again."
+DAMAGED = "This zip file is damaged. Copy it again, or export from the Health app again."
 _RATIO_FROM = 1024 * 1024                     # tiny files can shrink by any amount
 
 
@@ -494,8 +503,8 @@ def find_export(archive: zipfile.ZipFile) -> Optional[zipfile.ZipInfo]:
             with archive.open(info) as member:
                 if _EXPORT_START.search(member.read(4096)):
                     return info
-        except (zipfile.BadZipFile, RuntimeError, NotImplementedError, zlib.error, OSError, EOFError):
-            continue      # damaged or locked with a password
+        except UNREADABLE:
+            continue
     return None
 
 
@@ -513,8 +522,14 @@ class ExportArchive:
     def __init__(self, path: Path):
         self.path = path
         self._file = private_files.open_read(path)
-        self.zip = zipfile.ZipFile(self._file) if zipfile.is_zipfile(self._file) else None
-        self.skipped: list[str] = []
+        try:
+            self.zip = zipfile.ZipFile(self._file) if zipfile.is_zipfile(self._file) else None
+        except UNREADABLE as exc:
+            self._file.close()
+            raise ValueError(INCOMPLETE) from exc
+        self.skipped: list[str] = []            # far larger than a real one
+        self.unread: list[str] = []             # damaged, or not what it says it is
+        self.damaged = False
         self.clinical_files: list[str] = []     # beside clinical_records(): the file each came from (see clinical_file)
 
     def close(self) -> None:
@@ -528,7 +543,7 @@ class ExportArchive:
             with private_files.open_read(self.path) as fh:
                 head = fh.read(512).lstrip(b"\xef\xbb\xbf \t\r\n")
             if head.startswith(b"PK"):
-                raise ValueError("This zip file is incomplete. Copy it again, or export from the Health app again.")
+                raise ValueError(INCOMPLETE)
             if not head.startswith(b"<"):
                 raise ValueError("This isn't an Apple Health export. It should be the export.zip the Health app makes, or the export.xml inside it.")
             return lambda: private_files.open_read(self.path)  # type: ignore[return-value]
@@ -540,8 +555,23 @@ class ExportArchive:
                          "what it holds. Nothing was imported.")
         return lambda: self.zip.open(info)  # type: ignore[union-attr,return-value]
 
+    def is_whole(self, opener: Callable[[], io.BufferedIOBase], stopping: Callable[[], bool]) -> bool:
+        """Whether export.xml is as it was zipped, read to its end to find out: damage can change a figure without making it
+        unreadable, a wrong one stays beside the right one from a good copy, and only the checksum at the end tells. An
+        export.xml by itself has none."""
+        if self.zip:
+            try:
+                with opener() as stream:
+                    while not stopping() and stream.read(1 << 20):
+                        pass
+            except UNREADABLE:
+                self.damaged = True
+                self.unread.append("export.xml")
+        return not self.damaged
+
     def clinical_records(self) -> list[dict[str, Any]]:
-        """The FHIR resources in the export's clinical-records folder. One too large to be real is left out and noted."""
+        """The FHIR resources in the export's clinical-records folder. One too large to be real, or that can't be read, is left out
+        and noted."""
         if not self.zip:
             return []
         out: list[dict[str, Any]] = []
@@ -556,18 +586,26 @@ class ExportArchive:
                 continue
             try:
                 raw = self.zip.read(info)
+            except UNREADABLE:
+                self.damaged = True
+                self.unread.append(noted)
+                continue
+            try:
                 held = raw.count(b",") + raw.count(b"{") + raw.count(b"[")
                 if parts + held > MAX_CLINICAL_PARTS:
                     self.skipped.append(noted)
                     continue
                 res = json.loads(raw)
-            except (ValueError, RecursionError, zipfile.BadZipFile):
+            except (ValueError, RecursionError):
+                self.unread.append(noted)
                 continue
             total += info.file_size
             parts += held
             if isinstance(res, dict) and res.get("resourceType"):
                 out.append(res)
                 self.clinical_files.append(clinical_file(name) or "")
+            else:
+                self.unread.append(noted)
         return out
 
     def route_reader(self) -> Optional[Callable[[str], Optional[bytes]]]:
@@ -584,8 +622,14 @@ class ExportArchive:
             if not info or info.filename in read_already:
                 return None
             read_already.add(info.filename)
+            noted = info.filename.rsplit("/", 1)[-1][:100]
             if info.file_size > MAX_ROUTE_FILE or _implausible(info):
-                self.skipped.append(info.filename.rsplit("/", 1)[-1][:100])
+                self.skipped.append(noted)
                 return None
-            return self.zip.read(info)  # type: ignore[union-attr]
+            try:
+                return self.zip.read(info)  # type: ignore[union-attr]
+            except UNREADABLE:
+                self.damaged = True
+                self.unread.append(noted)
+                return None
         return read

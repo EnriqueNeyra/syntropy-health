@@ -872,3 +872,53 @@ def test_reads_scanned_pdf(client):
     out = client.post("/api/labs/extract", files={"file": ("scan.pdf", buf.getvalue(), "application/pdf")}).json()
     assert out["read_as"] == "ocr"
     assert by_test(out)["GLUCOSE"]["value"] == 105
+
+
+# ---- Which pictures are opened
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "MPO", "PNG", "WEBP", "TIFF", "GIF", "BMP", "AVIF"])
+def test_every_kind_of_picture_the_app_takes_opens(fmt):
+    """MPO is a phone's JPEG with a second picture in it (a depth map, or the HDR one)."""
+    from PIL import features
+    if fmt == "AVIF" and not features.check("avif"):
+        pytest.skip("This Pillow has no AVIF")
+    buf = io.BytesIO()
+    page = Image.new("RGB", (60, 80), "white")
+    page.save(buf, fmt, **({"save_all": True, "append_images": [page]} if fmt == "MPO" else {}))
+    pages = lab_report._open_images(buf.getvalue(), lab_report.file_type(buf.getvalue(), "", "x") or "image/x")
+    assert pages[0].size == (60, 80)
+
+
+@pytest.mark.parametrize("name, kind", [("report.png", "image/png"), ("report.eps", "image/x-eps")])
+def test_a_postscript_file_is_never_run(client, monkeypatch, name, kind):
+    from PIL import EpsImagePlugin
+    ran = []
+    monkeypatch.setattr(EpsImagePlugin, "Ghostscript", lambda *a, **kw: ran.append(a) or Image.new("RGB", (10, 10)))
+    eps = b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 10 10\n%%EndComments\nshowpage\n%%EOF\n"
+    for opens in (lab_report.page_previews, lab_report.page_text, lab_report.for_ai):
+        with pytest.raises(lab_report.ReportError):
+            opens(eps, kind, name)
+    added = client.post("/api/documents", files={"file": (name, eps, kind)}, data={"entry": json.dumps({"title": "Letter", "date": "2024-03-04"})})
+    assert added.status_code == 400 and "open that image" in added.json()["detail"]
+    assert ran == []
+
+
+@pytest.mark.parametrize("reader", [None, "tesseract"])
+def test_a_scan_with_more_pages_than_are_read_says_so(monkeypatch, reader):
+    """As a PDF does, with a reader here or only an AI to look at the pictures."""
+    monkeypatch.setattr(lab_report, "ocr_available", lambda: bool(reader))
+    monkeypatch.setattr(lab_report.ocr, "engine", lambda: reader)
+    monkeypatch.setattr(lab_report, "_ocr_page", lambda img, number, used: lab_report._Page([], lab_report._preview(img), True, False))
+    pages = [Image.new("L", (60, 80), 255)] * (lab_report.MAX_PAGES + 2)
+    for count, notes in ((len(pages), ["This file has 32 pages. The first 30 were read."]), (lab_report.MAX_PAGES, [])):
+        buf = io.BytesIO()
+        pages[0].save(buf, "TIFF", save_all=True, append_images=pages[1:count])
+        here = lab_report.for_ai(buf.getvalue(), "image/tiff", "a.tiff").here
+        assert (here["page_count"], here["notes"]) == (count, notes)
+
+
+def test_a_photo_with_too_many_pixels_is_called_too_large(monkeypatch):
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+    with pytest.raises(lab_report.ReportError, match="too large"):
+        lab_report._open_images(photo(200), "image/jpeg")

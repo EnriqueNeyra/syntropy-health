@@ -14,6 +14,7 @@ Markup is read the way a browser would: line breaks and indentation in the file 
 
 from __future__ import annotations
 
+import json
 import re
 from html.parser import HTMLParser
 from typing import Any, Iterable, Optional, Union
@@ -399,6 +400,26 @@ def narrative_to_text(body: Optional[Element], title: str = "") -> str:
 
 _BULLET_LINE = re.compile(r"^([ \t]*)[•·▪◦‣●○■][ \t]*(?=\S)")
 _BARE_BULLET = re.compile(r"^[ \t]*[•·▪◦‣●○■][ \t]*$")
+
+
+def whole(value: Any) -> Any:
+    """``value`` (text, or JSON) without halves of a character. A system that cuts a text to length can leave half an emoji, which
+    can't be stored or sent; a pair sent as two halves is put together."""
+    try:
+        json.dumps(value, ensure_ascii=False, default=str).encode()
+    except UnicodeEncodeError:
+        return _mended(value)
+    except RecursionError:
+        pass
+    return value
+
+
+def _mended(value: Any) -> Any:
+    if isinstance(value, str):
+        return value.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+    if isinstance(value, dict):
+        return {_mended(k): _mended(v) for k, v in value.items()}
+    return [_mended(v) for v in value] if isinstance(value, list) else value
 
 
 def tidy(text: str) -> str:

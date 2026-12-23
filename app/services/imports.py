@@ -12,13 +12,14 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import hashlib
+import itertools
 import json
 import logging
 import shutil
 import threading
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 from xml.etree.ElementTree import ParseError
 
 from fastapi import HTTPException
@@ -45,6 +46,13 @@ CANT_READ = "This file couldn't be read as an Apple Health export ({detail}). Ex
 _running: dict[threading.Thread, threading.Event] = {}
 STOPPED = ("Syntropy Health was closed during this import, so it stopped part way. Import the file again: what was already "
            "added won't be added twice.")
+
+
+def counted(n: int, one: str, names: Iterable[str] = (), many: Optional[str] = None) -> str:
+    """What an import couldn't read, for its result: "7 files (a.json, b.json, c.json and 4 more)"."""
+    shown = list(itertools.islice(names, 3))
+    more = f" and {n - len(shown):,} more" if n > len(shown) else ""
+    return f"{n:,} {one if n == 1 else many or one + 's'}" + (f" ({', '.join(shown)}{more})" if shown else "")
 
 
 class _Stopped(Exception):
@@ -136,9 +144,10 @@ def _new_job(kind: str, filename: str, profile_id: str) -> str:
     return job_id
 
 
-def parse_fhir_payload(raw: bytes, bundles: Optional[list[dict[str, Any]]] = None) -> list[dict[str, Any]]:
-    """The resources in a file. ``bundles`` collects the bundles they came in, which can say where the file is from."""
-    text = raw.decode("utf-8-sig", errors="replace").strip()
+def parse_fhir_payload(raw: bytes, bundles: Optional[list[dict[str, Any]]] = None, unread: Optional[list[int]] = None) -> list[dict[str, Any]]:
+    """The resources in a file. ``bundles`` collects the bundles they came in, which can say where the file is from, and
+    ``unread`` the lines that couldn't be read, in a file with a resource on each."""
+    text = raw.decode("utf-8-sig", errors="replace")
     resources: list[dict[str, Any]] = []
 
     def collect(obj: Any) -> None:
@@ -163,14 +172,16 @@ def parse_fhir_payload(raw: bytes, bundles: Optional[list[dict[str, Any]]] = Non
 
     try:
         collect(json.loads(text))
-    except ValueError:
-        for line in text.splitlines():  # NDJSON (bulk data export)
+    except (ValueError, RecursionError):
+        # NDJSON (bulk data export). Only a line feed ends a line: a note's text can hold the other characters that would.
+        for number, line in enumerate(text.split("\n"), 1):
             line = line.strip()
             if line:
                 try:
                     collect(json.loads(line))
-                except ValueError:
-                    continue
+                except (ValueError, RecursionError):
+                    if unread is not None:
+                        unread.append(number)
     return resources
 
 
@@ -191,13 +202,14 @@ def _source_keys(resources: list[dict[str, Any]], bundles: list[dict[str, Any]])
         source = (bundle.get("meta") or {}).get("source") if isinstance(bundle.get("meta"), dict) else None
         if source:
             keys.append(f"source|{source}")
-    return sorted(hashlib.sha256(f"{k}|{born}".encode()).hexdigest()[:32] for k in keys if k)
+    return sorted(hashlib.sha256(f"{k}|{born}".encode(errors="replace")).hexdigest()[:32] for k in keys if k)
 
 
 def import_fhir_file(profile_id: str, filename: str, raw: bytes) -> dict[str, Any]:
     bundles: list[dict[str, Any]] = []
+    unread: list[int] = []
     summary = ccda.read_upload(raw, filename) if ccda.looks_like(raw) else None
-    resources = summary.resources if summary else parse_fhir_payload(raw, bundles)
+    resources = summary.resources if summary else parse_fhir_payload(raw, bundles, unread)
     if not resources:
         raise ValueError("This file couldn't be read. Syntropy Health takes a health summary (C-CDA, CCD or XDM) or a FHIR file (.json or .ndjson).")
     digest = hashlib.sha256(raw).hexdigest()
@@ -219,6 +231,8 @@ def import_fhir_file(profile_id: str, filename: str, raw: bytes) -> dict[str, An
     if summary:
         _keep_originals(profile_id, result, summary)
         result["warnings"] = [*result.get("warnings", []), *summary.warnings]
+    if unread:
+        result["warnings"] = [*result.get("warnings", []), f"Couldn't be read: {counted(len(unread), 'line', map(str, unread))}."]
     named = records.conflicting_people(profile_id, records.distinct_people(records.identities(profile_id)))
     if named:
         who = ", ".join(f"{p.get('full_name') or 'Unnamed patient'}{' (born ' + records.shown_date(p['birth_date']) + ')' if p.get('birth_date') else ''}" for p in named)
@@ -314,7 +328,10 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
     export = None
     try:
         export = apple_health.ExportArchive(path)
-        opener, fhir_resources = export.xml_opener(), export.clinical_records()
+        opener = export.xml_opener()
+        if opener is not None and not export.is_whole(opener, stop.is_set):
+            opener = None
+        fhir_resources = export.clinical_records()
         result: dict[str, Any] = {}
         places: dict[str, dict[str, Any]] = {}      # Health Records file -> the institution export.xml says it came from
         if opener is not None:
@@ -384,6 +401,7 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
                     connections.finish_run(run_id, conn["id"], "error", stats, CANT_READ.format(detail=stopped))
                     raise ValueError(CANT_READ.format(detail=stopped))
                 connections.finish_run(run_id, conn["id"], "error", stats, CANT_READ.format(detail=stopped))
+                result["warning"] = CANT_READ.format(detail=stopped)
             elif stopped:
                 connections.finish_run(run_id, conn["id"], "partial", {**stats, "warnings": [STOPPED_EARLY.format(where=stopped)]})
                 result["warning"] = STOPPED_EARLY.format(where=stopped)
@@ -408,11 +426,15 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
                 result["clinical"] = sync.import_fhir_resources(profile_id, "Apple Health Records", fhir_resources,
                                                                 provider="apple_health_records", reuse=lumped)
         if opener is None and not fhir_resources:
-            raise ValueError("No Apple Health export or clinical records were found in the upload.")
-        if opener is None:
+            raise ValueError(apple_health.DAMAGED if export.damaged else "No Apple Health export or clinical records were found in the upload.")
+        if export.damaged:
+            result["warning"] = " ".join(w for w in (result.get("warning"), apple_health.DAMAGED) if w)
+        elif opener is None:
             result["warning"] = "Only clinical records were found in this file, with no Apple Health readings."
         if export.skipped:
             result["skipped_files"] = export.skipped[:50]
+        if export.unread:
+            result["unread"] = counted(len(export.unread), "file", export.unread)
         _update(job_id, status="completed", finished_at=time.time(), result=result)
     except biometrics.SourceGone as exc:
         _update(job_id, status="error", finished_at=time.time(), error=str(exc))

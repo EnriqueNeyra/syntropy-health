@@ -179,7 +179,7 @@ def _own_ids(item_id: str, profile_id: str) -> tuple[str, tuple[str, ...]]:
 def _plain_id(item_id: str, profile_id: str) -> str:
     """An item's id as it was first sent, from any of the ids this person's row for it can have. What they removed is kept
     out by this one: a phone sends the plain id, and an archive has the one the row had when it was made."""
-    plain, found, rest = item_id.partition(f"@{profile_id}")
+    plain, found, rest = str(item_id).partition(f"@{profile_id}")
     return plain if found and rest[:1] in ("", "@") else item_id
 
 
@@ -346,7 +346,7 @@ def _stored_row_days(row: Any, tz: tzinfo) -> set[str]:
 
 
 _SAMPLE_COLUMNS = ("rowid, id, profile_id, connection_id, metric_type, value, unit, start_date, end_date, metadata_json, "
-                   "flag, tz_offset_min")
+                   "flag, tz_offset_min, COALESCE(updated_at, created_at) AS stored_at")
 
 
 def _prefix_end(prefix: str) -> str:
@@ -465,6 +465,16 @@ def _gone_from_records(conn: Any, profile_id: str, arriving: Iterable[str]) -> l
     return gone
 
 
+# The rows a ring, strap or watch makes of one record are named after it too: oura-ID-sleep_deep, oura-ID-hrv.
+_CLOUD_MEMBER = re.compile(r"((?:oura(?!-hr-|--nap-)|whoop-(?:slp|rec|cyc)|gh-sleep|garmin-sleep)-.+-)[a-z0-9_]+(?:@.*)?")
+
+
+def record_of(sample_id: Any) -> Optional[str]:
+    """What the ids of all of its record's rows start with, if a record of that kind makes several."""
+    m = (_HC_MEMBER.fullmatch(sample_id) or _CLOUD_MEMBER.fullmatch(sample_id)) if isinstance(sample_id, str) else None
+    return m.group(1) if m else None
+
+
 # A reading the person removed is remembered by what it was as well as by its id (see delete_sample), so the same reading
 # arriving by another path (an export.xml import, an export automation) under an id of that path's own stays out too.
 _REMOVED_READING = "fp:"
@@ -474,12 +484,13 @@ def _removed_reading(metric: str, start: str, end: str, source: str, value: floa
     return _REMOVED_READING + json.dumps([metric, start, end, source, value, _id_path(sample_id)], separators=(",", ":"))
 
 
-def _tombstones(conn: Any, profile_id: str) -> tuple[set[str], dict[tuple[str, str, str, str], list[tuple[float, str]]]]:
+def _tombstones(conn: Any, profile_id: str, as_of: Optional[float]) -> tuple[set[str], dict[tuple[str, str, str, str], list[tuple[float, str]]]]:
     """The ids the person removed (as _plain_id gives them), and what the removed readings were:
-    {(metric, start, end, source): [(value, path)]}."""
+    {(metric, start, end, source): [(value, path)]}. A phone names a record it deleted, or is about to send again, without its
+    parts: an archive from before then (``as_of``) doesn't bring them back, so for one the ids have what theirs start with."""
     ids: set[str] = set()
     readings: dict[tuple[str, str, str, str], list[tuple[float, str]]] = defaultdict(list)
-    for (item,) in conn.execute("SELECT sample_id FROM sample_tombstones WHERE profile_id = ?", (profile_id,)):
+    for item, deleted_at in conn.execute("SELECT sample_id, deleted_at FROM sample_tombstones WHERE profile_id = ?", (profile_id,)):
         if item.startswith(_REMOVED_READING):
             try:
                 metric, start, end, source, value, path = json.loads(item[len(_REMOVED_READING):])
@@ -488,6 +499,8 @@ def _tombstones(conn: Any, profile_id: str) -> tuple[set[str], dict[tuple[str, s
             except (ValueError, TypeError):
                 pass
         ids.add(_plain_id(item, profile_id))
+        if as_of is not None and deleted_at > as_of:
+            ids.add(f"{_hc_record(item)}-")
     return ids, readings
 
 
@@ -528,6 +541,7 @@ def insert_samples(
     batch_meta: Optional[dict[str, Any]] = None,
     deleted_ids: Iterable[str] = (),
     deleted_prefixes: Iterable[str] = (),
+    as_of: Optional[float] = None,
 ) -> dict[str, Any]:
     """Stores readings and, in the same transaction, the daily rows they change. What touches more than a couple of months
     takes several transactions, each complete by itself, so other writes get their turn. A new id is inserted, a known id with a
@@ -535,11 +549,16 @@ def insert_samples(
     ``duplicates``. ``deleted_*`` go first, so a replacement isn't taken for a repeat of what it replaces, and so do the parts of
     a Health Connect record it no longer has (``_gone_from_records``). A row that can't be read is counted under ``rejected``
     rather than failing the batch: senders only move on after a success, so a rejected batch would be retried (and
-    rejected) forever."""
-    now = time.time()
+    rejected) forever.
+
+    ``as_of`` is when the archive these come from was made: they're stored as of then. A reading that's here from later stays as it
+    is, and so does all of a record with any row from later: what the archive has instead is left out and counted under
+    ``newer_here``. The rest goes in as it would from anywhere, but nothing goes: a record keeps the parts the archive's doesn't have."""
+    now = time.time() if as_of is None else as_of
     samples = list(samples)
     received = len(samples)
-    inserted = updated = rejected = flagged = removed = 0
+    inserted = updated = rejected = flagged = removed = newer_here = 0
+    newer_records: set[Optional[str]] = set()
     moved: list[tuple[Optional[str], int]] = []
     tz = _tz(profile_id)
     orders = source_orders()
@@ -569,20 +588,28 @@ def insert_samples(
 
     def step(conn: Any, at: int, most_days: int) -> Optional[int]:
         """From ``at`` in the removals and then the readings."""
-        nonlocal inserted, updated, flagged, removed, rebuild_all, partly_stored
+        nonlocal inserted, updated, flagged, removed, newer_here, rebuild_all, partly_stored
         partly_stored = at > 0
         affected: set[str] = set()
         changed: set[str] = set()
         check_source(conn, profile_id, connection_id)
-        removed_ids, removed_readings = _tombstones(conn, profile_id)
+        removed_ids, removed_readings = _tombstones(conn, profile_id, as_of)
+
+        def is_removed(item_id: str) -> bool:
+            plain = _plain_id(item_id, profile_id)
+            return plain in removed_ids or ((record := record_of(plain)) in removed_ids and record not in newer_records)
+
         imports = {r[0] for r in conn.execute("SELECT id FROM connections WHERE profile_id = ? AND kind = 'import'", (profile_id,))}
         if at == 0:
-            removals.extend((i, False) for i in _gone_from_records(
-                conn, profile_id, (raw.get("id") for raw in samples if isinstance(raw, dict))))
+            if as_of is None:
+                removals.extend((i, False) for i in _gone_from_records(
+                    conn, profile_id, (raw.get("id") for raw in samples if isinstance(raw, dict))))
+            else:
+                newer_records.update(r for r in {record_of(s["id"]) for s, *_ in readings} - {None} if any(
+                    stored_at > as_of for (stored_at,) in _family(conn, "COALESCE(updated_at, created_at)", profile_id, r)))
             # Before any day is worked out, and from the whole upload: it decides which source comes first in a merge.
-            seen = _sources_in(readings if not removed_ids else
-                               [r for r in readings if _plain_id(r[0]["id"], profile_id) not in removed_ids])
-            if _combined_with(conn, profile_id, _note_sources(conn, profile_id, seen, now)):
+            seen = _sources_in(readings if not removed_ids else [r for r in readings if not is_removed(r[0]["id"])])
+            if _combined_with(conn, profile_id, _note_sources(conn, profile_id, seen, now, as_of)):
                 # A source that turned out to be another kind of device moves in the merge order of the days it was merged into.
                 queue_rebuild(conn, profile_id)
                 rebuild_all = True
@@ -597,7 +624,7 @@ def insert_samples(
                 continue
             s, meta, day, offset, flag, days = readings[at - 1 - len(removals)]
             metric, start, end, sample_id = s["metric_type"], s["start_date"], s["end_date"], s["id"]
-            if removed_ids and _plain_id(sample_id, profile_id) in removed_ids:
+            if removed_ids and is_removed(sample_id):
                 continue
             source = s.get("source_name") or "Unknown"
             meta_json = dumps(meta) if meta else None
@@ -608,10 +635,14 @@ def insert_samples(
             replaces = bool(s.get("replaces"))
             if flag:
                 flagged += 1
+            same = row is not None and (
+                row["metric_type"] == metric and abs(row["value"] - s["value"]) < 1e-9 and row["start_date"] == start
+                and row["end_date"] == end and row["flag"] == flag and (offset is None or offset == row["tz_offset_min"])
+                and (meta_json == row["metadata_json"] if replaces else meta_json is None or meta_json == row["metadata_json"]))
+            if as_of is not None and (record_of(sample_id) in newer_records or (row is not None and row["stored_at"] > as_of)):
+                newer_here += not same
+                continue
             if row:
-                same = (row["metric_type"] == metric and abs(row["value"] - s["value"]) < 1e-9 and row["start_date"] == start
-                        and row["end_date"] == end and row["flag"] == flag and (offset is None or offset == row["tz_offset_min"])
-                        and (meta_json == row["metadata_json"] if replaces else meta_json is None or meta_json == row["metadata_json"]))
                 if same:
                     continue
                 conn.execute(
@@ -680,6 +711,7 @@ def insert_samples(
         "success": True, "batch_id": batch_id, "received": received, "inserted": inserted, "updated": updated,
         "unchanged": received - inserted - updated - rejected, "duplicates": received - inserted - updated - rejected,
         "rejected": rejected, "flagged": flagged, "removed": removed, "server_total_samples": total, "days_updated": len(days_updated),
+        **({} if as_of is None else {"newer_here": newer_here}),
     }
 
 
@@ -711,9 +743,13 @@ def _sources_in(readings: list[tuple[Any, ...]]) -> dict[str, tuple[str, Optiona
     return found
 
 
-def _note_sources(conn: Any, profile_id: str, seen: dict[str, tuple[str, Optional[str], bool]], now: float) -> set[str]:
-    """Keeps what each source is. A batch whose readings say which device took them overrides a guess from a name.
-    Returns the sources already known that are now another kind."""
+def _note_sources(conn: Any, profile_id: str, seen: dict[str, tuple[str, Optional[str], bool]], now: float,
+                  as_of: Optional[float] = None) -> set[str]:
+    """Keeps what each source is. A batch whose readings say which device took them overrides a guess from a name, but not an
+    archive's one, ``as_of`` then, for a source heard of since. Returns the sources already known that are now another kind."""
+    if as_of is not None:
+        newer = {r[0] for r in conn.execute("SELECT source_name FROM data_sources WHERE profile_id = ? AND updated_at > ?", (profile_id, as_of))}
+        seen = {source: found for source, found in seen.items() if source not in newer}
     known = source_kinds(profile_id, conn) if seen else {}
     for source, (kind, device, said_so) in seen.items():
         conn.execute(

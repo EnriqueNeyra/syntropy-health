@@ -75,20 +75,22 @@ def record_id(connection_id: str, resource_type: str, resource_id: str) -> str:
 # Writes
 # ---------------------------------------------------------------------------
 
-def upsert_identity(connection_id: str, profile_id: str, patient: dict[str, Any]) -> None:
+def upsert_identity(connection_id: str, profile_id: str, patient: dict[str, Any], as_of: Optional[float] = None) -> int:
+    """``as_of``: when the archive this comes from was made. What's here from later stays, and how much of that differs is returned."""
     with db() as conn:
-        conn.execute(
+        return 1 - conn.execute(
             """INSERT INTO patient_identities(connection_id, profile_id, full_name, birth_date, gender, mrn,
                    telecom_json, address_json, raw_json, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(connection_id) DO UPDATE SET full_name = excluded.full_name,
                    birth_date = excluded.birth_date, gender = excluded.gender, mrn = excluded.mrn,
                    telecom_json = excluded.telecom_json, address_json = excluded.address_json,
-                   raw_json = excluded.raw_json, updated_at = excluded.updated_at""",
+                   raw_json = excluded.raw_json, updated_at = MAX(updated_at, excluded.updated_at)
+               WHERE ? OR updated_at <= excluded.updated_at OR raw_json = excluded.raw_json""",
             (connection_id, profile_id, patient.get("name"), patient.get("birth_date"), patient.get("gender"),
              patient.get("mrn"), dumps(patient.get("telecom") or []), dumps(patient.get("address") or []),
-             dumps(patient.get("raw")), time.time()),
-        )
+             dumps(patient.get("raw")), as_of or time.time(), as_of is None),
+        ).rowcount
 
 
 def identity_of(connection_id: str) -> Optional[dict[str, Any]]:
@@ -97,13 +99,15 @@ def identity_of(connection_id: str) -> Optional[dict[str, Any]]:
     return dict(row) if row else None
 
 
-def upsert_references(connection_id: str, resources: Iterable[dict[str, Any]]) -> None:
-    now = time.time()
+def upsert_references(connection_id: str, resources: Iterable[dict[str, Any]], as_of: Optional[float] = None) -> int:
+    """``as_of`` and what's returned are as in ``upsert_identity``."""
+    rows = [(connection_id, r["resourceType"], str(r["id"]), dumps(r), as_of or time.time(), as_of is None) for r in resources]
     with db() as conn:
-        conn.executemany(
+        return len(rows) - conn.executemany(
             "INSERT INTO fhir_references(connection_id, resource_type, resource_id, raw_json, updated_at) VALUES (?, ?, ?, ?, ?) "
-            "ON CONFLICT(connection_id, resource_type, resource_id) DO UPDATE SET raw_json = excluded.raw_json, updated_at = excluded.updated_at",
-            [(connection_id, r["resourceType"], str(r["id"]), dumps(r), now) for r in resources])
+            "ON CONFLICT(connection_id, resource_type, resource_id) DO UPDATE SET raw_json = excluded.raw_json, "
+            "updated_at = MAX(updated_at, excluded.updated_at) WHERE ? OR updated_at <= excluded.updated_at OR raw_json = excluded.raw_json",
+            rows).rowcount if rows else 0
 
 
 _COMPARED = ("profile_id, connection_id, resource_type, resource_id, category, title, code_system, code, code_display, "

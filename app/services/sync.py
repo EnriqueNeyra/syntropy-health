@@ -752,14 +752,17 @@ def _source_of(profile_id: str, group: dict[str, Any], patient: Optional[dict[st
 
 def import_fhir_resources(profile_id: str, display_name: str, resources: list[dict[str, Any]],
                           provider: str = "fhir_file", reuse: Optional[dict[str, Any]] = None,
-                          metadata: Optional[dict[str, Any]] = None, updates: bool = False) -> dict[str, Any]:
+                          metadata: Optional[dict[str, Any]] = None, updates: bool = False, as_of: Optional[float] = None,
+                          placed: Optional[dict[tuple[str, str, str], tuple[str, str]]] = None) -> dict[str, Any]:
     """Each source in the file becomes one source here, found again if the same file comes back, and the result says what
     happened to every record. ``reuse`` is the one source an earlier copy of this file is known to have gone into: there, the
     same resources are updated, and the file can take back what it now says was wrong. What it doesn't mention stays.
     ``updates``: the file is a newer copy of every source it names (an Apple Health export, one source per institution), so
-    each one found again is updated the same way."""
+    each one found again is updated the same way. ``as_of``: when the archive this is from was made. Who a source is about and
+    what its records refer to stay where what's here is from later. ``placed`` collects where each record of the file is now:
+    {(source in the file, type, id in the file): (source here, id here)}."""
     _refuse_several_people([r for r in resources if _take_source_tag(r)[1] is None])
-    total: dict[str, Any] = {"resources": len(resources), "records": 0, "inserted": 0, "updated": 0, "unchanged": 0, "kept_both": 0,
+    total: dict[str, Any] = {"resources": len(resources), "records": 0, "inserted": 0, "updated": 0, "unchanged": 0, "kept_both": 0, "newer_here": 0,
                              "not_read": 0, "warnings": []}
     if provider == "fhir_file" and _other_subjects(resources) > 0:
         total["warnings"].append("Some records in this file point at another patient ID. Check they all belong to this person.")
@@ -786,12 +789,15 @@ def import_fhir_resources(profile_id: str, display_name: str, resources: list[di
             conn = connections.create(profile_id, "import", provider, name, mode="live", patient_ref=patient_ref, metadata=info)
         run_id = connections.start_run(conn["id"], "import")
         if patient:
-            records.upsert_identity(conn["id"], profile_id, patient)
+            total["newer_here"] += records.upsert_identity(conn["id"], profile_id, patient, as_of)
+        in_file = [(group["origin"], r["resource_type"], r["resource_id"]) for r in recs]
         if not again:
             total["kept_both"] += _keep_both(conn["id"], recs)
+        if placed is not None:
+            placed.update((key, (conn["id"], r["resource_id"])) for key, r in zip(in_file, recs))
         record_files.take_inline(profile_id, conn["id"], recs)
         write = records.upsert_records(profile_id, conn["id"], conn["display_name"], recs)
-        records.upsert_references(conn["id"], fhir_normalize.referenced_resources(group["resources"]))
+        total["newer_here"] += records.upsert_references(conn["id"], fhir_normalize.referenced_resources(group["resources"]), as_of)
         warnings = [f"{rtype}: {n} couldn't be read" for rtype, n in _unread_by_type(problems).items()]
         stats: dict[str, Any] = {"resources": len(group["resources"]), "records": len(recs), **write, "warnings": warnings,
                                  "not_read": _count_unread(problems)}
