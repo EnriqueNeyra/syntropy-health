@@ -180,3 +180,37 @@ def test_an_older_archive_leaves_health_records_and_who_they_are_about(client):
     assert "Newer" in str(before) and "Older" not in str(before)
     assert _bring_in(client, older, target)["clinical"]["inserted"] == 0
     assert held() == before and len(records.list_records(target)["items"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# Where a reading was taken, and whether it counts
+# ---------------------------------------------------------------------------
+
+def _travelled(client) -> str:
+    pid = _other(client, "First")
+    biometrics.insert_samples(pid, _source(pid), [
+        _reading("tokyo", "step_count", 4000, "count", "2026-02-01T18:00:00Z", tz_offset_min=540),
+        _reading("odd-unit", "blood_glucose", 100, "furlongs", strict_units=True),
+        _reading("impossible", "heart_rate", 900, "count/min"),
+        _reading("good", "heart_rate", 60, "count/min")])
+    biometrics.insert_samples(pid, _source(pid, "ios", "device"), [_reading("a-phones-own-label", "blood_glucose", 95, "mg per dL", "2026-02-03T08:00:00Z")])
+    return pid
+
+
+def test_a_reading_keeps_its_time_zone_and_whether_it_was_left_out(client):
+    pid = _travelled(client)
+    kept, days = _stored(pid, "flag, tz_offset_min"), _daily(pid)
+    assert kept["tokyo"] == (None, 540) and kept["odd-unit"][0] == "unit" and kept["impossible"][0] == "range"
+    assert ("step_count", "2026-02-02", 4000) in days
+    target = _other(client, "Second")
+    _bring_in(client, _raw(client, pid), target)
+    assert _stored(target, "flag, tz_offset_min") == kept and _daily(target) == days
+
+
+def test_an_archive_from_before_it_said_so_still_leaves_out_what_an_export_would(client):
+    pid = _travelled(client)
+    target = _other(client, "Second")
+    result = _bring_in(client, _as_1_9_4_wrote_it(_raw(client, pid)), target)
+    flags = {k: v[0] for k, v in _stored(target, "flag").items()}
+    assert result["samples"] == 5
+    assert flags == {"tokyo": None, "odd-unit": "unit", "impossible": "range", "good": None, "a-phones-own-label": None}

@@ -38,7 +38,7 @@ from app.store import activity, biometrics, chats, connections, goals, record_fi
 log = logging.getLogger("syntropy.exports")
 
 ARCHIVE_FORMAT = "syntropy-person-archive"
-ARCHIVE_VERSION = 1
+ARCHIVE_VERSION = 1         # only for a change an earlier version would read wrongly: it refuses a newer number altogether
 MAX_ARCHIVE_MEMBER = 4 * 1024 * 1024 * 1024
 _ID_BAD = re.compile(r"[^A-Za-z0-9\-.]")
 _ID_IN_REFERENCE = re.compile(r"^(.*/)?([A-Z][A-Za-z]+)/([^/]+)(/_history/[^/]+)?$")
@@ -515,7 +515,7 @@ This file isn't encrypted. Keep it somewhere private. To bring it into another S
 def _sample_rows(profile_id: str) -> Iterator[dict[str, Any]]:
     with read() as conn:
         for row in conn.execute("SELECT id, connection_id, metric_type, hk_identifier, value, unit, start_date, end_date, device_id, "
-                                "device_name, source_name, metadata_json FROM biometric_samples WHERE profile_id = ?", (profile_id,)):
+                                "device_name, source_name, metadata_json, tz_offset_min, flag FROM biometric_samples WHERE profile_id = ?", (profile_id,)):
             item = dict(row)
             item["metadata"] = json.loads(item.pop("metadata_json") or "null")
             if item["metric_type"] in biometrics.FRACTION_METRICS:
@@ -741,7 +741,8 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
             resources = imports.parse_fhir_payload(_whole_member(z, "fhir.json"))
             if resources:
                 out["clinical"] = sync.import_fhir_resources(profile_id, "Imported archive", resources, only_add=True)
-        for origin, group in _by_source((_as_sample(s) for s in _lines(z, "samples.ndjson")), 5000):
+        by_unit = {s["id"] for s in sources.values() if s.get("provider") == "apple_health_export"}
+        for origin, group in _by_source((_as_sample(s, by_unit) for s in _lines(z, "samples.ndjson")), 5000):
             result = biometrics.insert_samples(profile_id, _source_for(profile_id, origin, sources, made), group, only_add=True)
             out["samples"] += result["inserted"]
             if on_progress:
@@ -797,10 +798,22 @@ def _time_or(value: Any, otherwise: float) -> float:
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else otherwise
 
 
-def _as_sample(row: dict[str, Any]) -> dict[str, Any]:
+_SAMPLE_FIELDS = ("id", "connection_id", "metric_type", "hk_identifier", "value", "unit", "start_date", "end_date", "device_id", "device_name",
+                  "source_name", "metadata", "tz_offset_min")
+
+
+def _as_sample(row: dict[str, Any], by_unit: set[str]) -> dict[str, Any]:
     """A reading as the server that made the archive kept it. Archives have labelled these percentages "%", which on a phone's
-    reading means a fraction."""
-    return {**row, "unit": "percent"} if row.get("metric_type") in biometrics.FRACTION_METRICS else row
+    reading means a fraction. One that doesn't say which readings were left out has them told again, by the rule of the
+    sources that were held to their units (``by_unit``)."""
+    sample = {k: row[k] for k in _SAMPLE_FIELDS if k in row}
+    if row.get("metric_type") in biometrics.FRACTION_METRICS:
+        sample["unit"] = "percent"
+    if "flag" not in row:
+        sample["strict_units"] = row.get("connection_id") in by_unit
+    elif row["flag"] in (biometrics.FLAG_RANGE, biometrics.FLAG_UNIT, biometrics.FLAG_DATE):
+        sample["flag"] = row["flag"]
+    return sample
 
 
 def _as_workout(row: dict[str, Any]) -> dict[str, Any]:

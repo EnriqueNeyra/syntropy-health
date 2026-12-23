@@ -15,6 +15,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   it again. Where the archive went into the same person it came from, remove each wrong reading in Trends.
 - **Importing an archive only ever adds.** One older than what's here put older figures back: a day's steps, a workout's
   distance, a night's stages. What's already here now stays.
+- **An archive says where each reading was taken and which are left out of your charts.** Steps from a trip landed on another
+  day, and readings that can't be right started to count. Archives made from now on carry both, and earlier versions can
+  still import them.
 
 ### Releases and CI
 
