@@ -159,7 +159,7 @@ def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
         if "automatic fix" in labels:      # and its title is made from their words
             out.append(("owner", f"{name}: a fix for someone's issue, for the owner to merge or close"))
             continue
-        if by not in (OWNER, "dependabot[bot]", "github-actions[bot]") and not re.fullmatch(r"release-[\d.]+", pull["head"]["ref"]) or pull["head"]["repo"] != pull["base"]["repo"]:
+        if by not in (OWNER, "dependabot[bot]", "github-actions[bot]") and not re.fullmatch(r"release-[\d.]+|directory-refresh", pull["head"]["ref"]) or pull["head"]["repo"] != pull["base"]["repo"]:
             out.append(("owner", f"{name}: from {plain(by)}, outside the project. Its code hasn't been trusted by anyone"))
             continue
         name = f"{name} {plain(pull['title'])}"

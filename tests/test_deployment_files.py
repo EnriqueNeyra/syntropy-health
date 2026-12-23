@@ -212,16 +212,19 @@ def test_builds_install_from_the_lock():
 
 
 def test_the_directory_token_is_only_where_nothing_from_the_repository_runs():
-    """The weekly refresh installs Playwright and runs the repository's scripts against the internet. DIRECTORY_TOKEN is
-    the owner's and can push to this repository, so only a job that installs nothing, runs none of that code, and turns
-    git's hooks off has it."""
+    """The weekly refresh installs Playwright and runs the repository's scripts against the internet. The GitHub App's token
+    can push to this repository, so only a job that installs nothing, runs none of that code, and turns git's hooks off has
+    it, and it can do no more than that job needs."""
     jobs = yaml.safe_load(_read(".github/workflows/directory.yml"))["jobs"]
-    assert [name for name, job in jobs.items() if re.search(r"secrets\.DIRECTORY_TOKEN\s*}}", str(job))] == ["pull-request"]
-    assert "DIRECTORY_TOKEN" not in str(jobs["refresh"])
+    assert re.findall(r"secrets\.(\w+)", _read(".github/workflows/directory.yml")) == ["ISSUE_APP_PRIVATE_KEY"]
+    assert [name for name, job in jobs.items() if "secrets." in str(job) or "environment" in job] == ["pull-request"]
+    assert jobs["pull-request"]["environment"] == "issue-writer"        # which only main can use
+    app = next(step for step in jobs["pull-request"]["steps"] if step.get("id") == "app")
+    assert {name for name in app["with"] if name.startswith("permission-")} == {"permission-contents", "permission-pull-requests"}
     assert any("uv sync --frozen" in step.get("run", "") for step in jobs["refresh"]["steps"])
     for step in jobs["pull-request"]["steps"]:
         if "uses" in step:
-            assert step["uses"].split("@")[0] in ("actions/checkout", "actions/download-artifact"), step["uses"]
+            assert step["uses"].split("@")[0] in ("actions/checkout", "actions/download-artifact", "actions/create-github-app-token"), step["uses"]
             assert step["with"].get("persist-credentials", False) is False
         run = step.get("run", "")
         assert not re.search(r"\b(pip3?|uvx?|python3?|node|npm|npx|sh|bash|make|source)\b|scripts/|\.(sh|py)\b", run), step.get("name")

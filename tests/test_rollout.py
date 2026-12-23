@@ -720,6 +720,8 @@ def _pull(**over):
     (_pull(user=None), "owner", "outside the project"),
     (_pull(user={"login": "an-app[bot]"}, head={"ref": "release-1.9.4", "repo": {"id": 1}}), "session", "passed"),
     (_pull(user={"login": "stranger"}, head={"ref": "release-1.9.4", "repo": {"id": 2}}), "owner", "outside the project"),
+    (_pull(user={"login": "an-app[bot]"}, head={"ref": "directory-refresh", "repo": {"id": 1}}), "session", "passed"),
+    (_pull(user={"login": "stranger"}, head={"ref": "directory-refresh", "repo": {"id": 2}}), "owner", "outside the project"),
     (_pull(user={"login": "an-app[bot]"}, labels=[{"name": "automatic fix"}]), "owner", "someone's issue"),
     (_pull(user={"login": "dependabot[bot]"}, checks="failed", since=NOW - timedelta(days=2)), "nobody", "pull request 7 'A thing': a check failed, so it waits for the next version"),
     (_pull(user={"login": "dependabot[bot]"}, checks="failed", since=NOW - timedelta(days=2), not_yet=("owner", "it adds 'left-pad'")), "nobody", "waits for the next version"),
