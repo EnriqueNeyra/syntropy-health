@@ -385,6 +385,91 @@ def test_a_record_isnt_taken_for_another_phones_that_has_some_of_the_same(client
     assert (result["samples"], result["updated"]) == (0, 0) and len(_stored(pid)) == 5
 
 
+def test_a_record_the_archive_has_partly_under_another_phones_stays_whole(client):
+    """Its server kept what the first phone sent, and of the second's only what that didn't have."""
+    stages = [_stage(0, "core", 0, 1), _stage(1, "deep", 1, 3), _stage(2, "rem", 3, 5), _stage(3, "core", 5, 8), _stage(4, "deep", 8, 9)]
+    theirs = [{**s, "id": s["id"].replace(NIGHT, SERIES)} for s in stages[:3]]
+    pid, other = _other(client, "Has it whole"), _other(client, "Other")
+    _an_hour_ago(pid, stages)
+    before, days = _rows(pid), _daily(pid)
+    raw = _archive(client, other, 0, *theirs, *stages)
+    assert set(_stored(other)) == {s["id"] for s in (*theirs, *stages[3:])}
+    for _ in range(2):
+        result = _bring_in(client, raw, pid)
+        assert (result["samples"], result["updated"]) == (0, 0) and _daily(pid) == days
+        assert [r[:2] for r in _rows(pid)] == [r[:2] for r in before]
+
+
+@pytest.mark.parametrize("since", ["sent more", "deleted it"])
+def test_what_the_other_phone_did_since_takes_nothing_from_a_record(client, since):
+    stages = [_stage(0, "core", 0, 1), _stage(1, "deep", 1, 3), _stage(2, "rem", 3, 5), _stage(3, "core", 5, 8), _stage(4, "deep", 8, 9)]
+    theirs = [{**s, "id": s["id"].replace(NIGHT, SERIES)} for s in [*stages, _stage(5, "rem", 9, 10)]]
+    pid = _other(client, "Has it whole")
+    phone = _an_hour_ago(pid, stages)
+    raw = _archive(client, _other(client, "Other"), 0.5, *theirs[:3], *stages)
+    if since == "sent more":
+        biometrics.insert_samples(pid, phone, theirs)
+    else:
+        biometrics.delete_from_phone(pid, [{"id": SERIES[3:-1]}])
+    before, days = _stored(pid), _daily(pid)
+    assert len(before) == (6 if since == "sent more" else 5)
+    for _ in range(2):
+        _bring_in(client, raw, pid)
+        assert _stored(pid) == before and _daily(pid) == days
+
+
+@pytest.mark.parametrize("hours_ago", [2, 0], ids=["older", "newer"])
+@pytest.mark.parametrize("elsewhere", [True, False], ids=["another server", "the same server"])
+def test_what_an_earlier_version_brought_in_under_the_archives_ids_is_found(client, elsewhere, hours_ago):
+    """Up to 1.9.4 an id that kept two people apart where the archive was made (x@person) was stored here as it was."""
+    first, source, pid = (_other(client, name) for name in ("First", "Second", "Third"))
+    steps, workout = _reading("s1", "step_count", 3000, "count"), {"id": "w1", "activity_type": "running", "start": AT, "end": "2026-02-01T09:00:00Z",
+                                                                    "source_name": "Watch", "distance_m": 1000.0}
+    event = {"id": "e1", "event_type": "symptom", "name": "Headache", "start": AT, "source_name": "Watch", "value": 1}
+    alcohol, night = _reading("b1", "blood_alcohol_content", 0.0004, "%"), _nap("oura--nap-n", "13", "14")
+
+    def has(who: str, ids: Callable[[str], str], n: int, percent: float) -> None:
+        connection = next((c["id"] for c in connections.list_for_profile(who)), None) or _source(who)
+        rows = [{**steps, "value": 3000 * n}, {**alcohol, "value": percent / 100}, *night]
+        biometrics.insert_samples(who, connection, [{**r, "id": ids(r["id"])} for r in rows])
+        activity.store_workouts(who, connection, [{**workout, "id": ids("w1"), "distance_m": 1000.0 * n}])
+        activity.store_events(who, connection, [{**event, "id": ids("e1"), "value": n}])
+
+    def kept(who: str) -> tuple:
+        with db.read() as conn:
+            return (sorted(_stored(who).items()), *([tuple(r) for r in conn.execute(f"SELECT {column} FROM {table} WHERE profile_id = ?", (who,))]
+                                                    for table, column in (("workouts", "distance_m"), ("health_events", "value"))))
+
+    has(first, str, 1, 0.04)
+    has(source, str, 3, 0.04)
+    raw, theirs = _made(_raw(client, source), hours_ago), kept(source)
+    with db.db() as conn:
+        for table in ("biometric_samples", "workouts", "health_events") if elsewhere else ():
+            conn.execute(f"DELETE FROM {table}")
+    has(pid, lambda i: f"{i}@{source}", 1, 4)        # 100 times too large, as those versions did
+    with db.db() as conn:
+        for table in ("biometric_samples", "workouts", "health_events"):
+            conn.execute(f"UPDATE {table} SET created_at = created_at - 3600 WHERE profile_id = ?", (pid,))
+    before = kept(pid)
+    result = _bring_in(client, raw, pid)
+    changed = "newer_here" if hours_ago else "updated"
+    assert (result["samples"], result["workouts"], result["journal"], result[changed]) == (0, 0, 0, 4)
+    assert kept(pid) == (before if hours_ago else theirs) and len(_rows(pid)) == 3
+    again = _bring_in(client, raw, pid)
+    assert (again["samples"], again["workouts"], again["journal"], again["updated"]) == (0, 0, 0, 0)
+
+
+def test_what_was_removed_here_under_an_archives_id_stays_removed(client):
+    first, source, pid = (_other(client, name) for name in ("First", "Second", "Third"))
+    for who in (first, source):
+        biometrics.insert_samples(who, _source(who), [_reading("s1", "step_count", 3000, "count")])
+    theirs = f"s1@{source}"
+    biometrics.insert_samples(pid, _source(pid), [_reading(theirs, "step_count", 3000, "count")])
+    assert biometrics.delete_sample(pid, _rows(pid)[0][0])
+    biometrics.insert_samples(source, _source(source), [_reading("s1", "step_count", 9000, "count")])
+    assert _bring_in(client, _raw(client, source), pid)["samples"] == 0 and not _rows(pid)
+
+
 def test_a_figure_the_archives_server_didnt_keep_yet_stays(client):
     night = _summary("oura-n", sleep_total_duration=8, sleep_rem=2)
     pid = _other(client, "Has some")

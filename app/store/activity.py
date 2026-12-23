@@ -128,7 +128,7 @@ def store_workouts(profile_id: str, connection_id: Optional[str], workouts: Iter
                 values["duration_s"] = workout_length(values["duration_s"])
                 values["source_name"] = source
                 values["name"] = str(w.get("name") or "Workout")[:120]
-                workout_id, row = own_row(conn, "workouts", "rowid, *", w["id"], profile_id)
+                workout_id, row = own_row(conn, "workouts", "rowid, *", w["id"], profile_id, w.get("id_there") if as_of is not None else None)
                 extras = {"metadata_json": dumps(w.get("metadata") or None), "heart_rate_json": dumps(thin(w.get("heart_rate") or []) or None),
                           "route_json": dumps(thin(w.get("route") or []) or None)}
                 offset = item_offset(w.get("tz_offset_min"), w["start"])
@@ -182,7 +182,7 @@ def store_events(profile_id: str, connection_id: Optional[str], events: Iterable
                 category = str(e.get("category") or "other")[:40]
                 name = str(e.get("name") or event_type)[:120]
                 value = finite(e.get("value"))
-                event_id, row = own_row(conn, "health_events", "rowid, *", e["id"], profile_id)
+                event_id, row = own_row(conn, "health_events", "rowid, *", e["id"], profile_id, e.get("id_there") if as_of is not None else None)
                 metadata = dumps(e.get("metadata") or None)
                 offset = item_offset(e.get("tz_offset_min"), e["start"])
                 if row:

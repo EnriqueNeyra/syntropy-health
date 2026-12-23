@@ -918,6 +918,20 @@ def test_a_scan_with_more_pages_than_are_read_says_so(monkeypatch, reader):
         assert (here["page_count"], here["notes"]) == (count, notes)
 
 
+def test_a_scan_damaged_after_the_pages_that_are_read_is_still_read(monkeypatch):
+    monkeypatch.setattr(lab_report, "ocr_available", lambda: False)
+    buf = io.BytesIO()
+    pages = [Image.new("L", (60, 80), 255)] * (lab_report.MAX_PAGES + 4)
+    pages[0].save(buf, "TIFF", save_all=True, append_images=pages[1:])
+    data = buf.getvalue()
+    at = int.from_bytes(data[4:8], "little")
+    for _ in range(lab_report.MAX_PAGES + 1):       # to where page 32 is described
+        after = at + 2 + 12 * int.from_bytes(data[at:at + 2], "little")
+        at = int.from_bytes(data[after:after + 4], "little")
+    here = lab_report.for_ai(data[:at + 20], "image/tiff", "a.tiff").here
+    assert (here["page_count"], here["notes"]) == (32, ["This file has 32 pages. The first 30 were read."])
+
+
 def test_a_photo_with_too_many_pixels_is_called_too_large(monkeypatch):
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
     with pytest.raises(lab_report.ReportError, match="too large"):

@@ -220,6 +220,8 @@ def _page_total(images: list[Any], data: bytes) -> int:
                 img.seek(number)
             except EOFError:
                 return number
+            except Exception:  # noqa: BLE001 - this page is there and damaged, and nothing after it can be found
+                return number + 1
     return 1000
 
 

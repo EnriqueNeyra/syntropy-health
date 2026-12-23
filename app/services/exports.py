@@ -659,10 +659,11 @@ class _Unread:
         self.missing[kind] += max(0, self.stated.get(kind, 0) - got)
 
     def _as_sent(self, name: str) -> Iterator[tuple[dict[str, Any], int]]:
-        """Under the ids they were first sent with: in the archive they can have the ones that kept two people there apart."""
+        """Under the ids they were first sent with: in the archive they can have the ones that kept two people there apart, and
+        those are beside them (``id_there``), for rows an earlier version brought in as they were."""
         for row, length in _lines(self.z, name):
             if "id" in row:
-                row["id"] = biometrics._plain_id(row["id"], self.person)
+                row["id_there"], row["id"] = row["id"], biometrics._plain_id(row["id"], self.person)
             yield row, length
 
     def whole(self, kind: str, name: str, read_as: Any = json.loads) -> Any:
@@ -976,7 +977,7 @@ def _time_or(value: Any, otherwise: float) -> float:
 
 
 _SAMPLE_FIELDS = ("id", "connection_id", "metric_type", "hk_identifier", "value", "unit", "start_date", "end_date", "device_id", "device_name",
-                  "source_name", "metadata", "tz_offset_min")
+                  "source_name", "metadata", "tz_offset_min", "id_there")
 
 
 def _as_sample(row: dict[str, Any], by_unit: set[str]) -> dict[str, Any]:

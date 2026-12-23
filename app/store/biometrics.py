@@ -183,9 +183,10 @@ def _plain_id(item_id: str, profile_id: str) -> str:
     return plain if found and rest[:1] in ("", "@") else item_id
 
 
-def own_row(conn: Any, table: str, columns: str, item_id: str, profile_id: str) -> tuple[str, Any]:
+def own_row(conn: Any, table: str, columns: str, item_id: str, profile_id: str, id_there: Optional[str] = None) -> tuple[str, Any]:
     """This person's row for an item, whichever of its ids it's under, and that id; or None and the id to store it under.
-    ``columns`` has to include id and profile_id."""
+    ``columns`` has to include id and profile_id. ``id_there``: the id its row has in the archive it's from, which versions up to
+    1.9.4 stored it here under."""
     row = conn.execute(f"SELECT {columns} FROM {table} WHERE id = ?", (item_id,)).fetchone()
     if row and row["profile_id"] == profile_id:
         return item_id, row
@@ -193,6 +194,10 @@ def own_row(conn: Any, table: str, columns: str, item_id: str, profile_id: str) 
     own = conn.execute(f"SELECT {columns} FROM {table} WHERE {where} LIMIT 1", ids).fetchone()
     if own:
         return own["id"], own
+    if isinstance(id_there, str) and id_there != item_id:
+        there, own = own_row(conn, table, columns, id_there, profile_id)
+        if own:
+            return there, own
     if row is None:
         return item_id, None
     free = f"{item_id}@{profile_id}"
@@ -624,11 +629,12 @@ def insert_samples(
                 continue
             s, meta, day, offset, flag, days = readings[at - 1 - len(removals)]
             metric, start, end, sample_id = s["metric_type"], s["start_date"], s["end_date"], s["id"]
-            if removed_ids and is_removed(sample_id):
+            id_there = s.get("id_there") if as_of is not None else None
+            if removed_ids and (is_removed(sample_id) or (isinstance(id_there, str) and is_removed(id_there))):
                 continue
             source = s.get("source_name") or "Unknown"
             meta_json = dumps(meta) if meta else None
-            sample_id, row = own_row(conn, "biometric_samples", _SAMPLE_COLUMNS, sample_id, profile_id)
+            sample_id, row = own_row(conn, "biometric_samples", _SAMPLE_COLUMNS, sample_id, profile_id, id_there)
             s["id"] = sample_id
             if row is None and removed_readings and _was_removed(removed_readings, s, source):
                 continue
