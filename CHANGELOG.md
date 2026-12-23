@@ -18,6 +18,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **An archive says where each reading was taken and which are left out of your charts.** Steps from a trip landed on another
   day, and readings that can't be right started to count. Archives made from now on carry both, and earlier versions can
   still import them.
+- **One damaged file no longer stops an Apple Health import.** A health record or a workout's route that can't be read is left
+  out and named, and the rest comes in. An export damaged part way keeps what came before.
 
 ### Releases and CI
 

@@ -12,13 +12,14 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import hashlib
+import itertools
 import json
 import logging
 import shutil
 import threading
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 from xml.etree.ElementTree import ParseError
 
 from fastapi import HTTPException
@@ -45,6 +46,13 @@ CANT_READ = "This file couldn't be read as an Apple Health export ({detail}). Ex
 _running: dict[threading.Thread, threading.Event] = {}
 STOPPED = ("Syntropy Health was closed during this import, so it stopped part way. Import the file again: what was already "
            "added won't be added twice.")
+
+
+def counted(n: int, one: str, names: Iterable[str] = (), many: Optional[str] = None) -> str:
+    """What an import couldn't read, for its result: "7 files (a.json, b.json, c.json and 4 more)"."""
+    shown = list(itertools.islice(names, 3))
+    more = f" and {n - len(shown):,} more" if n > len(shown) else ""
+    return f"{n:,} {one if n == 1 else many or one + 's'}" + (f" ({', '.join(shown)}{more})" if shown else "")
 
 
 class _Stopped(Exception):
@@ -348,8 +356,8 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
                 route_points = 0
 
             try:
-                with opener() as stream:
-                    try:
+                try:
+                    with opener() as stream:
                         for kind, item in apple_health.iter_items(apple_health.CleanStream(stream), export.route_reader(), tally):
                             if stop.is_set():
                                 raise _Stopped
@@ -365,10 +373,10 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
                             batch.append(item)
                             if len(batch) >= BATCH:
                                 flush_samples()
-                    except ParseError as exc:
-                        # What came before the fault is good. The health records beside it in the zip still get imported.
-                        stopped = _where(exc)
-                        log.warning("An Apple Health export stopped at %s", stopped)
+                except ParseError as exc:
+                    # What came before the fault is good. The health records beside it in the zip still get imported.
+                    stopped = _where(exc)
+                    log.warning("An Apple Health export stopped at %s", stopped)
                 flush_samples()
                 flush_others()
             except _Stopped:
@@ -384,6 +392,7 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
                     connections.finish_run(run_id, conn["id"], "error", stats, CANT_READ.format(detail=stopped))
                     raise ValueError(CANT_READ.format(detail=stopped))
                 connections.finish_run(run_id, conn["id"], "error", stats, CANT_READ.format(detail=stopped))
+                result["warning"] = CANT_READ.format(detail=stopped)
             elif stopped:
                 connections.finish_run(run_id, conn["id"], "partial", {**stats, "warnings": [STOPPED_EARLY.format(where=stopped)]})
                 result["warning"] = STOPPED_EARLY.format(where=stopped)
@@ -413,6 +422,8 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
             result["warning"] = "Only clinical records were found in this file, with no Apple Health readings."
         if export.skipped:
             result["skipped_files"] = export.skipped[:50]
+        if export.unread:
+            result["unread"] = counted(len(export.unread), "file", export.unread)
         _update(job_id, status="completed", finished_at=time.time(), result=result)
     except biometrics.SourceGone as exc:
         _update(job_id, status="error", finished_at=time.time(), error=str(exc))

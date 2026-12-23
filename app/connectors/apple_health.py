@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
 from app.core import private_files
-from xml.etree.ElementTree import iterparse
+from xml.etree.ElementTree import ParseError, iterparse
 from zoneinfo import ZoneInfo
 
 from app.store.metric_registry import QUANTITY_TYPES, to_canonical
@@ -311,7 +311,10 @@ class CleanStream:
         return head[:at] + head[root:] if root >= 0 else head
 
     def read(self, size: int = -1) -> bytes:
-        chunk = self._raw.read(size) if self._started else self._start()
+        try:
+            chunk = self._raw.read(size) if self._started else self._start()
+        except UNREADABLE as exc:
+            raise ParseError("The zip is damaged here") from exc       # as a fault in the text is: what came before it is good
         self._started = True
         return chunk.translate(None, _NOT_XML)
 
@@ -444,6 +447,9 @@ MAX_XML_ELEMENT = 64 * 1024 * 1024            # one Record or Workout, with all 
 MAX_XML_PARTS = 1_000_000                     # the same, in elements: a second-by-second route of 11 days
 MAX_XML_DEPTH = 32                            # real exports go 4 deep
 MAX_RATIO = 200
+# What reading a file inside a zip raises when it's damaged, cut off, locked with a password or packed in a way Python can't read.
+UNREADABLE = (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, OSError, EOFError)
+INCOMPLETE = "This zip file is incomplete. Copy it again, or export from the Health app again."
 _RATIO_FROM = 1024 * 1024                     # tiny files can shrink by any amount
 
 
@@ -494,8 +500,8 @@ def find_export(archive: zipfile.ZipFile) -> Optional[zipfile.ZipInfo]:
             with archive.open(info) as member:
                 if _EXPORT_START.search(member.read(4096)):
                     return info
-        except (zipfile.BadZipFile, RuntimeError, NotImplementedError, zlib.error, OSError, EOFError):
-            continue      # damaged or locked with a password
+        except UNREADABLE:
+            continue
     return None
 
 
@@ -513,8 +519,13 @@ class ExportArchive:
     def __init__(self, path: Path):
         self.path = path
         self._file = private_files.open_read(path)
-        self.zip = zipfile.ZipFile(self._file) if zipfile.is_zipfile(self._file) else None
-        self.skipped: list[str] = []
+        try:
+            self.zip = zipfile.ZipFile(self._file) if zipfile.is_zipfile(self._file) else None
+        except UNREADABLE as exc:
+            self._file.close()
+            raise ValueError(INCOMPLETE) from exc
+        self.skipped: list[str] = []            # far larger than a real one
+        self.unread: list[str] = []             # damaged, or not what it says it is
         self.clinical_files: list[str] = []     # beside clinical_records(): the file each came from (see clinical_file)
 
     def close(self) -> None:
@@ -528,7 +539,7 @@ class ExportArchive:
             with private_files.open_read(self.path) as fh:
                 head = fh.read(512).lstrip(b"\xef\xbb\xbf \t\r\n")
             if head.startswith(b"PK"):
-                raise ValueError("This zip file is incomplete. Copy it again, or export from the Health app again.")
+                raise ValueError(INCOMPLETE)
             if not head.startswith(b"<"):
                 raise ValueError("This isn't an Apple Health export. It should be the export.zip the Health app makes, or the export.xml inside it.")
             return lambda: private_files.open_read(self.path)  # type: ignore[return-value]
@@ -538,10 +549,17 @@ class ExportArchive:
         if info.file_size > MAX_XML or _implausible(info):
             raise TooBig("This file doesn't look like an Apple Health export: its export.xml is built to expand far beyond "
                          "what it holds. Nothing was imported.")
-        return lambda: self.zip.open(info)  # type: ignore[union-attr,return-value]
+
+        def open_member() -> io.BufferedIOBase:
+            try:
+                return self.zip.open(info)  # type: ignore[union-attr,return-value]
+            except UNREADABLE as exc:
+                raise ParseError("The zip is damaged here") from exc
+        return open_member
 
     def clinical_records(self) -> list[dict[str, Any]]:
-        """The FHIR resources in the export's clinical-records folder. One too large to be real is left out and noted."""
+        """The FHIR resources in the export's clinical-records folder. One too large to be real, or that can't be read, is left out
+        and noted."""
         if not self.zip:
             return []
         out: list[dict[str, Any]] = []
@@ -561,13 +579,16 @@ class ExportArchive:
                     self.skipped.append(noted)
                     continue
                 res = json.loads(raw)
-            except (ValueError, RecursionError, zipfile.BadZipFile):
+            except (ValueError, *UNREADABLE):       # nested too deep is a RuntimeError
+                self.unread.append(noted)
                 continue
             total += info.file_size
             parts += held
             if isinstance(res, dict) and res.get("resourceType"):
                 out.append(res)
                 self.clinical_files.append(clinical_file(name) or "")
+            else:
+                self.unread.append(noted)
         return out
 
     def route_reader(self) -> Optional[Callable[[str], Optional[bytes]]]:
@@ -584,8 +605,13 @@ class ExportArchive:
             if not info or info.filename in read_already:
                 return None
             read_already.add(info.filename)
+            noted = info.filename.rsplit("/", 1)[-1][:100]
             if info.file_size > MAX_ROUTE_FILE or _implausible(info):
-                self.skipped.append(info.filename.rsplit("/", 1)[-1][:100])
+                self.skipped.append(noted)
                 return None
-            return self.zip.read(info)  # type: ignore[union-attr]
+            try:
+                return self.zip.read(info)  # type: ignore[union-attr]
+            except UNREADABLE:
+                self.unread.append(noted)
+                return None
         return read
