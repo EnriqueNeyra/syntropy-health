@@ -82,15 +82,15 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ### Releases and CI
 
-- A new issue on GitHub can be read, checked against the code and answered as soon as it's posted, and fixed as a pull
-  request, by a workflow that treats every word of it as hostile. It's off until the maintainer turns it on, and private
+- A new issue on GitHub is read, checked against the code and answered as soon as it's posted, and fixed as a pull request
+  where it can be, by a workflow that treats every word of it as hostile. The maintainer merges those fixes, and private
   details someone pastes by mistake are taken down before anything reads them.
 - A release is on trial for a day before the apps, installers and Docker's `:latest` are offered it. In that time its
   published files, the Mac and Windows apps among them, take over the last release's data, and it can be held back, during
   the day or afterwards.
 - Every pull request is tried as an upgrade: the last release is filled with two people's made-up records, the new code
   takes them over, what each of them has and sees is compared, and the old version is put back.
-- A release can make itself, once a day, from what's been merged. It's off until the maintainer turns it on.
+- A release makes itself from what's been merged, at most once a day.
 - The script that makes the release signing key doesn't show it. The key goes straight into GitHub and into one file for a
   password manager, and a second one isn't made while there's a first.
 - A release is published with all its files at once: it's a draft until GitHub has every one as it was built, and a request
