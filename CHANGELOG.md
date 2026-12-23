@@ -22,6 +22,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   out and named, and the rest comes in. An export damaged part way keeps what came before.
 - **One odd name or character no longer stops an import or a portal's sync.** A name with a part withheld is the rest of it,
   half an emoji cut off by a length limit shows as �, and an emoji in an RTF note is kept.
+- **An import says what it couldn't read.** Lines of a FHIR file, health records in an Apple Health export and any part of an
+  archive were passed over without a word, or stopped the import. They're counted and named, and the rest is saved.
 
 ### Releases and CI
 

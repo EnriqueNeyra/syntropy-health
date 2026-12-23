@@ -144,9 +144,10 @@ def _new_job(kind: str, filename: str, profile_id: str) -> str:
     return job_id
 
 
-def parse_fhir_payload(raw: bytes, bundles: Optional[list[dict[str, Any]]] = None) -> list[dict[str, Any]]:
-    """The resources in a file. ``bundles`` collects the bundles they came in, which can say where the file is from."""
-    text = raw.decode("utf-8-sig", errors="replace").strip()
+def parse_fhir_payload(raw: bytes, bundles: Optional[list[dict[str, Any]]] = None, unread: Optional[list[int]] = None) -> list[dict[str, Any]]:
+    """The resources in a file. ``bundles`` collects the bundles they came in, which can say where the file is from, and
+    ``unread`` the lines that couldn't be read, in a file with a resource on each."""
+    text = raw.decode("utf-8-sig", errors="replace")
     resources: list[dict[str, Any]] = []
 
     def collect(obj: Any) -> None:
@@ -171,14 +172,16 @@ def parse_fhir_payload(raw: bytes, bundles: Optional[list[dict[str, Any]]] = Non
 
     try:
         collect(json.loads(text))
-    except ValueError:
-        for line in text.splitlines():  # NDJSON (bulk data export)
+    except (ValueError, RecursionError):
+        # NDJSON (bulk data export). Only a line feed ends a line: a note's text can hold the other characters that would.
+        for number, line in enumerate(text.split("\n"), 1):
             line = line.strip()
             if line:
                 try:
                     collect(json.loads(line))
-                except ValueError:
-                    continue
+                except (ValueError, RecursionError):
+                    if unread is not None:
+                        unread.append(number)
     return resources
 
 
@@ -204,8 +207,9 @@ def _source_keys(resources: list[dict[str, Any]], bundles: list[dict[str, Any]])
 
 def import_fhir_file(profile_id: str, filename: str, raw: bytes) -> dict[str, Any]:
     bundles: list[dict[str, Any]] = []
+    unread: list[int] = []
     summary = ccda.read_upload(raw, filename) if ccda.looks_like(raw) else None
-    resources = summary.resources if summary else parse_fhir_payload(raw, bundles)
+    resources = summary.resources if summary else parse_fhir_payload(raw, bundles, unread)
     if not resources:
         raise ValueError("This file couldn't be read. Syntropy Health takes a health summary (C-CDA, CCD or XDM) or a FHIR file (.json or .ndjson).")
     digest = hashlib.sha256(raw).hexdigest()
@@ -227,6 +231,8 @@ def import_fhir_file(profile_id: str, filename: str, raw: bytes) -> dict[str, An
     if summary:
         _keep_originals(profile_id, result, summary)
         result["warnings"] = [*result.get("warnings", []), *summary.warnings]
+    if unread:
+        result["warnings"] = [*result.get("warnings", []), f"Couldn't be read: {counted(len(unread), 'line', map(str, unread))}."]
     named = records.conflicting_people(profile_id, records.distinct_people(records.identities(profile_id)))
     if named:
         who = ", ".join(f"{p.get('full_name') or 'Unnamed patient'}{' (born ' + records.shown_date(p['birth_date']) + ')' if p.get('birth_date') else ''}" for p in named)

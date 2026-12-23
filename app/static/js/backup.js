@@ -246,7 +246,7 @@ export async function importArchive(file, profileId, status, onDone) {
         const kept = (r.clinical?.kept_both || 0);
         mount(status, html`<div class="banner info" style="margin-top:8px">${icon("check")}<div class="grow"><p>Added ${plural(records, "record")}, ${plural(r.samples, "sample")},
           ${plural(r.workouts, "workout")}, ${plural(r.journal, "journal entry", "journal entries")}, ${plural(r.goals, "goal")} and ${plural(r.chats, "conversation")}.
-          Nothing already here was changed.${kept ? ` ${plural(kept, "record")} differed from what's here, so both were kept.` : ""}
+          Nothing already here was changed.${kept ? ` ${plural(kept, "record")} differed from what's here, so both were kept.` : ""}${r.unread ? ` Couldn't be read: ${r.unread}.` : ""}
           ${r.chats_skipped ? ` ${plural(r.chats_skipped, "older conversation")} didn't come in, because this person already has as many as can be kept. Delete some and import again to bring those in too.` : ""}</p></div></div>`);
         onDone?.();
         return;
