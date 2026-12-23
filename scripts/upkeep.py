@@ -33,6 +33,8 @@ UNRELEASED = timedelta(days=3)      # finished work goes out within a day (scrip
 NEW = timedelta(hours=24) + SETTLED
 GIVEN_UP = timedelta(days=7)        # an update that hasn't passed by then won't by itself
 YOUNG = timedelta(days=5)           # a bad version of a package is usually caught within days (.github/dependabot.yml waits as long)
+# What the Issues workflow runs. Each of its runs first checks that the sandbox holds, and one that fails is on this list.
+CLAUDE_CODE = {f"scripts/issues/claude-code/{name}" for name in ("package.json", "package-lock.json")}
 # What stops working on a day that's known. (what, the day, how many days before to say so, who renews it)
 RUNS_OUT = [
     ("the Mac app's Developer ID certificate", date(2027, 2, 1), 45, "owner"),
@@ -51,6 +53,15 @@ def only_versions(files: list[dict], old: str, new: str, now: datetime) -> str:
     changes: its description is the packages' own words. `old` and `new` are uv.lock before and after."""
     for file in files:
         if file["filename"] == "uv.lock":
+            continue
+        if file["filename"] in CLAUDE_CODE and file.get("patch"):
+            # The same lines, from the same places on npm, with other versions and hashes.
+            moved: Counter = Counter()
+            for line in file["patch"].splitlines():
+                if line[:1] in "+-" and line[1:].strip():
+                    moved[re.sub(r'\b\d+\.\d+\.\d+(?=\.tgz"|")|(?<="sha512-)[\w+/]{86}==(?=")', "", line[1:])] += 1 if line[0] == "+" else -1
+            if any(moved.values()):
+                return f"it changes what's used in {plain(file['filename'])}, and not only the version"
             continue
         # The pins of actions and images: the same names, with other digests. (A big change comes without its lines.)
         if not re.fullmatch(r"\.github/workflows/[\w.-]+\.yml|Dockerfile", file["filename"]) or not file.get("patch"):
@@ -113,8 +124,8 @@ def not_yet(hub: GitHub, pull: dict, now: datetime) -> tuple[str, str]:
         locks = [_text(hub, "uv.lock", pull[side]["sha"]) for side in ("base", "head")] if any(f["filename"] == "uv.lock" for f in files) else ("", "")
         if why := only_versions(files, *locks, now):
             return "owner", why
-        # PyPI says when each file was uploaded. For an action or an image there's only what its makers say, so its days are
-        # counted from when it was proposed here.
+        # PyPI says when each file was uploaded. For the rest there's only what its makers say, so its days are counted from when
+        # it was proposed here.
         if any(f["filename"] != "uv.lock" for f in files) and now - (since := proposed(hub, pull, files)) < YOUNG:
             return "nobody", f"what it brings was first proposed on {since:%d %B}, and is merged once that's {YOUNG.days} days ago"
     if pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:

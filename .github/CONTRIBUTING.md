@@ -96,7 +96,7 @@ Add an entry under **Unreleased** in [CHANGELOG.md](../CHANGELOG.md).
 Pull requests into main need **CI passed** (every CI job succeeded), **image** and **CLA**.
 
 Dependabot proposes dependency updates weekly (Python, in `uv.lock`, and the Docker base image's digest) and monthly (the
-workflows' actions). uv's own version moves by hand: it's in the Dockerfile, the installers and the workflows, and
+workflows' actions, and the Claude Code that reads issues). uv's own version moves by hand: it's in the Dockerfile, the installers and the workflows, and
 `tests/test_deployment_files.py` keeps them the same. So does setuptools, which builds the wheel: `pyproject.toml` names
 its version and `.github/build-constraints.txt` its hashes.
 
@@ -154,7 +154,7 @@ goes forward, and so does Docker's `:latest` if it changed the database: put it 
 `python -m scripts.upkeep` lists what's stuck: failed runs, pull requests that passed and weren't merged, a release that
 failed its trial, finished work nobody released. Each line says whose it is: `session` for whoever keeps the project going,
 `owner`, or `nobody` when it only needs time: a dependency update that didn't pass and will come again in its next version, or a new
-action or base image that was first proposed under five days ago, which `scripts.land` doesn't merge before either. After a week
+action, base image or Claude Code that was first proposed under five days ago, which `scripts.land` doesn't merge before either. After a week
 without passing an update is the owner's. What someone outside the project wrote is there by its number and who wrote it.
 
 CI fails on a change that alters what's in someone's records, or hides any of it. If that's the intention (a unit, a corrected
