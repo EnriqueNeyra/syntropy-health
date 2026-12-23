@@ -20,15 +20,17 @@ from __future__ import annotations
 
 import bisect
 import copy
+import itertools
 import json
 import math
 import re
+import secrets
 import threading
 import time
 from calendar import monthrange
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone, tzinfo
-from typing import Any, Callable, Iterable, Optional
+from typing import Any, Callable, Container, Iterable, Optional
 from zoneinfo import ZoneInfo
 
 from app.core import settings
@@ -163,12 +165,41 @@ def source_priority(source_name: Optional[str]) -> int:
 # Ingest
 # ---------------------------------------------------------------------------
 
-def id_held_elsewhere(conn: Any, table: str, item_id: str, profile_id: str) -> Optional[str]:
-    """When a row's id (HealthKit's own UUID) is already stored for someone else, the id to store it under for this
-    person instead; None when it's free or already theirs. A phone first paired to the wrong person and then to the
-    right one sends the same samples again, which must reach the second person rather than count as duplicates."""
-    row = conn.execute(f"SELECT profile_id FROM {table} WHERE id = ?", (item_id,)).fetchone()
-    return f"{item_id}@{profile_id}" if row and row[0] != profile_id else None
+# An item's id (HealthKit's own UUID, a provider's id for a day) is its row's id, unless someone else has a row under it: a
+# phone first paired to the wrong person and then to the right one sends the same samples again, which must reach the second
+# person rather than count as duplicates, and a provider can call two people's days the same. Then this person's row is
+# id@person, and if someone else has that one too, id@person@ and something random. Whose a row is, its profile_id says and
+# never its id: a row of someone else's is neither read, changed nor removed for this person.
+
+def _own_ids(item_id: str, profile_id: str) -> tuple[str, tuple[str, ...]]:
+    """The condition, and its values, for the ids this person's row for an item can have. (The + is explained in _family.)"""
+    own = f"{item_id}@{profile_id}"
+    return "+profile_id = ? AND (id IN (?, ?) OR (id >= ? AND id < ?))", (profile_id, item_id, own, f"{own}@", _prefix_end(f"{own}@"))
+
+
+def _plain_id(item_id: str, profile_id: str) -> str:
+    """An item's id as it was first sent, from any of the ids this person's row for it can have. What they removed is kept
+    out by this one: a phone sends the plain id, and an archive has the one the row had when it was made."""
+    plain, found, rest = str(item_id).partition(f"@{profile_id}")
+    return plain if found and rest[:1] in ("", "@") else item_id
+
+
+def own_row(conn: Any, table: str, columns: str, item_id: str, profile_id: str) -> tuple[str, Any]:
+    """This person's row for an item, whichever of its ids it's under, and that id; or None and the id to store it under.
+    ``columns`` has to include id and profile_id."""
+    row = conn.execute(f"SELECT {columns} FROM {table} WHERE id = ?", (item_id,)).fetchone()
+    if row and row["profile_id"] == profile_id:
+        return item_id, row
+    where, ids = _own_ids(item_id, profile_id)
+    own = conn.execute(f"SELECT {columns} FROM {table} WHERE {where} LIMIT 1", ids).fetchone()
+    if own:
+        return own["id"], own
+    if row is None:
+        return item_id, None
+    free = f"{item_id}@{profile_id}"
+    if conn.execute(f"SELECT 1 FROM {table} WHERE id = ?", (free,)).fetchone():
+        free = f"{free}@{secrets.token_hex(8)}"
+    return free, None
 
 
 def meta_day(meta: Any, start: Optional[str] = None) -> Optional[str]:
@@ -335,11 +366,11 @@ def _remove_samples(conn: Any, profile_id: str, ids: Iterable[str], prefixes: It
                     changed: set[str], tz: tzinfo) -> int:
     """Removes readings, noting which days to work out again. A prefix is an id's family: what Oura's one sleep period or
     Health Connect's one record became. It's a range on the primary key, so ``_`` and ``%`` in an id mean nothing, and
-    the id@person form from ``id_held_elsewhere`` comes along."""
+    the id@person forms (see ``own_row``) come along."""
     rows: list[Any] = []
     for item in ids:
-        rows += conn.execute(f"SELECT {_SAMPLE_COLUMNS} FROM biometric_samples WHERE profile_id = ? AND id IN (?, ?)",
-                             (profile_id, item, f"{item}@{profile_id}")).fetchall()
+        where, own = _own_ids(item, profile_id)
+        rows += conn.execute(f"SELECT {_SAMPLE_COLUMNS} FROM biometric_samples WHERE {where}", own).fetchall()
     for prefix in prefixes:
         rows += _family(conn, _SAMPLE_COLUMNS, profile_id, prefix)
     removed = set()
@@ -438,6 +469,7 @@ def _gone_from_records(conn: Any, profile_id: str, arriving: Iterable[str]) -> l
 # The rows a ring, strap or watch makes of one record are named after it too: oura-ID-sleep_deep, oura-ID-hrv.
 _CLOUD_MEMBER = re.compile(r"((?:oura(?!-hr-|--nap-)|whoop-(?:slp|rec|cyc)|gh-sleep|garmin-sleep)-.+-)[a-z0-9_]+(?:@.*)?")
 _SLEEP_SUMMARIES = tuple(m for m in SLEEP_MAP if m not in SLEEP_STAGE_SAMPLES)
+_SLEEPS = ",".join(f"'{m}'" for m in _SLEEP_SUMMARIES)
 
 
 def record_of(sample_id: Any) -> Optional[str]:
@@ -446,24 +478,60 @@ def record_of(sample_id: Any) -> Optional[str]:
     return m.group(1) if m else None
 
 
-def left_over(profile_id: str, records: Iterable[str], as_of: float) -> list[str]:
-    """The rows here of records an archive made then has brought, that weren't in it: an earlier version of the record had more."""
+def left_over(profile_id: str, as_of: float) -> list[str]:
+    """The parts here of Health Connect records that an archive made then has just brought without them: the record had more
+    before (see _gone_from_records). In a ring's record what's missing may only be a figure that server didn't keep yet."""
+    gone: list[str] = []
     with read() as conn:
-        found = [_family(conn, "id, COALESCE(updated_at, created_at)", profile_id, r) for r in records]
-    return [i for rows in found if all(at <= as_of for _, at in rows) for i, at in rows if at < as_of]
+        rows = conn.execute("SELECT id, COALESCE(updated_at, created_at) FROM biometric_samples WHERE id >= 'hc-' AND id < 'hc.' "
+                            "AND +profile_id = ? ORDER BY id", (profile_id,))
+        for record, parts in itertools.groupby(rows, lambda r: record_of(r[0])):
+            stored = [tuple(r) for r in parts] if record else []
+            if stored and max(at for _, at in stored) == as_of:
+                gone += [i for i, at in stored if at < as_of]
+    return gone
 
 
-def _same_by_another_id(conn: Any, s: dict[str, Any], profile_id: str, source: str, day: Optional[str]) -> list[Any]:
-    """What's here of the sleep this source sums up in ``s``, or of its total for the same day, but from another record."""
-    asleep = s["metric_type"] in _SLEEP_SUMMARIES
-    if not asleep and not (day and METRICS.get(s["metric_type"], ("", "", ""))[2] == "sum"):
+def sleep_of(sample_id: Any, profile_id: str) -> Optional[str]:
+    """Which of a ring's or strap's sleeps this is a row of, if it is."""
+    plain = _plain_id(sample_id, profile_id) if isinstance(sample_id, str) else ""
+    return plain if plain.startswith("oura--nap-") else m.group(1) if (m := _CLOUD_MEMBER.fullmatch(plain)) else None
+
+
+def sleeps(profile_id: str) -> set[str]:
+    with read() as conn:
+        found = {sleep_of(i, profile_id) for (i,) in conn.execute(
+            f"SELECT id FROM biometric_samples WHERE profile_id = ? AND metric_type IN ({_SLEEPS})", (profile_id,))}
+    return {s for s in found if s}
+
+
+def _same_by_another_id(conn: Any, s: dict[str, Any], profile_id: str, connection_id: Optional[str], source: str, day: Optional[str],
+                        in_both: Container[str]) -> list[Any]:
+    """What's here of ``s`` from a ring or strap under another id, as when its maker works a night out again. That's certain only of
+    a night, or a nap, that starts or ends at the same moment by the same source, and of the one figure a connection has for a
+    day. A sleep that merely overlaps is another one, or someone else's, and so is one that's in the archive as well (``in_both``)
+    or from another of this person's connections."""
+    metric, own = s["metric_type"], sleep_of(s["id"], profile_id)
+    asleep = metric in _SLEEP_SUMMARIES
+    if not own or not (asleep or (day and METRICS.get(metric, ("", "", ""))[2] == "sum")):
         return []
-    metrics, first, record = _SLEEP_SUMMARIES if asleep else (s["metric_type"],), date.fromisoformat(s["start_date"][:10]), record_of(s["id"]) or s["id"]
-    near = ((first + timedelta(days=n)).isoformat() for n in (-2 * DAY_LABEL_MAX_DAYS, 2 * DAY_LABEL_MAX_DAYS))
-    rows = conn.execute(f"SELECT {_SAMPLE_COLUMNS} FROM biometric_samples WHERE profile_id = ? AND metric_type IN ({','.join('?' * len(metrics))}) "
-                        "AND start_date BETWEEN ? AND ? AND source_name = ?", (profile_id, *metrics, *near, source)).fetchall()
-    return [r for r in rows if (record_of(r["id"]) or r["id"]) != record and (
-        r["start_date"] < s["end_date"] and s["start_date"] < r["end_date"] if asleep else _stored_day(r["metadata_json"], r["start_date"]) == day)]
+    first = date.fromisoformat(s["start_date"][:10])
+    near = [(first + timedelta(days=n)).isoformat() for n in (-2 * DAY_LABEL_MAX_DAYS, 2 * DAY_LABEL_MAX_DAYS)]
+    rows = conn.execute(f"SELECT {_SAMPLE_COLUMNS} FROM biometric_samples WHERE profile_id = ? AND metric_type IN ({_SLEEPS if asleep else '?'}) "
+                        "AND start_date BETWEEN ? AND ? AND source_name = ?", (profile_id, *(() if asleep else (metric,)), *near, source)).fetchall()
+
+    origin = s.get("connection_id")
+    known = conn.execute("SELECT 1 FROM connections WHERE id = ? AND profile_id = ?", (origin, profile_id)).fetchone() if rows else None
+
+    def is_same(r: Any) -> bool:
+        if (known or not asleep) and not (r["connection_id"] and r["connection_id"] in (connection_id, origin)):
+            return False
+        if not asleep:
+            return _stored_day(r["metadata_json"], r["start_date"]) == day
+        # What was the night until a longer one came is a nap from then on, from the same moment to the same moment.
+        alike = (r["start_date"] == s["start_date"]) + (r["end_date"] == s["end_date"])
+        return alike > ((r["metric_type"] == "sleep_nap") != (metric == "sleep_nap"))
+    return [r for r in rows if (other := sleep_of(r["id"], profile_id)) and other != own and other not in in_both and is_same(r)]
 
 
 # A reading the person removed is remembered by what it was as well as by its id (see delete_sample), so the same reading
@@ -475,11 +543,13 @@ def _removed_reading(metric: str, start: str, end: str, source: str, value: floa
     return _REMOVED_READING + json.dumps([metric, start, end, source, value, _id_path(sample_id)], separators=(",", ":"))
 
 
-def _tombstones(conn: Any, profile_id: str) -> tuple[set[str], dict[tuple[str, str, str, str], list[tuple[float, str]]]]:
-    """The ids the person removed, and what the removed readings were: {(metric, start, end, source): [(value, path)]}."""
+def _tombstones(conn: Any, profile_id: str, as_of: Optional[float]) -> tuple[set[str], dict[tuple[str, str, str, str], list[tuple[float, str]]]]:
+    """The ids the person removed (as _plain_id gives them), and what the removed readings were:
+    {(metric, start, end, source): [(value, path)]}. A phone names a record it deleted, or is about to send again, without its
+    parts: an archive from before then (``as_of``) doesn't bring them back, so for one the ids have what theirs start with."""
     ids: set[str] = set()
     readings: dict[tuple[str, str, str, str], list[tuple[float, str]]] = defaultdict(list)
-    for (item,) in conn.execute("SELECT sample_id FROM sample_tombstones WHERE profile_id = ?", (profile_id,)):
+    for item, deleted_at in conn.execute("SELECT sample_id, deleted_at FROM sample_tombstones WHERE profile_id = ?", (profile_id,)):
         if item.startswith(_REMOVED_READING):
             try:
                 metric, start, end, source, value, path = json.loads(item[len(_REMOVED_READING):])
@@ -487,7 +557,9 @@ def _tombstones(conn: Any, profile_id: str) -> tuple[set[str], dict[tuple[str, s
                 continue
             except (ValueError, TypeError):
                 pass
-        ids.add(item)
+        ids.add(_plain_id(item, profile_id))
+        if as_of is not None and deleted_at > as_of:
+            ids.add(f"{_hc_record(item)}-")
     return ids, readings
 
 
@@ -529,6 +601,7 @@ def insert_samples(
     deleted_ids: Iterable[str] = (),
     deleted_prefixes: Iterable[str] = (),
     as_of: Optional[float] = None,
+    in_both: Container[str] = (),
 ) -> dict[str, Any]:
     """Stores readings and, in the same transaction, the daily rows they change. What touches more than a couple of months
     takes several transactions, each complete by itself, so other writes get their turn. A new id is inserted, a known id with a
@@ -539,9 +612,9 @@ def insert_samples(
     rejected) forever.
 
     ``as_of`` is when the archive these come from was made: they're stored as of then. What it has is left out, and counted under
-    ``newer_here``, where the same thing is here from later: the reading, any of its record, the sleep its source sums up or the
-    source's total for the day. An earlier sum of the same goes, and once all of the archive is in, so does what's ``left_over``.
-    Everything else goes in as it would from anywhere."""
+    ``newer_here``, where the same thing is here from later: the reading, any of its record, or its sleep or day under another id
+    (``_same_by_another_id``, which ``in_both`` is for). An earlier one of those goes, and once all of the archive is in, so does
+    what's ``left_over``. Everything else goes in as it would from anywhere."""
     now = time.time() if as_of is None else as_of
     samples = list(samples)
     received = len(samples)
@@ -585,7 +658,12 @@ def insert_samples(
         affected: set[str] = set()
         changed: set[str] = set()
         check_source(conn, profile_id, connection_id)
-        removed_ids, removed_readings = _tombstones(conn, profile_id)
+        removed_ids, removed_readings = _tombstones(conn, profile_id, as_of)
+
+        def is_removed(item_id: str) -> bool:
+            plain = _plain_id(item_id, profile_id)
+            return plain in removed_ids or ((record := record_of(plain)) in removed_ids and record not in newer_records)
+
         imports = {r[0] for r in conn.execute("SELECT id FROM connections WHERE profile_id = ? AND kind = 'import'", (profile_id,))}
         if at == 0:
             if as_of is None:
@@ -595,7 +673,7 @@ def insert_samples(
                 newer_records.update(r for r in {record_of(s["id"]) for s, *_ in readings} - {None} if any(
                     stored_at > as_of for (stored_at,) in _family(conn, "COALESCE(updated_at, created_at)", profile_id, r)))
             # Before any day is worked out, and from the whole upload: it decides which source comes first in a merge.
-            seen = _sources_in(readings, removed_ids, profile_id)
+            seen = _sources_in(readings if not removed_ids else [r for r in readings if not is_removed(r[0]["id"])])
             if _combined_with(conn, profile_id, _note_sources(conn, profile_id, seen, now, as_of)):
                 # A source that turned out to be another kind of device moves in the merge order of the days it was merged into.
                 queue_rebuild(conn, profile_id)
@@ -611,15 +689,11 @@ def insert_samples(
                 continue
             s, meta, day, offset, flag, days = readings[at - 1 - len(removals)]
             metric, start, end, sample_id = s["metric_type"], s["start_date"], s["end_date"], s["id"]
-            # Removed under the id the person saw, which is the id@person form when someone else holds the plain one.
-            if sample_id in removed_ids or f"{sample_id}@{profile_id}" in removed_ids:
+            if removed_ids and is_removed(sample_id):
                 continue
             source = s.get("source_name") or "Unknown"
             meta_json = dumps(meta) if meta else None
-            row = conn.execute(f"SELECT {_SAMPLE_COLUMNS} FROM biometric_samples WHERE id = ?", (sample_id,)).fetchone()
-            if row and row["profile_id"] != profile_id:
-                sample_id = f"{sample_id}@{profile_id}"
-                row = conn.execute(f"SELECT {_SAMPLE_COLUMNS} FROM biometric_samples WHERE id = ?", (sample_id,)).fetchone()
+            sample_id, row = own_row(conn, "biometric_samples", _SAMPLE_COLUMNS, sample_id, profile_id)
             s["id"] = sample_id
             if row is None and removed_readings and _was_removed(removed_readings, s, source):
                 continue
@@ -630,7 +704,8 @@ def insert_samples(
                 row["metric_type"] == metric and abs(row["value"] - s["value"]) < 1e-9 and row["start_date"] == start
                 and row["end_date"] == end and row["flag"] == flag and (offset is None or offset == row["tz_offset_min"])
                 and (meta_json == row["metadata_json"] if replaces else meta_json is None or meta_json == row["metadata_json"]))
-            others = _same_by_another_id(conn, s, profile_id, source, day) if as_of is not None else []
+            others = (_same_by_another_id(conn, s, profile_id, connection_id, source, day, in_both)
+                      if as_of is not None and row is None and not flag else [])
             if as_of is not None and (record_of(sample_id) in newer_records or any(r["stored_at"] > as_of for r in (row, *others) if r)):
                 newer_here += not same
                 continue
@@ -659,7 +734,8 @@ def insert_samples(
                 if repeat["connection_id"] in imports and connection_id and connection_id not in imports:
                     conn.execute("UPDATE biometric_samples SET connection_id = ? WHERE rowid = ?", (connection_id, repeat["rowid"]))
                     moved.append((repeat["connection_id"], 1))
-                still_so(conn, repeat)
+                if not _HC_MEMBER.fullmatch(repeat["id"]):      # what's left_over goes by which of a record's parts came
+                    still_so(conn, repeat)
                 continue
             superseded += _remove_samples(conn, profile_id, [r["id"] for r in others if r["stored_at"] < now], (), affected, changed, tz)
             conn.execute(
@@ -716,12 +792,12 @@ def _order_is_free(readings: list[tuple[Any, ...]]) -> bool:
             and not any(r[0].get("replaces") or r[0].get("one_per_day") for r in readings))
 
 
-def _sources_in(readings: list[tuple[Any, ...]], removed_ids: set[str], profile_id: str) -> dict[str, tuple[str, Optional[str], bool]]:
+def _sources_in(readings: list[tuple[Any, ...]]) -> dict[str, tuple[str, Optional[str], bool]]:
     """What each source in an upload is, for _note_sources: {source: (kind, device name, whether a reading said so)}."""
     found: dict[str, tuple[str, Optional[str], bool]] = {}
     several_devices: set[str] = set()
     for s, meta, _, _, flag, _ in readings:
-        if flag or s["id"] in removed_ids or f"{s['id']}@{profile_id}" in removed_ids:
+        if flag:
             continue
         source = s.get("source_name") or "Unknown"
         # A cloud connector knows what it's connected to, whatever device a reading passed through.
@@ -774,14 +850,16 @@ def delete_sample(profile_id: str, sample_id: str) -> bool:
     affected: set[str] = set()
     changed: set[str] = set()
     with db() as conn:
+        where, own = _own_ids(sample_id, profile_id)
         found = conn.execute("SELECT id, metric_type, start_date, end_date, source_name, value FROM biometric_samples "
-                             "WHERE profile_id = ? AND id IN (?, ?)", (profile_id, sample_id, f"{sample_id}@{profile_id}")).fetchall()
+                             f"WHERE {where}", own).fetchall()
         n = _remove_samples(conn, profile_id, [sample_id], (), affected, changed, tz)
         if not n:
             return False
         now = time.time()
-        for item in [sample_id, *(_removed_reading(r["metric_type"], r["start_date"], r["end_date"], r["source_name"] or "Unknown",
-                                                   r["value"], r["id"]) for r in found)]:
+        was = (_removed_reading(r["metric_type"], r["start_date"], r["end_date"], r["source_name"] or "Unknown", r["value"], r["id"])
+               for r in found)
+        for item in [_plain_id(sample_id, profile_id), *was]:
             conn.execute("INSERT OR REPLACE INTO sample_tombstones(profile_id, sample_id, deleted_at) VALUES (?, ?, ?)",
                          (profile_id, item, now))
         if affected:
@@ -802,8 +880,8 @@ def _by_date(profile_id: str, items: list[tuple[str, str]]) -> list[tuple[str, s
     with read() as conn:
         for item_id, kind in items:
             if kind == "sample":
-                row = conn.execute("SELECT start_date FROM biometric_samples WHERE id IN (?, ?)",
-                                   (item_id, f"{item_id}@{profile_id}")).fetchone()
+                where, own = _own_ids(item_id, profile_id)
+                row = conn.execute(f"SELECT start_date FROM biometric_samples WHERE {where}", own).fetchone()
                 parts = [row] if row else _family(conn, "start_date", profile_id, f"{_hc_record(item_id)}-")
                 if parts:
                     dates[item_id] = parts[0][0]
@@ -840,8 +918,9 @@ def delete_from_phone(profile_id: str, items: Iterable[dict[str, Any]]) -> int:
                              (profile_id, item_id, now))
             elif kind in ("workout", "event"):
                 table = "workouts" if kind == "workout" else "health_events"
-                total += conn.execute(f"DELETE FROM {table} WHERE profile_id = ? AND id IN (?, ?, ?)",
-                                      (profile_id, item_id, f"hc-{item_id}", f"{item_id}@{profile_id}")).rowcount
+                for known in (item_id, f"hc-{item_id}"):
+                    where, own = _own_ids(known, profile_id)
+                    total += conn.execute(f"DELETE FROM {table} WHERE {where}", own).rowcount
         if affected:
             _rollup(conn, profile_id, sorted(affected), changed, tz, orders)
         return at if at < len(found) else None

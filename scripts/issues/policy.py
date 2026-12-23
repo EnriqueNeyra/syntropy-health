@@ -30,7 +30,8 @@ def reaches(current: str, wanted: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# How often. Counted from what GitHub knows (issues, pull requests), so nothing an issue says changes it.
+# How often. Counted from what GitHub knows (issues, comments, runs, pull requests), so nothing an issue says changes it, and
+# taking a comment back doesn't either.
 # ---------------------------------------------------------------------------
 READ_PER_DAY = 15            # new issues read in any 24 hours, everyone's together
 READ_PER_PERSON = 3          # and from one person
@@ -86,11 +87,11 @@ OWNERS_ONLY = {
     "the desktop apps and the relay": ("desktop/*", "cloudflare-worker/*", "app/api/desktop.py"),
     "updates": ("app/services/updates.py", "app/static/js/updates.js", "app/cli.py", "app/__main__.py"),
     "sign-in and who may see whose records": (
-        "app/api/deps.py", "app/api/system.py", "app/api/profiles.py", "app/api/settings.py", "app/store/accounts.py",
+        "app/api/deps.py", "app/api/system.py", "app/api/profiles.py", "app/api/settings.py", "app/store/accounts.py", "app/store/biometrics.py",
         "app/store/profiles.py", "app/main.py", "app/static/js/sign-in.js", "app/static/js/onboarding.js",
-        "app/static/js/consent.js", "app/static/js/views/people.js", "tests/test_auth.py", "tests/test_access_*.py",
-        "tests/test_accounts.py", "tests/test_passwords.py", "tests/test_exposure.py", "tests/test_proxy_trust.py",
-        "tests/test_security.py", "tests/test_household.py"),
+        "app/static/js/consent.js", "app/static/js/phone-password.js", "app/static/js/views/people.js",
+        "tests/test_auth.py", "tests/test_access_*.py", "tests/test_accounts.py", "tests/test_passwords.py",
+        "tests/test_exposure.py", "tests/test_proxy_trust.py", "tests/test_security.py", "tests/test_household.py"),
     # auth.py, security.py, encryption.py, keystore.py, tls.py, db.py, config.py (the version, so a release), and the rest.
     "the app's core: sign-in, encryption, keys, the database, the version": ("app/core/*",),
     "backups": ("app/services/backup*.py", "app/api/backups.py", "app/static/js/backup.js", "tests/test_backup*.py",

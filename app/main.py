@@ -221,6 +221,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
+    network.keep_who_connected()
     app = FastAPI(
         title="Syntropy Health",
         version=config.APP_VERSION,
@@ -231,13 +232,17 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def local_names_without_password(request: Request, call_next):
-        # Without a password, the API answers only to local names (localhost, home network, Tailscale): otherwise a web
-        # page could use DNS rebinding to read records from a browser on this network. With a password, its session
-        # cookie belongs to the real address, so the password itself stops that.
-        if ((request.url.path.startswith("/api/") or request.url.path == "/mcp") and not network.is_local_name(request.headers.get("host", ""))
-                and not auth.auth_required()):
-            return JSONResponse({"detail": "This address isn't allowed without a password. Set a password, or add it "
-                                           "to SYNTROPY_ALLOWED_HOSTS."}, status_code=421)
+        # Without a password, the API answers only to its own names: otherwise a web page could use DNS rebinding to read
+        # records from a browser on this network. With a password, its session cookie belongs to the real address, so the
+        # password itself stops that.
+        if ((request.url.path.startswith("/api/") or request.url.path == "/mcp")
+                and not network.asked_by_its_own_name(request, look_up=False) and not auth.auth_required()
+                and not await asyncio.to_thread(network.asked_by_its_own_name, request)):
+            said = "This address isn't allowed without a password. Set a password, or add it to SYNTROPY_ALLOWED_HOSTS."
+            if auth.setup_pending():
+                said = (f"To set it up, open {network.url_on_this_computer(request) or 'it at localhost'} on the computer it runs "
+                        "on, or add this name to SYNTROPY_ALLOWED_HOSTS.")
+            return JSONResponse({"detail": said}, status_code=421)
         return await call_next(request)
 
     @app.middleware("http")
@@ -254,8 +259,7 @@ def create_app() -> FastAPI:
         if door_module.came_through(request) or network.plain_http_allowed(request):
             return await call_next(request)
         said = ("This address answers only on the computer Syntropy Health runs on. Other devices pair with it and connect "
-                "over HTTPS (port 8443 unless it says otherwise). If this is a reverse proxy of your own, set "
-                "FORWARDED_ALLOW_IPS to its address.")
+                f"over HTTPS (port 8443 unless it says otherwise). {network.how_to_name_this_proxy(request)}")
         if request.url.path.startswith("/api/") or request.url.path in ("/mcp", "/health"):
             return JSONResponse({"detail": said}, status_code=403, headers={"Cache-Control": "no-store"})
         return HTMLResponse(f"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{config.APP_NAME}</title></head>"
@@ -304,13 +308,12 @@ def create_app() -> FastAPI:
         origin, host = request.headers.get("origin"), request.headers.get("host", "")
         # Another site's page posting a guess here, including one whose own name it has pointed at this computer (DNS
         # rebinding): its address and its origin agree, but the name isn't one of this computer's.
-        if (origin and origin.split("://")[-1] != host) or not network.is_local_name(host):
+        if (origin and origin.split("://")[-1] != host) or not await asyncio.to_thread(network.asked_by_its_own_name, request):
             return Response(status_code=403)
         try:
-            auth.check_attempts(request, "unlock")
+            auth.count_attempt(request, "unlock")
         except HTTPException as exc:
             return HTMLResponse(_problem_page(request.app.state.problem, True, _unlock_form(exc.detail)), status_code=429)
-        auth.note_failure(request, "unlock")
         password = str((await request.form()).get("password") or "")
         if not await asyncio.to_thread(security.recover_key, password):
             return HTMLResponse(_problem_page(request.app.state.problem, True, _unlock_form("That password doesn't open it.")), status_code=401)

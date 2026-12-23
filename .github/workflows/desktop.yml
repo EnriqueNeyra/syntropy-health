@@ -2,9 +2,9 @@ name: Release
 
 # Builds the Mac (.dmg) and Windows (setup .exe) apps. On a tag like v1.2.0 (matching APP_VERSION in app/core/config.py)
 # on a commit on main, once CI passes on it, it also publishes the GitHub release: those apps, the Python wheel and
-# SHA256SUMS, with the changelog's section for that version as its notes. It then starts the Docker image's publish
-# (docker.yml) and the release's trial (rollout.yml). Until that has passed and a day has gone by it's a pre-release,
-# which installers, `syntropy-health update` and the apps' update checks don't install.
+# SHA256SUMS, with the changelog's section for that version as its notes, all at once: it's a draft until every file is on
+# it. It then starts the Docker image's publish (docker.yml) and the release's trial (rollout.yml). Until that has passed
+# and a day has gone by it's a pre-release, which installers, `syntropy-health update` and the apps' update checks don't install.
 # The tag is made by tag-release.yml when a change to APP_VERSION is merged into main, which starts this workflow on it.
 # Mac signing and notarization happen when these secrets exist in the `release` environment, which only v* tags can
 # use (other builds are ad-hoc signed, and macOS asks people to allow them in System Settings → Privacy & Security):
@@ -136,6 +136,8 @@ jobs:
           sparse-checkout: |
             CHANGELOG.md
             app/services/updates.py
+            scripts/publish_release.py
+            scripts/issues/github.py
           sparse-checkout-cone-mode: false
       - name: Release notes from the changelog
         run: |
@@ -177,16 +179,19 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/*
-      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
-        with:
-          files: release/*
-          body_path: notes.md
-          prerelease: true      # on trial: rollout.yml makes it the latest
-          make_latest: false
-      # A release published with the workflow's token doesn't start other workflows, so start them here.
+      # As a draft until every file is on it as it was made here, so nobody is ever given half a release. Its files never change
+      # once it's published, whether or not the repository's releases are immutable. The script is this tag's, whose commit is on
+      # main (`version`).
+      - name: Publish the release, on trial
+        run: python3 -m scripts.publish_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # Only now that it's published: the trial downloads its files. What this token publishes starts no other workflow. Starting
+      # one twice does no harm: the newest is what counts.
       - name: Publish the Docker image, and try the release
         run: |
-          gh workflow run docker.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
-          gh workflow run rollout.yml --repo "$GITHUB_REPOSITORY" --ref main -f action=trial -f tag="$GITHUB_REF_NAME"
+          start() { for wait in 10 60 300 600 0; do timeout 60 gh workflow run "$@" && return; sleep "$wait"; done; return 1; }
+          start docker.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+          start rollout.yml --repo "$GITHUB_REPOSITORY" --ref main -f action=trial -f tag="$GITHUB_REF_NAME"
         env:
           GH_TOKEN: ${{ github.token }}

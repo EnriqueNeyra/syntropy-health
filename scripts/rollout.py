@@ -98,8 +98,13 @@ def decide(releases: list[dict], runs: list[dict], latest: str, now: datetime, *
     return tag, f"{tag} passed its trial" + (" and is going out without the wait." if hurry else " and its wait is over."), False
 
 
+def published(hub: GitHub) -> list[dict]:
+    """Not the drafts, which GitHub lists for those who can push: a release is one while it's being put together (desktop.yml)."""
+    return [r for r in hub.call("GET", "releases?per_page=50") if not r["draft"]]
+
+
 def look(hub: GitHub) -> tuple[list[dict], list[dict], str]:
-    return (hub.call("GET", "releases?per_page=50"),
+    return (published(hub),
             hub.call("GET", "actions/workflows/rollout.yml/runs?event=workflow_dispatch&per_page=100")["workflow_runs"],
             hub.call("GET", "releases/latest")["tag_name"])
 
@@ -161,7 +166,7 @@ def is_latest_image(release: dict) -> bool:
 
 def hold(hub: GitHub, tag: str) -> str:
     """Stops a release, and says what :latest has to be now, or "" when it's right as it is."""
-    releases = hub.call("GET", "releases?per_page=50")
+    releases = published(hub)
     release, public = named(releases, tag), newest(releases, trial=False)
     name = release["name"] or tag
     had = not release["prerelease"] or name.endswith(TAKEN)
@@ -178,7 +183,7 @@ def hold(hub: GitHub, tag: str) -> str:
     if not had and is_latest_image(release):
         had = True
         hub.call("PATCH", f"releases/{release['id']}", {"name": plain + TAKEN})
-    to = image(hub, hub.call("GET", "releases?per_page=50"))
+    to = image(hub, published(hub))
     return to if had and to != tag else ""
 
 
@@ -188,11 +193,11 @@ def stopped(releases: list[dict], tag: str) -> bool:
 
 
 def promote(hub: GitHub, tag: str) -> None:
-    releases = hub.call("GET", "releases?per_page=50")
+    releases = published(hub)
     if stopped(releases, tag):
         raise Problem(f"{tag}, or one before it, was held back a moment ago.")
     make_latest(hub, named(releases, tag))
-    if stopped(hub.call("GET", "releases?per_page=50"), tag):      # between the two looks
+    if stopped(published(hub), tag):      # between the two looks
         hold(hub, tag)
         raise Problem(f"{tag}, or one before it, was held back while it was going out, so it's back.")
 
@@ -247,11 +252,11 @@ def main(args: list[str]) -> int:
     elif what == "hold":
         print(out := f"image={hold(hub, tag)}")
     elif what == "stray":
-        print(out := f"image={stray(hub, hub.call('GET', 'releases?per_page=50'))}")
+        print(out := f"image={stray(hub, published(hub))}")
     elif what == "image":
-        print(out := f"image={image(hub, hub.call('GET', 'releases?per_page=50'))}")
+        print(out := f"image={image(hub, published(hub))}")
     elif what == "from":
-        print("\n".join(come_from(hub.call("GET", "releases?per_page=50"), tag)))
+        print("\n".join(come_from(published(hub), tag)))
     else:
         raise Problem(f"There's no {what[:20]!r}.")
     if out and (path := os.environ.get("GITHUB_OUTPUT")):

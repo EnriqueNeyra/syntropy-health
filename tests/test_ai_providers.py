@@ -155,7 +155,7 @@ def test_a_members_choice_is_theirs_and_the_owners_default_stays(raw_client, ven
     assert client.get("/api/ai/config", params={"chat": True}).json()["provider"] == "openai"
     assert maria.get("/api/ai/config", params={"chat": True}).json()["provider"] == "deepseek"
     assert maria.get("/api/ai/config").json()["provider"] == "openai"      # what reading a lab report uses
-    maria.post("/api/ai/acknowledge")
+    maria.post("/api/ai/acknowledge", json={"vendor": "deepseek"})
     vendor.script.append(_text("Fine."))
     _chat(maria)
     assert vendor.bodies[0]["model"] == "deepseek-flash"
@@ -201,7 +201,7 @@ def test_a_bad_model_already_saved_is_refused_at_run_time(client, monkeypatch):
     settings.set("ai.provider", "agent")
     settings.set("ai.agent", "antigravity")
     settings.set("ai.agent_model.antigravity", "--yolo")
-    client.post("/api/ai/acknowledge")
+    client.post("/api/ai/acknowledge", json={"vendor": "agent:antigravity"})
     monkeypatch.setattr(ai_agents, "find_binary", lambda name: "/bin/echo")
     events = _chat(client)
     assert events[0]["type"] == "error" and "isn't a model name" in events[0]["message"]
@@ -228,6 +228,85 @@ def test_a_custom_servers_agreement_names_its_host(client, monkeypatch):
     assert client.get("/api/ai/config").json()["cloud_ack"]
     client.put("/api/ai/config", json={"provider": "custom", "base_url": "https://two.example/v1", "model": "m"})
     assert not client.get("/api/ai/config").json()["cloud_ack"]
+
+
+def _own_server(client, vendor, name):
+    """The owner's own server, reached by ``name``, beside the default."""
+    r = client.put("/api/ai/config", json={"provider": "custom", "base_url": f"http://{name}:{vendor.server.server_address[1]}/v1", "model": "m",
+                                           "label": "Study", "make_default": False, "allow_public_http": True})
+    assert r.status_code == 200, r.text
+
+
+def _agreed(client) -> list[tuple[str, str]]:
+    return [(a["vendor"], a["name"]) for a in client.get("/api/ai/config").json()["cloud_acks"]]
+
+
+def test_agreeing_is_only_ever_to_the_address_the_page_showed(raw_client, vendor, monkeypatch):
+    client, maria, _ = _app_with_people(raw_client)
+    _connect(client)
+    monkeypatch.setattr(ai_local, "is_private_host", lambda host: False)
+    _own_server(client, vendor, "127.0.0.1")
+    shown = next(g for g in maria.get("/api/ai/choices").json()["groups"] if g["id"] == "custom")["vendor_key"]
+    _own_server(client, vendor, "localhost")            # changed while Maria's page asks her
+    pick = {"provider": "custom", "model": "m", "acknowledged": True}
+
+    r = maria.put("/api/ai/config", json={**pick, "vendor": shown})
+    assert r.status_code == 409 and (r.json()["vendor_key"], r.json()["vendor_name"]) == ("host:localhost", "Study (localhost)")
+    assert _agreed(maria) == [] and maria.get("/api/ai/config", params={"chat": True}).json()["provider"] == "openai"
+
+    # Without saying who it showed, her choice is saved, but only the saved address says where that is: Ask asks first.
+    r = maria.put("/api/ai/config", json=pick)
+    assert r.status_code == 200 and r.json()["provider"] == "custom" and not r.json()["cloud_ack"] and _agreed(maria) == []
+    assert _chat(maria)[0]["code"] == "cloud_ack" and vendor.bodies == []
+
+    r = maria.put("/api/ai/config", json={**pick, "vendor": "host:localhost"})
+    assert r.status_code == 200 and r.json()["cloud_ack"] and _agreed(maria) == [("host:localhost", "Study (localhost)")]
+    vendor.script.append(_text("Fine."))
+    assert _kinds(_chat(maria))[-1] == "done"
+
+
+def test_an_address_changed_while_a_choice_is_saved_isnt_agreed_to(raw_client, vendor, monkeypatch):
+    client, maria, _ = _app_with_people(raw_client)
+    _connect(client)
+    monkeypatch.setattr(ai_local, "is_private_host", lambda host: False)
+    _own_server(client, vendor, "127.0.0.1")
+    save = ai.save_config
+
+    def meanwhile(*args, **kwargs):
+        saved = save(*args, **kwargs)
+        settings.set("ai.base_url.custom", "http://localhost:1/v1")
+        return saved
+    monkeypatch.setattr(ai, "save_config", meanwhile)
+    r = maria.put("/api/ai/config", json={"provider": "custom", "model": "m", "acknowledged": True, "vendor": "host:127.0.0.1"})
+    assert r.status_code == 200 and not r.json()["cloud_ack"]
+    assert _agreed(maria) == [("host:127.0.0.1", "Study (127.0.0.1)")]
+    assert _chat(maria)[0]["code"] == "cloud_ack"
+
+
+@pytest.mark.parametrize("named,agreed", [
+    ({"provider": "openai", "api_key": "sk-test", "model": "gpt-test"}, [("openai", "OpenAI")]),
+    ({"provider": "agent", "agent": "claude"}, [("agent:claude", "Anthropic")]),
+    ({"provider": "custom", "base_url": "https://Two.example/v1", "model": "m", "label": "Box"}, [("host:two.example", "Box (two.example)")]),
+    # As a browser has it, which is what the page says was shown.
+    ({"provider": "custom", "base_url": "https://bücher.example/v1", "model": "m", "label": "Box", "vendor": "host:xn--bcher-kva.example"},
+     [("host:xn--bcher-kva.example", "Box (xn--bcher-kva.example)")]),
+    ({"provider": "custom", "base_url": "https://bücher.example/v1", "model": "m", "label": "Box"},
+     [("host:xn--bcher-kva.example", "Box (xn--bcher-kva.example)")]),
+    ({"provider": "custom", "model": "m"}, []),            # only the saved address says where that is
+])
+def test_agreeing_without_saying_who_was_shown_covers_only_who_the_request_names(client, monkeypatch, named, agreed):
+    monkeypatch.setattr(ai_local, "is_private_host", lambda host: False)
+    client.put("/api/ai/config", json={"provider": "custom", "base_url": "https://one.example/v1", "model": "m", "label": "Study"})
+    assert client.put("/api/ai/config", json={**named, "acknowledged": True}).status_code == 200
+    assert _agreed(client) == agreed
+
+
+@pytest.mark.parametrize("body", [None, {}, {"summary": True}, {"provider": "openai"}])
+def test_an_agreement_that_names_nobody_isnt_one(client, vendor, body):
+    client.put("/api/ai/config", json={"provider": "openai", "api_key": "sk-test", "model": "gpt-test"})
+    r = client.post("/api/ai/acknowledge", json=body)
+    assert r.status_code == 400 and "Reload" in r.json()["detail"]
+    assert _agreed(client) == [] and _chat(client)[0]["code"] == "cloud_ack" and vendor.bodies == []
 
 
 def test_an_agreement_can_be_taken_back(client, vendor):
@@ -1105,7 +1184,7 @@ def test_a_failed_check_changes_nothing_and_says_nothing(client, vendor, monkeyp
 
 def test_a_no_about_a_hosted_model_is_checked_again_even_before_agreeing_to_a_summary(client, vendor, monkeypatch):
     _connect(client)
-    client.post("/api/ai/acknowledge")
+    client.post("/api/ai/acknowledge", json={"vendor": "openai"})
     settings.set("ai.tools.openai", {"gpt-test": False})
     held = _held_checks(monkeypatch)
     events = _chat(client)

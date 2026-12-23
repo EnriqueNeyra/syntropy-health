@@ -17,6 +17,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from typing import Any, Callable, Optional, Union
@@ -388,6 +389,87 @@ def declares_a_proxy() -> bool:
     return False
 
 
+_CONNECTED = "syntropy.connected"
+
+
+def keep_who_connected() -> None:
+    """Has uvicorn's proxy handling, which runs before any of this app, leave the connection's own address in the request
+    beside the one it puts in its place. Every way of starting this server has that around it."""
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    handle = ProxyHeadersMiddleware.__call__
+    if getattr(handle, "keeps_who_connected", False):
+        return
+
+    async def keeping(self: Any, scope: Any, receive: Any, send: Any) -> None:
+        scope.setdefault(_CONNECTED, scope.get("client"))
+        await handle(self, scope, receive, send)
+    keeping.keeps_who_connected = True      # type: ignore[attr-defined]
+    ProxyHeadersMiddleware.__call__ = keeping       # type: ignore[method-assign]
+
+
+def who_connected(request: Any) -> Optional[Union[ipaddress.IPv4Address, ipaddress.IPv6Address]]:
+    """The address the connection itself came from, whatever its headers say: a proxy's own, not its visitor's."""
+    client = request.scope.get(_CONNECTED) or request.scope.get("client")
+    return _address(client[0]) if client else None
+
+
+def from_a_declared_proxy(request: Any) -> bool:
+    """Whether the connection came from a proxy named in FORWARDED_ALLOW_IPS. In Docker, one on the machine itself arrives
+    from the gateway, whichever of the machine's addresses was named."""
+    if not declares_a_proxy():
+        return False
+    peer = who_connected(request)
+    return trusts_every_proxy() or peer is not None and (any(peer in net for net in _networks("FORWARDED_ALLOW_IPS"))
+                                                         or in_docker() and peer == docker_host())
+
+
+def forwarded_for(request: Any) -> Optional[str]:
+    """Who the nearest proxy says it heard from: the last address in X-Forwarded-For, without the port some proxies add."""
+    values = request.headers.getlist("x-forwarded-for")
+    said = values[-1].rsplit(",", 1)[-1].strip() if values else ""
+    if said.startswith("["):
+        return said[1:].partition("]")[0]
+    return (said.partition(":")[0] if said.count(":") == 1 else said) or None
+
+
+def is_near(ip: Optional[Union[ipaddress.IPv4Address, ipaddress.IPv6Address]]) -> bool:
+    """This computer, the home network or Tailscale (not the internet)."""
+    return ip is not None and (ip.is_loopback or ip.is_private or ip.is_link_local or ip in TAILSCALE_NET)
+
+
+_proxies_noted: set[str] = set()
+
+
+def how_to_name_this_proxy(request: Any) -> str:
+    """For a request that's turned away: what a reverse proxy of one's own needs. The addresses are only in the server's log:
+    the page can be seen by whoever the site is published to, who'd learn how the network behind it is laid out, and what
+    a proxy that isn't known says about its visitor doesn't tell who that is."""
+    yours = "If this is a reverse proxy of your own"
+    if not through_a_proxy(request):
+        if from_a_declared_proxy(request):
+            return f"{yours}, it has to pass on X-Forwarded-Proto and X-Forwarded-Host."
+        return f"{yours}, set FORWARDED_ALLOW_IPS to its address."
+    peer, setting = who_connected(request) or "an unknown address", config.env("FORWARDED_ALLOW_IPS").strip()
+    names = ", ".join(e.strip() for e in setting.split(",") if e.strip() and not _is_network(e.strip()))
+    seen = f"the server saw it connect from {peer}, and FORWARDED_ALLOW_IPS " + (f"says {setting}." if setting else "isn't set.")
+    if names:
+        seen += f" It takes addresses and networks, not names ({names})."
+    if seen not in _proxies_noted and len(_proxies_noted) < 50:
+        _proxies_noted.add(seen)
+        log.warning("Turned away a request that a reverse proxy passed on, or says so: %s If it's yours, set it to that address or its network.", seen)
+    return (f"{yours}, set FORWARDED_ALLOW_IPS to its address{', not its name,' if names else ''} and start the server again. "
+            "The server's log says which address it saw.")
+
+
+def _is_network(entry: str) -> bool:
+    try:
+        ipaddress.ip_network(entry, strict=False)
+    except ValueError:
+        return False
+    return True
+
+
 def arrived_on_this_computer(request: Any) -> bool:
     """Whether the connection was made to one of this computer's own loopback addresses, which only it can do. (The
     address connected *to*: a proxy's headers don't change it.) A socket file counts: only this computer can open one."""
@@ -403,7 +485,7 @@ def plain_http_allowed(request: Any) -> bool:
     """Whether a request that didn't come through the network door may be answered. Yes on this computer. Over a network
     interface, only for:
     - an address named in SYNTROPY_PLAIN_HTTP_FROM (addresses or networks, comma-separated);
-    - a reverse proxy the server was told about (FORWARDED_ALLOW_IPS), which says so in its headers;
+    - a reverse proxy the server was told about (FORWARDED_ALLOW_IPS), which says in its headers that it's passing it on;
     - in Docker, the machine running Docker (the container's gateway), opening it by a name that means itself
       (localhost): what a port published to 127.0.0.1 looks like from there.
 
@@ -414,11 +496,11 @@ def plain_http_allowed(request: Any) -> bool:
     is all that's left to tell them apart, and a device can lie about that: publish the port to 127.0.0.1 regardless."""
     if arrived_on_this_computer(request):
         return True
-    peer = _address(request.client.host if request.client else None)
+    peer = who_connected(request)
     if peer is not None and any(peer in net for net in _networks("SYNTROPY_PLAIN_HTTP_FROM")):
         return True
     if through_a_proxy(request):
-        return declares_a_proxy()
+        return from_a_declared_proxy(request)
     if in_docker() and peer is not None and peer == docker_host():
         host = (request.headers.get("host") or "").lower()
         host = host[1:host.find("]")] if host.startswith("[") and "]" in host else host.rsplit(":", 1)[0] if host.count(":") == 1 else host
@@ -451,28 +533,107 @@ def from_this_computer(request: Any) -> bool:
         return False
 
 
+def _name_in(host: Optional[str]) -> str:
+    """The name or address in a Host header, without its port."""
+    host = (host or "").strip().lower()
+    if host.startswith("["):
+        host = host[1:host.find("]")] if "]" in host else host[1:]
+    elif host.count(":") == 1:
+        host = host.rsplit(":", 1)[0]
+    return host.rstrip(".")
+
+
+def _listed(setting: str) -> set[str]:
+    return {h.strip().lower() for h in config.env(setting).split(",") if h.strip()}
+
+
 def is_local_name(host: str) -> bool:
     """Whether a Host header names this computer, the home network or Tailscale, judged from the name alone.
 
     Deliberately never resolved: a web page using DNS rebinding points its own domain at 127.0.0.1, and would pass
     any check that looks up the address. ``SYNTROPY_ALLOWED_HOSTS`` (comma-separated) adds names such as a reverse
-    proxy's domain."""
-    host = (host or "").lower()
-    if host.startswith("["):
-        host = host[1:host.find("]")] if "]" in host else host[1:]
-    elif host.count(":") == 1:
-        host = host.rsplit(":", 1)[0]
-    host = host.rstrip(".")
+    proxy's domain. For what a page on this computer could ask, see ``asked_by_its_own_name``."""
+    host = _name_in(host)
     if not host:
         return False
-    extra = {h.strip().lower() for h in config.env("SYNTROPY_ALLOWED_HOSTS").split(",") if h.strip()}
-    if host in extra or host == "localhost" or "." not in host and ":" not in host or host.endswith(LOCAL_SUFFIXES):
+    if (host in _listed("SYNTROPY_ALLOWED_HOSTS") or host == "localhost" or "." not in host and ":" not in host
+            or host.endswith(LOCAL_SUFFIXES)):
         return True
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
         return False
     return ip.is_private or ip.is_loopback or ip.is_link_local or ip in TAILSCALE_NET
+
+
+HOME_SUFFIXES = ("local", "lan", "home", "home.arpa", "internal")       # what a router or Bonjour puts after a computer's name
+
+_mac_name: dict[str, Any] = {"at": 0.0, "name": None}
+
+
+def _bonjour_name() -> Optional[str]:
+    """On a Mac, the name it answers to with .local after it. Its host name can be another: a router may give it one."""
+    if sys.platform != "darwin":
+        return None
+    if time.time() - _mac_name["at"] >= 60:
+        try:
+            out = subprocess.run(["/usr/sbin/scutil", "--get", "LocalHostName"], capture_output=True, text=True, timeout=4)
+            _mac_name["name"] = out.stdout.strip().lower() or None
+        except (OSError, subprocess.SubprocessError):
+            _mac_name["name"] = None
+        _mac_name["at"] = time.time()
+    return _mac_name["name"]
+
+
+def is_own_name(host: Optional[str], *, look_up: bool = True) -> bool:
+    """Whether a Host header is a name this server goes by: localhost, an address, this computer's name (alone, or with
+    what a home network puts after it), the .local name it announces and its certificate has, its Tailscale name, and what
+    SYNTROPY_NETWORK_ADDRESS and SYNTROPY_ALLOWED_HOSTS say. Stricter than is_local_name, which takes any name a home
+    network could have: another device there can answer for one of those, and point it at this computer. It can take a
+    command to find a name out, which doesn't belong on the event loop: ``look_up=False`` goes without."""
+    host = _name_in(host)
+    if _address(host) is not None or host == "localhost" or host in _listed("SYNTROPY_ALLOWED_HOSTS"):
+        return is_local_name(host)
+    if not host:
+        return False
+    own = socket.gethostname().lower().rstrip(".")
+    if host in {f"{LOCAL_NAME}.local", (advertiser.name or "").lower(), own} | _listed("SYNTROPY_NETWORK_ADDRESS"):
+        return True
+    name, _, rest = host.partition(".")
+    at_home = name != "localhost" and (not rest or rest in HOME_SUFFIXES)
+    if at_home and name == own.partition(".")[0]:
+        return True
+    if not look_up:
+        return False
+    if at_home and name == _bonjour_name():
+        return True
+    if rest and not host.endswith(".ts.net"):
+        return False
+    tailscale = (tailscale_name() or "").lower()
+    return bool(tailscale) and host in (tailscale, tailscale.partition(".")[0])
+
+
+def asked_by_its_own_name(request: Any, *, look_up: bool = True) -> bool:
+    """Whether a request asked for this server by a name of its own (is_own_name), so not from a web page that pointed a
+    name of its own here (DNS rebinding). Any home-network name will do through the network door, which only paired devices
+    get past, and through a reverse proxy on another address this server was told about (FORWARDED_ALLOW_IPS): whoever runs
+    it picked its name. One on this computer isn't enough, whatever the setting says: a page open here connects from the same
+    address and can add the same headers."""
+    host = request.headers.get("host")
+    proxied = from_a_declared_proxy(request) and through_a_proxy(request) and not arrived_on_this_computer(request)
+    if request.scope.get("syntropy.door") or proxied:      # (the door's mark: app.services.door)
+        return is_local_name(host or "")
+    return is_own_name(host, look_up=look_up)
+
+
+def url_on_this_computer(request: Any) -> Optional[str]:
+    """Where to open this server on the computer it runs on. In Docker its port can be published as any other, and only a
+    request that came straight to that one says which: None when it didn't (through a proxy, or the network door)."""
+    if not in_docker():
+        return f"http://localhost:{listen_port() or (request.scope.get('server') or ('', 0))[1] or 8000}"
+    port = (request.headers.get("host") or "").rpartition(":")[2]
+    straight = port.isdigit() and not through_a_proxy(request) and not request.scope.get("syntropy.door")
+    return f"http://localhost:{port}" if straight else None
 
 
 # ---------------------------------------------------------------------------

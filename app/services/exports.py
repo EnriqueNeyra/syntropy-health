@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import base64
 import collections
+import contextlib
 import copy
 import csv
+import functools
 import hashlib
 import html
 import io
@@ -42,6 +44,11 @@ log = logging.getLogger("syntropy.exports")
 ARCHIVE_FORMAT = "syntropy-person-archive"
 ARCHIVE_VERSION = 1         # only for a change an earlier version would read wrongly: it refuses a newer number altogether
 MAX_ARCHIVE_MEMBER = 4 * 1024 * 1024 * 1024
+# One line of an archive's .ndjson files, and how much of them is held before it's stored. The longest is a workout with its
+# route: 20,000 points, or 100,000 stored before 1.5 thinned them, at 100 to 150 characters each. A conversation is under 1 MB.
+MAX_ARCHIVE_LINE = 32 * 1024 * 1024
+ARCHIVE_LINES_HELD = 32 * 1024 * 1024
+_ROW_TAKES = 500        # in memory, however short its line
 _ID_BAD = re.compile(r"[^A-Za-z0-9\-.]")
 _ID_IN_REFERENCE = re.compile(r"^(.*/)?([A-Z][A-Za-z]+)/([^/]+)(/_history/[^/]+)?$")
 
@@ -617,6 +624,8 @@ class _Unread:
         self.missing: collections.Counter[str] = collections.Counter()
         self.damaged: set[str] = set()
         self.names: list[str] = []      # of documents
+        person = manifest.get("person")
+        self.person = str(person.get("id")) if isinstance(person, dict) else ""
 
     def _lost(self, kind: str) -> None:
         self.damaged.add(kind)
@@ -629,9 +638,9 @@ class _Unread:
             self._lost(kind)
         return False
 
-    def rows(self, kind: str, name: str) -> Iterator[dict[str, Any]]:
-        """The rows of one part, or none of them if it's damaged. Damage can change a figure without making it unreadable, and only
-        the whole part's checksum tells, so it's read to its end before the first row is handed out."""
+    def rows(self, kind: str, name: str) -> Iterator[tuple[dict[str, Any], int]]:
+        """The rows of one part and their lengths, or none of them if it's damaged. Damage can change a figure without making it
+        unreadable, and only the whole part's checksum tells, so it's read to its end before the first row is handed out."""
         if not self._is_here(kind, name):
             return
         try:
@@ -644,12 +653,28 @@ class _Unread:
             return
         got = 0
         try:
-            for row in _lines(self.z, name):
+            for row in self._as_sent(name):
                 got += 1
                 yield row
         except (UnicodeDecodeError, *_DAMAGED):
             self.damaged.add(kind)
         self.missing[kind] += max(0, self.stated.get(kind, 0) - got)
+
+    def _as_sent(self, name: str) -> Iterator[tuple[dict[str, Any], int]]:
+        """Under the ids they were first sent with: in the archive they can have the ones that kept two people there apart."""
+        for row, length in _lines(self.z, name):
+            if "id" in row:
+                row["id"] = biometrics._plain_id(row["id"], self.person)
+            yield row, length
+
+    def sleeps_here(self, profile_id: str) -> set[str]:
+        """The sleeps of rings and straps that it has and are here too."""
+        here, both = biometrics.sleeps(profile_id), set()
+        with contextlib.suppress(UnicodeDecodeError, *_DAMAGED):       # rows() says so
+            for row, _ in self._as_sent("samples.ndjson") if here else ():
+                if (sleep := biometrics.sleep_of(row.get("id"), profile_id)) in here:
+                    both.add(sleep)
+        return both
 
     def whole(self, kind: str, name: str, read_as: Any = json.loads) -> Any:
         """A part that's one document, or None."""
@@ -811,34 +836,43 @@ def _made_at(manifest: dict[str, Any]) -> float:
         return time.time()
 
 
-def _lines(z: zipfile.ZipFile, name: str) -> Iterator[dict[str, Any]]:
+def _lines(z: zipfile.ZipFile, name: str) -> Iterator[tuple[dict[str, Any], int]]:
+    """Each with its length, for whoever keeps several."""
     if name not in z.namelist():
         return
     if _implausible(z.getinfo(name)):
         raise ValueError("Part of this archive is too large to read, so it wasn't imported.")
     with z.open(name) as raw:
-        for line in io.TextIOWrapper(raw, encoding="utf-8"):
-            line = line.strip()
-            if line:
-                try:
-                    item = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(item, dict):
-                    yield item
+        text = io.TextIOWrapper(raw, encoding="utf-8")
+        while line := text.readline(MAX_ARCHIVE_LINE + 1):
+            if len(line) > MAX_ARCHIVE_LINE:
+                raise ValueError("Part of this archive is too large to read, so it wasn't imported.")
+            try:
+                item = json.loads(line)
+            except ValueError:      # an empty line too
+                continue
+            if isinstance(item, dict):
+                yield item, len(line)
 
 
-def _by_source(rows: Iterator[dict[str, Any]], size: int) -> Iterator[tuple[Optional[str], list[dict[str, Any]]]]:
+def _by_source(rows: Iterator[tuple[dict[str, Any], int]], size: int) -> Iterator[tuple[Optional[str], list[dict[str, Any]]]]:
+    """In groups of up to ``size``, and never more in memory than ARCHIVE_LINES_HELD and a line, whatever their sources."""
     pending: dict[Optional[str], list[dict[str, Any]]] = {}
-    for row in rows:
-        group = pending.setdefault(row.get("connection_id"), [])
+    takes: dict[Optional[str], int] = {}
+    held = 0
+    for row, length in rows:
+        origin = row.get("connection_id")
+        group = pending.setdefault(origin, [])
         group.append(row)
-        if len(group) >= size:
-            yield row.get("connection_id"), group
-            pending[row.get("connection_id")] = []
-    for origin, group in pending.items():
-        if group:
-            yield origin, group
+        takes[origin] = takes.get(origin, 0) + length + _ROW_TAKES
+        held += length + _ROW_TAKES
+        if held >= ARCHIVE_LINES_HELD:
+            yield from pending.items()
+            pending, takes, held = {}, {}, 0
+        elif len(group) >= size:
+            yield origin, pending.pop(origin)
+            held -= takes.pop(origin)
+    yield from pending.items()
 
 
 def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_progress: Any = None) -> dict[str, Any]:
@@ -886,18 +920,17 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
             out["newer_here"] += result["newer_here"]
             unread.missing[kind] += result["rejected"]
 
-        brought: set[str] = set()
-        for origin, group in _by_source((_as_sample(s, by_unit) for s in unread.rows("samples", "samples.ndjson")), 5000):
-            store("samples", biometrics.insert_samples, origin, group)
-            brought.update(r for s in group if (r := biometrics.record_of(s.get("id"))))
+        keep_samples = functools.partial(biometrics.insert_samples, in_both=unread.sleeps_here(profile_id))
+        for origin, group in _by_source(((_as_sample(s, by_unit), n) for s, n in unread.rows("samples", "samples.ndjson")), 5000):
+            store("samples", keep_samples, origin, group)
             if on_progress:
                 on_progress(out["samples"])
-        if not unread.missing["samples"] and (gone := biometrics.left_over(profile_id, brought, as_of)):
+        if not unread.missing["samples"] and (gone := biometrics.left_over(profile_id, as_of)):
             out["updated"] += biometrics.insert_samples(profile_id, None, [], deleted_ids=gone)["removed"]
         sample_counts.forget()      # what a newer version took the place of can have been another source's
-        for origin, group in _by_source((_as_workout(w) for w in unread.rows("workouts", "workouts.ndjson")), 200):
+        for origin, group in _by_source(((_as_workout(w), n) for w, n in unread.rows("workouts", "workouts.ndjson")), 200):
             store("workouts", activity.store_workouts, origin, group)
-        for origin, group in _by_source((_as_event(e) for e in unread.rows("journal", "journal.ndjson")), 500):
+        for origin, group in _by_source(((_as_event(e), n) for e, n in unread.rows("journal", "journal.ndjson")), 500):
             store("journal", activity.store_events, origin, group)
         if wanted := unread.whole("goals", "goals.json"):
             here = goals.get(profile_id)
@@ -910,7 +943,7 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
                     out["goals"] += 1
                 except (ValueError, AttributeError, TypeError):
                     unread.missing["goals"] += 1
-        for chat in unread.rows("chats", "chats.ndjson"):
+        for chat, _ in unread.rows("chats", "chats.ndjson"):
             out[_bring_in_chat(profile_id, account_id, chat)] += 1
         out["documents"] = _read_documents(z, profile_id, unread, placed, as_of)
         if (wanted := unread.whole("corrections", "corrections.json")) is not None:

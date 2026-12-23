@@ -9,6 +9,7 @@ import io
 import json
 import time
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -547,6 +548,46 @@ def test_an_archive_imports_elsewhere_and_again_without_doubling(client):
     assert sources == {c["display_name"] for c in connections.list_for_profile(target, "import")}
 
 
+def test_an_archive_of_rows_with_an_id_of_their_own_comes_back_to_the_same_person(client):
+    """Ids someone else had first: the archive has them as this person's rows had them."""
+    pid = _rich_person(client)
+    raw = client.get("/api/export/archive", params={"profile": pid}).content
+    second = _other(client, "Second")
+    _bring_in(client, raw, second)
+    with db.read() as conn:
+        ids = [r[0] for r in conn.execute("SELECT id FROM biometric_samples WHERE profile_id = ? ORDER BY id", (second,))]
+    assert all(i.endswith(f"@{second}") for i in ids)
+    theirs = client.get("/api/export/archive", params={"profile": second}).content
+    assert _bring_in(client, theirs, second)["samples"] == 0
+    third = _other(client, "Third")
+    assert _bring_in(client, theirs, third)["samples"] == 5 and _bring_in(client, theirs, third)["samples"] == 0
+    with db.read() as conn:
+        assert [r[0] for r in conn.execute("SELECT id FROM biometric_samples WHERE profile_id = ? ORDER BY id", (second,))] == ids
+
+
+def test_a_reading_deleted_on_the_phone_stays_deleted_when_an_older_archive_comes_in(client):
+    """For the person with the id as the phone sends it, and the one whose row has an id of its own."""
+    first = client.get("/api/profiles").json()["profiles"][0]["id"]
+    second = _other(client, "Second")
+    weight = {"id": "W1", "metric_type": "body_mass", "unit": "kg", "start_date": "2026-03-10T08:00:00Z", "end_date": "2026-03-10T08:00:00Z",
+              "source_name": "Scale"}
+
+    def stored(person):
+        with db.read() as conn:
+            return [r[0] for r in conn.execute("SELECT id FROM biometric_samples WHERE profile_id = ?", (person,))]
+    for person, value in ((first, 70), (second, 80)):
+        biometrics.insert_samples(person, None, [{**weight, "value": value}])
+    assert (stored(first), stored(second)) == (["W1"], [f"W1@{second}"])
+    older = {p: client.get("/api/export/archive", params={"profile": p}).content for p in (first, second)}
+    for person, value in ((first, 70), (second, 80)):
+        assert biometrics.delete_from_phone(person, [{"id": "W1"}]) == 1
+        assert _bring_in(client, older[person], person)["samples"] == 0 and stored(person) == []
+        assert biometrics.insert_samples(person, None, [{**weight, "value": value}])["inserted"] == 0
+    # What one of them removed says nothing about the other's: each archive is still good for someone who removed nothing.
+    third = _other(client, "Third")
+    assert _bring_in(client, older[first], third)["samples"] == 1
+
+
 def test_an_archive_import_never_overwrites_a_goal_here(client):
     pid = _rich_person(client)
     raw = client.get("/api/export/archive", params={"profile": pid}).content
@@ -554,6 +595,58 @@ def test_an_archive_import_never_overwrites_a_goal_here(client):
     client.put("/api/goals", params={"profile": target}, json={"metric": "step_count", "target": 5000, "direction": "min"})
     assert _bring_in(client, raw, target)["goals_kept"] == 1
     assert client.get("/api/goals", params={"profile": target}).json()["goals"]["step_count"]["target"] == 5000
+
+
+def _archive_of(tmp_path, **files) -> Path:
+    path = tmp_path / "archive.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("manifest.json", json.dumps({"format": exports.ARCHIVE_FORMAT, "version": 1, "sources": []}))
+        for name, text in files.items():
+            z.writestr(f"{name}.ndjson", text)
+    return path
+
+
+def test_the_longest_workout_any_version_kept_comes_through_an_archive(client, tmp_path):
+    """Before 1.5 a route kept up to 100,000 points and a heart rate 20,000, and an update leaves them as they are."""
+    pid = client.get("/api/profiles").json()["profiles"][0]["id"]
+    route = [{"lat": 41.123456789012345, "lon": -120.12345678901234, "alt": 1234.5678901234567, "t": "2024-01-02T03:04:05.678Z",
+              "speed": 1.2345678901234567} for _ in range(100_000)]
+    line = json.dumps({"id": "w1", "activity_type": "hiking", "name": "Hike", "start_date": "2024-01-02T03:04:05Z", "end_date": "2024-01-03T07:04:05Z",
+                       "duration_s": 100_800, "source_name": "Watch", "route": route,
+                       "heart_rate": [{"t": "2024-01-02T03:04:05.678Z", "bpm": 101.12345678901234} for _ in range(20_000)]})
+    assert len(line) < exports.MAX_ARCHIVE_LINE / 2
+    assert exports.import_archive(pid, None, _archive_of(tmp_path, workouts=line))["workouts"] == 1
+
+
+def test_a_line_that_would_fill_the_memory_is_refused(client, tmp_path, monkeypatch):
+    pid = client.get("/api/profiles").json()["profiles"][0]["id"]
+    monkeypatch.setattr(exports, "MAX_ARCHIVE_LINE", 1000)
+    event = {"id": "e1", "event_type": "note", "category": "notes", "name": "Note", "start_date": "2024-01-02T03:04:05Z", "end_date": "2024-01-02T03:04:05Z"}
+    fits = json.dumps({**event, "note": "x" * 100}) + "\n"
+    assert exports.import_archive(pid, None, _archive_of(tmp_path, journal=fits))["journal"] == 1
+    with pytest.raises(ValueError, match="too large to read"):
+        exports.import_archive(pid, None, _archive_of(tmp_path, journal=json.dumps({**event, "note": "x" * 1000})))
+
+
+def test_rows_waiting_for_their_group_do_not_pile_up(monkeypatch):
+    """Neither many sources with a few rows each, nor a few rows that are all long."""
+    monkeypatch.setattr(exports, "ARCHIVE_LINES_HELD", 100_000)
+    rows = [({"connection_id": f"c{i % 700}", "n": i}, 1000 if i % 2 else 10) for i in range(5000)]
+    held, came = 0, []          # held: at least this much was read since the last group went, so no more is waiting
+
+    def counted():
+        nonlocal held
+        for row, length in rows:
+            held += length
+            assert held <= 101_000
+            yield row, length
+    for origin, group in exports._by_source(counted(), 200):
+        assert group and {r["connection_id"] for r in group} == {origin}
+        came += [r["n"] for r in group]
+        held = 0
+    assert sorted(came) == list(range(5000))
+    # Short rows of one source still go in full groups.
+    assert [len(g) for _, g in exports._by_source((({"connection_id": None}, 20) for _ in range(250)), 100)] == [100, 100, 50]
 
 
 def test_something_that_is_not_an_archive_is_refused_in_words(client):

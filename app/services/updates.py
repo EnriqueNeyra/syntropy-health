@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import sys
 import threading
 import time
@@ -33,7 +34,7 @@ import httpx
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from app.core import config, settings
+from app.core import config, db, settings
 
 log = logging.getLogger("syntropy.updates")
 
@@ -208,13 +209,22 @@ def _failed_file() -> Path:
 
 
 def note_failed_update(version: Optional[str], detail: str) -> None:
+    """Always a new file, put in the place of whatever is there. Root writes it itself: on a full disk, which may be why the
+    release didn't start, only root may still have room, and without this the timer would try the same release every night."""
     path = _failed_file()
-    path.write_text(json.dumps({"version": version, "at": time.time(), "detail": detail}))
+    fresh = path.with_name(f".{path.name}.{secrets.token_hex(8)}")
+    fd = os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o644)
     try:
-        owner = config.data_dir().stat()
-        os.chown(path, owner.st_uid, owner.st_gid)
-    except (OSError, AttributeError):       # not root, or Windows
-        pass
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(json.dumps({"version": version, "at": time.time(), "detail": detail}))
+            try:
+                owner = config.data_dir().stat()
+                os.fchown(out.fileno(), owner.st_uid, owner.st_gid)
+            except (OSError, AttributeError):       # not root, or Windows
+                pass
+        db.replace_file(fresh, path)
+    finally:
+        fresh.unlink(missing_ok=True)
 
 
 def failed_update() -> Optional[dict[str, Any]]:

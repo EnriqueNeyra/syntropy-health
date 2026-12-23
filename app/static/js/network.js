@@ -1,6 +1,7 @@
 // Who can reach this server: only this computer, or also the phones and computers paired with it (app/services/door.py).
 // Used by Settings → Security, onboarding and the iPhone pairing dialog.
 import { get, post, put } from "./api.js";
+import { askToSwitchNetwork } from "./phone-password.js";
 import { $, busy, html, icon, mount, onAction, toast } from "./ui.js";
 
 export const networkStatus = () => get("/api/system/network", undefined, { fresh: true });
@@ -32,9 +33,9 @@ function explain(net) {
 /**
  * The on/off switch (Mac and Windows apps) or the addresses (servers), with the password requirement.
  * `onChange(net)` runs after a switch, when the server answers on its new address. `askPassword(enabled)`, on a phone's
- * screens, resolves to the password a switch takes there (null: don't switch).
+ * screens, resolves to the password a switch takes there (null: don't switch); a dialog asks for it unless it's given.
  */
-export function renderNetworkPanel(el, net, { onChange, askPassword, waited = 0 } = {}) {
+export function renderNetworkPanel(el, net, { onChange, askPassword = askToSwitchNetwork, waited = 0 } = {}) {
   // syntropyhealth.local is announced a few seconds after the server starts listening; show it once it is.
   if (net.on_network && !net.local_name && waited < 3) {
     setTimeout(async () => {
@@ -61,7 +62,7 @@ export function renderNetworkPanel(el, net, { onChange, askPassword, waited = 0 
 
   const apply = async (enabled, withoutPassword = false) => {
     const box = $("#net-on", el);
-    const password = askPassword ? await askPassword(enabled) : undefined;
+    const password = await askPassword(enabled);
     if (password === null) { if (box) box.checked = !enabled; return; }
     if (box) box.disabled = true;
     try {

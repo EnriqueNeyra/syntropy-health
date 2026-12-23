@@ -6,6 +6,9 @@ from __future__ import annotations
 import errno
 import http.server
 import json
+import os
+import shutil
+import signal
 import socket
 import sqlite3
 import sys
@@ -16,9 +19,11 @@ from pathlib import Path
 import pytest
 
 from app import cli
-from app.core import config, db
+from app.core import as_account, config, db
 from app.services import updates
 from tests.test_database_safety import _build
+
+_not_on_windows = pytest.mark.skipif(os.name == "nt", reason="there's no root to hand work over from")
 
 
 @pytest.fixture
@@ -128,6 +133,78 @@ def test_a_full_disk_does_not_stop_the_database_going_back(machine, monkeypatch)
     assert len(list((path.parent / "pre-upgrade").glob("replaced-*/syntropy.db"))) == 1
 
 
+def _full_disk(monkeypatch, fails) -> list[str]:
+    """Whatever would take room is refused when ``fails(n, name)`` says so. Returns what was tried."""
+    tried: list[str] = []
+
+    def guard(module, name, takes_room=lambda *a, **k: True):
+        real = getattr(module, name)
+
+        def attempt(*args, **kwargs):
+            if takes_room(*args, **kwargs):
+                tried.append(name)
+                if fails(len(tried) - 1, name):
+                    raise OSError(errno.ENOSPC, "No space left on device")
+            return real(*args, **kwargs)
+        monkeypatch.setattr(module, name, attempt)
+    guard(db.os, "mkdir")
+    guard(db.os, "open", lambda _path, flags, *_a, **_k: bool(flags & os.O_CREAT))
+    guard(db.os, "fsync")
+    guard(db.os, "chmod")
+    guard(db.os, "replace")
+    guard(db.shutil, "copyfile")
+    return tried
+
+
+def _files(folder: Path) -> dict[str, bytes]:
+    return {str(f.relative_to(folder)): f.read_bytes() for f in folder.rglob("*") if f.is_file()}
+
+
+def test_going_back_needs_no_room_at_all(machine, monkeypatch):
+    """Not even for a folder: a full disk as an account that isn't root finds it. Nothing it replaces is lost."""
+    started = _going_back_after_an_upgrade(machine, monkeypatch)
+    path = config.db_path()
+    Path(f"{path}-wal").write_bytes(b"")
+    newer = path.read_bytes()
+    with monkeypatch.context() as m:
+        tried = _full_disk(m, lambda _n, name: name != "replace")
+        assert db.restore_pre_upgrade(started)
+    assert {"open", "mkdir"} <= set(tried) and _version() == 13
+    kept = [f for f in (path.parent / "pre-upgrade").glob("replaced-*") if f.is_file()]
+    assert {f.name[len("replaced-20260101-000000-"):] for f in kept} == {"syntropy.db", "syntropy.db-wal"}
+    assert next(f for f in kept if f.name.endswith(".db")).read_bytes() == newer
+    assert not db.pre_upgrade_copies(path)      # the one there was is the database again, and what it replaced isn't taken for one
+    db._prune_copies(path.parent / "pre-upgrade")
+    assert all(f.exists() for f in kept)
+
+
+def test_no_room_at_any_one_step_puts_it_back_or_leaves_all_as_it_was(machine, monkeypatch):
+    started = _going_back_after_an_upgrade(machine, monkeypatch)
+    folder = config.data_dir()
+    before = _files(folder)
+    with monkeypatch.context() as m:
+        steps = _full_disk(m, lambda _n, _name: False)
+        assert db.restore_pre_upgrade(started)
+    assert {"open", "copyfile", "fsync", "mkdir", "replace"} <= set(steps)
+    for failing, name in enumerate(steps):
+        shutil.rmtree(folder / "pre-upgrade")
+        for file, content in before.items():
+            (folder / file).parent.mkdir(exist_ok=True)
+            (folder / file).write_bytes(content)
+        with monkeypatch.context() as m:
+            _full_disk(m, lambda n, _name: n == failing)
+            if name == "replace":       # moving a file takes no room of its own, and there's no way to do without it
+                with pytest.raises(OSError):
+                    db.restore_pre_upgrade(started)
+            else:
+                assert db.restore_pre_upgrade(started)
+        if name == "replace":
+            assert _files(folder) == before
+        else:
+            assert _version() == 13
+        assert not Path(f"{config.db_path()}.restoring").exists()
+
+
 def test_a_rollback_that_cannot_restore_still_starts_the_service_and_says_so(machine, monkeypatch):
     started = _going_back_after_an_upgrade(machine, monkeypatch)
     path = config.db_path()
@@ -183,15 +260,91 @@ def test_a_reinstall_that_cannot_even_run_still_starts_the_service(machine, monk
     assert machine == ["service stop", "service start"] and "Couldn't reinstall" in str(caught.value.code)
 
 
-def test_files_the_updater_puts_back_as_root_keep_their_owner(machine, monkeypatch):
+@pytest.fixture
+def root(monkeypatch, tmp_path):
+    """Root, as far as the code can tell. Returns the file that says which process became which account."""
+    said = tmp_path / "became"
+    monkeypatch.setattr(as_account.os, "geteuid", lambda: 0, raising=False)
+    monkeypatch.setattr(as_account, "_become", lambda uid: said.write_text(f"{os.getpid()} {uid}"))
+    return said
+
+
+@_not_on_windows
+def test_the_datas_owner_puts_the_database_back_for_root(machine, monkeypatch, root):
+    """What's in the data folder is that account's to arrange, so root doesn't follow it anywhere."""
     started = _going_back_after_an_upgrade(machine, monkeypatch)
-    path = config.db_path()
-    owner = path.stat()
-    given = []
-    monkeypatch.setattr(db.os, "geteuid", lambda: 0, raising=False)
-    monkeypatch.setattr(db.os, "chown", lambda p, uid, gid: given.append((Path(p).name, uid, gid)), raising=False)
-    assert db.restore_pre_upgrade(started) is not None
-    assert ("syntropy.db.restoring", owner.st_uid, owner.st_gid) in given
+    asked_by = []
+    monkeypatch.setattr(db.os, "chown", lambda *a, **k: asked_by.append(a), raising=False)
+    with pytest.raises(SystemExit) as caught:
+        cli._update_failed("It crashed.", "99.0.0", config.APP_VERSION, started, 8000)
+    process, uid = root.read_text().split()
+    assert int(process) != os.getpid() and int(uid) == os.getuid()
+    assert f"Version {config.APP_VERSION} is running again. The database was put back" in str(caught.value.code)
+    assert _version() == 13 and not asked_by
+
+
+@_not_on_windows
+def test_what_stops_the_datas_owner_is_said_to_root(machine, monkeypatch, root):
+    started = _going_back_after_an_upgrade(machine, monkeypatch)
+    newest = _version()
+
+    def broken(*_a, **_k):
+        raise OSError(errno.EIO, "Input/output error")
+    monkeypatch.setattr(db.shutil, "copyfile", broken)
+    with pytest.raises(SystemExit) as caught:
+        cli._update_failed("It crashed.", "99.0.0", config.APP_VERSION, started, 8000)
+    assert "Input/output error" in str(caught.value.code) and "service start" in machine and _version() == newest
+
+
+@_not_on_windows
+def test_work_for_an_account_comes_back_as_it_would_from_here(root):
+    assert as_account.run(4242, lambda: "done") == "done" and root.read_text().endswith(" 4242")
+    assert as_account.run(4242, lambda: None) is None
+    with pytest.raises(FileNotFoundError, match="nowhere"):
+        as_account.run(4242, lambda: open("/nowhere/at/all").read())
+    with pytest.raises(OSError, match="before it was done"):
+        as_account.run(4242, lambda: os.kill(os.getpid(), signal.SIGKILL))
+
+
+@_not_on_windows
+def test_an_account_that_can_not_be_taken_on_does_no_work(monkeypatch, tmp_path):
+    """Nothing is ever done as root because becoming the other account failed."""
+    monkeypatch.setattr(as_account.os, "geteuid", lambda: 0, raising=False)
+
+    def refused(_uid):
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+    monkeypatch.setattr(as_account, "_become", refused)
+    with pytest.raises(PermissionError):
+        as_account.run(4242, lambda: str((tmp_path / "made").write_text("x")))
+    assert not (tmp_path / "made").exists()
+
+
+@_not_on_windows
+def test_becoming_an_account_leaves_nothing_of_root_behind(monkeypatch):
+    import pwd
+    me = pwd.getpwuid(os.getuid())
+    calls = []
+    for name in ("setgroups", "initgroups", "setgid", "setuid"):
+        monkeypatch.setattr(as_account.os, name, lambda *a, name=name: calls.append((name, *a)))
+    as_account._become(me.pw_uid)
+    assert calls == [("initgroups", me.pw_name, me.pw_gid), ("setgid", me.pw_gid), ("setuid", me.pw_uid)]
+    calls.clear()
+    as_account._become(3_999_999)       # no such account here
+    assert calls == [("setgroups", []), ("setgid", 3_999_999), ("setuid", 3_999_999)]
+
+
+def test_the_note_of_a_failed_update_replaces_whatever_has_its_name(monkeypatch, tmp_path):
+    other = tmp_path / "other"
+    other.write_text("not the note")
+    note = config.data_dir() / "update-failed.json"
+    try:
+        note.symlink_to(other)
+    except OSError:
+        pytest.skip("links need a permission here")
+    updates.note_failed_update("99.0.0", "it crashed")
+    assert other.read_text() == "not the note" and not note.is_symlink()
+    assert updates.failed_update()["version"] == "99.0.0"
+    assert [f.name for f in config.data_dir().iterdir() if "update-failed" in f.name] == ["update-failed.json"]
 
 
 def test_a_copy_made_as_root_stays_usable_by_the_service(monkeypatch):
@@ -203,7 +356,7 @@ def test_a_copy_made_as_root_stays_usable_by_the_service(monkeypatch):
     owner = path.stat()
     given = []
     monkeypatch.setattr(db.os, "geteuid", lambda: 0, raising=False)
-    monkeypatch.setattr(db.os, "chown", lambda p, uid, gid: given.append((Path(p).name, uid, gid)), raising=False)
+    monkeypatch.setattr(db.os, "chown", lambda p, uid, gid, **_: given.append((Path(p).name, uid, gid)), raising=False)
     db.ensure_migrated(path)
     names = {name for name, uid, gid in given if (uid, gid) == (owner.st_uid, owner.st_gid)}
     assert "pre-upgrade" in names and any(n.endswith(".db.tmp") for n in names)

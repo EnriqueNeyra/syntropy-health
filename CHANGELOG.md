@@ -5,8 +5,44 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **What your phone or a connected source sends always goes into your own record,** also when someone else on the server
+  already has readings, workouts or events with the same ids.
+- **A sign-in to a health system or wearable finishes only while whoever started it manages that person.** If their access
+  ended in the meantime, nothing is added and the page says to start again.
+- **A phone paired for someone you look after can't rename, pin or download your conversations about them,** just as it
+  couldn't read them.
+- **Wrong passwords sent all at once count one by one.** The limit on tries is checked and counted in one step, and one slow
+  password check doesn't hold up anyone else's sign-in.
+- **Setting up a server, and the names on its sign-in page, answer only to the server's own names:** `localhost`, its
+  addresses, this computer's name at home or on Tailscale, `syntropyhealth.local`, `SYNTROPY_NETWORK_ADDRESS` and
+  `SYNTROPY_ALLOWED_HOSTS`. Behind a reverse proxy on another address, named in `FORWARDED_ALLOW_IPS`, any home-network name
+  still works. If you reach port 8000 by another name, also through a proxy on the same computer, set up at `localhost` or
+  add the name to `SYNTROPY_ALLOWED_HOSTS`. A server run without a password answers a home-network name through a proxy on
+  the same computer only once it's listed there.
+- **From your phone, giving lasting access takes your password:** pairing another phone or computer, connecting an AI app,
+  sharing someone's data, and changing an AI's address or key. Ending access doesn't, and nor does a browser you signed in to.
+- **"Share my data" opens again.** Since 1.8.2 it, and "Access" beside each person you look after, showed an error where the
+  choices belong.
+- **You can invite someone from your phone.** It takes your password, and there was nowhere to type it. The same goes for
+  developer mode, a platform's mode and client ID, the redirect URI, and your own Oura, WHOOP or Google app.
 - **Installing the background server on a Mac or Windows** checks every package against the release's list before anything
   changes. If one doesn't match or can't be fetched, the version you have keeps running.
+- **What you've removed stays removed after restoring a backup.** Phones, computers and AI apps you've taken off this server
+  can't connect again, whichever backup you restore and however often. Everything else in the backup still can, as when you
+  move to a new computer or undo a restore, and the check says how many devices and AI apps that is before you restore.
+- **An owner's old password stops opening the encryption key when it's changed** on a Mac or Windows PC, even if the server was
+  too busy just then to save the new one for it. The next sign-in finishes the job, and until then Settings says so.
+- **Checking a backup before restoring it no longer puts its encryption key on the disk,** where a Time Machine or synced copy
+  of the data folder could have picked it up.
+- **A file made to use up the computer's memory is refused** when it's opened as a backup or imported as a person's archive.
+  Backups and archives made by every version so far are well inside the limits.
+- **Behind a reverse proxy, port 8000 answers the proxy and not other devices that claim to be one.** `FORWARDED_ALLOW_IPS`
+  has to have the proxy's address as the server sees it, or its network (such as `172.18.0.0/16`). A container's name there,
+  or an address that has changed since, no longer works: the page that turns the proxy away says so, and the server's log says
+  which address it saw.
+- **On a Linux server, root leaves your data to the service's own account.** Updating, going back after an update that didn't
+  start, backing up and restoring with `sudo` now handle your records, key and backups as that account. Going back works on
+  a full disk too.
 - **Claude Desktop on another computer** is set up with an exact version of `mcp-remote`, the program it connects through.
   In a setup you already have, change `mcp-remote` to `mcp-remote@0.19.0` in `claude_desktop_config.json`.
 
@@ -20,7 +56,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   reading in Trends, but that's for good: importing again won't bring back the right one.
 - **Importing an archive keeps the newer of two versions.** One older than what's here put older figures back: a day's steps, a
   workout's distance, a night's stages. What's newer here now stays, a later archive still updates the rest, and the import says
-  how many it updated and how many it left out.
+  how many it updated and how many it left out. A night or heart rate you've deleted on an Android phone since then stays deleted.
 - **An archive says where each reading was taken and which are left out of your charts.** Steps from a trip landed on another
   day, and readings that can't be right started to count. Archives made from now on carry both, and earlier versions can
   still import them.
@@ -50,6 +86,22 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - Every pull request is tried as an upgrade: the last release is filled with two people's made-up records, the new code
   takes them over, what each of them has and sees is compared, and the old version is put back.
 - A release can make itself, once a day, from what's been merged. It's off until the maintainer turns it on.
+- The script that makes the release signing key doesn't show it. The key goes straight into GitHub and into one file for a
+  password manager, and a second one isn't made while there's a first.
+- A release is published with all its files at once: it's a draft until GitHub has every one as it was built, and a request
+  that fails on the way is made again. Once it's out, nothing in the release workflow changes its files, so the repository's
+  releases can be made immutable.
+- A released Docker image is built from nothing in its own run, and what's published is what was tried there. The weekly runs
+  that try brand-new versions of everything can no longer write to the cache that other builds use.
+- The Docker image is published only from main, or for a release's tag on a commit that's on main, as the apps already were.
+- The list of what's stuck names other people's issues and pull requests by number and writer, without their words. A
+  dependency update that doesn't pass waits for its next version, and is the maintainer's after a week.
+- A new version of an action or of Docker's base image is merged five days after it was first proposed, as new packages
+  already had to be five days old.
+- A fix made for an issue is read by what its code uses rather than by how that's written, so a new name for something
+  doesn't get it past the checks.
+- The daily limits on answering comments also count the ones that were deleted since.
+- When Claude can't answer for an issue, the run says with which error number.
 
 ## 1.9.4
 

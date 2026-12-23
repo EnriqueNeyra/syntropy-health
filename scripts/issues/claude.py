@@ -88,8 +88,8 @@ def run(stage: str, material: dict | str, folder: Path) -> dict:
     if (code := said.get("api_error_status")) in (401, 403):
         raise Locked(f"Claude refused the key ({code}). It's cut off, or it has run out: a new one goes in the issue-model environment.")
     if said.get("is_error") or not isinstance(said.get("structured_output"), dict):
-        # What Claude Code says of a limit is its own words, not the issue's, but it isn't needed on a public page either.
-        raise Failed(f"{stage} ended '{said.get('subtype')}' without an answer")
+        # The number of an error says what kind it is (429 is a limit, 529 is Claude being busy). Its words aren't needed on a public page.
+        raise Failed(f"{stage} ended '{said.get('subtype')}' without an answer" + (f": Claude's API answered {code}" if isinstance(code, int) else ""))
     answer = said["structured_output"]
     if gives_away(json.dumps(answer), secrets):
         raise GaveAway(f"{stage} answered with part of a credential, so nothing of it is used. Change the token.")

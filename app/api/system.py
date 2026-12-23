@@ -77,7 +77,7 @@ def status(request: Request) -> dict:
     out = {"version": config.APP_VERSION, "setup_complete": setup, "auth_required": required,
            "authenticated": authenticated, "password_optional": auth.password_optional(),
            "password_missing": missing}
-    if setup and not authenticated and _nearby(request) and network.is_local_name(request.headers.get("host", "")):
+    if setup and not authenticated and _nearby(request) and network.asked_by_its_own_name(request):
         # Who can sign in, to choose from on this computer and the home network (from farther away, type the name). Only
         # to a name of this server's: a web page could otherwise point its own address here and read who lives here.
         out["accounts"] = [{"id": a["id"], "name": a["name"], "color": a["color"]}
@@ -160,8 +160,8 @@ def _visitor(request: Request) -> Optional[Union[ipaddress.IPv4Address, ipaddres
     # A proxy puts who it heard from last; anything before that is only what the visitor sent. One this server was told to
     # trust (FORWARDED_ALLOW_IPS) has already put that same address in ``client``. Any other address there is a proxy's own,
     # and says nothing about who's behind it; nor does the address of a proxy that doesn't say whom it's passing on for.
-    forwarded = request.headers.getlist("x-forwarded-for")
-    if not host or (forwarded and forwarded[-1].rsplit(",", 1)[-1].strip() != host) or (network.through_a_proxy(request) and not forwarded):
+    forwarded = network.forwarded_for(request)
+    if not host or (forwarded and forwarded != host) or (network.through_a_proxy(request) and not forwarded):
         return None
     try:
         return ipaddress.ip_address(host.split("%")[0])
@@ -171,14 +171,13 @@ def _visitor(request: Request) -> Optional[Union[ipaddress.IPv4Address, ipaddres
 
 def _nearby(request: Request) -> bool:
     """A request from this computer, the home network or Tailscale (not the internet)."""
-    ip = _visitor(request)
-    return bool(ip) and (ip.is_loopback or ip.is_private or ip.is_link_local or ip in network.TAILSCALE_NET)
+    return network.is_near(_visitor(request))
 
 
 def _on_this_computer(request: Request) -> bool:
     """The server's own computer, asked for by name: a web page can point its own address here too. Not through a proxy,
     even one on this computer: the request is from whoever it heard from."""
-    return network.from_this_computer(request) and network.is_local_name(request.headers.get("host", ""))
+    return network.from_this_computer(request) and network.asked_by_its_own_name(request)
 
 
 def _may_claim(request: Request, code: Optional[str]) -> None:
@@ -186,8 +185,7 @@ def _may_claim(request: Request, code: Optional[str]) -> None:
     code this server printed to its log when it started (for setting up a server somewhere else, or behind a proxy)."""
     if _nearby(request):
         return
-    auth.check_attempts(request, "setup-code")
-    auth.note_failure(request, "setup-code")
+    auth.count_attempt(request, "setup-code")
     if not auth.setup_code_matches(code):
         raise HTTPException(403, "Finish setting up from this computer or your home network, or enter the setup code "
                                  "from the server's log.")
@@ -435,11 +433,11 @@ def check_invite(req: InviteCode, request: Request) -> dict:
     """Whom an invitation is for, before choosing a password. Counts toward the guessing limits like a sign-in."""
     if request.headers.get(auth.CSRF_HEADER, "").lower() != auth.CSRF_VALUE:
         raise HTTPException(403, "Missing X-Requested-With: syntropy header.")
-    auth.check_attempts(request, "invite", everywhere=False)
+    auth.count_attempt(request, "invite", everywhere=False)
     invite = accounts.peek_invite(req.code)
     if not invite:
-        auth.note_failure(request, "invite")
         raise HTTPException(404, "That invitation code isn't valid. Codes last a week and work once; ask for a new one.")
+    auth.give_back(request, "invite")
     return {**invite, "name_taken": accounts.name_taken(invite["name"])}
 
 
@@ -463,14 +461,15 @@ def accept_invite(req: JoinRequest, request: Request, response: Response) -> dic
     auth.validate_password(req.password)
     if not req.accept_terms:
         raise HTTPException(400, "Agree to the terms to continue.")
-    auth.check_attempts(request, "invite", everywhere=False)
+    auth.count_attempt(request, "invite", everywhere=False)
     name = (req.name or "").strip() or None
     if name and accounts.name_taken(name):
+        auth.give_back(request, "invite")
         raise HTTPException(409, f"Someone here already signs in as {name}. Choose a different name.")
     account = accounts.accept_invite(req.code, req.password, name)
     if not account:
-        auth.note_failure(request, "invite")
         raise HTTPException(404, "That invitation code isn't valid. Codes last a week and work once; ask for a new one.")
+    auth.give_back(request, "invite")
     _accept_terms(account["id"])
     accounts.touch_login(account["id"])
     if not req.device_name:     # a phone pairs below instead: a password's session would only linger unused
@@ -626,6 +625,8 @@ def audit_log(limit: int = 100, principal: auth.Principal = Depends(auth.require
                     ai_agents.AGENTS.get(ref.partition(":")[0], {}).get("label") if kind == "agent" and ":" in ref else None) or e["actor"]
         detail = _ai_lookup_detail(e["detail"], e["actor"] in own_apps) if (e["action"] or "").startswith("mcp.") else e["detail"]
         e["detail"] = _readable_detail(e["action"], detail, known)
+        if e["profile_id"] not in principal.access:      # what everyone is told doesn't say which record it was about
+            e["profile_id"] = None
     return {"events": events}
 
 

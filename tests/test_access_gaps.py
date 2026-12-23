@@ -86,11 +86,15 @@ def test_a_phone_paired_for_someone_else_can_not_read_the_conversations_of_the_a
     assert client.put("/api/ai/chats/c_aaaaaaaa", params={"profile": kid}, json=saved).status_code == 200
     assert screens.get("/api/ai/chats", params={"profile": kid}).json()["chats"] == []
     assert screens.get("/api/ai/chats/c_aaaaaaaa", params={"profile": kid}).status_code == 404
+    assert screens.get("/api/ai/chats/c_aaaaaaaa/export", params={"profile": kid}).status_code == 404
+    assert screens.patch("/api/ai/chats/c_aaaaaaaa", params={"profile": kid}, json={"pinned": True}).status_code == 404
     assert screens.delete("/api/ai/chats/c_aaaaaaaa", params={"profile": kid}).status_code == 404
     # Asking on that phone still works, without leaving a conversation under the other account's name.
     new = {"title": "On the phone", "messages": [{"role": "user", "content": "hello"}]}
     assert screens.put("/api/ai/chats/c_bbbbbbbb", params={"profile": kid}, json=new).status_code == 200
-    assert [c["id"] for c in client.get("/api/ai/chats", params={"profile": kid}).json()["chats"]] == ["c_aaaaaaaa"]
+    kept = client.get("/api/ai/chats", params={"profile": kid}).json()["chats"]
+    assert [(c["id"], c["title"], bool(c["pinned"])) for c in kept] == [("c_aaaaaaaa", "Worried about Kid", False)]
+    assert client.get("/api/ai/chats/c_aaaaaaaa/export", params={"profile": kid}).status_code == 200
 
 
 def test_a_phone_paired_for_someone_else_can_not_agree_to_an_ai_for_the_account(raw_client):
