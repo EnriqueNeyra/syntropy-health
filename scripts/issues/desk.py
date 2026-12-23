@@ -233,7 +233,7 @@ def read(issue: dict, level: str, code: Path, ask=None) -> dict:
         form["repeat_of"] = 0
     out["form"] = form
     if form["private_details"]:
-        return {**out, "state": "private", "form": None, "advice": form["asks_for_medical_advice"]}      # its words may hold some of it
+        return {**out, "state": "private", "form": None, "advice": form["asks_for_medical_advice"] is True}      # its words may hold some of it
     if form["security_problem"]:
         return {**out, "state": "security", "form": None}
     if form["asks_for_medical_advice"]:
