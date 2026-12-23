@@ -1057,6 +1057,9 @@ def test_the_sandbox_is_given_no_way_out():
     assert subprocess.run(["bash", "-n", str(ROOT / "scripts/issues/sandbox.sh")]).returncode == 0
     for setting in ("IPAddressDeny=any", "ProtectHome=yes", "ProtectSystem=strict", "NoNewPrivileges=yes", "User=issues", "ProtectProc=invisible", "--expand-environment=no"):
         assert setting in script
+    install = (ROOT / "scripts/issues/install_claude.sh").read_text(encoding="utf-8")
+    runs = [line for line in install.splitlines() if "/claude/claude" in line and not line.startswith(("#", "install "))]
+    assert runs and all('sandbox.sh" tests ' in line for line in runs) and "--ignore-scripts" in install
     lock = json.loads((ROOT / "scripts/issues/claude-code/package-lock.json").read_text(encoding="utf-8"))
     assert all(p["integrity"].startswith("sha512-") for name, p in lock["packages"].items() if name)
 

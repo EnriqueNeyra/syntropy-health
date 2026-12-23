@@ -8,4 +8,7 @@ npm ci --prefix "$folder" --ignore-scripts --no-audit --no-fund
 mkdir -p /opt/issues/claude
 install -m 0755 "$folder/node_modules/@anthropic-ai/claude-code-linux-x64/claude" /opt/issues/claude/claude
 rm -rf "$folder"
-/opt/issues/claude/claude --version
+# It never runs outside the sandbox, not even to say its version.
+folder=$(mktemp -d /opt/issues/work/version.XXXX)
+bash "$(dirname "$0")/sandbox.sh" tests "$folder" 60 /opt/issues/claude/claude --version
+rm -rf "$folder"
