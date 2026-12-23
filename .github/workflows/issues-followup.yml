@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write     # the list of faults in the phone apps, on a branch of its own. Main and the release tags have rules
+      contents: read
       issues: write
       pull-requests: read
       actions: write      # to start the Issues workflow again

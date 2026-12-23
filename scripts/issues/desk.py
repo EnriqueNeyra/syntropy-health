@@ -42,7 +42,6 @@ LABELS = {
     "needs info": ("fbca04", "Waiting for an answer from whoever reported it"),
     "needs owner": ("d93f0b", "Waiting for the owner"),
     "phone app": ("c5def5", "In the iPhone or Android app"),
-    "website": ("c5def5", "About health.syntropylabs.io"),
     "private details removed": ("5319e7", "Had something private in it. Delete the issue to remove its history too"),
     "automatic fix": ("0e8a16", "Made by the issue automation"),
     "fix ready": ("0e8a16", "Has a pull request from the issue automation"),

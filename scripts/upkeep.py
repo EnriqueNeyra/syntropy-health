@@ -12,7 +12,6 @@ from __future__ import annotations
 import base64
 import json
 import re
-import subprocess
 import sys
 import tomllib
 from collections import Counter
@@ -21,16 +20,14 @@ from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote
 
 from scripts import land, phones, release, rollout
-from scripts.issues import followup
 from scripts.issues.github import GitHub, Problem, when, who
 from scripts.issues.policy import OWNER
-from scripts.land import state, waits_for
+from scripts.land import state
 
 HERE = "EnriqueNeyra/syntropy-health"
 SETTLED = timedelta(hours=3)        # before this, whoever started something is probably still at it
 UNRELEASED = timedelta(days=3)      # finished work goes out within a day (scripts/release.py), so after this something's in the way
 NEW = timedelta(hours=24) + SETTLED
-PATIENCE = timedelta(days=14)       # a pull request that waits for something in another repository is left alone this long
 YOUNG = timedelta(days=5)           # a bad version of a package is usually caught within days (.github/dependabot.yml waits as long)
 # What stops working on a day that's known. (what, the day, how many days before to say so, who renews it)
 RUNS_OUT = [
@@ -39,9 +36,9 @@ RUNS_OUT = [
 ]
 
 
-def plain(text: str, most: int = 70) -> str:
+def plain(text: str) -> str:
     """A title anyone may have written, as one short line that can't pass for part of the report."""
-    return repr(re.sub(r"[^\w .,:/()'-]", "", text)[:most])
+    return repr(re.sub(r"[^\w .,:/()'-]", "", text)[:70])
 
 
 def only_versions(files: list[dict], old: str, new: str, now: datetime) -> str:
@@ -77,7 +74,7 @@ def only_versions(files: list[dict], old: str, new: str, now: datetime) -> str:
 
 
 def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
-    """Each has GitHub's own fields, and `checks`, `needs_a_person` and `waits_for` from `look`."""
+    """Each has GitHub's own fields, and `checks` and `needs_a_person` from `look`."""
     out = []
     for pull in found:
         if now - when(pull["updated_at"]) < SETTLED:
@@ -99,9 +96,6 @@ def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
         elif pull["draft"]:
             if (idle := now - when(pull["updated_at"])) > timedelta(days=2):
                 out.append(("session", f"{name}: a draft nobody has touched for {idle.days} days"))
-        elif how == "passed" and (waits := pull.get("waits_for")):      # its turn comes, and until then there's nothing to do
-            if now - when(pull["updated_at"]) > PATIENCE or any("can't read" in w for w in waits):
-                out.append(("session", f"{name}: it needs {'; '.join(waits)}"))
         elif how == "passed":
             out.append(("session", f"{name}: passed and isn't merged"))
         else:
@@ -156,33 +150,6 @@ def store(apps: dict) -> list[tuple[str, str]]:
     return [("session", said)] if said else []
 
 
-def handed_over(hub: GitHub) -> list[tuple[str, str]]:
-    """Faults that people reported to the server's repository and that are in the phone apps (scripts/issues/followup.py)."""
-    def git(*args: str) -> str:
-        done = subprocess.run(["git", "-C", str(land.ROOT), *args], capture_output=True, text=True)
-        return "" if done.returncode else done.stdout
-    if not git("ls-remote", "origin", f"refs/heads/{followup.HANDOVER}"):
-        return []
-    git("fetch", "-q", "origin", f"+refs/heads/{followup.HANDOVER}:refs/remotes/origin/{followup.HANDOVER}")
-    listed = json.loads(git("show", f"origin/{followup.HANDOVER}:{followup.LISTED}") or "[]")
-    taken = {int(n) for pull in hub.call("GET", "pulls?state=all&sort=updated&direction=desc&per_page=100") if pull["state"] == "open" or pull["merged_at"]
-             for n in re.findall(rf"^Fixes: {re.escape(HERE)}#(\d+)", (pull["body"] or "").replace("\r", ""), re.M)}
-    return [("session", f"issue {int(i['issue'])} of the server's repository is in the phone apps: {plain(i['found'], 300)}") for i in listed if i["issue"] not in taken]
-
-
-def unsent(hub: GitHub, main: str, now: datetime) -> list[tuple[str, str]]:
-    """Finished work on the iPhone app that nobody has sent to the App Store. That takes the owner's Mac, so it's the owner who hears."""
-    sent = max((t["name"] for t in hub.call("GET", "tags?per_page=100") if re.fullmatch(r"iphone-\d+(\.\d+)+", t["name"])), key=lambda t: phones.number(t.removeprefix("iphone-")), default="")
-    if not sent:
-        return []
-    since = when(hub.call("GET", f"commits/{sent}")["commit"]["committer"]["date"]) + timedelta(seconds=1)
-    waiting = hub.call("GET", f"commits?sha={quote(main)}&path=ios&since={since:%Y-%m-%dT%H:%M:%SZ}&per_page=100")
-    if not waiting or now - (oldest := min(when(c["commit"]["committer"]["date"]) for c in waiting)) < PATIENCE:
-        return []
-    new = "(new) " if now - oldest < PATIENCE + NEW else ""
-    return [("owner", f"{new}{len(waiting)} finished changes to the iPhone app, the oldest from {oldest:%d %B}, aren't in the App Store: ask for a new version when it suits")]
-
-
 def site_behind(read: dict) -> list[tuple[str, str]]:
     """What came out since the website was last read against it."""
     out = []
@@ -220,11 +187,9 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
             needs = only_versions(files, *locks, now)
         elif pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
             needs = "its workflow left it for a person, because of what changed in where people sign in"
-        found.append(pull | {"needs_a_person": needs, "waits_for": waits_for(pull["body"], hub)})
+        found.append(pull | {"needs_a_person": needs})
     out += pulls(found, now)
     out += [("owner", f"{'(new) ' if now - when(i['updated_at']) < NEW else ''}issue {i['number']} {plain(i['title'])}, from {plain(who(i))}, is waiting for the owner") for i in hub.issues(state="open", labels="needs owner")]
-    if repository == f"{HERE}-mobile":
-        out += handed_over(hub) + unsent(hub, main, now)
     if repository == f"{HERE}-site":
         out += site_behind(json.loads(text("follows.json", main)))
     if repository == HERE:

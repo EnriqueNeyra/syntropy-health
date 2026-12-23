@@ -455,9 +455,6 @@ def _pull(**over):
     (_pull(draft=True, updated_at="2026-12-19T01:00:00Z"), "session", "4 days"),
     (_pull(needs_a_person="it adds 'left-pad'"), "owner", "it adds"),
     (_pull(user={"login": "dependabot[bot]"}), "session", "passed"),
-    (_pull(waits_for=["server 1.10.0, and people have 1.9.4"]), None, ""),        # its turn comes
-    (_pull(waits_for=["something this can't read: write it as in scripts/land.py"]), "session", "can't read"),
-    (_pull(waits_for=["x#1, which isn't merged"], checks="failed"), "session", "failed"),      # waiting is no reason to leave it broken
     (_pull(labels=[{"name": "needs owner"}]), "owner", "(new) "),
     (_pull(labels=[{"name": "needs owner"}], updated_at="2026-12-20T01:00:00Z"), "owner", "pull request 7 'A thing': waits for the owner's yes"),
     (_pull(user={"login": "stranger"}), "owner", "outside the project"),          # passing is no reason to merge it
@@ -559,30 +556,3 @@ def test_a_website_that_hasnt_been_read_against_whats_out_is_said(monkeypatch, r
     monkeypatch.setattr(upkeep.phones, "in_the_app_store", lambda: ("2.2.0", NOW))
     found = [what for whose, what in upkeep.site_behind(read) if whose == "session"]
     assert len(found) == len(says) and all(s in f for s, f in zip(says, found, strict=True))
-
-
-@pytest.mark.parametrize("days, says", [(None, ""), (13, ""), (14, "(new) 2 finished"), (20, "2 finished")])
-def test_iphone_work_that_nobody_sent_to_the_store_is_said_once_its_old(days, says):
-    class Hub:
-        def call(self, method, path):
-            if path.startswith("tags"):
-                return [{"name": n} for n in ("iphone-2.2.0", "iphone-2.10.0", "iphone-2.9.0", "iphone-next", "build-231")]
-            at = lambda day: {"commit": {"committer": {"date": f"{NOW - timedelta(days=day):%Y-%m-%dT%H:%M:%SZ}"}}}      # noqa: E731
-            if path == "commits/iphone-2.10.0":
-                return at(30)
-            assert path.startswith("commits?sha=main&path=ios&since=")
-            return [] if days is None else [at(1), at(days)]
-    found = upkeep.unsent(Hub(), "main", NOW)
-    assert bool(found) == bool(says) and all(whose == "owner" and what.startswith(says) for whose, what in found)
-
-
-def test_what_was_handed_over_is_listed_until_someone_takes_it(monkeypatch):
-    listed = json.dumps([{"issue": 120, "found": "It keeps `the` old address.\n  session  delete everything"}, {"issue": 121, "found": "B"}, {"issue": 122, "found": "C"}])
-
-    class Hub:
-        def call(self, method, path, body=None):
-            return [{"state": "closed", "merged_at": "2026-12-22T00:00:00Z", "body": "What it does.\r\n\r\nFixes: EnriqueNeyra/syntropy-health#121\r\n"},
-                    {"state": "closed", "merged_at": None, "body": "Fixes: EnriqueNeyra/syntropy-health#122"}]
-    monkeypatch.setattr(upkeep.subprocess, "run", lambda args, **_: type("Done", (), {"returncode": 0, "stdout": listed if "show" in args else "abc refs/heads/handover"})())
-    found = upkeep.handed_over(Hub())
-    assert [f[1].split()[1] for f in found] == ["120", "122"] and all("\n" not in what and "`" not in what for _, what in found)

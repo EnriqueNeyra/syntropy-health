@@ -90,7 +90,7 @@ Add an entry under **Unreleased** in [CHANGELOG.md](../CHANGELOG.md).
 | Runner retry | a CI or AI tools run that failed; every half hour, for releases and their trials | when the only jobs that didn't pass are ones GitHub never gave a runner (it happens to macOS jobs when its runners are short), runs those again, at most three times, or seven for a release. A job that ran and failed is left for a person to read |
 | CodeQL | pushes to main, pull requests, weekly | security scanning (public repository only) |
 | Issues | a new issue, or an answer to a question it asked; by hand | reads it, checks it against the code, labels it and answers, takes down private details, and can fix it as a pull request. Off unless the `ISSUE_AUTOMATION` repository variable says how far to go. See below |
-| Issues follow-up | every six hours | reads again an issue Claude couldn't be reached for, tells whoever reported a fault when its fix is merged and when it's released, and lists the faults that are in the phone apps |
+| Issues follow-up | every six hours | reads again an issue Claude couldn't be reached for, and tells whoever reported a fault when its fix is merged and when it's released |
 | CLA | pull requests | checks that whoever opened it, and everyone with commits in it, has signed the CLA (the maintainer and bots need not, in pull requests they opened) |
 
 Pull requests into main need **CI passed** (every CI job succeeded), **image** and **CLA**.
@@ -118,22 +118,15 @@ What each does, which files a fix may never touch and every other limit is in `s
 
 ## The phone apps and the website
 
-They're in private repositories of their own, and make one product with this one. People update each at a different time, so
-each has to work with what people have of the others.
+They're in private repositories of their own, and make one product with this one: a change isn't finished until all three agree.
+People update the server and the phone app at different times, so each has to work with the versions people have of the other.
 
-- **The phone apps people have.** `tests/fixtures/phone_apps.json` lists them, with every request each makes and what it reads
-  from the answer. `tests/test_phone_apps.py` does all of it as each app, over the real network door. When a change fails there,
-  the server stays compatible, or the change waits until people have an app that copes. The list can't be shortened to get
-  a change through (`scripts/phones.py kept`, in CI). A version goes on it when it's sent to a store.
-- **Work in more than one of them.** Open every pull request before merging the first, as a draft if it isn't ready. Each that
-  has to wait says for what, in a line of its description: `Needs: iphone 2.3.0`, `Needs: server 1.10.0` or
-  `Needs: OWNER/REPOSITORY#NUMBER`. `python -m scripts.land OWNER/REPOSITORY NUMBER` merges in any of the three, and only what
-  passed and has what it needs. Don't turn on auto-merge for one with such a line: GitHub doesn't read it.
-- **An issue here that's in the phone apps.** Its number, and what the public answer said was found, go on a branch named
-  `handover`. Nothing of the private code comes back: only the number, as `"fixes": [123]` on the version in
-  `phone_apps.json` that has it, and whoever reported it hears when the App Store has that version.
-- **The website** has checks of its own, and says which versions it was last read against. `python -m scripts.upkeep` with the names
-  of all three repositories lists what's stuck or behind in any of them.
+`tests/fixtures/phone_apps.json` lists the phone apps people have and what each asks of the server, and
+`tests/test_phone_apps.py` does all of it as each app, over the real network door. A new version goes on the list when it's sent to
+a store, and none can be made to need less (`scripts/phones.py`).
+
+GitHub enforces no checks in those two, so `python -m scripts.land OWNER/REPOSITORY NUMBER` is how to merge there: only what passed.
+`python -m scripts.upkeep` with a repository's name lists what's stuck in it, the website being behind a release included.
 
 ## Releasing
 
