@@ -499,6 +499,7 @@ def pairing_info(request: Request) -> dict:
 
 class PairingCodeRequest(BaseModel):
     profile_id: Optional[str] = None
+    password: Optional[str] = Field(None, max_length=1024)      # from a phone's Syntropy tab
 
 
 @router.post("/api/devices/pairing-code", dependencies=[user])
@@ -506,6 +507,7 @@ def pairing_code(req: PairingCodeRequest, request: Request) -> dict:
     """A code for a phone to send one person's Health data (someone the account manages: itself, or a child)."""
     prof = resolve_profile(req.profile_id, "manage")
     principal = context.principal()
+    auth.confirm_from_phone(request, principal, req.password)      # the phone it pairs stays paired without this one
     code = devices.create_pairing_code(prof["id"], principal.account_id if principal else None)
     server_url, key = phone_origin(request), tls.pin()
     # Scanned (or opened on the phone), the link carries the server's key, so the phone knows the server from the start.

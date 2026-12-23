@@ -6,6 +6,7 @@ import { $, confirmDialog, fmtAgo, fmtDate, html, icon, info, modal, mount, onAc
 import { confirmAiProvider, vendorKey } from "../consent.js";
 import { logo, logoId } from "../ai-logos.js";
 import { openModelPicker } from "../model-picker.js";
+import { PHONE_ASKS, askPassword } from "../phone-password.js";
 
 const TOKEN_PLACEHOLDER = "YOUR_TOKEN";
 const HOSTED = ["anthropic", "openai", "gemini", "openrouter", "xai", "mistral", "groq", "deepseek", "together", "fireworks", "cerebras"];
@@ -436,8 +437,11 @@ function connectKey({ id, cfg, providers, consent, done }) {
     const vendor = vendorKey(id, null, custom ? $("#custom-url", form).value : "");
     if (!(await consent(custom ? `${label} (${vendor.slice(5)})` : label, vendor))) return;
     const key = $("#ai-key", form).value.trim();
+    const password = key || (custom && $("#custom-url", form).value.trim() !== (p.base_url || "")) 
+      ? await askPassword(p.connected ? name : `Connect ${name}`, PHONE_ASKS) : undefined;
+    if (password === null) return;
     const makeDefault = !cfg.configured || isDefault || !!$("#make-default", form)?.checked;
-    const body = { provider: id, model: $("#ai-model", form).value, make_default: makeDefault, ...(key ? { api_key: key } : {}),
+    const body = { provider: id, model: $("#ai-model", form).value, make_default: makeDefault, password, ...(key ? { api_key: key } : {}),
       ...(custom ? { base_url: $("#custom-url", form).value, label: $("#custom-label", form).value, allow_public_http: !!$("#custom-http", form)?.checked } : {}) };
     connectBtn.disabled = true;
     try { await put("/api/ai/config", body); } catch (err) {
@@ -537,11 +541,13 @@ function connectLocal({ address, cfg, detected, consent, done }) {
     const vendor = vendorKey("local", null, st.address);
     if (st.private === false && !(await consent(`${st.name || "That server"} (${vendor.slice(5)})`, vendor))) return;
     const key = $("#local-key", form)?.value;
+    const password = key || st.address !== (saved.base_url || "") ? await askPassword("A model on your computer", PHONE_ASKS) : undefined;
+    if (password === null) return;
     const makeDefault = !cfg.configured || isDefault || !!$("#make-default", form)?.checked;
     connectBtn.disabled = true;
     try {
       await put("/api/ai/config", { provider: "local", base_url: st.address, model: $("#local-model", form).value, label: st.name || "Local model",
-        allow_public_http: !!$("#local-http", form)?.checked, make_default: makeDefault, ...(key ? { api_key: key } : {}) });
+        allow_public_http: !!$("#local-http", form)?.checked, make_default: makeDefault, password, ...(key ? { api_key: key } : {}) });
     } catch (err) {
       if (/unencrypted/.test(err.message)) { st.needsConfirm = true; draw(); }
       toast(err.message, "bad");
@@ -664,9 +670,11 @@ function connectApp({ url, local, profiles, state, onToken }) {
     if (e.target.closest("[data-copy]")) { copy(snippets(url, token?.token, localNow)[app][2]); return; }
     if (e.target.closest("[data-copy-url]")) { copy(url); return; }
     if (e.target.closest("[data-step=create]")) {
+      const password = await askPassword("Connect an app", PHONE_ASKS);
+      if (password === null) return;
       try {
         const days = Number($("#tok-expires", m.el).value);
-        token = await post("/api/agents/tokens", { name: $("#tok-name", m.el).value.trim() || "AI app", profile_id: $("#tok-profile", m.el).value || null,
+        token = await post("/api/agents/tokens", { name: $("#tok-name", m.el).value.trim() || "AI app", profile_id: $("#tok-profile", m.el).value || null, password,
           ...(days ? { expires_days: days } : {}) });
         onToken({ ...token, profile_name: profiles.find((p) => p.id === token.profile_id)?.name });
         draw();

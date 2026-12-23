@@ -332,6 +332,21 @@ def save_config(provider: str, model: Optional[str] = None, api_key: Optional[st
     return config(chat=True)
 
 
+def changes_where_it_goes(provider: str, api_key: Optional[str], base_url: Optional[str]) -> bool:
+    """Whether save_config would change the address questions and records go to, or the key they go with, rather than
+    only which model answers."""
+    if provider not in PROVIDERS:
+        return False
+    if api_key is not None:
+        return True
+    if base_url is None or not PROVIDERS[provider].get("custom_url"):
+        return False
+    try:
+        return typed_address(provider, base_url) != settings.get(f"ai.base_url.{provider}")
+    except ValueError:
+        return False        # save_config says what's wrong with it
+
+
 def typed_address(provider: str, typed: str) -> str:
     """An address from a form, tidied. The saved one as it's shown (with *** for a password saved in it before those
     were refused) stands for the saved one, so saving the form unchanged keeps it."""

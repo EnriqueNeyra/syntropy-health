@@ -5,6 +5,7 @@ import {
 } from "../ui.js";
 import { embedded, nativeNav, setToolbar, state as appState } from "../app.js";
 import { networkStatus, renderNetworkPanel } from "../network.js";
+import { PHONE_ASKS, askPassword } from "../phone-password.js";
 import { openDocumentEntry } from "./document-entry.js";
 import { cannotPickFiles, openLabEntry, REPORT_FILES } from "./lab-entry.js";
 import { clearPrintedLetter, openRecordsRequest } from "./records-request.js";
@@ -438,12 +439,14 @@ function openGarminKey(profileId, done) {
 }
 
 // ------------------------------------------------------------------ pairing & imports
-async function openPairing(profile) {
+async function openPairing(profile, password) {
+  password ??= await askPassword("Pair a phone", PHONE_ASKS);
+  if (password === null) return;
   const m = modal({ title: "Pair a phone", body: loading(2) });
   let res, net;
   try {
     [res, net] = await Promise.all([
-      post("/api/devices/pairing-code", { profile_id: profile.id }),
+      post("/api/devices/pairing-code", { profile_id: profile.id, password }),
       networkStatus().catch(() => null),
     ]);
   } catch (err) { m.close(); throw err; }     // the page's handler says what went wrong
@@ -468,7 +471,7 @@ async function openPairing(profile) {
       <p class="small muted" style="text-align:center">Data is saved to <b>${profile.name}</b>. The code expires in 10 minutes and works once.</p>
     </div>`);
   const panel = m.body.querySelector("#pair-net");
-  if (panel && net) renderNetworkPanel(panel, net, { onChange: () => { m.close(); openPairing(profile); } });
+  if (panel && net) renderNetworkPanel(panel, net, { onChange: () => { m.close(); openPairing(profile, password); } });
 }
 
 function importZones() {
@@ -789,7 +792,7 @@ export async function render({ el, params, state, navigate }) {
 
   await refresh();
   if (params.get("add") === "ehr") openAddHealthSystem(profile.id);
-  if (params.get("add") === "iphone" || params.get("add") === "phone") openPairing(profile);
+  if (params.get("add") === "iphone" || params.get("add") === "phone") openPairing(profile).catch((err) => toast(err.message, "bad"));
   if (params.get("add") === "import") $("#import-card", el)?.scrollIntoView({ behavior: "smooth" });
   if (params.get("add") === "wearable") [...el.querySelectorAll("h2, h3")].find((h) => h.textContent.trim() === "Wearables")?.scrollIntoView({ behavior: "smooth" });
 

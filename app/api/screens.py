@@ -3,6 +3,8 @@ list in Settings → Security, and whether browsers on other devices may pair at
 
 from __future__ import annotations
 
+from typing import Optional
+
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
@@ -27,10 +29,15 @@ def _browser_may_pair() -> bool:
     return browsers_allowed() or auth.setup_pending()
 
 
+class ScreenCodeRequest(BaseModel):
+    password: Optional[str] = Field(None, max_length=1024)      # from a phone's Syntropy tab
+
+
 @router.post("/api/screens/pairing-code", dependencies=[whole_account])
-def pairing_code(request: Request) -> dict:
+def pairing_code(request: Request, req: Optional[ScreenCodeRequest] = None) -> dict:
     """A code for another computer (the Mac or Windows app, or a browser if those are allowed) to pair with."""
     principal = context.principal()
+    auth.confirm_from_phone(request, principal, req.password if req else None)
     made = screens.create_code(principal.account_id if principal else None)
     return {**made, "server_url": phone_origin(request), "key": tls.pin(), "browsers": browsers_allowed(),
             "on_network": network.on_network()}

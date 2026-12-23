@@ -17,6 +17,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   addresses, this computer's name at home or on Tailscale, `syntropyhealth.local`, `SYNTROPY_NETWORK_ADDRESS` and
   `SYNTROPY_ALLOWED_HOSTS`. Behind a reverse proxy named in `FORWARDED_ALLOW_IPS`, any home-network name still works. If
   you reach port 8000 by another name, add it to `SYNTROPY_ALLOWED_HOSTS`.
+- **From your phone, giving lasting access takes your password:** pairing another phone or computer, connecting an AI app,
+  sharing someone's data, and changing an AI's address or key. Ending access doesn't, and nor does a browser you signed in to.
 
 ### Releases and CI
 

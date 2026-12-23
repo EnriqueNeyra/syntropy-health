@@ -43,6 +43,7 @@ class AIConfig(BaseModel):
     agent: Optional[str] = Field(None, max_length=20)           # with provider "agent"
     acknowledged: bool = False    # the person confirmed that an AI outside their network sees what it's asked about
     make_default: bool = True     # off: connect it without changing which AI Ask uses (unless none is set up yet)
+    password: Optional[str] = Field(None, max_length=1024)      # from a phone's Syntropy tab, for a new address or key
 
 
 @router.get("/api/ai/choices")
@@ -52,10 +53,12 @@ async def get_choices() -> dict:
 
 
 @router.put("/api/ai/config")
-async def put_config(req: AIConfig, principal: auth.Principal = Depends(auth.require_whole_account)) -> dict:
+async def put_config(req: AIConfig, request: Request, principal: auth.Principal = Depends(auth.require_whole_account)) -> dict:
     if not principal.owner and (req.api_key or req.base_url or req.allow_public_http or req.label
                                 or not ai.is_set_up(req.provider, req.agent)):
         raise HTTPException(403, "Only the server's owner can set up an AI. You can choose between the ones set up.")
+    if await run_in_threadpool(ai.changes_where_it_goes, req.provider, req.api_key, req.base_url):
+        await run_in_threadpool(auth.confirm_from_phone, request, principal, req.password)
     if req.acknowledged:
         await run_in_threadpool(ai.acknowledge_cloud, provider=req.provider, agent=req.agent, base_url=req.base_url)
     try:

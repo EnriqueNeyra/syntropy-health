@@ -88,9 +88,9 @@ OWNERS_ONLY = {
     "sign-in and who may see whose records": (
         "app/api/deps.py", "app/api/system.py", "app/api/profiles.py", "app/api/settings.py", "app/store/accounts.py", "app/store/biometrics.py",
         "app/store/profiles.py", "app/main.py", "app/static/js/sign-in.js", "app/static/js/onboarding.js",
-        "app/static/js/consent.js", "app/static/js/views/people.js", "tests/test_auth.py", "tests/test_access_*.py",
-        "tests/test_accounts.py", "tests/test_passwords.py", "tests/test_exposure.py", "tests/test_proxy_trust.py",
-        "tests/test_security.py", "tests/test_household.py"),
+        "app/static/js/consent.js", "app/static/js/phone-password.js", "app/static/js/views/people.js",
+        "tests/test_auth.py", "tests/test_access_*.py", "tests/test_accounts.py", "tests/test_passwords.py",
+        "tests/test_exposure.py", "tests/test_proxy_trust.py", "tests/test_security.py", "tests/test_household.py"),
     # auth.py, security.py, encryption.py, keystore.py, tls.py, db.py, config.py (the version, so a release), and the rest.
     "the app's core: sign-in, encryption, keys, the database, the version": ("app/core/*",),
     "backups": ("app/services/backup*.py", "app/api/backups.py", "app/static/js/backup.js", "tests/test_backup*.py",
