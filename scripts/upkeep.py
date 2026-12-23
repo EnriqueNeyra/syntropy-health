@@ -110,7 +110,7 @@ def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
             out.append(("session", f"{name}: a check failed"))
         elif pull["draft"]:
             if (idle := now - when(pull["updated_at"])) > timedelta(days=2):
-                out.append(("session", f"{name}: a draft nobody has touched for {idle.days} days"))
+                out.append(("session", f"{name}: a draft nobody has touched for {idle.days} days. Leave it if its description says what it waits for"))
         elif how == "passed":
             out.append(("session", f"{name}: passed and isn't merged"))
         else:

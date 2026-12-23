@@ -116,7 +116,8 @@ def _reads(what: str, said: dict, terms: dict) -> None:
         if kind.startswith("["):
             assert all(isinstance(item, str) for item in value), f"{what}: {name} is now {value!r}"
     for name, value in terms.get("needs", {}).items():
-        assert said.get(name) == value, f"{what}: {name} is {said.get(name)!r}, and the app needs {value!r}"
+        has = said.get(name)      # a number is how much the server can do, and the apps take more than they need
+        assert has >= value if isinstance(value, int) else has == value, f"{what}: {name} is {has!r}, and the app needs {value!r}"
 
 
 def _link(link: str, kind: str) -> dict:
