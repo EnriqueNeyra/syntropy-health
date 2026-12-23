@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from app.core import config, db, encryption, keystore, maintenance, security, settings
-from app.services import backup_file
+from app.services import backup_file, restored_access
 from app.services.backup_file import BackupFileError, Damaged, SealKey
 from app.core.sqlite import sqlite3
 
@@ -503,7 +503,7 @@ def _test_database(path: Path, keys: Optional[list[str]] = None) -> dict[str, An
         found = "; ".join(r[0] for r in conn.execute("PRAGMA integrity_check(5)").fetchall())
         if found != "ok":
             raise Damaged(found[:200])
-        return {"schema_version": version, **_describe(conn)}
+        return {"schema_version": version, "access": restored_access.read(conn), **_describe(conn)}
     except db.StartupProblem as exc:
         raise BackupFileError(str(exc)) from exc
     except sqlite3.DatabaseError as exc:
@@ -608,6 +608,7 @@ def check(file: Path, passphrase: Optional[str] = None, key_file: Optional[Path]
             "schema_version": info["schema_version"], "upgrade_needed": info["schema_version"] < db.newest_schema(),
             "people": info["people"], "accounts": info["accounts"], "counts": info["counts"], "uploads": uploads,
             "holds": holds_text(info), "key": key, "replaces": _what_is_here(), "sign_in": _sign_in_text(info, manifest),
+            "connects": restored_access.said(info["access"], restored_access.here()),
         }
     except OSError as exc:
         shutil.rmtree(folder, ignore_errors=True)
@@ -799,11 +800,9 @@ def forget_everything_kept() -> None:
 
 
 def _settle(report: dict[str, Any], accept_key_problem: bool, actor: str) -> None:
-    """Brings it up to this version and signs everyone in the browser out: sessions saved in an old copy may have been ended
-    on purpose since. Phones keep their tokens, so they carry on syncing."""
+    """Brings it up to this version."""
     db.ensure_migrated()
     with db.db() as conn:
-        conn.execute("DELETE FROM user_sessions WHERE device_id IS NULL")
         db.audit(conn, actor, "backup.restored", {"file": report["file"], "made": report.get("created_at"), "key": report["key"]["status"]})
     try:
         security.check_key()
@@ -825,6 +824,10 @@ def apply(item: Staged, accept_key_problem: bool = False, *, actor: str = "cli",
         security.existing_key(strict=True)
     except keystore.Unreachable as exc:
         raise BackupProblem(f"{security.locked_text(exc)} The backup wasn't restored.") from exc
+    try:
+        connects = restored_access.settle(item.folder / "syntropy.db", restored_access.here(), _keys_to_try(item.folder))
+    except sqlite3.Error as exc:
+        raise BackupProblem(f"This backup couldn't be made ready, so it wasn't restored: {exc}") from exc
     _encrypt_what_came_in(item)
     aside, old_key = _swap(item)
     try:
@@ -840,7 +843,7 @@ def apply(item: Staged, accept_key_problem: bool = False, *, actor: str = "cli",
     with _lock:
         _staged.pop(item.id, None)
     shutil.rmtree(item.folder, ignore_errors=True)
-    return {**report, "safety_copy": str(aside) if aside else None}
+    return {**report, "connects": connects, "safety_copy": str(aside) if aside else None}
 
 
 IN_USE_TEXT = ("Another program is using the database: the Syntropy Health app or server, the command line, or an AI app using "

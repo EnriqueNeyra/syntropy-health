@@ -5,6 +5,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **What you've removed stays removed after restoring a backup.** Phones, computers and AI apps taken off this server since
+  the backup was made can't connect again. On a new computer everything in the backup still can, and the check says how many
+  devices and AI apps that is before you restore.
 - **On a Linux server, root leaves your data to the service's own account.** Updating, going back after an update that didn't
   start, backing up and restoring with `sudo` now handle your records, key and backups as that account.
 

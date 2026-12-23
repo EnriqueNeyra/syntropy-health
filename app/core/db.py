@@ -109,12 +109,12 @@ def _key_for(path: Path, create: bool) -> Optional[str]:
     return None
 
 
-def open_connection(path: Path, *, timeout: float = 15.0, create: bool = False, **kwargs: Any) -> sqlite3.Connection:
+def open_connection(path: Path, *, timeout: float = 15.0, create: bool = False, read_only: bool = False, **kwargs: Any) -> sqlite3.Connection:
     """Unless ``create``, a database that has gone missing (a folder moved, a drive unplugged) fails with "unable to open
     database file" instead of being replaced by an empty one. fullfsync, which matters on a Mac and does nothing elsewhere,
     because any connection can be the one that empties the log: it's what actually reaches the disk, and without it a
     power cut can lose what the log was the only durable copy of."""
-    target, uri = (str(path), False) if create else (f"{path.resolve().as_uri()}?mode=rw", True)
+    target, uri = (str(path), False) if create else (f"{path.resolve().as_uri()}?mode={'ro' if read_only else 'rw'}", True)
     key = _key_for(path, create)
     conn = sqlite3.connect(target, uri=uri, timeout=timeout, isolation_level=None, **kwargs)
     if key:

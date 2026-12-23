@@ -482,6 +482,8 @@ def _print_report(report: dict) -> None:
     print(report["key"]["message"])
     if report["replaces"]:
         print(f"It would replace what's here now: {report['replaces']['holds']}. That's kept in {db_folder_name()}.")
+    if report["connects"]:
+        print(f"Will be able to connect: {report['connects']}.")
     print(report["sign_in"])
 
 
@@ -550,6 +552,8 @@ def restore(file: str, *, check_only: bool = False, key_only: bool = False, yes:
         if done.get("safety_copy"):
             print(f"What was here before is kept in {done['safety_copy']}.")
         print(done["sign_in"])
+        if done["connects"]:
+            print(f"Able to connect: {done['connects']}.")
         print("Sources may ask you to sign in again if their sign-ins have changed since the backup, and phones paired since then "
               "need pairing again. Start Syntropy Health when you're ready.")
     except backups.BackupProblem as exc:

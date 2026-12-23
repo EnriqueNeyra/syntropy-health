@@ -98,7 +98,7 @@ def test_restoring_from_a_phone_takes_the_password(client, monkeypatch):
     restored = []
     monkeypatch.setattr(backups, "staged", lambda staged_id: object())
     monkeypatch.setattr(backups, "restore_in_server", lambda app, item, accept: restored.append(item) or
-                        {"holds": "", "sign_in": "", "safety_copy": None, "accounts": []})
+                        {"holds": "", "sign_in": "", "connects": None, "safety_copy": None, "accounts": []})
     phone = _phone_session(client)
     assert phone.post("/api/restore/apply", json={"id": "r1"}).status_code == 403
     assert not restored

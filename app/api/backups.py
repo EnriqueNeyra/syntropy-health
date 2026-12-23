@@ -182,7 +182,8 @@ def restore_apply(req: RestoreApply, request: Request) -> dict:
         raise _problem(exc) from exc
     except (sqlite3.Error, OSError) as exc:
         raise HTTPException(500, f"Couldn't restore: {exc}. Nothing was changed.") from exc
-    return {"ok": True, "holds": done["holds"], "sign_in": done["sign_in"], "safety_copy": done["safety_copy"], "accounts": done["accounts"]}
+    return {"ok": True, "holds": done["holds"], "sign_in": done["sign_in"], "connects": done["connects"],
+            "safety_copy": done["safety_copy"], "accounts": done["accounts"]}
 
 
 @router.delete("/restore/{staged_id}", dependencies=[Depends(_may_restore)])

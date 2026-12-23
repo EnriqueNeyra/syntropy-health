@@ -10,6 +10,7 @@ import logging
 import logging.handlers
 import os
 import re
+import shutil
 import socket
 import sqlite3
 import sys
@@ -623,6 +624,34 @@ def test_restoring_a_database_keeps_what_it_replaces(recovery, tmp_path):
     assert not (data / "syntropy.db-wal").exists()      # a stale log replayed over a restored database corrupts it
     assert (data / "secret.key").read_bytes() == b"k" * 32
     assert not list(data.glob("*.restoring*"))
+
+
+def test_restoring_from_the_start_up_page_leaves_out_what_was_removed_since(recovery, tmp_path):
+    """The database here can still be read, whatever keeps the app from starting with it. Its last changes are in its log."""
+    data = tmp_path / "data"
+    data.mkdir()
+    for path, paired in ((tmp_path / "backup.db", ["kept", "lost"]), (tmp_path / "syntropy.db", ["kept", "lost"])):
+        _database(path)
+        conn = sqlite3.connect(path)
+        conn.execute("INSERT INTO user_sessions(token_hash, created_at, expires_at, last_seen_at) VALUES ('a browser', 0, 9e9, 0)")
+        conn.execute("INSERT INTO app_settings(key, value, updated_at) VALUES ('server.id', '\"00000000000000000000000000000001\"', 0)")
+        conn.executemany("INSERT INTO screens(id, name, kind, token_hash, created_at) VALUES (?, 'x', 'app', ?, 0)", [(p, p) for p in paired])
+        conn.commit()
+        if path.name == "syntropy.db":
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            conn.execute("DELETE FROM screens WHERE id = 'lost'")
+            conn.commit()
+            for name in ("syntropy.db", "syntropy.db-wal"):
+                shutil.copyfile(tmp_path / name, data / name)
+        conn.close()
+    before = {f.name: f.read_bytes() for f in data.iterdir()}
+    aside = recovery.restore(tmp_path / "backup.db", data / "syntropy.db")
+    assert before["syntropy.db-wal"] and {f.name: f.read_bytes() for f in aside.iterdir()} == before
+    conn = sqlite3.connect(data / "syntropy.db")
+    assert conn.execute("SELECT id FROM screens").fetchall() == [("kept",)]
+    assert conn.execute("SELECT COUNT(*) FROM user_sessions").fetchone()[0] == 0
+    conn.close()
+    assert not [f for f in data.iterdir() if f.name.startswith(".")]
 
 
 def test_restoring_a_zip_brings_its_key_and_uploads(recovery, tmp_path):

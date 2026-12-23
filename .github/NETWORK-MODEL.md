@@ -53,6 +53,9 @@ Reporting a problem: see [SECURITY.md](SECURITY.md).
      without the code, can't make the answer for it.
 4. Phones get a token that is their sign-in for the person they send for. Computers and browsers get a token that only
    lets them through the door.
+5. A device or an AI app that's removed stays removed when an older backup of the same server is restored. On another
+   computer, or when the database being replaced can't be read, there's nothing that says what was removed since, so
+   everything in the backup can connect again. The check before restoring says how many devices and AI apps that is.
 
 ## Setting up a server with no screen
 
