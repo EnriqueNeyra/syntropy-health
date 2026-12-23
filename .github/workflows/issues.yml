@@ -121,9 +121,9 @@ jobs:
           persist-credentials: false
       - name: Shut the model away
         run: bash scripts/issues/sandbox.sh setup
+      - run: bash scripts/issues/sandbox.sh self-check claude
       - name: Install Claude Code
         run: bash scripts/issues/install_claude.sh
-      - run: bash scripts/issues/sandbox.sh self-check claude
       - name: Fetch the issue
         run: python3 -m scripts.issues.desk fetch "$RUNNER_TEMP/issue.json"
         env:
@@ -177,6 +177,8 @@ jobs:
           persist-credentials: false
       - name: Shut the model and the tests away
         run: bash scripts/issues/sandbox.sh setup
+      - run: bash scripts/issues/sandbox.sh self-check claude
+      - run: bash scripts/issues/sandbox.sh self-check tests
       - name: Install Claude Code
         run: bash scripts/issues/install_claude.sh
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -189,8 +191,6 @@ jobs:
           UV_PROJECT_ENVIRONMENT: /opt/issues/venv
           UV_PYTHON_INSTALL_DIR: /opt/issues/python
           UV_PYTHON_PREFERENCE: only-managed
-      - run: bash scripts/issues/sandbox.sh self-check claude
-      - run: bash scripts/issues/sandbox.sh self-check tests
       - name: Try a fix
         id: fix
         run: python3 -m scripts.issues.desk fix /opt/issues/work/code
@@ -256,9 +256,9 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/issues/sandbox.sh setup
+      - run: bash scripts/issues/sandbox.sh self-check claude
       - name: Install Claude Code
         run: bash scripts/issues/install_claude.sh
-      - run: bash scripts/issues/sandbox.sh self-check claude
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: issue-fix

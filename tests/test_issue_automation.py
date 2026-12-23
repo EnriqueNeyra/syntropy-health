@@ -1030,7 +1030,8 @@ def test_no_job_has_both_a_model_and_a_way_to_write():
     writers = {name for name, job in JOBS.items() if "write" in job["permissions"].values() or "ISSUE_APP_PRIVATE_KEY" in _secrets(job)}
     assert models == {"read", "fix", "review"} and writers == {"take-down", "answer", "propose"}
     for name in models:
-        assert JOBS[name]["environment"] == "issue-model" and "self-check claude" in json.dumps(JOBS[name])
+        steps = json.dumps(JOBS[name])
+        assert JOBS[name]["environment"] == "issue-model" and 0 < steps.find("sandbox.sh setup") < steps.find("self-check claude") < steps.find("install_claude.sh")
         assert all("GH_TOKEN" not in step.get("env", {}) for step in JOBS[name]["steps"] if "CLAUDE_CODE_OAUTH_TOKEN" in step.get("env", {}))
     assert JOBS["propose"]["environment"] == "issue-writer"
     assert not re.search(r"sandbox|setup-uv|setup-node|npm|uv sync", json.dumps(JOBS["propose"])), "nothing is installed or run next to the key"
