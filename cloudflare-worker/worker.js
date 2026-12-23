@@ -18,8 +18,8 @@
  *   GET  /health     liveness probe, with the commit this deploy was built from (set by relay.yml), so anyone
  *                    can check the running relay against the code in the repository.
  *
- * Callback and refresh requests are rate-limited per client IP (the RATE_LIMITER binding in
- * wrangler.toml), so nobody can flood Oura or WHOOP through the Syntropy client IDs.
+ * Callback and refresh requests are rate-limited per client (the RATE_LIMITER binding in wrangler.toml): an IPv4
+ * address, or an IPv6 /64, so nobody can flood Oura or WHOOP through the Syntropy client IDs.
  *
  * Release builds only: Syntropy Labs' release builds carry a relay key (app/core/config.py, relay_key), which they put
  * in the OAuth state (`k`) and send on /refresh (X-Syntropy-Key). The worker knows only the SHA-256 of each key it
@@ -64,10 +64,19 @@ export default {
   },
 };
 
-// Per-IP limit. Without the binding (local tests, or a deployment that dropped it) requests pass.
+// Who an address belongs to, as far as it says: itself for IPv4 (also written as ::ffff:192.0.2.1). For IPv6 its first 64
+// bits, since a provider gives each home or phone at least that much, and every device there picks its own addresses in it.
+function clientOf(ip) {
+  if (!ip.includes(":") || ip.includes(".")) return ip;
+  const [left, right] = ip.split("::").map((side) => (side ? side.split(":") : []));
+  const groups = right ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
+}
+
+// The limit per client. Without the binding (local tests, or a deployment that dropped it) requests pass.
 async function allowed(request, env) {
   if (!env.RATE_LIMITER) return true;
-  const key = request.headers.get("cf-connecting-ip") || "unknown";
+  const key = clientOf(request.headers.get("cf-connecting-ip") || "unknown");
   const { success } = await env.RATE_LIMITER.limit({ key });
   return success;
 }

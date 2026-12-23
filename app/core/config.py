@@ -105,10 +105,11 @@ def scheduler_enabled() -> bool:
 
 
 def relay_key() -> str:
-    """The key Syntropy Labs' release builds carry. The sign-in relay and the callback page serve only sign-ins that
-    present it, and Syntropy Health's own registrations (EHR vendors, Oura, WHOOP) are offered only with it. It isn't
-    in the source code: the release workflows write it to app/core/release_key.py (scripts/release_key.py), so a build
-    from the source, such as a fork, has none and uses its own registrations. SYNTROPY_RELAY_KEY sets it in development."""
+    """The key Syntropy Labs' release builds carry and send with their sign-ins. Syntropy Health's own registrations (EHR
+    vendors, Oura, WHOOP) are offered only with it. The sign-in relay and the callback page can each be set to serve only
+    sign-ins that present it (REQUIRE_KEY); while that's false, they serve every sign-in. It isn't in the source code: the
+    release workflows write it to app/core/release_key.py (scripts/release_key.py), so a build from the source, such as a
+    fork, has none and uses its own registrations. SYNTROPY_RELAY_KEY sets it in development."""
     return env("SYNTROPY_RELAY_KEY") or _built_in_relay_key()
 
 
