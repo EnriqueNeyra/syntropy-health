@@ -479,15 +479,26 @@ def _wrap_kdf(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
     return _scrypt(password, salt, n, r, p)
 
 
+_outdated_locks: set[str] = set()       # accounts whose lock is still an earlier password's, because it couldn't be removed
+
+
 def note_owner_password(account_id: str, password: str, *, changed: bool = False) -> None:
-    """An owner has just proved their password, or set a new one: it's the only time it's known. A new one replaces the
-    old one's lock, so an old password can't open a copy from now on. A lock can always be made again at the next sign-in, so
-    failing here is only worth a line in the log."""
-    if not recovery_applies() or (not changed and account_id in keystore.recovery_entries()):
+    """An owner has just proved their password, or set a new one: it's the only time it's known. With a new one the old one's
+    lock goes first, so whatever stops the rest, an old password can't open a copy from now on. A lock can always be made at
+    the next sign-in, so failing here is only worth a line in the log."""
+    if changed:
+        try:
+            keystore.drop_recovery(account_id)
+            _outdated_locks.discard(account_id)
+        except OSError as exc:
+            _outdated_locks.add(account_id)
+            keystore.log.warning("Couldn't remove what an owner's earlier password opens. Their next sign-in tries again: %s", exc)
+    if not recovery_applies() or (account_id in keystore.recovery_entries() and account_id not in _outdated_locks):
         return
     try:
         keystore.save_recovery(account_id, keystore.wrap(master_key(), password, _wrap_kdf))
-    except (OSError, ValueError, ServerBusy, db.StartupProblem) as exc:
+        _outdated_locks.discard(account_id)
+    except (OSError, ValueError, MemoryError, ServerBusy, db.StartupProblem, keystore.Unreachable) as exc:
         keystore.log.warning("Couldn't lock the encryption key with the owner's password: %s", exc)
 
 

@@ -403,6 +403,46 @@ def test_changing_the_password_means_the_old_one_no_longer_opens_it(dpapi, tmp_p
     assert keystore.unwrap(after, PASSPHRASE, security._wrap_kdf) is None
 
 
+def _stops(name: str):
+    def stop(*_a, **_k):
+        raise {"busy": security.ServerBusy("Too many sign-ins at once."), "memory": MemoryError(), "disk": OSError(28, "No space left on device"),
+               "locked": keystore.Unreachable("locked")}[name]
+    return stop
+
+
+@pytest.mark.parametrize("what", ["busy", "memory", "disk", "locked"])
+def test_an_old_password_opens_nothing_even_when_the_new_lock_can_not_be_made(dpapi, tmp_path, monkeypatch, what):
+    from app.store import accounts
+    with _start() as c:
+        _set_up(c)
+        owner = accounts.first_owner()["id"]
+        with monkeypatch.context() as m:
+            m.setattr(security, "_wrap_kdf", _stops(what))
+            accounts.set_password(owner, "a brand new password")
+            assert owner not in keystore.recovery_entries()
+        assert c.post("/api/auth/login", json={"password": "a brand new password"}, headers=CSRF).status_code == 200
+        made = keystore.recovery_entries()[owner]
+    assert keystore.unwrap(made, "a brand new password", security._wrap_kdf)
+    assert keystore.unwrap(made, PASSPHRASE, security._wrap_kdf) is None
+
+
+def test_an_old_lock_that_can_not_be_removed_is_replaced_at_the_next_sign_in(dpapi, tmp_path, monkeypatch):
+    from app.store import accounts
+    with _start() as c:
+        _set_up(c)
+        owner = accounts.first_owner()["id"]
+        with monkeypatch.context() as m:
+            m.setattr(keystore, "_write_info", _stops("disk"))
+            accounts.set_password(owner, "a brand new password")
+        assert c.post("/api/auth/login", json={"password": "a brand new password"}, headers=CSRF).status_code == 200
+        made = keystore.recovery_entries()[owner]
+        assert keystore.unwrap(made, "a brand new password", security._wrap_kdf)
+        assert keystore.unwrap(made, PASSPHRASE, security._wrap_kdf) is None
+        # And it's settled: signing in again leaves it alone.
+        assert c.post("/api/auth/login", json={"password": "a brand new password"}, headers=CSRF).status_code == 200
+        assert keystore.recovery_entries()[owner] == made
+
+
 def test_an_owner_stepping_down_stops_their_password_opening_it(dpapi, tmp_path):
     from app.store import accounts, profiles
     with _start() as c:
