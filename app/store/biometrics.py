@@ -435,6 +435,77 @@ def _gone_from_records(conn: Any, profile_id: str, arriving: Iterable[str]) -> l
     return gone
 
 
+# The rows one record from a ring, strap or watch makes, named after it: oura-ID-sleep_deep, oura-ID-hrv.
+_CLOUD_MEMBER = re.compile(r"((?:oura(?!-hr-)|whoop-(?:slp|rec|cyc)|gh-sleep|garmin-sleep)-.+-)[a-z0-9_]+(?:@.*)?")
+
+
+class _Settled:
+    """What was here before an archive's import began, at ``since``. An archive can be older, so it adds no parts to what already
+    has them: a record that makes several rows, a night its source summed up, a figure for a whole day. Changed since, each says
+    something else now, and what it said before would count beside that or instead of it. What this import itself stored isn't
+    in the way."""
+
+    def __init__(self, conn: Any, profile_id: str, since: float, removed_ids: set[str], tz: tzinfo):
+        self.conn, self.profile_id, self.removed_ids, self.tz = conn, profile_id, removed_ids, tz
+        self.before = ("(created_at < ? OR connection_id IN (SELECT id FROM connections WHERE profile_id = ? AND kind <> 'import'))", (since, profile_id))
+        self.records: dict[str, bool] = {}
+        self.days: dict[tuple[str, str, str], tuple[bool, bool]] = {}
+
+    def has(self, s: dict[str, Any], source: str, day: Optional[str], offset: Optional[int]) -> bool:
+        if member := _HC_MEMBER.fullmatch(s["id"]) or _CLOUD_MEMBER.fullmatch(s["id"]):
+            if self._record(member.group(1)):
+                return True
+        elif s["id"].startswith("hc-") and s["id"].split("@")[0][3:] in self.removed_ids:      # as the phone named what it deleted
+            return True
+        metric, meta = s["metric_type"], s.get("metadata") or {}
+        if metric in SLEEP_STAGE_SAMPLES and not day:
+            return False
+        if metric in SLEEP_MAP:
+            return self._night(s, source, day)
+        if day or meta.get("daily_total") or meta.get("daily_total_if_alone"):
+            return any(self._day(metric, source, day or local_day(s["start_date"], self.tz, offset)))
+        # An hour's worth, as the export route sends it, where the day's total is known.
+        return (_id_path(s["id"]) == "json" and s["start_date"] == s["end_date"] and METRICS.get(metric, ("", "", ""))[2] == "sum"
+                and self._day(metric, source, local_day(s["start_date"], self.tz, offset))[0])
+
+    def _record(self, prefix: str) -> bool:
+        if prefix not in self.records:
+            where, given = self.before
+            self.records[prefix] = prefix[3:-1] in self.removed_ids or prefix[:-1] in self.removed_ids or bool(self.conn.execute(
+                f"SELECT 1 FROM biometric_samples WHERE id >= ? AND id < ? AND +profile_id = ? AND {where} LIMIT 1",
+                (prefix, _prefix_end(prefix), self.profile_id, *given)).fetchone())
+        return self.records[prefix]
+
+    def _near(self, metrics: Iterable[str], source: str, day: str) -> list[Any]:
+        lo = (date.fromisoformat(day) - timedelta(days=DAY_LABEL_MAX_DAYS + 1)).isoformat()
+        hi = (date.fromisoformat(day) + timedelta(days=DAY_LABEL_MAX_DAYS + 2)).isoformat()
+        where, given = self.before
+        wanted = tuple(metrics)
+        return self.conn.execute(
+            f"SELECT {_SAMPLE_COLUMNS} FROM biometric_samples WHERE profile_id = ? AND metric_type IN ({','.join('?' * len(wanted))}) "
+            f"AND start_date >= ? AND start_date < ? AND source_name = ? AND {where}",
+            (self.profile_id, *wanted, lo, hi, source, *given)).fetchall()
+
+    def _night(self, s: dict[str, Any], source: str, day: Optional[str]) -> bool:
+        """The same sleep: at the same time, whether as a night, a nap or its stages, or the night of the same day."""
+        return any((r["start_date"] <= s["end_date"] and s["start_date"] <= r["end_date"])
+                   or (day and "sleep_nap" not in (r["metric_type"], s["metric_type"]) and _stored_day(r["metadata_json"], r["start_date"]) == day)
+                   for r in self._near(SLEEP_MAP, source, day or local_day(s["end_date"], self.tz)))
+
+    def _day(self, metric: str, source: str, day: str) -> tuple[bool, bool]:
+        """Whether that day has a figure for the whole of it, and whether it has any other reading."""
+        key = (metric, source, day)
+        if key not in self.days:
+            whole = other = False
+            for r in self._near((metric,), source, day):
+                labelled = _stored_day(r["metadata_json"], r["start_date"])
+                if (labelled or local_day(r["start_date"], self.tz, r["tz_offset_min"])) == day:
+                    is_whole = bool(labelled) or '"daily_total' in (r["metadata_json"] or "")
+                    whole, other = whole or is_whole, other or not is_whole
+            self.days[key] = whole, other
+        return self.days[key]
+
+
 # A reading the person removed is remembered by what it was as well as by its id (see delete_sample), so the same reading
 # arriving by another path (an export.xml import, an export automation) under an id of that path's own stays out too.
 _REMOVED_READING = "fp:"
@@ -497,16 +568,16 @@ def insert_samples(
     batch_meta: Optional[dict[str, Any]] = None,
     deleted_ids: Iterable[str] = (),
     deleted_prefixes: Iterable[str] = (),
-    only_add: bool = False,
+    only_add_since: Optional[float] = None,
 ) -> dict[str, Any]:
     """Stores readings and, in the same transaction, the daily rows they change. What touches more than a couple of months
     takes several transactions, each complete by itself, so other writes get their turn. A new id is inserted, a known id with a
     changed value (or type: a stage relabelled on the phone) corrects the stored row, and anything else counts under
     ``duplicates``. ``deleted_*`` go first, so a replacement isn't taken for a repeat of what it replaces, and so do the parts of
-    a Health Connect record it no longer has (``_gone_from_records``). With ``only_add`` (an archive, which can be older than what's
-    here) nothing stored is corrected or removed. A row that can't be read is counted under ``rejected``
-    rather than failing the batch: senders only move on after a success, so a rejected batch would be retried (and
-    rejected) forever."""
+    a Health Connect record it no longer has (``_gone_from_records``). With ``only_add_since`` (when the import of an archive began,
+    which can be older than what's here) nothing stored is corrected, removed or added to (``_Settled``). A row that can't be
+    read is counted under ``rejected`` rather than failing the batch: senders only move on after a success, so a rejected batch
+    would be retried (and rejected) forever."""
     now = time.time()
     samples = list(samples)
     received = len(samples)
@@ -547,13 +618,14 @@ def insert_samples(
         check_source(conn, profile_id, connection_id)
         removed_ids, removed_readings = _tombstones(conn, profile_id)
         imports = {r[0] for r in conn.execute("SELECT id FROM connections WHERE profile_id = ? AND kind = 'import'", (profile_id,))}
-        if at == 0 and not only_add:
+        settled = None if only_add_since is None else _Settled(conn, profile_id, only_add_since, removed_ids, tz)
+        if at == 0 and not settled:
             removals.extend((i, False) for i in _gone_from_records(
                 conn, profile_id, (raw.get("id") for raw in samples if isinstance(raw, dict))))
         if at == 0:
             # Before any day is worked out, and from the whole upload: it decides which source comes first in a merge.
             seen = _sources_in(readings, removed_ids, profile_id)
-            if _combined_with(conn, profile_id, _note_sources(conn, profile_id, seen, now)):
+            if _combined_with(conn, profile_id, _note_sources(conn, profile_id, seen, now, only_add_since)):
                 # A source that turned out to be another kind of device moves in the merge order of the days it was merged into.
                 queue_rebuild(conn, profile_id)
                 rebuild_all = True
@@ -587,7 +659,7 @@ def insert_samples(
                 same = (row["metric_type"] == metric and abs(row["value"] - s["value"]) < 1e-9 and row["start_date"] == start
                         and row["end_date"] == end and row["flag"] == flag and (offset is None or offset == row["tz_offset_min"])
                         and (meta_json == row["metadata_json"] if replaces else meta_json is None or meta_json == row["metadata_json"]))
-                if same or only_add:
+                if same or settled:
                     continue
                 conn.execute(
                     """UPDATE biometric_samples SET metric_type = ?, value = ?, unit = ?, start_date = ?, end_date = ?,
@@ -600,6 +672,8 @@ def insert_samples(
                 updated += 1
                 changed.update((metric, row["metric_type"]))
                 affected |= days | _stored_row_days(row, tz)
+                continue
+            if settled and settled.has(s, source, day, offset):
                 continue
             if connection_id and s.get("one_per_day") and day:
                 _drop_other_day_rows(conn, s, profile_id, connection_id, day, tz, affected, changed)
@@ -686,9 +760,13 @@ def _sources_in(readings: list[tuple[Any, ...]], removed_ids: set[str], profile_
     return found
 
 
-def _note_sources(conn: Any, profile_id: str, seen: dict[str, tuple[str, Optional[str], bool]], now: float) -> set[str]:
-    """Keeps what each source is. A batch whose readings say which device took them overrides a guess from a name.
-    Returns the sources already known that are now another kind."""
+def _note_sources(conn: Any, profile_id: str, seen: dict[str, tuple[str, Optional[str], bool]], now: float,
+                  only_add_since: Optional[float] = None) -> set[str]:
+    """Keeps what each source is. A batch whose readings say which device took them overrides a guess from a name, but not an
+    archive's one for a source that was here before its import. Returns the sources already known that are now another kind."""
+    if only_add_since is not None:
+        here = {r[0] for r in conn.execute("SELECT source_name FROM data_sources WHERE profile_id = ? AND updated_at < ?", (profile_id, only_add_since))}
+        seen = {source: found for source, found in seen.items() if source not in here}
     known = source_kinds(profile_id, conn) if seen else {}
     for source, (kind, device, said_so) in seen.items():
         conn.execute(

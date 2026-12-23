@@ -5,12 +5,9 @@ from __future__ import annotations
 import io
 import json
 import zipfile
-import zlib
-from xml.etree.ElementTree import ParseError
 
 import pytest
 
-from app.connectors import apple_health
 from app.core import db
 from app.services import imports
 from tests.test_archive_import import _raw, _rewrite
@@ -25,6 +22,7 @@ RUN = """ <Workout workoutActivityType="HKWorkoutActivityTypeRunning" duration="
   startDate="2026-09-20 08:00:00 -0700" endDate="2026-09-20 08:30:00 -0700"><WorkoutRoute><FileReference path="/workout-routes/run.gpx"/></WorkoutRoute></Workout>
 </HealthData>"""
 WITH_ROUTE = EXPORT_XML.replace("</HealthData>", RUN)
+BODY_MASS = ' <Record type="HKQuantityTypeIdentifierBodyMass" sourceName="Scale" unit="kg" startDate="2026-09-02 08:00:00 -0700" value="67.6"/>\n'
 GPX = "<gpx><trk><trkseg>" + "".join(f'<trkpt lat="37.{i}" lon="-122.{i}"><ele>1</ele></trkpt>' for i in range(10, 40)) + "</trkseg></trk></gpx>"
 
 
@@ -44,6 +42,19 @@ def damaged(raw: bytes, name: str, at: float = 0) -> bytes:
     for i in range(start, start + 12):
         out[i] ^= 0xFF
     return bytes(out)
+
+
+def one_bit(raw: bytes, name: str, was: bytes, now: bytes) -> bytes:
+    """The zip with one bit of a file wrong, where that makes ``was`` read as ``now``: kept unpacked, so it's plain to see."""
+    assert sum(bin(a ^ b).count("1") for a, b in zip(was, now)) == 1 and len(was) == len(now)
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(raw)) as z, zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as plain:
+        for info in z.infolist():
+            plain.writestr(info.filename, z.read(info))
+        assert z.read(name).count(was) >= 1
+    raw = out.getvalue()
+    at = raw.index(was, zipfile.ZipFile(out).getinfo(name).header_offset)
+    return raw[:at] + now + raw[at + len(was):]
 
 
 def bring(client, kind: str, raw: bytes, pid: str = "") -> dict:
@@ -89,37 +100,36 @@ def test_a_whole_export_names_nothing(client):
     assert "unread" not in bring(client, "apple-health", zipped(_export()))["result"]
 
 
-def test_an_export_damaged_part_way_keeps_what_came_before(client):
-    row = ' <Record type="HKQuantityTypeIdentifierHeartRate" sourceName="W" unit="count/min" startDate="{0}" endDate="{0}" value="{1}"/>\n'
-    many = "".join(row.format(f"2026-09-{d:02d} {h:02d}:{m:02d}:00 -0700", 60 + (d * h * m) % 40) for d in range(1, 21) for h in range(24) for m in range(60))
-    raw = damaged(zipped(_export(**{EXPORT: f"<HealthData>\n{many}</HealthData>"})), EXPORT, at=0.5)
-    job = bring(client, "apple-health", raw)
-    assert job["status"] == "completed" and job["result"]["stopped_early"], job
-    assert 1000 < _count("biometric_samples") < 28800 and _count("clinical_records") == 2
+DAMAGED = "This zip file is damaged. Copy it again, or export from the Health app again."
 
 
-def test_a_zip_that_stops_unpacking_is_a_fault_at_that_point():
-    class Stream:
-        chunks = [EXPORT_XML.split(" <Workout")[0].encode(), None]
+@pytest.mark.parametrize("damage", [lambda raw: damaged(raw, EXPORT), lambda raw: damaged(raw, EXPORT, at=0.5),
+                                    lambda raw: one_bit(raw, EXPORT, b'value="67.6"', b'value="27.6"')], ids=["unreadable", "part way", "one bit"])
+def test_no_reading_comes_from_a_damaged_export_and_a_good_copy_brings_them_all(client, damage):
+    """One wrong bit can make a 6 a 2 with everything still readable, and its reading would then stay beside the right one."""
+    rows = "".join(f' <Record type="HKQuantityTypeIdentifierHeartRate" sourceName="W" unit="count/min" startDate="2026-09-01 08:{m:02d}:00 -0700" value="{60 + m}"/>\n'
+                   for m in range(60))
+    good = zipped(_export(**{EXPORT: WITH_ROUTE.replace("</HealthData>", rows + BODY_MASS + "</HealthData>")}))
+    job = bring(client, "apple-health", damage(good))
+    assert job["status"] == "completed" and job["result"]["warning"] == DAMAGED and job["result"]["unread"] == "1 file (export.xml)", job
+    assert (_count("biometric_samples"), _count("workouts"), _count("clinical_records")) == (0, 0, 2)
+    again = bring(client, "apple-health", good)["result"]
+    assert "warning" not in again and "unread" not in again
+    assert (_count("biometric_samples"), _count("workouts"), _count("clinical_records")) == (65, 1, 2)
+    with db.read() as conn:
+        assert [r[0] for r in conn.execute("SELECT value FROM biometric_samples WHERE metric_type = 'body_mass' AND start_date LIKE '2026-09-02%'")] == [67.6]
 
-        def read(self, size: int = -1) -> bytes:
-            if (chunk := self.chunks.pop(0)) is None:
-                raise zlib.error("Error -3 while decompressing data")
-            return chunk
 
-    seen = []
-    with pytest.raises(ParseError):
-        for _, item in apple_health.iter_items(apple_health.CleanStream(Stream())):
-            seen.append(item)
-    assert len(seen) == 4
+def test_a_damaged_export_with_nothing_else_in_it_is_refused_in_words(client):
+    job = bring(client, "apple-health", damaged(zipped({EXPORT: EXPORT_XML}), EXPORT))
+    assert (job["status"], job["error"]) == ("error", DAMAGED)
 
 
-def test_an_export_that_cant_be_read_at_all_says_so_and_keeps_its_health_records(client):
-    job = bring(client, "apple-health", damaged(zipped(_export()), EXPORT))
-    assert job["status"] == "completed" and "couldn't be read as an Apple Health export" in job["result"]["warning"]
-    assert _count("clinical_records") == 2 and _count("biometric_samples") == 0
-    alone = bring(client, "apple-health", damaged(zipped({EXPORT: EXPORT_XML}), EXPORT))
-    assert alone["status"] == "error" and "Export it from the Health app again" in alone["error"]
+def test_a_route_or_record_that_is_damaged_says_to_copy_the_file_again(client):
+    """And one that only isn't a health record doesn't: another copy would be the same."""
+    raw = zipped(_export(**{FOLDER + "Empty.json": "{}"}))
+    assert "warning" not in bring(client, "apple-health", raw)["result"]
+    assert bring(client, "apple-health", damaged(raw, ROUTES + "run.gpx"))["result"]["warning"] == DAMAGED
 
 
 def test_what_couldnt_be_read_is_said_in_a_few_words():
@@ -172,6 +182,20 @@ def _archive(client) -> bytes:
     return _raw(client, pid)
 
 
+def _rows(pid: str, table: str) -> list:
+    with db.read() as conn:
+        return [tuple(r) for r in conn.execute(f"SELECT * FROM {table} WHERE profile_id = ?", (pid,))]
+
+
+def _figures(pid: str) -> list:
+    """What a person ends up with, without the ids and times that differ from one import to the next."""
+    columns = {"biometric_samples": "metric_type, value, unit, start_date, source_name, flag", "biometric_daily": "day, metric_type, source_name, value",
+               "workouts": "start_date, step_count, route_json", "health_events": "name, start_date, note", "chats": "title, messages_json",
+               "clinical_records": "resource_type, resource_id, title", "record_files": "resource_id, name, sha256"}
+    with db.read() as conn:
+        return [sorted(map(repr, map(tuple, conn.execute(f"SELECT {c} FROM {t} WHERE profile_id = ?", (pid,))))) for t, c in columns.items()]
+
+
 def _only(raw: bytes, kind: str) -> str:
     """The part of an archive that holds one kind of thing."""
     names = zipfile.ZipFile(io.BytesIO(raw)).namelist()
@@ -193,6 +217,47 @@ def test_a_damaged_part_of_an_archive_is_only_that_part_lost(client, kind, said)
     lost = {kind, "documents"} if kind == "records" else {kind}
     assert {k: job["result"][k] for k in HELD} == {k: 0 if k in lost else n for k, n in HELD.items()}
     assert job["result"].get("clinical", {}).get("inserted", 0) == (0 if kind == "records" else 2)
+
+
+# One bit of each part, as it would read with that bit wrong.
+BITS = {"samples": (b'"value":12.0', b'"value":32.0', "5 samples"), "workouts": (b'"step_count":500', b'"step_count":700', "1 workout"),
+        "journal": (b"NOTEZEBRA", b"NOTEZEBRC", "1 journal entry"), "goals": (b"9123", b"1123", "1 goal"), "chats": (b"CHATZEBRA", b"CHATZEBRC", "1 conversation"),
+        "records": (b"Lisinopril", b"Lisinoprim", "2 health records, 1 document (letter.pdf)"), "documents": (b"Dear reader", b"Dear seader", "1 document (letter.pdf)")}
+
+
+@pytest.mark.parametrize("kind", BITS)
+def test_one_wrong_bit_leaves_out_the_whole_part_and_a_good_copy_brings_it(client, kind):
+    raw, target = _archive(client), _other(client, "Second")
+    was, now, said = BITS[kind]
+    first = bring(client, "archive", one_bit(raw, _only(raw, kind), was, now), target)["result"]
+    assert (first["unread"], first["warning"]) == (said, "This archive is damaged. Copy the file again, or download it again.")
+    lost = {kind, "documents"} if kind == "records" else {kind}
+    assert {k: first[k] for k in HELD} == {k: 0 if k in lost else n for k, n in HELD.items()}
+    second = bring(client, "archive", raw, target)["result"]
+    assert "unread" not in second and "warning" not in second
+    assert {k: first[k] + second[k] for k in HELD if k != "documents"} == {k: n for k, n in HELD.items() if k != "documents"}
+    everything = json.dumps([[tuple(map(str, r)) for r in _rows(target, t)] for t in ("biometric_samples", "workouts", "health_events", "chats", "clinical_records", "record_files")])
+    assert now.decode() not in everything
+    fresh = _other(client, "Third")
+    bring(client, "archive", raw, fresh)
+    assert _figures(target) == _figures(fresh)
+
+
+def test_one_wrong_bit_in_the_list_of_documents_or_the_corrections(client):
+    raw, target = _archive(client), _other(client, "Second")
+    raw = _rewrite(raw, "corrections.json", lambda _: json.dumps([{"dedup_key": "med|x", "state": "not_taking", "note": "stopped"}]).encode())
+    raw = _rewrite(raw, "manifest.json", lambda m: m.replace(b'"corrections": 0', b'"corrections": 1'))
+    out = bring(client, "archive", one_bit(raw, "documents.json", b"letter.pdf", b"letter.pdg"), target)["result"]
+    assert (out["unread"], out["documents"], out["corrections"]) == ("1 document", 0, 1)
+    out = bring(client, "archive", one_bit(raw, "corrections.json", b"stopped", b"stoqped"), _other(client, "Third"))["result"]
+    assert (out["unread"], out["documents"], "corrections" in out) == ("1 correction", 1, False)
+
+
+def test_a_part_gone_from_an_archive_is_missed(client):
+    """Its name damaged, in the list of files a zip ends with."""
+    raw, target = _archive(client), _other(client, "Second")
+    out = bring(client, "archive", raw[:(at := raw.rindex(b"samples.ndjson"))] + b"sbmples" + raw[at + 7:], target)["result"]
+    assert out["unread"] == "5 samples" and "damaged" in out["warning"] and out["workouts"] == 1
 
 
 def test_lines_missing_from_an_archive_are_counted_against_its_manifest(client):

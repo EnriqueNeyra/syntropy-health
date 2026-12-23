@@ -573,7 +573,8 @@ def _write_documents(z: zipfile.ZipFile, profile_id: str) -> int:
                      "image/tiff": ".tif", "image/heic": ".heic", "application/xml": ".xml"}.get(found["content_type"], "")
         path = f"documents/{found['id']}{extension}"
         z.writestr(path, found["data"])
-        index.append({"path": path, **{k: found.get(k) for k in ("resource_type", "resource_id", "name", "content_type")}})
+        index.append({"path": path, "source": found["connection_id"], "resource_type": found["resource_type"],
+                      "resource_id": _fhir_id(found["resource_id"]), "name": found["name"], "content_type": found["content_type"]})    # as fhir.json has it
     z.writestr("documents.json", json.dumps(index, indent=2, ensure_ascii=False))
     return len(index)
 
@@ -602,6 +603,9 @@ _KINDS = {"records": ("health record", "health records"), "samples": ("sample", 
           "documents": ("document", "documents"), "corrections": ("correction", "corrections")}
 
 
+DAMAGED_ARCHIVE = "This archive is damaged. Copy the file again, or download it again."
+
+
 class _Unread:
     """What an archive holds that couldn't be read, by kind. Its manifest says how many there were of each, so what's missing is
     known even where the archive is damaged."""
@@ -614,8 +618,30 @@ class _Unread:
         self.damaged: set[str] = set()
         self.names: list[str] = []      # of documents
 
+    def _lost(self, kind: str) -> None:
+        self.damaged.add(kind)
+        self.missing[kind] += self.stated.get(kind, 0)
+
+    def _is_here(self, kind: str, name: str) -> bool:
+        if name in self.z.namelist():
+            return True
+        if self.stated.get(kind):
+            self._lost(kind)
+        return False
+
     def rows(self, kind: str, name: str) -> Iterator[dict[str, Any]]:
-        """The rows of one part, up to where it's damaged."""
+        """The rows of one part, or none of them if it's damaged. Damage can change a figure without making it unreadable, and only
+        the whole part's checksum tells, so it's read to its end before the first row is handed out."""
+        if not self._is_here(kind, name):
+            return
+        try:
+            if not _implausible(self.z.getinfo(name)):      # _lines refuses one that is
+                with self.z.open(name) as part:
+                    while part.read(1 << 20):
+                        pass
+        except _DAMAGED:
+            self._lost(kind)
+            return
         got = 0
         try:
             for row in _lines(self.z, name):
@@ -627,15 +653,14 @@ class _Unread:
 
     def whole(self, kind: str, name: str, read_as: Any = json.loads) -> Any:
         """A part that's one document, or None."""
-        if name not in self.z.namelist():
+        if not self._is_here(kind, name):
             return None
         try:
             return read_as(_whole_member(self.z, name))
         except _TooLarge:
             raise
         except (ValueError, *_DAMAGED):
-            self.damaged.add(kind)
-            self.missing[kind] += self.stated.get(kind, 0)
+            self._lost(kind)
             return None
 
     def said(self) -> str:
@@ -646,28 +671,59 @@ class _Unread:
         return ", ".join(parts)
 
 
-def _read_documents(z: zipfile.ZipFile, profile_id: str, unread: _Unread) -> int:
-    index = unread.whole("documents", "documents.json")
+def _read_documents(z: zipfile.ZipFile, profile_id: str, unread: _Unread, placed: dict[tuple[str, str, str], tuple[str, str]], since: float) -> int:
+    """Each file goes to the record it came with, wherever the import put that (``placed``). An archive from before the index said
+    which source a file is from goes by the record's id, where only one record in it has that id."""
+    by_id: dict[tuple[str, str], list[tuple[str, str]]] = collections.defaultdict(list)
+    for (_, kind, item_id), here in placed.items():
+        by_id[(kind, item_id)].append(here)
+    files: dict[tuple[str, str, str], list[dict[str, Any]]] = collections.defaultdict(list)
     added = 0
+
+    def lost(item: dict[str, Any]) -> None:
+        unread.missing["documents"] += 1
+        unread.names.append(str(item.get("name") or item["path"].rsplit("/", 1)[-1])[:100])
+
+    def read_file(item: dict[str, Any]) -> Optional[bytes]:
+        try:
+            if z.getinfo(item["path"]).file_size > record_files.MAX_FILE:
+                return None
+            with z.open(item["path"]) as member:
+                data = member.read(record_files.MAX_FILE + 1)
+        except KeyError:
+            return None
+        except _DAMAGED:
+            unread.damaged.add("documents")
+            return None
+        return data if len(data) <= record_files.MAX_FILE else None
+
+    index = unread.whole("documents", "documents.json")
     for item in index if isinstance(index, list) else []:
         if not isinstance(item, dict) or not isinstance(item.get("path"), str) or not isinstance(item.get("content_type"), str):
             continue
-        with read() as conn:
-            row = conn.execute("SELECT connection_id FROM clinical_records WHERE profile_id = ? AND resource_type = ? AND resource_id = ?",
-                               (profile_id, item.get("resource_type"), item.get("resource_id"))).fetchone()
-        try:
-            data = None
-            if row and z.getinfo(item["path"]).file_size <= record_files.MAX_FILE:
-                with z.open(item["path"]) as member:
-                    data = member.read(record_files.MAX_FILE + 1)
-        except (KeyError, *_DAMAGED):
-            data = None
-        if data is None or len(data) > record_files.MAX_FILE:
-            unread.missing["documents"] += 1
-            unread.names.append(str(item.get("name") or item["path"].rsplit("/", 1)[-1])[:100])
+        kind, item_id = str(item.get("resource_type")), _fhir_id(item.get("resource_id"))
+        whose = [placed.get((str(item["source"]), kind, item_id))] if item.get("source") else by_id[(kind, item_id)]
+        if len(whose) == 1 and whose[0]:
+            files[(whose[0][0], kind, whose[0][1])].append(item)
+        elif (data := read_file(item)) is not None and any(
+                hashlib.sha256(data).hexdigest() in record_files.stored_before(here[0], kind, here[1], math.inf) for here in whose if here):
+            added += 1      # it came inside its record
+        else:
+            lost(item)
+    for (connection_id, kind, item_id), items in files.items():
+        digests = []
+        for item in items:
+            data = read_file(item)
+            digests.append(hashlib.sha256(data).hexdigest() if data is not None else None)
+            if data is None:
+                lost(item)
+        # A record that has a file this archive doesn't know has moved on since: an earlier version isn't put beside it.
+        if not record_files.stored_before(connection_id, kind, item_id, since) <= set(digests):
             continue
-        record_files.save(profile_id, row["connection_id"], item["resource_type"], item["resource_id"], item.get("name"), item["content_type"], data)
-        added += 1
+        for item, digest in zip(items, digests):
+            if digest and (data := read_file(item)) is not None:
+                record_files.save(profile_id, connection_id, kind, item_id, item.get("name"), item["content_type"], data)
+                added += 1
     return added
 
 
@@ -742,6 +798,29 @@ def _source_for(profile_id: str, origin: Optional[str], sources: dict[str, dict[
     return conn["id"]
 
 
+def _readings_since(profile_id: str, archive: str) -> float:
+    """When the import of this archive's readings began. One that was cut off began then: what it had stored isn't what was here
+    before, and the rest of each night still has to join it."""
+    since = time.time()
+    for conn in connections.list_for_profile(profile_id, "import"):
+        if began := (conn.get("metadata") or {}).get(_CUT_OFF):
+            if began["archive"] == archive:
+                since = min(since, began["since"])
+            else:
+                _mark(conn["id"], None)     # another archive has come since, and what it brought is what's here
+    return since
+
+
+def _mark(connection_id: Optional[str], value: Optional[dict[str, Any]]) -> None:
+    conn = connections.get(connection_id) if connection_id else None
+    if conn:
+        kept = {k: v for k, v in (conn.get("metadata") or {}).items() if k != _CUT_OFF}
+        connections.update(conn["id"], metadata={**kept, _CUT_OFF: value} if value else kept)
+
+
+_CUT_OFF = "readings_unfinished"
+
+
 def _lines(z: zipfile.ZipFile, name: str) -> Iterator[dict[str, Any]]:
     if name not in z.namelist():
         return
@@ -783,13 +862,17 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
         z = zipfile.ZipFile(private_files.open_read(path))
     except zipfile.BadZipFile as exc:
         raise ValueError("This file isn't an archive from Syntropy Health.") from exc
+    except (UnicodeDecodeError, *_DAMAGED) as exc:
+        raise ValueError(DAMAGED_ARCHIVE) from exc
     with z:
+        started = time.time()
         try:
-            manifest = json.loads(_whole_member(z, "manifest.json"))
+            manifest_text = _whole_member(z, "manifest.json")
+            manifest = json.loads(manifest_text)
         except (KeyError, ValueError) as exc:
             raise ValueError("This file isn't an archive from Syntropy Health.") from exc
         except _DAMAGED as exc:
-            raise ValueError("This archive is damaged. Copy the file again, or download it again.") from exc
+            raise ValueError(DAMAGED_ARCHIVE) from exc
         if not isinstance(manifest, dict) or manifest.get("format") != ARCHIVE_FORMAT:
             raise ValueError("This file isn't an archive from Syntropy Health.")
         if int(manifest.get("version") or 0) > ARCHIVE_VERSION:
@@ -798,16 +881,26 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
         made: dict[Optional[str], str] = {}
         out: dict[str, Any] = {"samples": 0, "workouts": 0, "journal": 0, "goals": 0, "goals_kept": 0, "chats": 0, "chats_kept": 0, "chats_skipped": 0}
         unread = _Unread(z, manifest)
+        placed: dict[tuple[str, str, str], tuple[str, str]] = {}
         if resources := unread.whole("records", "fhir.json", _bundle_resources):
-            out["clinical"] = sync.import_fhir_resources(profile_id, "Imported archive", resources, only_add=True)
+            out["clinical"] = sync.import_fhir_resources(profile_id, "Imported archive", resources, only_add=True, placed=placed)
             unread.missing["records"] += out["clinical"]["not_read"]
         by_unit = {s["id"] for s in sources.values() if s.get("provider") == "apple_health_export"}
+        archive = hashlib.sha256(manifest_text).hexdigest()
+        since = _readings_since(profile_id, archive)
+        marked: set[Optional[str]] = set()
         for origin, group in _by_source((_as_sample(s, by_unit) for s in unread.rows("samples", "samples.ndjson")), 5000):
-            result = biometrics.insert_samples(profile_id, _source_for(profile_id, origin, sources, made), group, only_add=True)
+            source = _source_for(profile_id, origin, sources, made)
+            if source not in marked:
+                _mark(source, {"archive": archive, "since": since})
+                marked.add(source)
+            result = biometrics.insert_samples(profile_id, source, group, only_add_since=since)
             out["samples"] += result["inserted"]
             unread.missing["samples"] += result["rejected"]
             if on_progress:
                 on_progress(out["samples"])
+        for source in marked:
+            _mark(source, None)
         for origin, group in _by_source((_as_workout(w) for w in unread.rows("workouts", "workouts.ndjson")), 200):
             result = activity.store_workouts(profile_id, _source_for(profile_id, origin, sources, made), group, only_add=True)
             out["workouts"] += result["inserted"]
@@ -829,11 +922,13 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
                     unread.missing["goals"] += 1
         for chat in unread.rows("chats", "chats.ndjson"):
             out[_bring_in_chat(profile_id, account_id, chat)] += 1
-        out["documents"] = _read_documents(z, profile_id, unread)
+        out["documents"] = _read_documents(z, profile_id, unread, placed, started)
         if (wanted := unread.whole("corrections", "corrections.json")) is not None:
             out["corrections"] = record_overrides.bring_in(profile_id, wanted if isinstance(wanted, list) else [])
         if said := unread.said():
             out["unread"] = said
+        if unread.damaged:
+            out["warning"] = DAMAGED_ARCHIVE
     return out
 
 

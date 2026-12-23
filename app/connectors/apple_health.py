@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
 from app.core import private_files
-from xml.etree.ElementTree import ParseError, iterparse
+from xml.etree.ElementTree import iterparse
 from zoneinfo import ZoneInfo
 
 from app.store.metric_registry import QUANTITY_TYPES, to_canonical
@@ -316,10 +316,7 @@ class CleanStream:
         return head[:at] + head[root:] if root >= 0 else head
 
     def read(self, size: int = -1) -> bytes:
-        try:
-            chunk = self._raw.read(size) if self._started else self._start()
-        except UNREADABLE as exc:
-            raise ParseError("The zip is damaged here") from exc       # as a fault in the text is: what came before it is good
+        chunk = self._raw.read(size) if self._started else self._start()
         self._started = True
         return chunk.translate(None, _NOT_XML)
 
@@ -455,6 +452,7 @@ MAX_RATIO = 200
 # What reading a file inside a zip raises when it's damaged, cut off, locked with a password or packed in a way Python can't read.
 UNREADABLE = (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, OSError, EOFError)
 INCOMPLETE = "This zip file is incomplete. Copy it again, or export from the Health app again."
+DAMAGED = "This zip file is damaged. Copy it again, or export from the Health app again."
 _RATIO_FROM = 1024 * 1024                     # tiny files can shrink by any amount
 
 
@@ -531,6 +529,7 @@ class ExportArchive:
             raise ValueError(INCOMPLETE) from exc
         self.skipped: list[str] = []            # far larger than a real one
         self.unread: list[str] = []             # damaged, or not what it says it is
+        self.damaged = False
         self.clinical_files: list[str] = []     # beside clinical_records(): the file each came from (see clinical_file)
 
     def close(self) -> None:
@@ -554,13 +553,21 @@ class ExportArchive:
         if info.file_size > MAX_XML or _implausible(info):
             raise TooBig("This file doesn't look like an Apple Health export: its export.xml is built to expand far beyond "
                          "what it holds. Nothing was imported.")
+        return lambda: self.zip.open(info)  # type: ignore[union-attr,return-value]
 
-        def open_member() -> io.BufferedIOBase:
+    def is_whole(self, opener: Callable[[], io.BufferedIOBase], stopping: Callable[[], bool]) -> bool:
+        """Whether export.xml is as it was zipped, read to its end to find out: damage can change a figure without making it
+        unreadable, a wrong one stays beside the right one from a good copy, and only the checksum at the end tells. An
+        export.xml by itself has none."""
+        if self.zip:
             try:
-                return self.zip.open(info)  # type: ignore[union-attr,return-value]
-            except UNREADABLE as exc:
-                raise ParseError("The zip is damaged here") from exc
-        return open_member
+                with opener() as stream:
+                    while not stopping() and stream.read(1 << 20):
+                        pass
+            except UNREADABLE:
+                self.damaged = True
+                self.unread.append("export.xml")
+        return not self.damaged
 
     def clinical_records(self) -> list[dict[str, Any]]:
         """The FHIR resources in the export's clinical-records folder. One too large to be real, or that can't be read, is left out
@@ -579,12 +586,17 @@ class ExportArchive:
                 continue
             try:
                 raw = self.zip.read(info)
+            except UNREADABLE:
+                self.damaged = True
+                self.unread.append(noted)
+                continue
+            try:
                 held = raw.count(b",") + raw.count(b"{") + raw.count(b"[")
                 if parts + held > MAX_CLINICAL_PARTS:
                     self.skipped.append(noted)
                     continue
                 res = json.loads(raw)
-            except (ValueError, *UNREADABLE):       # nested too deep is a RuntimeError
+            except (ValueError, RecursionError):
                 self.unread.append(noted)
                 continue
             total += info.file_size
@@ -617,6 +629,7 @@ class ExportArchive:
             try:
                 return self.zip.read(info)  # type: ignore[union-attr]
             except UNREADABLE:
+                self.damaged = True
                 self.unread.append(noted)
                 return None
         return read

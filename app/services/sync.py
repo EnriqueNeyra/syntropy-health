@@ -759,13 +759,15 @@ def _source_of(profile_id: str, group: dict[str, Any], patient: Optional[dict[st
 
 def import_fhir_resources(profile_id: str, display_name: str, resources: list[dict[str, Any]],
                           provider: str = "fhir_file", reuse: Optional[dict[str, Any]] = None,
-                          metadata: Optional[dict[str, Any]] = None, updates: bool = False, only_add: bool = False) -> dict[str, Any]:
+                          metadata: Optional[dict[str, Any]] = None, updates: bool = False, only_add: bool = False,
+                          placed: Optional[dict[tuple[str, str, str], tuple[str, str]]] = None) -> dict[str, Any]:
     """Each source in the file becomes one source here, found again if the same file comes back, and the result says what
     happened to every record. ``reuse`` is the one source an earlier copy of this file is known to have gone into: there, the
     same resources are updated, and the file can take back what it now says was wrong. What it doesn't mention stays.
     ``updates``: the file is a newer copy of every source it names (an Apple Health export, one source per institution), so
     each one found again is updated the same way. ``only_add``: the file can be older than what's here (an archive), so what's
-    stored stays as it is, who a source is about and what its records refer to included."""
+    stored stays as it is, who a source is about and what its records refer to included. ``placed`` collects where each record of
+    the file is now: {(source in the file, type, id in the file): (source here, id here)}."""
     _refuse_several_people([r for r in resources if _take_source_tag(r)[1] is None])
     total: dict[str, Any] = {"resources": len(resources), "records": 0, "inserted": 0, "updated": 0, "unchanged": 0, "kept_both": 0,
                              "not_read": 0, "warnings": []}
@@ -795,8 +797,11 @@ def import_fhir_resources(profile_id: str, display_name: str, resources: list[di
         run_id = connections.start_run(conn["id"], "import")
         if patient and not (only_add and records.identity_of(conn["id"])):
             records.upsert_identity(conn["id"], profile_id, patient)
+        in_file = [(group["origin"], r["resource_type"], r["resource_id"]) for r in recs]
         if not again:
             total["kept_both"] += _keep_both(conn["id"], recs)
+        if placed is not None:
+            placed.update((key, (conn["id"], r["resource_id"])) for key, r in zip(in_file, recs))
         fresh = _not_here(conn["id"], recs) if only_add else recs
         record_files.take_inline(profile_id, conn["id"], fresh)
         write = records.upsert_records(profile_id, conn["id"], conn["display_name"], fresh)

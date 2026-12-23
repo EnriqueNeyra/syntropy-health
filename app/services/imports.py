@@ -328,7 +328,10 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
     export = None
     try:
         export = apple_health.ExportArchive(path)
-        opener, fhir_resources = export.xml_opener(), export.clinical_records()
+        opener = export.xml_opener()
+        if opener is not None and not export.is_whole(opener, stop.is_set):
+            opener = None
+        fhir_resources = export.clinical_records()
         result: dict[str, Any] = {}
         places: dict[str, dict[str, Any]] = {}      # Health Records file -> the institution export.xml says it came from
         if opener is not None:
@@ -362,8 +365,8 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
                 route_points = 0
 
             try:
-                try:
-                    with opener() as stream:
+                with opener() as stream:
+                    try:
                         for kind, item in apple_health.iter_items(apple_health.CleanStream(stream), export.route_reader(), tally):
                             if stop.is_set():
                                 raise _Stopped
@@ -379,10 +382,10 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
                             batch.append(item)
                             if len(batch) >= BATCH:
                                 flush_samples()
-                except ParseError as exc:
-                    # What came before the fault is good. The health records beside it in the zip still get imported.
-                    stopped = _where(exc)
-                    log.warning("An Apple Health export stopped at %s", stopped)
+                    except ParseError as exc:
+                        # What came before the fault is good. The health records beside it in the zip still get imported.
+                        stopped = _where(exc)
+                        log.warning("An Apple Health export stopped at %s", stopped)
                 flush_samples()
                 flush_others()
             except _Stopped:
@@ -423,8 +426,10 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
                 result["clinical"] = sync.import_fhir_resources(profile_id, "Apple Health Records", fhir_resources,
                                                                 provider="apple_health_records", reuse=lumped)
         if opener is None and not fhir_resources:
-            raise ValueError("No Apple Health export or clinical records were found in the upload.")
-        if opener is None:
+            raise ValueError(apple_health.DAMAGED if export.damaged else "No Apple Health export or clinical records were found in the upload.")
+        if export.damaged:
+            result["warning"] = " ".join(w for w in (result.get("warning"), apple_health.DAMAGED) if w)
+        elif opener is None:
             result["warning"] = "Only clinical records were found in this file, with no Apple Health readings."
         if export.skipped:
             result["skipped_files"] = export.skipped[:50]
