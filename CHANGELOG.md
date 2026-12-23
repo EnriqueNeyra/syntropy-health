@@ -7,6 +7,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 - **A health system whose sign-in service points Syntropy to another address gets nothing sent there.** The sign-in stops with
   a message naming both addresses. A source already connected keeps its saved sign-in and tries again.
+- **Ask stops Claude Code and Codex CLI if either uses a tool of its own,** such as a web search or a command, as it already did
+  with Antigravity CLI. Those tools are switched off when Ask starts either; this catches one that runs anyway.
 
 ### Releases and CI
 

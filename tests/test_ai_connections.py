@@ -114,6 +114,8 @@ if os.environ.get("FAKE_ERROR"):
     sys.exit(1)
 if os.environ.get("FAKE_ANSWER"):
     print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": os.environ["FAKE_ANSWER"]})); sys.exit(0)
+for line in json.loads(os.environ.get("FAKE_LINES", "[]")):
+    print(json.dumps(line), flush=True)
 config = json.load(open(args[args.index("--mcp-config") + 1]))["mcpServers"]["syntropy"]
 # Talk to Syntropy's MCP server the way the real tool would, and ask for another person's records.
 server = subprocess.Popen([config["command"], *config["args"]], env={**os.environ, **config["env"]},
@@ -137,6 +139,8 @@ if "--help" in args:
     print("--ephemeral --ignore-user-config"); sys.exit(0)
 json.dump({"args": args, "prompt": sys.stdin.read()}, open(os.environ["FAKE_LOG"], "w"))
 print(json.dumps({"type": "thread.started", "thread_id": "t"}))
+for line in json.loads(os.environ.get("FAKE_LINES", "[]")):
+    print(json.dumps(line), flush=True)
 if os.environ.get("FAKE_ANSWER"):
     print(json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": os.environ["FAKE_ANSWER"]}})); sys.exit(0)
 print(json.dumps({"type": "turn.failed", "error": {"message": "401 Unauthorized: please log in"}}))
@@ -248,6 +252,68 @@ def test_codex_runs_read_only_and_explains_sign_in(client, fake_tools):
     assert {"features.view_image=false", "features.multi_agent=false", "features.apps=false", "features.browser_use=false"} <= set(overrides)
     assert any(o.startswith("mcp_servers.syntropy.env={") and "SYNTROPY_MCP_PROFILE" in o for o in overrides)
     assert "--ignore-user-config" in args and args[args.index("--model") + 1] == "gpt-5-codex"
+
+
+def _claude_asks(name, id="t1"):
+    return {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": id, "name": name, "input": {"query": "made up"}}]}}
+
+
+def _claude_told(is_error=False, id="t1"):
+    return {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": id, "content": "x", **({"is_error": True} if is_error else {})}]}}
+
+
+def _claude_has(*tools):
+    return {"type": "system", "subtype": "init", "tools": ["mcp__syntropy__list_profiles", *tools]}
+
+
+def _codex_item(kind, status=None, line="item.completed", **more):
+    return {"type": line, "item": {"id": "item_1", "type": kind, **({"status": status} if status else {}), **more}}
+
+
+# What each prints when it uses a tool of its own: Claude Code one it says it has, or one that gave it an answer; Codex a command
+# or a search as it starts, helpers, a changed file, or another MCP server's tool.
+USED = [("claude", [_claude_has("WebSearch"), _claude_asks("WebSearch")], "WebSearch"),
+        ("claude", [_claude_has(), _claude_asks("Bash"), _claude_told()], "Bash"),
+        ("claude", [_claude_asks("mcp__notion__search"), _claude_told()], "mcp__notion__search"),
+        ("codex", [_codex_item("web_search", line="item.started", query="made up")], "web_search"),
+        ("codex", [_codex_item("command_execution", "in_progress", line="item.started", command="ls")], "command_execution"),
+        ("codex", [_codex_item("collab_tool_call", "in_progress", line="item.started")], "collab_tool_call"),
+        ("codex", [_codex_item("file_change", "completed")], "file_change"),
+        ("codex", [_codex_item("mcp_tool_call", "completed", server="notion", tool="search")], "notion search")]
+# And what isn't that: being refused one, finding Syntropy's own tools, and keeping a list.
+NOT_USED = [("claude", [_claude_has("EndConversation"), _claude_asks("Bash"), _claude_told(is_error=True)]),
+            ("claude", [_claude_has("ToolSearch", "WebSearch"), _claude_asks("ToolSearch"), _claude_told()]),
+            ("claude", [_claude_has("TodoWrite"), _claude_asks("TodoWrite"), _claude_told()]),
+            ("codex", [_codex_item("tool_call", line="item.started", tool="shell"), _codex_item("tool_call", tool="shell")]),
+            ("codex", [_codex_item("command_execution", "declined", command="ls"), _codex_item("file_change", "failed")]),
+            ("codex", [_codex_item("mcp_tool_call", "completed", server="codex", tool="list_mcp_resources"), _codex_item("todo_list"),
+                       _codex_item("mcp_tool_call", "failed", server="notion", tool="search")])]
+
+
+def _asked_with(client, monkeypatch, agent, lines):
+    monkeypatch.setenv("FAKE_LINES", json.dumps(lines))
+    if agent == "codex":
+        monkeypatch.setenv("FAKE_ANSWER", "Fine.")
+    monkeypatch.setattr(ai_agents, "available", lambda agent_id: True)      # the stand-in for Codex says it's signed out
+    client.put("/api/ai/config", json={"provider": "agent", "agent": agent, "acknowledged": True})
+    return _events(client.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "Who's here?"}]}))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
+@pytest.mark.parametrize("agent,lines,used", USED)
+def test_an_agent_that_used_a_tool_of_its_own_is_stopped(client, fake_tools, monkeypatch, agent, lines, used):
+    events = _asked_with(client, monkeypatch, agent, lines)
+    error = next(e for e in events if e["type"] == "error")["message"]
+    assert f"one of its own tools ({used})" in error and ai_agents.AGENTS[agent]["label"] in error
+    assert not any(e["type"] in ("answer", "tool") for e in events)     # nor is it shown as a lookup in the records
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in tools are shell scripts")
+@pytest.mark.parametrize("agent,lines", NOT_USED)
+def test_an_agent_refused_a_tool_of_its_own_still_answers(client, fake_tools, monkeypatch, agent, lines):
+    events = _asked_with(client, monkeypatch, agent, lines)
+    assert events[-1]["type"] == "done" and next(e for e in events if e["type"] == "answer")["text"] == ("Fine." if agent == "codex" else "People: Alex")
+    assert [e["name"] for e in events if e["type"] == "tool"] == (["list_profiles"] if agent == "claude" else [])
 
 
 # Reading a lab report: the app is handed the pages with its question, and has no tools at all, the records' included.
