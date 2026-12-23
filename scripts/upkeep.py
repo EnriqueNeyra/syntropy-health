@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import subprocess
 import sys
 import tomllib
 from collections import Counter
@@ -19,7 +20,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote
 
-from scripts import phones, release, rollout
+from scripts import land, phones, release, rollout
+from scripts.issues import followup
 from scripts.issues.github import GitHub, Problem, when, who
 from scripts.issues.policy import OWNER
 from scripts.land import state, waits_for
@@ -37,9 +39,9 @@ RUNS_OUT = [
 ]
 
 
-def plain(text: str) -> str:
+def plain(text: str, most: int = 70) -> str:
     """A title anyone may have written, as one short line that can't pass for part of the report."""
-    return repr(re.sub(r"[^\w .,:/()'-]", "", text)[:70])
+    return repr(re.sub(r"[^\w .,:/()'-]", "", text)[:most])
 
 
 def only_versions(files: list[dict], old: str, new: str, now: datetime) -> str:
@@ -154,6 +156,34 @@ def store(apps: dict) -> list[tuple[str, str]]:
     return [("session", said)] if said else []
 
 
+def handed_over(hub: GitHub) -> list[tuple[str, str]]:
+    """Faults that people reported to the server's repository and that are in the phone apps (scripts/issues/followup.py)."""
+    def git(*args: str) -> str:
+        done = subprocess.run(["git", "-C", str(land.ROOT), *args], capture_output=True, text=True)
+        return "" if done.returncode else done.stdout
+    if not git("ls-remote", "origin", f"refs/heads/{followup.HANDOVER}"):
+        return []
+    git("fetch", "-q", "origin", f"+refs/heads/{followup.HANDOVER}:refs/remotes/origin/{followup.HANDOVER}")
+    listed = json.loads(git("show", f"origin/{followup.HANDOVER}:{followup.LISTED}") or "[]")
+    taken = {int(n) for pull in hub.call("GET", "pulls?state=all&sort=updated&direction=desc&per_page=100") if pull["state"] == "open" or pull["merged_at"]
+             for n in re.findall(rf"^Fixes: {re.escape(HERE)}#(\d+)", (pull["body"] or "").replace("\r", ""), re.M)}
+    return [("session", f"issue {int(i['issue'])} of the server's repository is in the phone apps: {plain(i['found'], 300)}") for i in listed if i["issue"] not in taken]
+
+
+def site_behind(read: dict) -> list[tuple[str, str]]:
+    """What came out since the website was last read against it."""
+    out = []
+    for what, ask in (("server", land.offered), ("iphone", lambda: phones.in_the_app_store()[0])):
+        try:
+            now = ask()
+        except (OSError, ValueError, KeyError, IndexError) as broke:
+            out.append(("session", f"couldn't find out which {what} version people get: {plain(str(broke))}"))
+            continue
+        if phones.number(now) > phones.number(read[what]):
+            out.append(("session", f"{what} {now} is out, and the website was last read against {read[what]}: read what changed, correct the pages, and put {now} in follows.json"))
+    return out
+
+
 def look(repository: str, now: datetime) -> list[tuple[str, str]]:
     # REST only: a cloud session's way to GitHub refuses GraphQL.
     hub = GitHub(repository)
@@ -180,6 +210,10 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
         found.append(pull | {"needs_a_person": needs, "waits_for": waits_for(pull["body"], hub)})
     out += pulls(found, now)
     out += [("owner", f"{'(new) ' if now - when(i['updated_at']) < NEW else ''}issue {i['number']} {plain(i['title'])}, from {plain(who(i))}, is waiting for the owner") for i in hub.issues(state="open", labels="needs owner")]
+    if repository == f"{HERE}-mobile":
+        out += handed_over(hub)
+    if repository == f"{HERE}-site":
+        out += site_behind(json.loads(text("follows.json", main)))
     if repository == HERE:
         out += releases(*rollout.look(hub), [t["name"] for t in hub.call("GET", "tags?per_page=30")], text("CHANGELOG.md", main), now)
         out += store(json.loads(phones.LIST.read_text()))

@@ -123,8 +123,12 @@ def answer(read: dict, found: dict | None, *, will_try: bool, picture: bool) -> 
                           remove_picture), ["needs info"]
         verdict = "unclear"
     if verdict == "in-the-phone-app" or (verdict == "unclear" and read["product"] == "phone-app"):
+        # With something found, whoever works on the phone apps gets it from here (followup.handover); without, the owner does.
         return _reply("answer", f"Thanks for the report. {finding}".strip(),
-                      "This looks like it's in the phone app rather than the server. I've passed it on.", remove_picture), ["bug", "phone app", "needs owner"]
+                      "This looks like it's in the phone app rather than the server. I've passed it on.", remove_picture), \
+            ["bug", "phone app", *([] if finding else ["needs owner"])]
+    if verdict == "unclear" and read["product"] == "website":
+        return _reply("answer", "Thanks for the report. This looks like it's about the website. I've passed it on.", remove_picture), ["website", "needs owner"]
     if verdict == "already-fixed":
         return _reply("answer", f"Thanks for the report. {finding}".strip(),
                       f"I think this is already fixed in the newest version. [Updating]({SETUP}) keeps your records. If it still happens after "
@@ -154,6 +158,17 @@ def fix_not_made() -> str:
 
 def merged() -> str:
     return _reply("merged", "The fix is merged and goes out with the next version. I'll post here when it's out.")
+
+
+def in_the_store(version: str) -> str:
+    return _reply("released", f"This is fixed in {version} of the iPhone app, which is in the App Store now. After you update, let me know whether "
+                              "it works for you.")
+
+
+def finding_in(body: str) -> str:
+    """What our own answer said was found: the first paragraph, after the thanks. It passed `said` before it was posted."""
+    first = body.replace("\r", "").split("\n\n")[0]
+    return said(first.removeprefix("Thanks for the report.").strip()) if first.startswith("Thanks for the report.") else ""
 
 
 def released(version: str) -> str:

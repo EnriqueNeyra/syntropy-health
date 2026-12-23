@@ -50,10 +50,6 @@ def state(hub: GitHub, sha: str) -> tuple[str, list[dict]]:
     return checks(runs, hub.call("GET", f"commits/{sha}/status?per_page=100")["statuses"]), runs
 
 
-def _number(version: str) -> tuple[int, ...]:
-    return tuple(int(n) for n in (version.lstrip("vV").split(".") + ["0", "0"])[:3])
-
-
 class _Stay(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *_args, **_kwargs):
         return None
@@ -99,7 +95,7 @@ def waits_for(body: str | None, hub: GitHub) -> list[str]:
             except (OSError, ValueError, KeyError, IndexError):
                 out.append(f"{thing} {version[2]}, which couldn't be looked up")
                 continue
-            if _number(now) < _number(version[2]):
+            if phones.number(now) < phones.number(version[2]):
                 out.append(f"{thing} {version[2]}, and people have {now}")
         else:
             out.append("something this can't read: write it as in scripts/land.py")

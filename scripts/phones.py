@@ -18,6 +18,11 @@ LIST = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "phone_ap
 APP_STORE = "https://itunes.apple.com/lookup?id=6817550646&country=us"
 
 
+def number(version: str) -> tuple[int, ...]:
+    """1.10 comes after 1.9.4, and is the same as 1.10.0."""
+    return tuple(int(n) for n in (version.lstrip("vV").split(".") + ["0", "0"])[:3])
+
+
 def _name(app: dict) -> tuple[str, str]:
     return app["app"], app["version"]
 

@@ -3,18 +3,27 @@
     an issue that Claude couldn't be reached for is read once more
     an issue that got no answer at all, because its run broke, is given to the owner
     whoever reported a fault is told when its fix is merged, and again when everyone is offered a release that has it
+    faults in the phone apps are listed for whoever works on those, and their reporters told when a store has the fix
+
+The phone apps' code is private, and nobody who can write to it reads what strangers write here. What crosses over is a
+number and what our own public answer said was found, in a file on a branch of its own (HANDOVER). What comes back is a
+number too: "fixes" on a version in tests/fixtures/phone_apps.json.
 """
 from __future__ import annotations
 
+import base64
+import json
 import re
 import sys
 from datetime import UTC, datetime, timedelta
 
+from .. import phones
 from . import policy, replies
 from .desk import LABELS, add_labels, env, labels_of, note, ours
 from .github import GitHub, Problem, when, who
 
 BRANCH = re.compile(r"fix/issue-(\d+)-\d+")
+HANDOVER, LISTED = "handover", "phone-app.json"
 
 
 def try_again(hub: GitHub) -> list[int]:
@@ -82,12 +91,61 @@ def pulls_in(hub: GitHub, tag: str) -> set[int]:
     return found
 
 
+def handover(hub: GitHub) -> list[int]:
+    """Writes the open faults in the phone apps where whoever works on those looks (scripts/upkeep.py)."""
+    found = []
+    for issue in hub.issues(state="open", labels="phone app"):
+        if labels_of(issue) & {"needs owner", "needs info", "hold", "released"}:
+            continue
+        said = next((f for c in reversed(hub.comments(issue["number"])) if ours(c) and (f := replies.finding_in(c["body"]))), "")
+        if said:
+            found.append({"issue": issue["number"], "found": said})
+    text = json.dumps(sorted(found, key=lambda f: f["issue"]), indent=1) + "\n"
+    try:
+        there = hub.call("GET", f"contents/{LISTED}?ref={HANDOVER}")
+    except Problem as problem:
+        if "404" not in str(problem):
+            raise
+        there = None
+    if there and base64.b64decode(there["content"]).decode() == text or not there and not found:
+        return [f["issue"] for f in found]
+    if not there:       # a branch with no history but this file: nothing of main's is on it
+        tree = hub.call("POST", "git/trees", {"tree": [{"path": LISTED, "mode": "100644", "type": "blob", "content": text}]})
+        commit = hub.call("POST", "git/commits", {"message": "Faults in the phone apps", "tree": tree["sha"], "parents": []})
+        hub.call("POST", "git/refs", {"ref": f"refs/heads/{HANDOVER}", "sha": commit["sha"]})
+    else:
+        hub.call("PUT", f"contents/{LISTED}", {"message": "Faults in the phone apps", "branch": HANDOVER, "sha": there["sha"],
+                                                 "content": base64.b64encode(text.encode()).decode()})
+    return [f["issue"] for f in found]
+
+
+def tell_phones(hub: GitHub) -> list[tuple[int, str]]:
+    """Whoever reported a fault in the iPhone app, once the App Store has the version that fixes it."""
+    waiting = {i["number"] for i in hub.issues(state="all", labels="phone app") if "released" not in labels_of(i)}
+    fixes = [(app["version"], n) for app in json.loads(phones.LIST.read_text())["stores"] if app["app"] == "iphone" for n in app.get("fixes", []) if n in waiting]
+    if not fixes:
+        return []
+    try:
+        now, _ = phones.in_the_app_store()
+    except (OSError, ValueError, KeyError, IndexError) as broke:
+        note(f"The App Store couldn't be asked: {type(broke).__name__}.")
+        return []
+    told = []
+    for version, number in fixes:
+        if phones.number(now) >= phones.number(version):
+            hub.comment(number, replies.in_the_store(version))
+            add_labels(hub, number, ["released"])
+            told.append((number, version))
+    return told
+
+
 def main(args: list[str]) -> int:
     hub, level, now = GitHub(env("GITHUB_REPOSITORY")), policy.level(env("ISSUE_AUTOMATION")), datetime.now(UTC)
     if level == "off":
         note("The automation is off.")
     else:
-        note(f"Missed: {missed(hub, now) or 'none'}.", f"Read again: {try_again(hub) or 'none'}.", f"Told: {tell_reporters(hub) or 'none'}.")
+        note(f"Missed: {missed(hub, now) or 'none'}.", f"Read again: {try_again(hub) or 'none'}.", f"Told: {tell_reporters(hub) or 'none'}.",
+             f"In the phone apps: {handover(hub) or 'none'}. Told: {tell_phones(hub) or 'none'}.")
     return 0
 
 

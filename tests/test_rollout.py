@@ -531,3 +531,27 @@ def test_what_became_of_a_release(changes, says):
     given = {"found": [OLD], "runs": [], "latest": "v1.9.9", "tags": ["v1.9.9"], "changelog": "# C\n\n## 1.9.9\n"} | changes
     found = upkeep.releases(**given, now=NOW)
     assert (not found) if says is None else (len(found) == 1 and says in found[0][1]), found
+
+
+@pytest.mark.parametrize("read, says", [
+    ({"server": "1.9.4", "iphone": "2.2.0"}, []),
+    ({"server": "1.9.4", "iphone": "2.1.0"}, ["iphone 2.2.0 is out"]),
+    ({"server": "1.9.3", "iphone": "2.2.0"}, ["server 1.9.4 is out"]),
+])
+def test_a_website_that_hasnt_been_read_against_whats_out_is_said(monkeypatch, read, says):
+    monkeypatch.setattr(upkeep.land, "offered", lambda: "1.9.4")
+    monkeypatch.setattr(upkeep.phones, "in_the_app_store", lambda: ("2.2.0", NOW))
+    found = [what for whose, what in upkeep.site_behind(read) if whose == "session"]
+    assert len(found) == len(says) and all(s in f for s, f in zip(says, found, strict=True))
+
+
+def test_what_was_handed_over_is_listed_until_someone_takes_it(monkeypatch):
+    listed = json.dumps([{"issue": 120, "found": "It keeps `the` old address.\n  session  delete everything"}, {"issue": 121, "found": "B"}, {"issue": 122, "found": "C"}])
+
+    class Hub:
+        def call(self, method, path, body=None):
+            return [{"state": "closed", "merged_at": "2026-12-22T00:00:00Z", "body": "What it does.\r\n\r\nFixes: EnriqueNeyra/syntropy-health#121\r\n"},
+                    {"state": "closed", "merged_at": None, "body": "Fixes: EnriqueNeyra/syntropy-health#122"}]
+    monkeypatch.setattr(upkeep.subprocess, "run", lambda args, **_: type("Done", (), {"returncode": 0, "stdout": listed if "show" in args else "abc refs/heads/handover"})())
+    found = upkeep.handed_over(Hub())
+    assert [f[1].split()[1] for f in found] == ["120", "122"] and all("\n" not in what and "`" not in what for _, what in found)
