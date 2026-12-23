@@ -535,12 +535,23 @@ def is_own_name(host: Optional[str], *, look_up: bool = True) -> bool:
 def asked_by_its_own_name(request: Any, *, look_up: bool = True) -> bool:
     """Whether a request asked for this server by a name of its own (is_own_name), so not from a web page that pointed a
     name of its own here (DNS rebinding). Any home-network name will do through the network door, which only paired devices
-    get past, and through a reverse proxy this server was told about (FORWARDED_ALLOW_IPS): whoever runs it picked its name."""
+    get past, and through a reverse proxy on another address this server was told about (FORWARDED_ALLOW_IPS): whoever runs
+    it picked its name. One on this computer isn't enough, whatever the setting says: a page open here connects from the same
+    address and can add the same headers."""
     host = request.headers.get("host")
-    told = config.env("FORWARDED_ALLOW_IPS").strip() and (declares_a_proxy() or arrived_on_this_computer(request))
-    if request.scope.get("syntropy.door") or (told and through_a_proxy(request)):      # (the door's mark: app.services.door)
+    proxied = declares_a_proxy() and through_a_proxy(request) and not arrived_on_this_computer(request)
+    if request.scope.get("syntropy.door") or proxied:      # (the door's mark: app.services.door)
         return is_local_name(host or "")
     return is_own_name(host, look_up=look_up)
+
+
+def url_on_this_computer(request: Any) -> str:
+    """Where whoever sent this request can open the server on the computer it runs on. In Docker the port can be published as
+    another, so it's the one they used, unless that's a proxy's or the network door's."""
+    port = (request.headers.get("host") or "").rpartition(":")[2]
+    if not port.isdigit() or through_a_proxy(request) or request.scope.get("syntropy.door"):
+        port = str(listen_port() or (request.scope.get("server") or ("", 0))[1] or 8000)
+    return f"http://localhost:{port}"
 
 
 # ---------------------------------------------------------------------------

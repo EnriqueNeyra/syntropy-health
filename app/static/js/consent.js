@@ -23,10 +23,15 @@ export function vendorKey(provider, agent, address) {
   try { return `host:${new URL(address.includes("://") ? address : `http://${address}`).hostname.replace(/^\[|\]$/g, "")}`; } catch { return "host:"; }
 }
 
+/** Only the question. Settings saves the answer together with the AI's settings, so nobody has agreed to one that was never connected. */
+export function askAiProvider(name) {
+  return confirmDialog(`Send your questions to ${name}?`, html`${name} will see your questions, your name and birth date, and the health records Ask looks
+    up to answer them. ${name}'s own terms and privacy policy apply. You can take this back in Settings → AI.`, { confirmLabel: "I understand" });
+}
+
 /** Asked once for each company or server, before Ask first uses it. Resolves true once confirmed. */
 export async function confirmAiProvider(name, vendor) {
-  const ok = await confirmDialog(`Send your questions to ${name}?`, html`${name} will see your questions, your name and birth date, and the health records Ask looks
-    up to answer them. ${name}'s own terms and privacy policy apply. You can take this back in Settings → AI.`, { confirmLabel: "I understand" });
+  const ok = await askAiProvider(name);
   if (ok) await post("/api/ai/acknowledge", { vendor, name });
   return ok;
 }

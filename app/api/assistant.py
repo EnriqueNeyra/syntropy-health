@@ -59,12 +59,16 @@ async def put_config(req: AIConfig, request: Request, principal: auth.Principal 
         raise HTTPException(403, "Only the server's owner can set up an AI. You can choose between the ones set up.")
     if await run_in_threadpool(ai.changes_where_it_goes, req.provider, req.api_key, req.base_url):
         await run_in_threadpool(auth.confirm_from_phone, request, principal, req.password)
-    if req.acknowledged:
-        await run_in_threadpool(ai.acknowledge_cloud, provider=req.provider, agent=req.agent, base_url=req.base_url)
+
+    def save() -> dict:
+        saved = ai.save_config(req.provider, req.model, req.api_key, req.base_url, req.label, req.allow_public_http, req.agent,
+                               req.make_default)
+        if not req.acknowledged:
+            return saved
+        ai.acknowledge_cloud(provider=req.provider, agent=req.agent)       # once it's saved: agreed to, for the address it has now
+        return ai.config(chat=True)
     try:
-        # Checking whether an address is private may look up its name.
-        return await run_in_threadpool(ai.save_config, req.provider, req.model, req.api_key, req.base_url, req.label,
-                                       req.allow_public_http, req.agent, req.make_default)
+        return await run_in_threadpool(save)        # checking whether an address is private may look up its name
     except ai.AIError as exc:
         raise HTTPException(400, str(exc))
 

@@ -189,6 +189,7 @@ def test_where_an_ai_is_and_its_key_take_the_password_from_a_phone_and_choosing_
         r = save(**body, acknowledged=True)
         assert r.status_code == 403 and r.json()["detail"] == ASKS
         assert not settings.get("ai.provider") and not phone.get("/api/ai/config").json()["configured"]
+        assert not phone.get("/api/ai/config").json()["cloud_acks"]
         assert save(**body, password=PASSPHRASE).status_code == 200
         settings.set("ai.provider", None)
     # Which AI, which model, and the form saved with the address it already had.

@@ -1917,6 +1917,20 @@ def test_a_reading_removed_whatever_its_id_was_stays_removed(client, by):
     assert _daily(jordan, "step_count") == {}
 
 
+def test_a_removed_reading_is_known_by_every_id_its_row_could_have(client):
+    _, jordan = _both_ids_taken(client)
+    every = ["UUID1", f"UUID1@{jordan}", f"UUID1@{jordan}@0123456789abcdef", f"UUID1@{jordan}@{jordan}"]
+    assert {biometrics._plain_id(i, jordan) for i in every} == {"UUID1"}
+    assert biometrics._plain_id("me@example.com", jordan) == "me@example.com"
+    assert biometrics._plain_id(f"UUID1@{jordan}0", jordan) == f"UUID1@{jordan}0"        # someone else's
+    for removed in every:
+        with db() as conn:
+            conn.execute("DELETE FROM sample_tombstones")
+            conn.execute("INSERT INTO sample_tombstones(profile_id, sample_id, deleted_at) VALUES (?, ?, 0)", (jordan, removed))
+        for value, item in enumerate(every):
+            assert biometrics.insert_samples(jordan, None, [_s(item, value=500 + value)])["inserted"] == 0, (removed, item)
+
+
 def test_a_second_persons_row_is_still_theirs_once_the_first_persons_is_gone(client):
     alex, jordan = _two_people_one_id(client)
     assert biometrics.delete_sample(alex, "UUID1")

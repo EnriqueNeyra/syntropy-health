@@ -3,6 +3,7 @@ opens and shuts the network door (app.services.door; tests/test_door.py covers t
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
 from app.services import network
 from tests.conftest import BASE, CSRF, LOCAL_CLIENT
@@ -193,6 +194,31 @@ def test_a_new_server_is_set_up_by_its_own_name(raw_client, names):
     assert raw_client.post("/api/setup", json=body, headers={**CSRF, "host": "nas.local:8000"}).status_code == 200
 
 
+@pytest.mark.parametrize("host,headers,where", [
+    ("printer.local:8000", {}, "http://localhost:8000"),
+    ("printer.local:9000", {}, "http://localhost:9000"),          # as Docker published it
+    ("printer.local", {}, "http://localhost:8321"),
+    ("health.home:8443", {"X-Forwarded-For": "192.168.1.9"}, "http://localhost:8321"),       # the proxy's port, not this one's
+])
+def test_before_set_up_another_name_is_told_where_to_do_it(raw_client, names, monkeypatch, host, headers, where):
+    monkeypatch.setenv("SYNTROPY_LISTEN_PORT", "8321")
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "127.0.0.1")
+    for ask in (lambda: raw_client.get("/api/status", headers={"host": host, **headers}),
+                lambda: raw_client.post("/api/setup", json={"password": "correct horse battery"}, headers={**CSRF, "host": host, **headers})):
+        r = ask()
+        assert r.status_code == 421
+        assert f"open {where} on the computer" in r.json()["detail"] and "SYNTROPY_ALLOWED_HOSTS" in r.json()["detail"]
+    monkeypatch.setenv("SYNTROPY_ALLOWED_HOSTS", host.partition(":")[0])
+    assert raw_client.get("/api/status", headers={"host": host, **headers}).status_code == 200
+
+
+def test_the_port_to_open_here_is_known_without_being_told(monkeypatch):
+    """Started with uvicorn directly, as in Docker: nothing says which port, but the connection does."""
+    monkeypatch.delenv("SYNTROPY_LISTEN_PORT", raising=False)
+    asked = {"type": "http", "headers": [(b"host", b"health.home"), (b"x-forwarded-for", b"192.168.1.9")], "server": ("127.0.0.1", 8123)}
+    assert network.url_on_this_computer(Request(asked)) == "http://localhost:8123"
+
+
 def test_who_signs_in_here_is_only_said_to_its_own_names(client, names):
     near = TestClient(client.app, base_url=BASE, client=LOCAL_CLIENT)
     for host in OWN:
@@ -217,17 +243,28 @@ def test_the_address_given_to_other_devices_is_a_name_of_its_own(client, names, 
 
 @pytest.mark.parametrize("told,server,home_names", [
     ("172.18.0.5", ("172.18.0.2", 8000), True),       # a proxy on another address, which the server was told about
-    ("127.0.0.1", ("127.0.0.1", 8000), True),         # one on this computer
-    ("", ("127.0.0.1", 8000), False),                 # none: only what a page here could have written
+    ("172.18.0.0/16", ("172.18.0.2", 8000), True),
+    ("*", ("172.18.0.2", 8000), True),
+    ("127.0.0.1", ("127.0.0.1", 8000), False),        # what the Linux installer writes: a page open here connects the same way
+    ("127.0.0.1, ::1", ("::1", 8000), False),
+    ("172.18.0.5", ("127.0.0.1", 8000), False),       # not from that proxy: it can't connect to this computer's own address
+    ("*", ("127.0.0.1", 8000), False),
+    ("", ("127.0.0.1", 8000), False),
 ])
-def test_behind_a_reverse_proxy_the_name_it_was_given_at_home_works(client, names, monkeypatch, told, server, home_names):
+def test_only_through_a_proxy_on_another_address_does_any_home_name_work(client, names, monkeypatch, told, server, home_names):
     monkeypatch.setenv("FORWARDED_ALLOW_IPS", told)
+    said = []
 
     async def served_there(scope, receive, send):
-        await client.app({**scope, "server": server} if scope["type"] == "http" else scope, receive, send)
+        if scope["type"] == "http":
+            scope = {**scope, "server": server, "syntropy.connected": ("172.18.0.5", 5000)}      # the proxy, whoever it's for
+            said.append(network.asked_by_its_own_name(Request(scope)))
+        await client.app(scope, receive, send)
     proxied = TestClient(served_there, base_url=BASE, client=("192.168.1.9", 5000), headers={"X-Forwarded-For": "192.168.1.9"})
     seen = proxied.get("/api/status", headers={"host": "health.home.arpa"})
-    assert seen.status_code == 200 and ("accounts" in seen.json()) is home_names
+    assert seen.status_code == 200 and said == [home_names]
+    # (With every address trusted as a proxy, nobody is known to be near, so nobody is told who signs in here.)
+    assert ("accounts" in seen.json()) is (home_names and told != "*")
     assert "accounts" not in proxied.get("/api/status", headers={"host": "health.example.com"}).json()
 
 

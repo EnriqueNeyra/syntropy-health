@@ -292,6 +292,45 @@ def test_an_ais_key_from_a_phone_asks_for_the_password_and_its_model_does_not(br
     c.close()
 
 
+def test_an_ai_that_was_never_connected_isnt_listed_as_agreed_to(browser, fresh_server):
+    model = Model()
+    c = seed(fresh_server, simulated=False)
+    s = _phone_tab(browser, fresh_server, c)
+
+    def state():
+        cfg = c.get("/api/ai/config").json()
+        return cfg["configured"], [a["name"] for a in cfg["cloud_acks"]]
+
+    def connect():
+        page.click("[data-action=add-ai] >> nth=0")
+        page.click("[data-id=custom]")
+        page.fill("#custom-url", model.url)
+        page.fill("#custom-label", "Study")
+        page.fill("#ai-key", "a key")
+        page.click(".modal [data-list]")
+        page.wait_for_selector("#ai-model")
+        page.click(".modal [data-connect]:not([disabled])")
+        page.click("button:has-text('I understand')")
+        page.wait_for_selector("#ask-pass")
+    page = s.open("#/settings/ai")
+    connect()
+    page.locator(".modal", has=page.locator("#ask-pass")).locator("[data-no]").click()
+    page.wait_for_selector("#ask-pass", state="detached")
+    s.settle()
+    assert state() == (False, [])
+    page.click(".modal [data-cancel]")
+
+    s.open("#/overview")
+    page = s.open("#/settings/ai")
+    connect()
+    with page.expect_response(lambda r: r.request.method == "PUT" and "/api/ai/config" in r.url):
+        _asked(page, "Connect Another service")
+    assert state() == (True, ["Study (127.0.0.1)"])
+    assert not [e for e in s.errors if "400" not in e]        # the stand-in for a model fails the check that follows
+    s.close()
+    c.close()
+
+
 def test_a_childs_phone_isnt_offered_the_parents_choices(browser, fresh_server):
     c = seed(fresh_server, simulated=False)
     kid = c.post("/api/profiles", json={"name": "Robin", "relationship": "child"}).json()["id"]

@@ -3,7 +3,7 @@
 // connected; Ask's model menu switches between all of them.
 import { del, get, post, put } from "../api.js";
 import { $, confirmDialog, fmtAgo, fmtDate, html, icon, info, modal, mount, onAction, plural, toast } from "../ui.js";
-import { confirmAiProvider, vendorKey } from "../consent.js";
+import { askAiProvider, vendorKey } from "../consent.js";
 import { logo, logoId } from "../ai-logos.js";
 import { openModelPicker } from "../model-picker.js";
 import { PHONE_ASKS, askPassword } from "../phone-password.js";
@@ -87,11 +87,10 @@ export async function renderAiTab(body, { state, redraw }) {
   let detected = null;          // local AI servers found on this computer, once the scan finishes
   let scanning = true;
 
+  /** Resolves to what to send with the AI's settings, which saves the agreement along with them, or to null if they don't agree. */
   const consent = async (name, vendor) => {
-    if (cfg.cloud_acks.some((a) => a.vendor === vendor)) return true;
-    const ok = await confirmAiProvider(name, vendor);
-    if (ok) cfg.cloud_acks.push({ vendor, name, at: Date.now() / 1000 });
-    return ok;
+    if (cfg.cloud_acks.some((a) => a.vendor === vendor)) return {};
+    return (await askAiProvider(name)) ? { acknowledged: true } : null;
   };
   const isDefault = (id, agent) => cfg.configured && (agent ? cfg.provider === "agent" && cfg.agent_id === agent : cfg.provider === id);
 
@@ -278,9 +277,11 @@ export async function renderAiTab(body, { state, redraw }) {
   const choose = async (choice, label) => {
     const { provider, agent, model } = choice;
     // A local model on the home network needs no agreement; one on the internet is confirmed when Ask first uses it.
-    if (provider !== "local" && !(await consent(choice.vendor_name || label, choice.vendor_key || vendorKey(provider, agent, providers[provider]?.base_url || "")))) return;
+    const agreed = provider === "local" ? {}
+      : await consent(choice.vendor_name || label, choice.vendor_key || vendorKey(provider, agent, providers[provider]?.base_url || ""));
+    if (!agreed) return;
     try {
-      await put("/api/ai/config", provider === "agent" ? { provider, agent, model: model ?? undefined } : { provider, model });
+      await put("/api/ai/config", { provider, ...(provider === "agent" ? { agent, model: model ?? undefined } : { model }), ...agreed });
       toast(owner ? `${label} is now the default` : `Ask now uses ${label} for your questions`, "good");
     } catch (err) { toast(err.message, "bad"); return; }
     redraw();
@@ -435,13 +436,14 @@ function connectKey({ id, cfg, providers, consent, done }) {
   connectBtn.addEventListener("click", async () => {
     const label = custom ? ($("#custom-label", form).value.trim() || "That service") : name;
     const vendor = vendorKey(id, null, custom ? $("#custom-url", form).value : "");
-    if (!(await consent(custom ? `${label} (${vendor.slice(5)})` : label, vendor))) return;
+    const agreed = await consent(custom ? `${label} (${vendor.slice(5)})` : label, vendor);
+    if (!agreed) return;
     const key = $("#ai-key", form).value.trim();
-    const password = key || (custom && $("#custom-url", form).value.trim() !== (p.base_url || "")) 
+    const password = key || (custom && $("#custom-url", form).value.trim() !== (p.base_url || ""))
       ? await askPassword(p.connected ? name : `Connect ${name}`, PHONE_ASKS) : undefined;
     if (password === null) return;
     const makeDefault = !cfg.configured || isDefault || !!$("#make-default", form)?.checked;
-    const body = { provider: id, model: $("#ai-model", form).value, make_default: makeDefault, password, ...(key ? { api_key: key } : {}),
+    const body = { provider: id, model: $("#ai-model", form).value, make_default: makeDefault, password, ...agreed, ...(key ? { api_key: key } : {}),
       ...(custom ? { base_url: $("#custom-url", form).value, label: $("#custom-label", form).value, allow_public_http: !!$("#custom-http", form)?.checked } : {}) };
     connectBtn.disabled = true;
     try { await put("/api/ai/config", body); } catch (err) {
@@ -539,7 +541,8 @@ function connectLocal({ address, cfg, detected, consent, done }) {
   });
   connectBtn.addEventListener("click", async () => {
     const vendor = vendorKey("local", null, st.address);
-    if (st.private === false && !(await consent(`${st.name || "That server"} (${vendor.slice(5)})`, vendor))) return;
+    const agreed = st.private === false ? await consent(`${st.name || "That server"} (${vendor.slice(5)})`, vendor) : {};
+    if (!agreed) return;
     const key = $("#local-key", form)?.value;
     const password = key || st.address !== (saved.base_url || "") ? await askPassword("A model on your computer", PHONE_ASKS) : undefined;
     if (password === null) return;
@@ -547,7 +550,7 @@ function connectLocal({ address, cfg, detected, consent, done }) {
     connectBtn.disabled = true;
     try {
       await put("/api/ai/config", { provider: "local", base_url: st.address, model: $("#local-model", form).value, label: st.name || "Local model",
-        allow_public_http: !!$("#local-http", form)?.checked, make_default: makeDefault, password, ...(key ? { api_key: key } : {}) });
+        allow_public_http: !!$("#local-http", form)?.checked, make_default: makeDefault, password, ...agreed, ...(key ? { api_key: key } : {}) });
     } catch (err) {
       if (/unencrypted/.test(err.message)) { st.needsConfirm = true; draw(); }
       toast(err.message, "bad");
@@ -594,10 +597,11 @@ function connectAgent({ agent, cfg, consent, done, refresh }) {
     if (e.target.closest("[data-refresh]")) { a = (await refresh()) || a; draw(); }
   });
   connectBtn.addEventListener("click", async () => {
-    if (!(await consent(a.vendor, vendorKey("agent", a.id)))) return;
+    const agreed = await consent(a.vendor, vendorKey("agent", a.id));
+    if (!agreed) return;
     const makeDefault = !cfg.configured || isDefault || !!$("#make-default", form)?.checked;
     try {
-      await put("/api/ai/config", { provider: "agent", agent: a.id, model: $("#agent-model", form).value, make_default: makeDefault });
+      await put("/api/ai/config", { provider: "agent", agent: a.id, model: $("#agent-model", form).value, make_default: makeDefault, ...agreed });
     } catch (err) { toast(err.message, "bad"); return; }
     m.close();
     toast(makeDefault ? `${a.label} is now the default for Ask` : `${a.label} is ready`, "good");

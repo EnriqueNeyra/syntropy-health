@@ -176,6 +176,13 @@ def _own_ids(item_id: str, profile_id: str) -> tuple[str, tuple[str, ...]]:
     return "+profile_id = ? AND (id IN (?, ?) OR (id >= ? AND id < ?))", (profile_id, item_id, own, f"{own}@", _prefix_end(f"{own}@"))
 
 
+def _plain_id(item_id: str, profile_id: str) -> str:
+    """An item's id as it was first sent, from any of the ids this person's row for it can have. What they removed is kept
+    out by this one: a phone sends the plain id, and an archive has the one the row had when it was made."""
+    plain, found, rest = item_id.partition(f"@{profile_id}")
+    return plain if found and rest[:1] in ("", "@") else item_id
+
+
 def own_row(conn: Any, table: str, columns: str, item_id: str, profile_id: str) -> tuple[str, Any]:
     """This person's row for an item, whichever of its ids it's under, and that id; or None and the id to store it under.
     ``columns`` has to include id and profile_id."""
@@ -468,7 +475,8 @@ def _removed_reading(metric: str, start: str, end: str, source: str, value: floa
 
 
 def _tombstones(conn: Any, profile_id: str) -> tuple[set[str], dict[tuple[str, str, str, str], list[tuple[float, str]]]]:
-    """The ids the person removed, and what the removed readings were: {(metric, start, end, source): [(value, path)]}."""
+    """The ids the person removed (as _plain_id gives them), and what the removed readings were:
+    {(metric, start, end, source): [(value, path)]}."""
     ids: set[str] = set()
     readings: dict[tuple[str, str, str, str], list[tuple[float, str]]] = defaultdict(list)
     for (item,) in conn.execute("SELECT sample_id FROM sample_tombstones WHERE profile_id = ?", (profile_id,)):
@@ -479,7 +487,7 @@ def _tombstones(conn: Any, profile_id: str) -> tuple[set[str], dict[tuple[str, s
                 continue
             except (ValueError, TypeError):
                 pass
-        ids.add(item)
+        ids.add(_plain_id(item, profile_id))
     return ids, readings
 
 
@@ -572,7 +580,8 @@ def insert_samples(
             removals.extend((i, False) for i in _gone_from_records(
                 conn, profile_id, (raw.get("id") for raw in samples if isinstance(raw, dict))))
             # Before any day is worked out, and from the whole upload: it decides which source comes first in a merge.
-            seen = _sources_in(readings, removed_ids, profile_id)
+            seen = _sources_in(readings if not removed_ids else
+                               [r for r in readings if _plain_id(r[0]["id"], profile_id) not in removed_ids])
             if _combined_with(conn, profile_id, _note_sources(conn, profile_id, seen, now)):
                 # A source that turned out to be another kind of device moves in the merge order of the days it was merged into.
                 queue_rebuild(conn, profile_id)
@@ -588,8 +597,7 @@ def insert_samples(
                 continue
             s, meta, day, offset, flag, days = readings[at - 1 - len(removals)]
             metric, start, end, sample_id = s["metric_type"], s["start_date"], s["end_date"], s["id"]
-            # Removed under the id the person saw, which is the id@person form when someone else holds the plain one.
-            if sample_id in removed_ids or f"{sample_id}@{profile_id}" in removed_ids:
+            if removed_ids and _plain_id(sample_id, profile_id) in removed_ids:
                 continue
             source = s.get("source_name") or "Unknown"
             meta_json = dumps(meta) if meta else None
@@ -681,12 +689,12 @@ def _order_is_free(readings: list[tuple[Any, ...]]) -> bool:
             and not any(r[0].get("replaces") or r[0].get("one_per_day") for r in readings))
 
 
-def _sources_in(readings: list[tuple[Any, ...]], removed_ids: set[str], profile_id: str) -> dict[str, tuple[str, Optional[str], bool]]:
+def _sources_in(readings: list[tuple[Any, ...]]) -> dict[str, tuple[str, Optional[str], bool]]:
     """What each source in an upload is, for _note_sources: {source: (kind, device name, whether a reading said so)}."""
     found: dict[str, tuple[str, Optional[str], bool]] = {}
     several_devices: set[str] = set()
     for s, meta, _, _, flag, _ in readings:
-        if flag or s["id"] in removed_ids or f"{s['id']}@{profile_id}" in removed_ids:
+        if flag:
             continue
         source = s.get("source_name") or "Unknown"
         # A cloud connector knows what it's connected to, whatever device a reading passed through.
@@ -742,11 +750,9 @@ def delete_sample(profile_id: str, sample_id: str) -> bool:
         if not n:
             return False
         now = time.time()
-        # Removed under an id with something random at its end, it stays out by the part that's the same each time.
-        base = f"@{profile_id}@"
-        known_as = sample_id[:sample_id.rindex(base) + len(base) - 1] if base in sample_id else sample_id
-        for item in [known_as, *(_removed_reading(r["metric_type"], r["start_date"], r["end_date"], r["source_name"] or "Unknown",
-                                                   r["value"], r["id"]) for r in found)]:
+        was = (_removed_reading(r["metric_type"], r["start_date"], r["end_date"], r["source_name"] or "Unknown", r["value"], r["id"])
+               for r in found)
+        for item in [_plain_id(sample_id, profile_id), *was]:
             conn.execute("INSERT OR REPLACE INTO sample_tombstones(profile_id, sample_id, deleted_at) VALUES (?, ?, ?)",
                          (profile_id, item, now))
         if affected:

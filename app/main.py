@@ -237,8 +237,11 @@ def create_app() -> FastAPI:
         if ((request.url.path.startswith("/api/") or request.url.path == "/mcp")
                 and not network.asked_by_its_own_name(request, look_up=False) and not auth.auth_required()
                 and not await asyncio.to_thread(network.asked_by_its_own_name, request)):
-            return JSONResponse({"detail": "This address isn't allowed without a password. Set a password, or add it "
-                                           "to SYNTROPY_ALLOWED_HOSTS."}, status_code=421)
+            said = "This address isn't allowed without a password. Set a password, or add it to SYNTROPY_ALLOWED_HOSTS."
+            if auth.setup_pending():
+                said = (f"To set it up, open {network.url_on_this_computer(request)} on the computer it runs on, or add this "
+                        "name to SYNTROPY_ALLOWED_HOSTS.")
+            return JSONResponse({"detail": said}, status_code=421)
         return await call_next(request)
 
     @app.middleware("http")

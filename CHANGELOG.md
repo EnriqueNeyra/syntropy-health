@@ -15,12 +15,15 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   password check doesn't hold up anyone else's sign-in.
 - **Setting up a server, and the names on its sign-in page, answer only to the server's own names:** `localhost`, its
   addresses, this computer's name at home or on Tailscale, `syntropyhealth.local`, `SYNTROPY_NETWORK_ADDRESS` and
-  `SYNTROPY_ALLOWED_HOSTS`. Behind a reverse proxy named in `FORWARDED_ALLOW_IPS`, any home-network name still works. If
-  you reach port 8000 by another name, add it to `SYNTROPY_ALLOWED_HOSTS`.
+  `SYNTROPY_ALLOWED_HOSTS`. Behind a reverse proxy on another address, named in `FORWARDED_ALLOW_IPS`, any home-network name
+  still works. If you reach port 8000 by another name, also through a proxy on the same computer, set up at `localhost` or
+  add the name to `SYNTROPY_ALLOWED_HOSTS`.
 - **From your phone, giving lasting access takes your password:** pairing another phone or computer, connecting an AI app,
   sharing someone's data, and changing an AI's address or key. Ending access doesn't, and nor does a browser you signed in to.
 - **"Share my data" opens again.** Since 1.8.2 it, and "Access" beside each person you look after, showed an error where the
   choices belong.
+- **Importing your own older archive doesn't bring back a reading you deleted on your phone** when someone else on the server
+  has one with the same id.
 - **You can invite someone from your phone.** It takes your password, and there was nowhere to type it. The same goes for
   developer mode, a platform's mode and client ID, the redirect URI, and your own Oura, WHOOP or Google app.
 
