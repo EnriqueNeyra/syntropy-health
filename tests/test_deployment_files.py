@@ -77,6 +77,15 @@ def test_the_windows_installer_stops_the_server_before_replacing_its_files():
     assert script.index("Invoke-Quiet $Command service stop") < script.index("uv tool install --quiet")
 
 
+def test_the_windows_installer_checks_every_file_before_it_stops_the_server():
+    """What test_a_mac_server_takes_only_the_files_the_release_lists shows of install.sh, as far as reading can. CI runs it."""
+    script = _read("scripts/install.ps1")
+    check = script.index('uv pip install --quiet --python (Join-Path $check "Scripts\\python.exe") @pinned $Source')
+    refused = script.index("nothing was installed or changed")
+    offline = script.index('$pinned += "--offline"')
+    assert check < refused < offline < script.index("Invoke-Quiet $Command service stop") < script.index("uv tool install --quiet")
+
+
 def test_nothing_in_the_windows_installer_redirects_stderr_outside_its_helper():
     """Windows PowerShell stops the script at a redirected line of stderr, and uv reports its progress there."""
     lines = [line for line in _read("scripts/install.ps1").splitlines() if "2>$null" in line]

@@ -5,6 +5,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Installing the background server on a Mac or Windows** checks every package against the release's list before anything
+  changes. If one doesn't match or can't be fetched, the version you have keeps running.
+
 ### Releases and CI
 
 - A new issue on GitHub can be read, checked against the code and answered as soon as it's posted, and fixed as a pull

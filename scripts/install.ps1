@@ -193,10 +193,22 @@ if (-not $Source) {
   $lock = Get-CheckedFile $base $Requirements $work -optional
   if ($lock) { $pinned = @("--constraints", $lock) }
 }
+Say "Installing Syntropy Health"
+# Every file is checked against the release's list as it goes into an environment that's thrown away. The one people use is
+# then put together from those files alone, without the network. Until that starts, the server that's installed keeps running.
+if ($pinned) {
+  $check = Join-Path $work "check"
+  uv venv --quiet --python 3.12 $check
+  if ($LASTEXITCODE -eq 0) { uv pip install --quiet --python (Join-Path $check "Scripts\python.exe") @pinned $Source }
+  if ($LASTEXITCODE -ne 0) {
+    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+    throw "Couldn't get everything Syntropy Health needs as the release lists it, so nothing was installed or changed. Try again later."
+  }
+  $pinned += "--offline"
+}
 # A running server holds its files open, and Windows won't let them be replaced.
 $Command = Join-Path $Bin "syntropy-health.exe"
 if (Test-Path $Command) { Invoke-Quiet $Command service stop; Start-Sleep -Seconds 1 }
-Say "Installing Syntropy Health"
 uv tool install --quiet --force --python 3.12 @pinned $Source
 if ($LASTEXITCODE -ne 0) {
   if (Test-Path $Command) { Invoke-Quiet $Command service start }

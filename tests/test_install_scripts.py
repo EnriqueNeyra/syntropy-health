@@ -6,9 +6,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -425,11 +427,79 @@ def test_the_mac_server_install_is_checked_and_locked_too(mac):
 case "$1" in version) echo 9.9.9;; service) echo "Open http://localhost:9000";; esac""")
     done = mac.run("--server", env=mac.mac_env)
     assert done.returncode == 0, done.stderr
-    install = next(line for line in _log(mac).splitlines() if "tool install" in line)
-    assert "--constraints" in install and LOCK in install and install.endswith(WHEEL)
+    logged = _log(mac).splitlines()
+    check, install = (next(line for line in logged if line.startswith(f"uv {kind} install")) for kind in ("pip", "tool"))
+    assert "-c " in check and LOCK in check and check.endswith(WHEEL) and logged.index(check) < logged.index(install)
+    assert "--offline --constraints" in install and LOCK in install and install.endswith(WHEEL)
     assert "--port" not in next(line for line in _log(mac).splitlines() if "service install" in line)
     assert (mac.root / "tools" / "syntropy-health" / "syntropy-uv.txt").exists()
     assert "localhost:9000" in done.stdout
+
+
+def test_a_mac_server_from_before_lock_files_still_installs(mac):
+    (mac.stubs / "uv").symlink_to(mac.stubs / "uv.real")
+    (mac.root / "tools" / "syntropy-health").mkdir(parents=True)
+    (mac.release / LOCK).unlink()
+    _sums(mac.release)
+    bin_dir = mac.home / ".local" / "bin"
+    bin_dir.mkdir(parents=True)
+    _stub(bin_dir, "syntropy-health", "echo 9.9.9")
+    done = mac.run("--server", "--no-service", env=mac.mac_env)
+    assert done.returncode == 0, done.stderr
+    install = next(line for line in _log(mac).splitlines() if "tool install" in line)
+    assert "--offline" not in install and "--constraints" not in install and "uv pip" not in _log(mac)
+
+
+def _made_up_wheel(folder: Path, name: str, version: str, files: dict[str, str], *metadata: str) -> Path:
+    folder.mkdir(exist_ok=True)
+    info = f"{name}-{version}.dist-info"
+    files = {**files, f"{info}/WHEEL": "Wheel-Version: 1.0\nGenerator: tests\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+             f"{info}/METADATA": "\n".join(["Metadata-Version: 2.1", f"Name: {name.replace('_', '-')}", f"Version: {version}", *metadata, ""])}
+    wheel = folder / f"{name}-{version}-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as z:
+        for path, text in files.items():
+            z.writestr(path, text)
+        z.writestr(f"{info}/RECORD", "".join(f"{path},,\n" for path in [*files, f"{info}/RECORD"]))
+    return wheel
+
+
+@pytest.mark.skipif(not shutil.which("uv") or sys.version_info[:2] != (3, 12), reason="needs uv, and the Python it installs with")
+def test_a_mac_server_takes_only_the_files_the_release_lists(mac):
+    """With the real uv, and made-up packages in a folder: a file that isn't the one listed stops the install, and the server
+    from before still runs."""
+    (mac.stubs / "uv").symlink_to(shutil.which("uv"))
+    index = mac.root / "index"
+    needed = _made_up_wheel(index, "made_up_needed", "1.0", {"made_up_needed.py": "SAYS = 'as listed'\n"})
+    ours = _made_up_wheel(mac.root / "ours", "syntropy_health", "9.9.9", {
+        "made_up_server.py": "import made_up_needed\ndef main():\n    print(made_up_needed.SAYS)\n",
+        "syntropy_health-9.9.9.dist-info/entry_points.txt": "[console_scripts]\nsyntropy-health = made_up_server:main\n",
+    }, "Requires-Dist: made-up-needed==1.0")
+    lock = mac.root / "requirements.txt"
+    lock.write_text(f"made-up-needed==1.0 --hash=sha256:{hashlib.sha256(needed.read_bytes()).hexdigest()}\n")
+    python = Path(sys.base_prefix) / "bin"
+    env = {**mac.mac_env, "PATH": f"{mac.env['PATH']}:{python}", "UV_NO_INDEX": "1", "UV_FIND_LINKS": str(index), "UV_PYTHON_DOWNLOADS": "never",
+           "UV_CACHE_DIR": str(mac.root / "uv-cache"), "UV_TOOL_DIR": str(mac.root / "tools"), "UV_TOOL_BIN_DIR": str(mac.home / ".local" / "bin")}
+    server = mac.home / ".local" / "bin" / "syntropy-health"
+
+    def install() -> subprocess.CompletedProcess:
+        return mac.run("--server", "--no-service", "--source", str(ours), "--constraints", str(lock), env=env)
+
+    def says() -> str:
+        return subprocess.run([str(server)], capture_output=True, text=True, timeout=30).stdout.strip()
+
+    for _ in range(2):      # on a computer without it, and over itself
+        done = install()
+        assert done.returncode == 0, done.stderr
+        assert says() == "as listed"
+    shutil.rmtree(mac.root / "uv-cache")        # or uv goes on using the listed file, which it kept
+    _made_up_wheel(index, "made_up_needed", "1.0", {"made_up_needed.py": "SAYS = 'something else'\n"})
+    done = install()
+    assert done.returncode != 0 and "nothing was installed or changed" in done.stderr
+    assert says() == "as listed"
+    needed.unlink()     # as without a network
+    done = install()
+    assert done.returncode != 0 and "nothing was installed or changed" in done.stderr
+    assert says() == "as listed"
 
 
 # ---------------------------------------------------------------------------

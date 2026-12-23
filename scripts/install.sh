@@ -289,7 +289,15 @@ $(grep -o '"[0-9a-f]\{32\}"' "$DATA/key.json" 2>/dev/null | tr -d '"' || true)"
   command -v uv >/dev/null 2>&1 || install_uv >/dev/null
   say "Installing Syntropy Health"
   resolve_package
-  uv tool install --quiet --force --python 3.12 ${LOCK:+--constraints "$LOCK"} "$PACKAGE"
+  # Every file is checked against the release's list as it goes into an environment that's thrown away. The one people use
+  # is then put together from those files alone, without the network. Until that starts, nothing installed has changed.
+  if [ -n "$LOCK" ]; then
+    if ! uv venv --quiet --python 3.12 "$WORK/check" \
+        || ! uv pip install --quiet --python "$WORK/check/bin/python" -c "$LOCK" "$PACKAGE"; then
+      die "couldn't get everything Syntropy Health needs as the release lists it, so nothing was installed or changed. Try again later."
+    fi
+  fi
+  uv tool install --quiet --force --python 3.12 ${LOCK:+--offline --constraints "$LOCK"} "$PACKAGE"
   printf '%s\n' "$RECORD" > "$(uv tool dir)/syntropy-health/syntropy-source.txt"
   command -v uv > "$(uv tool dir)/syntropy-health/syntropy-uv.txt"
   mac_path_hint
