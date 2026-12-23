@@ -3,6 +3,6 @@
   "private": true,
   "description": "The Claude Code that the Issues workflow runs, fixed to one version with its hashes in package-lock.json.",
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.334"
+    "@anthropic-ai/claude-code": "2.1.348"
   }
 }
