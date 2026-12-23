@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import bisect
 import copy
-import itertools
 import json
 import math
 import re
@@ -30,7 +29,7 @@ import time
 from calendar import monthrange
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone, tzinfo
-from typing import Any, Callable, Container, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 from zoneinfo import ZoneInfo
 
 from app.core import settings
@@ -468,70 +467,12 @@ def _gone_from_records(conn: Any, profile_id: str, arriving: Iterable[str]) -> l
 
 # The rows a ring, strap or watch makes of one record are named after it too: oura-ID-sleep_deep, oura-ID-hrv.
 _CLOUD_MEMBER = re.compile(r"((?:oura(?!-hr-|--nap-)|whoop-(?:slp|rec|cyc)|gh-sleep|garmin-sleep)-.+-)[a-z0-9_]+(?:@.*)?")
-_SLEEP_SUMMARIES = tuple(m for m in SLEEP_MAP if m not in SLEEP_STAGE_SAMPLES)
-_SLEEPS = ",".join(f"'{m}'" for m in _SLEEP_SUMMARIES)
 
 
 def record_of(sample_id: Any) -> Optional[str]:
     """What the ids of all of its record's rows start with, if a record of that kind makes several."""
     m = (_HC_MEMBER.fullmatch(sample_id) or _CLOUD_MEMBER.fullmatch(sample_id)) if isinstance(sample_id, str) else None
     return m.group(1) if m else None
-
-
-def left_over(profile_id: str, as_of: float) -> list[str]:
-    """The parts here of Health Connect records that an archive made then has just brought without them: the record had more
-    before (see _gone_from_records). In a ring's record what's missing may only be a figure that server didn't keep yet."""
-    gone: list[str] = []
-    with read() as conn:
-        rows = conn.execute("SELECT id, COALESCE(updated_at, created_at) FROM biometric_samples WHERE id >= 'hc-' AND id < 'hc.' "
-                            "AND +profile_id = ? ORDER BY id", (profile_id,))
-        for record, parts in itertools.groupby(rows, lambda r: record_of(r[0])):
-            stored = [tuple(r) for r in parts] if record else []
-            if stored and max(at for _, at in stored) == as_of:
-                gone += [i for i, at in stored if at < as_of]
-    return gone
-
-
-def sleep_of(sample_id: Any, profile_id: str) -> Optional[str]:
-    """Which of a ring's or strap's sleeps this is a row of, if it is."""
-    plain = _plain_id(sample_id, profile_id) if isinstance(sample_id, str) else ""
-    return plain if plain.startswith("oura--nap-") else m.group(1) if (m := _CLOUD_MEMBER.fullmatch(plain)) else None
-
-
-def sleeps(profile_id: str) -> set[str]:
-    with read() as conn:
-        found = {sleep_of(i, profile_id) for (i,) in conn.execute(
-            f"SELECT id FROM biometric_samples WHERE profile_id = ? AND metric_type IN ({_SLEEPS})", (profile_id,))}
-    return {s for s in found if s}
-
-
-def _same_by_another_id(conn: Any, s: dict[str, Any], profile_id: str, connection_id: Optional[str], source: str, day: Optional[str],
-                        in_both: Container[str]) -> list[Any]:
-    """What's here of ``s`` from a ring or strap under another id, as when its maker works a night out again. That's certain only of
-    a night, or a nap, that starts or ends at the same moment by the same source, and of the one figure a connection has for a
-    day. A sleep that merely overlaps is another one, or someone else's, and so is one that's in the archive as well (``in_both``)
-    or from another of this person's connections."""
-    metric, own = s["metric_type"], sleep_of(s["id"], profile_id)
-    asleep = metric in _SLEEP_SUMMARIES
-    if not own or not (asleep or (day and METRICS.get(metric, ("", "", ""))[2] == "sum")):
-        return []
-    first = date.fromisoformat(s["start_date"][:10])
-    near = [(first + timedelta(days=n)).isoformat() for n in (-2 * DAY_LABEL_MAX_DAYS, 2 * DAY_LABEL_MAX_DAYS)]
-    rows = conn.execute(f"SELECT {_SAMPLE_COLUMNS} FROM biometric_samples WHERE profile_id = ? AND metric_type IN ({_SLEEPS if asleep else '?'}) "
-                        "AND start_date BETWEEN ? AND ? AND source_name = ?", (profile_id, *(() if asleep else (metric,)), *near, source)).fetchall()
-
-    origin = s.get("connection_id")
-    known = conn.execute("SELECT 1 FROM connections WHERE id = ? AND profile_id = ?", (origin, profile_id)).fetchone() if rows else None
-
-    def is_same(r: Any) -> bool:
-        if (known or not asleep) and not (r["connection_id"] and r["connection_id"] in (connection_id, origin)):
-            return False
-        if not asleep:
-            return _stored_day(r["metadata_json"], r["start_date"]) == day
-        # What was the night until a longer one came is a nap from then on, from the same moment to the same moment.
-        alike = (r["start_date"] == s["start_date"]) + (r["end_date"] == s["end_date"])
-        return alike > ((r["metric_type"] == "sleep_nap") != (metric == "sleep_nap"))
-    return [r for r in rows if (other := sleep_of(r["id"], profile_id)) and other != own and other not in in_both and is_same(r)]
 
 
 # A reading the person removed is remembered by what it was as well as by its id (see delete_sample), so the same reading
@@ -601,7 +542,6 @@ def insert_samples(
     deleted_ids: Iterable[str] = (),
     deleted_prefixes: Iterable[str] = (),
     as_of: Optional[float] = None,
-    in_both: Container[str] = (),
 ) -> dict[str, Any]:
     """Stores readings and, in the same transaction, the daily rows they change. What touches more than a couple of months
     takes several transactions, each complete by itself, so other writes get their turn. A new id is inserted, a known id with a
@@ -611,10 +551,9 @@ def insert_samples(
     rather than failing the batch: senders only move on after a success, so a rejected batch would be retried (and
     rejected) forever.
 
-    ``as_of`` is when the archive these come from was made: they're stored as of then. What it has is left out, and counted under
-    ``newer_here``, where the same thing is here from later: the reading, any of its record, or its sleep or day under another id
-    (``_same_by_another_id``, which ``in_both`` is for). An earlier one of those goes, and once all of the archive is in, so does
-    what's ``left_over``. Everything else goes in as it would from anywhere."""
+    ``as_of`` is when the archive these come from was made: they're stored as of then. A reading that's here from later stays as it
+    is, and so does all of a record with any row from later: what the archive has instead is left out and counted under
+    ``newer_here``. The rest goes in as it would from anywhere, but nothing goes: a record keeps the parts the archive's doesn't have."""
     now = time.time() if as_of is None else as_of
     samples = list(samples)
     received = len(samples)
@@ -646,10 +585,6 @@ def insert_samples(
         readings.sort(key=lambda r: r[0]["start_date"])
     removals = [*((i, False) for i in deleted_ids), *((p, True) for p in deleted_prefixes)]
     batch_id = (batch_meta.get("batch_id") or new_id("batch")) if batch_meta is not None else None
-
-    def still_so(conn: Any, row: Any) -> None:
-        if as_of is not None:
-            conn.execute("UPDATE biometric_samples SET updated_at = ? WHERE rowid = ? AND COALESCE(updated_at, created_at) < ?", (as_of, row["rowid"], as_of))
 
     def step(conn: Any, at: int, most_days: int) -> Optional[int]:
         """From ``at`` in the removals and then the readings."""
@@ -704,14 +639,11 @@ def insert_samples(
                 row["metric_type"] == metric and abs(row["value"] - s["value"]) < 1e-9 and row["start_date"] == start
                 and row["end_date"] == end and row["flag"] == flag and (offset is None or offset == row["tz_offset_min"])
                 and (meta_json == row["metadata_json"] if replaces else meta_json is None or meta_json == row["metadata_json"]))
-            others = (_same_by_another_id(conn, s, profile_id, connection_id, source, day, in_both)
-                      if as_of is not None and row is None and not flag else [])
-            if as_of is not None and (record_of(sample_id) in newer_records or any(r["stored_at"] > as_of for r in (row, *others) if r)):
+            if as_of is not None and (record_of(sample_id) in newer_records or (row is not None and row["stored_at"] > as_of)):
                 newer_here += not same
                 continue
             if row:
                 if same:
-                    still_so(conn, row)
                     continue
                 conn.execute(
                     """UPDATE biometric_samples SET metric_type = ?, value = ?, unit = ?, start_date = ?, end_date = ?,
@@ -734,10 +666,7 @@ def insert_samples(
                 if repeat["connection_id"] in imports and connection_id and connection_id not in imports:
                     conn.execute("UPDATE biometric_samples SET connection_id = ? WHERE rowid = ?", (connection_id, repeat["rowid"]))
                     moved.append((repeat["connection_id"], 1))
-                if not _HC_MEMBER.fullmatch(repeat["id"]):      # what's left_over goes by which of a record's parts came
-                    still_so(conn, repeat)
                 continue
-            superseded += _remove_samples(conn, profile_id, [r["id"] for r in others if r["stored_at"] < now], (), affected, changed, tz)
             conn.execute(
                 """INSERT INTO biometric_samples(id, profile_id, connection_id, metric_type, hk_identifier, value, unit,
                        start_date, end_date, device_id, device_name, source_name, metadata_json, created_at, flag, tz_offset_min)

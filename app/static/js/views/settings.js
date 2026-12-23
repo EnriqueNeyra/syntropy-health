@@ -355,7 +355,7 @@ export async function render({ el, parts, state, navigate }) {
         ${row("Daily wearable data (CSV)", "", dl(`/api/export/csv?kind=daily&profile=${p.id}`))}
         ${row("Workouts (CSV)", "", dl(`/api/export/csv?kind=workouts&profile=${p.id}`))}
         ${row("Health journal (CSV)", "", dl(`/api/export/csv?kind=events&profile=${p.id}`))}
-        ${p.access === "manage" ? html`${row("Import an archive", "An “Everything” file from another Syntropy Health. The newer of two readings stays.",
+        ${p.access === "manage" ? html`${row("Import an archive", "An “Everything” file from another Syntropy Health. What's newer here stays.",
           html`<label class="btn btn-sm">${icon("upload")} Choose file<input type="file" id="ar-file" accept=".zip"></label>`)}<div id="ar-status" style="padding:0 16px"></div>` : ""}`)}
       ${!owner ? "" : section("Backup", "", html`
         ${failing ? html`<div class="banner bad" style="margin:12px 16px"><div class="grow"><p><b>The last scheduled backup failed.</b> ${failing}</p></div></div>` : ""}

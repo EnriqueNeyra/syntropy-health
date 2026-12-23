@@ -12,10 +12,8 @@ from __future__ import annotations
 
 import base64
 import collections
-import contextlib
 import copy
 import csv
-import functools
 import hashlib
 import html
 import io
@@ -37,7 +35,7 @@ from app.connectors import note_text
 from app.core import config, db, private_files
 from app.core.db import read
 from app.services.sync import SOURCE_TAG, SOURCE_URN
-from app.store import activity, biometrics, chats, connections, goals, record_files, record_overrides, records, sample_counts
+from app.store import activity, biometrics, chats, connections, goals, record_files, record_overrides, records
 
 log = logging.getLogger("syntropy.exports")
 
@@ -667,15 +665,6 @@ class _Unread:
                 row["id"] = biometrics._plain_id(row["id"], self.person)
             yield row, length
 
-    def sleeps_here(self, profile_id: str) -> set[str]:
-        """The sleeps of rings and straps that it has and are here too."""
-        here, both = biometrics.sleeps(profile_id), set()
-        with contextlib.suppress(UnicodeDecodeError, *_DAMAGED):       # rows() says so
-            for row, _ in self._as_sent("samples.ndjson") if here else ():
-                if (sleep := biometrics.sleep_of(row.get("id"), profile_id)) in here:
-                    both.add(sleep)
-        return both
-
     def whole(self, kind: str, name: str, read_as: Any = json.loads) -> Any:
         """A part that's one document, or None."""
         if not self._is_here(kind, name):
@@ -829,7 +818,7 @@ def _source_for(profile_id: str, origin: Optional[str], sources: dict[str, dict[
 
 
 def _made_at(manifest: dict[str, Any]) -> float:
-    """When the archive was made: what it holds is that old, whenever it comes in."""
+    """When the archive was made, which is how old what it holds is. Never later than now, and now if it doesn't say."""
     try:
         return min(time.time(), biometrics.parse_ts(manifest["created_at"]).timestamp())
     except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
@@ -876,8 +865,8 @@ def _by_source(rows: Iterator[tuple[dict[str, Any], int]], size: int) -> Iterato
 
 
 def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_progress: Any = None) -> dict[str, Any]:
-    """Safe to run twice: rows keep their ids. Where what's here is another version of the same thing, the newer of the two stands,
-    going by when this archive was made: ``updated`` and ``newer_here`` count them. Two versions of a health record are both kept.
+    """Safe to run twice: rows keep their ids. No reading, workout or entry that's here goes. One the archive has too, by its id, is
+    updated (``updated``) unless what's here is from after the archive was made (``newer_here``). Two versions of a health record are both kept.
     A goal or conversation that's already here stays as it is and is counted as kept. Conversations that don't fit are counted as
     skipped; the archive has the newest first, so those are the oldest. What can't be read is left out, and ``unread`` says how
     much of what."""
@@ -920,14 +909,10 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
             out["newer_here"] += result["newer_here"]
             unread.missing[kind] += result["rejected"]
 
-        keep_samples = functools.partial(biometrics.insert_samples, in_both=unread.sleeps_here(profile_id))
         for origin, group in _by_source(((_as_sample(s, by_unit), n) for s, n in unread.rows("samples", "samples.ndjson")), 5000):
-            store("samples", keep_samples, origin, group)
+            store("samples", biometrics.insert_samples, origin, group)
             if on_progress:
                 on_progress(out["samples"])
-        if not unread.missing["samples"] and (gone := biometrics.left_over(profile_id, as_of)):
-            out["updated"] += biometrics.insert_samples(profile_id, None, [], deleted_ids=gone)["removed"]
-        sample_counts.forget()      # what a newer version took the place of can have been another source's
         for origin, group in _by_source(((_as_workout(w), n) for w, n in unread.rows("workouts", "workouts.ndjson")), 200):
             store("workouts", activity.store_workouts, origin, group)
         for origin, group in _by_source(((_as_event(e), n) for e, n in unread.rows("journal", "journal.ndjson")), 500):

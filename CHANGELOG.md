@@ -59,9 +59,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   doesn't change what's already here, but archives now come in right, and a new one from the same server corrects it. If you
   only have the old one, add a person in Settings and import it there to see the right figures. You can also remove a wrong
   reading in Trends, but that's for good: importing again won't bring back the right one.
-- **Importing an archive keeps the newer of two versions.** One older than what's here put older figures back: a day's steps, a
-  workout's distance, a night's stages. What's newer here now stays, a later archive still updates the rest, and the import says
-  how many it updated and how many it left out. A night or heart rate you've deleted on an Android phone since then stays deleted.
+- **An older archive no longer puts back an older figure for the same reading or workout,** such as a workout's distance. The
+  newer one stays, a later archive still updates an older one, and the import says how many it updated and how many it left out.
+  A night or heart rate you've deleted on an Android phone since the archive was made stays deleted.
 - **An archive says where each reading was taken and which are left out of your charts.** Steps from a trip landed on another
   day, and readings that can't be right started to count. Archives made from now on carry both, and earlier versions can
   still import them.

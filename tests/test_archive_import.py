@@ -277,13 +277,6 @@ def _beats(n: int) -> list[dict[str, Any]]:
 CHANGES = {
     "a reading": ([_reading("a", "step_count", 3000, "count")], [_reading("a", "step_count", 9000, "count")]),
     "a record with more parts": (_beats(2), _beats(5)),
-    "a record with fewer parts": ([_stage(0, "core", 0, 1), _stage(1, "deep", 1, 3), _stage(2, "rem", 3, 5), _stage(3, "core", 5, 8)],
-                                  [_stage(0, "core", 0, 4), _stage(1, "deep", 4, 8)]),
-    "a night under another id": (_summary("oura-n", sleep_total_duration=8, sleep_rem=2), _summary("oura-m", end="07", sleep_total_duration=7)),
-    "a nap under another id": (_nap("oura--nap-n", "13", "14"), _nap("oura--nap-m", "13", "15")),
-    "a night that's a nap once there's a longer one": (_summary("oura-n", start="17", end="19", sleep_total_duration=2),
-                                                       [*_nap("oura--nap-n", "17", "19"), *_summary("oura-m", sleep_total_duration=7)]),
-    "a day's total under another id": ([_total("oura-p-steps", 4000)], [_total("oura-q-steps", 9000, "2026-02-12T03:00:00Z")]),
 }
 
 
@@ -312,20 +305,11 @@ ALONGSIDE = {
     "a nap up to the night": (_nap("oura--nap-a", "00", "02"), _summary("oura-n", start="02", sleep_total_duration=6), ("sleep_duration", "2026-02-09", 6)),
     "a nap that reaches into the night": (_nap("oura--nap-a", "00", "03"), _summary("oura-n", start="02", sleep_total_duration=6), ("sleep_nap", "2026-02-09", 3)),
     "a nap that ends when the night does": (_nap("oura--nap-a", "06", "08"), _summary("oura-n", sleep_total_duration=8), ("sleep_nap", "2026-02-09", 2)),
+    "a night its maker worked out again": (_summary("oura-n", sleep_total_duration=8), _summary("oura-m", end="07", sleep_total_duration=7), ("sleep_duration", "2026-02-09", 15)),
     "two rings under one name": (*NIGHTS, ("sleep_duration", "2026-02-09", 14)),
     "the day by two rings under one name": ([_total("oura-p-steps", 4000)], [_total("oura-q-steps", 5000)], ("step_count", "2026-02-12", 9000)),
     "entries an app labels with their day": ([_total("p", 4000)], [_total("q", 5000)], ("step_count", "2026-02-12", 9000)),
 }
-
-
-@pytest.mark.parametrize("here, comes, day", ALONGSIDE.values(), ids=ALONGSIDE)
-def test_what_isnt_the_same_thing_comes_in_whatever_is_newer(client, here, comes, day):
-    for hours_ago in (5, 0):
-        pid = _other(client, "Has some")
-        _an_hour_ago(pid, here)
-        result = _bring_in(client, _archive(client, _other(client, "Other"), hours_ago, *comes), pid)
-        assert (result["samples"], result["updated"], result["newer_here"]) == (len(comes), 0, 0)
-        assert day in _daily(pid) and len(_stored(pid)) == len(here) + len(comes)
 
 
 def _an_hour_ago(pid: str, rows: list[dict[str, Any]]) -> str:
@@ -336,37 +320,52 @@ def _an_hour_ago(pid: str, rows: list[dict[str, Any]]) -> str:
     return phone
 
 
-def test_two_rings_connected_here_are_never_taken_for_one(client):
-    """Even when both nights end at the same moment. The same goes for their figures of the day."""
-    pid = _other(client, "Has two")
-    night, theirs = (_summary(f"oura-{name}", start=start, sleep_total_duration=hours) for name, start, hours in (("n", "00", 8), ("m", "01", 7)))
-    _an_hour_ago(pid, [*theirs, _total("oura-m-steps", 5000)])
+@pytest.mark.parametrize("here, comes, day", ALONGSIDE.values(), ids=ALONGSIDE)
+def test_what_has_another_id_comes_in_and_nothing_goes(client, here, comes, day):
     for hours_ago in (5, 0):
-        source = _source(pid, "oura", "wearable")
-        biometrics.insert_samples(pid, source, [*night, _total("oura-n-steps", 4000)])
-        raw = _made(_raw(client, pid), hours_ago)
-        raw = _rewrite(raw, "samples.ndjson", lambda data: b"\n".join(line for line in data.split(b"\n") if b"oura-n" in line))
-        raw = _rewrite(raw, "manifest.json", lambda data: json.dumps({**json.loads(data), "counts": {}}).encode())
-        with db.db() as conn:
-            conn.execute("DELETE FROM biometric_samples WHERE connection_id = ?", (source,))
-        result = _bring_in(client, raw, pid)
-        assert (result["samples"], result["updated"], result["newer_here"]) == (2, 0, 0) and len(_stored(pid)) == 4
-        assert _daily(pid) == [("sleep_duration", "2026-02-09", 15), ("step_count", "2026-02-12", 9000)]
-        with db.db() as conn:
-            conn.execute("DELETE FROM biometric_samples WHERE id LIKE 'oura-n%'")
+        pid = _other(client, "Has some")
+        _an_hour_ago(pid, here)
+        before = _rows(pid)
+        result = _bring_in(client, _archive(client, _other(client, "Other"), hours_ago, *comes), pid)
+        assert (result["samples"], result["updated"], result["newer_here"]) == (len(comes), 0, 0)
+        assert day in _daily(pid) and set(before) < set(_rows(pid))
 
 
-@pytest.mark.parametrize("here", [0, 1, 2], ids=["the first is here", "the second is here", "both are"])
-@pytest.mark.parametrize("hours_ago", [5, 0], ids=["later than the archive", "earlier"])
-def test_two_sleeps_an_app_writes_from_the_same_moment_both_stay(client, here, hours_ago):
-    two = _summary("gh-sleep-n", sleep_total_duration=8, sleep_rem=2), _summary("gh-sleep-m", end="06", sleep_total_duration=6, sleep_rem=1)
+def test_the_parts_a_record_had_before_stay(client):
+    was = [_stage(0, "core", 0, 1), _stage(1, "deep", 1, 3), _stage(2, "rem", 3, 5), _stage(3, "core", 5, 8)]
     pid = _other(client, "Has some")
-    phone = _an_hour_ago(pid, [*two[0], *two[1]] if here == 2 else two[here])
-    result = _bring_in(client, _archive(client, _other(client, "Other"), hours_ago, *two[0], *two[1]), pid)
-    assert (result["samples"], result["updated"], result["newer_here"]) == (0 if here == 2 else 2, 0, 0)
-    assert ("sleep_duration", "2026-02-09", 14) in _daily(pid)
-    with db.read() as conn:         # what was here is still its source's own
-        assert conn.execute("SELECT COUNT(*) FROM biometric_samples WHERE connection_id = ?", (phone,)).fetchone()[0] == (4 if here == 2 else 2)
+    _an_hour_ago(pid, was)
+    before = _stored(pid)
+    result = _bring_in(client, _archive(client, _other(client, "Other"), 0, _stage(0, "core", 0, 4), _stage(1, "deep", 4, 8)), pid)
+    assert (result["samples"], result["updated"], result["newer_here"]) == (0, 2, 0)
+    assert _stored(pid) == {**before, f"{NIGHT}0": (4 * 3600, "s"), f"{NIGHT}1": (4 * 3600, "s")}
+
+
+def test_a_night_an_app_wrote_twice_is_as_long_as_before(client):
+    """First cut short, then whole under a new id. Each server keeps the stages both have under the one that came first."""
+    short, whole = ([_stage(i, "deep" if i % 2 else "core", i, i + 1, record) for i in range(n)] for record, n in ((SERIES, 5), (NIGHT, 8)))
+    pid = _other(client, "Has some")
+    _an_hour_ago(pid, [*whole, *short])
+    before, days = _rows(pid), _daily(pid)
+    assert ("sleep_duration", "2026-02-03", 8) in days
+    for hours_ago in (5, 0):
+        raw = _archive(client, _other(client, "Other"), hours_ago, *short, *whole)
+        assert _bring_in(client, raw, pid)["samples"] == 0 and _rows(pid) == before and _daily(pid) == days
+
+
+@pytest.mark.parametrize("says", ["2126-02-01T08:00:00Z", "9999-12-31T23:59:59-14:00", "", "yesterday", None, 5, ["2026-02-01"]])
+def test_an_archive_is_never_from_later_than_now_and_from_now_if_it_doesnt_say(client, says):
+    pid = _other(client, "First")
+    phone = _source(pid, "ios", "device")
+    steps = _reading("s1", "step_count", 3000, "count")
+    biometrics.insert_samples(pid, phone, [steps])
+    raw = _rewrite(_raw(client, pid), "manifest.json", lambda data: json.dumps({**json.loads(data), "created_at": says}).encode())
+    _an_hour_ago(pid, [{**steps, "value": 2000}])
+    start = time.time()
+    assert _bring_in(client, raw, pid)["updated"] == 1
+    assert start <= _stored(pid, "updated_at")["s1"][0] <= time.time()
+    biometrics.insert_samples(pid, phone, [{**steps, "value": 9000}])
+    assert _stored(pid)["s1"][0] == 9000 and _bring_in(client, _made(raw, 1), pid)["newer_here"] == 1
 
 
 def test_a_day_sent_again_from_another_time_zone_counts_as_its_newer_total(client):
@@ -408,8 +407,8 @@ def test_someone_with_the_same_ids_changes_nothing(client):
     theirs, phone = _rows(first), _an_hour_ago(pid, [*stages, *night, steps])
     assert all(r[0].endswith(f"@{pid}") for r in _rows(pid))
     older = _made(_raw(client, pid), 0.5)
-    edited = [*[_stage(0, "core", 0, 4), _stage(1, "deep", 4, 8)], *_summary("oura-m", end="07", sleep_total_duration=7), {**steps, "value": 9000}]
-    biometrics.insert_samples(pid, phone, edited, deleted_prefixes=["oura-n-"])
+    edited = [*[_stage(0, "core", 0, 4), _stage(1, "deep", 4, 8)], *_summary("oura-n", end="07", sleep_total_duration=7), {**steps, "value": 9000}]
+    biometrics.insert_samples(pid, phone, edited)
     before, newer = _rows(pid), _raw(client, pid)
     assert len(before) == 4
     result = _bring_in(client, older, pid)      # the four stages, the night and the steps
@@ -418,7 +417,7 @@ def test_someone_with_the_same_ids_changes_nothing(client):
     third = _other(client, "Third")
     _an_hour_ago(third, [*stages, *night, steps])
     _bring_in(client, newer, third)
-    assert _stored(third) == _stored(pid) and _daily(third) == _daily(pid)
+    assert _stored(third) == {**_stored(pid), f"{NIGHT}2": (2 * 3600, "s"), f"{NIGHT}3": (3 * 3600, "s")}
     assert _rows(first) == theirs
 
 

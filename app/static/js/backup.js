@@ -249,7 +249,7 @@ export async function importArchive(file, profileId, status, onDone) {
         const missing = r.unread || r.warning;
         mount(status, html`<div class="banner ${missing ? "warn" : "info"}" style="margin-top:8px">${icon(missing ? "alert" : "check")}<div class="grow"><p>Added ${plural(records, "record")}, ${plural(r.samples, "sample")},
           ${plural(r.workouts, "workout")}, ${plural(r.journal, "journal entry", "journal entries")}, ${plural(r.goals, "goal")} and ${plural(r.chats, "conversation")}.
-          ${r.updated ? `Updated ${r.updated.toLocaleString()} with newer ones from the archive.` : "Nothing already here was changed."}${r.newer_here ? ` Left out ${r.newer_here.toLocaleString()} older than what's here.` : ""}${kept ? ` ${plural(kept, "record")} differed from what's here, so both were kept.` : ""}${r.unread ? ` Couldn't be read: ${r.unread}.` : ""}${r.warning ? ` ${r.warning}` : ""}
+          ${r.updated ? `Updated ${r.updated.toLocaleString()} with newer ones from the archive.` : ""}${r.newer_here ? ` Left out ${r.newer_here.toLocaleString()} older than what's here.` : ""}${kept ? ` ${plural(kept, "record")} differed from what's here, so both were kept.` : ""}${r.unread ? ` Couldn't be read: ${r.unread}.` : ""}${r.warning ? ` ${r.warning}` : ""}
           ${r.chats_skipped ? ` ${plural(r.chats_skipped, "older conversation")} didn't come in, because this person already has as many as can be kept. Delete some and import again to bring those in too.` : ""}</p></div></div>`);
         onDone?.();
         return;
