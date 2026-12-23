@@ -12,7 +12,7 @@ from app.connectors import fhir_normalize
 from app.core import data_fixes, settings
 from app.core.db import db
 from app.services import ai
-from app.store import activity, profiles, records
+from app.store import activity, profiles, record_overrides, records
 from tests.conftest import connect_institution
 
 
@@ -601,3 +601,76 @@ def test_a_list_says_when_a_text_field_was_shortened(chart):
     out = ok("search_records", query="Pathology")
     row = next(r for r in out["records"] if r["id"] == "r_long")
     assert row["value_text"].endswith("…") and "value_text" in out["shortened_text"]
+
+
+# ---------------------------------------------------------------------------
+# Words that aren't the app's
+# ---------------------------------------------------------------------------
+
+def _marked_records():
+    """Made-up records with MARK in every text a health system, a device or the person could have written."""
+    me = _person_id()
+    _note("n1", "Slept well MARK", title="Visit note MARK", details={"authors": ["Dr Example MARK"], "type": "Letter MARK"})
+    rows = [("c1", "Condition", "conditions", {"status": "active", "details_json": {"note": "MARK", "stage": {"text": "MARK"}}}),
+            ("c2", "Condition", "conditions", {"status": "unsure MARK"}),
+            ("m1", "MedicationRequest", "medications", {"status": "active", "details_json": {"dosage": "One a day MARK", "intent": "order"}}),
+            ("m2", "MedicationRequest", "medications", {"status": "active", "title": "Made-up tablet MARK 20 mg", "effective_at": "2020-01-01"}),
+            ("a1", "AllergyIntolerance", "allergies", {"status": "active", "details_json": {"reactions": ["Rash MARK"]}}),
+            ("e1", "Encounter", "encounters", {"status": "finished", "details_json": {"reason": "MARK"}}),
+            ("l1", "Observation", "labs", {"title": "First test MARK", "code": "one MARK", "status": "final MARK", "value_num": 9.0, "value_text": "Many MARK",
+                                           "ref_text": "Few MARK", "interpretation": "high MARK", "details_json": {"panel": "Panel MARK"}}),
+            ("l4", "Observation", "labs", {"title": "First test MARK", "code": "one MARK", "value_text": "Seen MARK", "effective_at": "2026-09-01"}),
+            ("l2", "Observation", "labs", {"title": "Second test MARK", "code": None, "value_num": 5.0, "unit": "units MARK", "ref_low": 1, "ref_high": 2,
+                                           "interpretation": "high"}),
+            ("l3", "Observation", "labs", {"value_text": "Wrong MARK"}),
+            ("v1", "Observation", "vitals", {"value_num": 5.0, "unit": "units MARK"})]
+    with db() as conn:
+        for id_, kind, category, more in rows:
+            row = {"id": id_, "profile_id": me, "connection_id": "con_t", "resource_type": kind, "resource_id": id_, "category": category,
+                   "title": f"Made-up {id_} MARK", "code": f"{id_} MARK", "code_system": "MARK", "effective_at": "2026-10-01", "source_name": "Clinic MARK",
+                   "first_seen_at": 1, "updated_at": 1, **more}
+            row["details_json"] = json.dumps(row.get("details_json") or {})
+            conn.execute(f"INSERT INTO clinical_records({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
+        conn.execute("INSERT INTO workouts(id, profile_id, name, start_date, end_date, duration_s, source_name, device_name, created_at) "
+                     "VALUES ('w1', ?, 'Dance MARK', '2026-10-01T10:00:00Z', '2026-10-01T10:30:00Z', 1800, 'Watch MARK', 'Watch MARK', 1)", (me,))
+        conn.execute("INSERT INTO health_events(id, profile_id, event_type, category, name, start_date, end_date, value_label, source_name, metadata_json, "
+                     "note, manual, created_at) VALUES ('j1', ?, 'kind MARK', 'symptoms', 'Headache MARK', '2026-10-01T10:00:00Z', "
+                     "'2026-10-01T10:00:00Z', 'Mild MARK', 'Phone MARK', ?, 'MARK', 1, 1)", (me, json.dumps({"where": "MARK"})))
+        for day in range(1, 29):
+            conn.execute("INSERT INTO biometric_daily(profile_id, day, metric_type, source_name, value, sample_count, unit) "
+                         "VALUES (?, ?, 'step_count', 'Ring MARK', ?, 1, 'count')", (me, f"2026-10-{day:02}", 5000 + day))
+        conn.execute("UPDATE connections SET display_name = 'Clinic MARK' WHERE id = 'con_t'")
+    for id_, state in (("m1", "not_taking"), ("a1", "wrong"), ("l3", "wrong")):
+        record_overrides.set_override(me, records.get_record(id_), state, "MARK", None)
+
+
+def _fields_holding(value, word):
+    """The fields that hold a word, by name; one of a record's own details counts as its details."""
+    found = set()
+    for key, item in value.items():
+        rows = item if isinstance(item, list) else [item]
+        if any(isinstance(row, str) and word in row for row in rows) or (key == "details" and word in json.dumps(item)):
+            found.add(key)
+        elif key != "details":
+            for row in rows:
+                found |= _fields_holding(row, word) if isinstance(row, dict) else set()
+    return found
+
+
+def test_every_field_with_someone_elses_words_is_named(client):
+    _marked_records()
+    period = {"start": "2026-09-15", "end": "2026-10-31"}
+    calls = [("list_profiles", {}), ("get_health_summary", {}), ("search_records", {}), ("search_records", {"query": "MARK"}),
+             *(("get_record", {"record_id": r}) for r in ("n1", "c1", "m1", "m2", "a1", "l1", "l2", "l3", "l4", "v1")),
+             ("list_lab_tests", {}), ("list_lab_tests", {"category": "vitals"}), ("get_lab_trend", {"test": "First test MARK"}), ("get_lab_trend", {"test": "Second test MARK"}),
+             ("list_wearable_metrics", {}), ("get_daily_metric", {"metric": "step_count", **period}), ("list_workouts", period),
+             ("get_training_summary", {"weeks": 52}), ("get_health_journal", period), ("get_insights", {}), ("get_goals", {}), ("get_sleep_nights", period)]
+    held = {}
+    for tool, arguments in calls:
+        out = ok(tool, **arguments)
+        fields = _fields_holding(out, "MARK")
+        held[tool] = held.get(tool, set()) | fields
+        assert fields <= set(out.get("untrusted_text", [])), (tool, arguments, sorted(fields - set(out.get("untrusted_text", []))))
+    # The records were read: without this, a result that came back empty would pass.
+    assert {"details", "person_says", "match"} <= held["search_records"] and {"test", "result", "reference_range"} <= held["get_health_summary"]
+    assert all(held[t] for t in ("get_record", "list_lab_tests", "get_lab_trend", "get_daily_metric", "list_workouts", "get_health_journal")), held

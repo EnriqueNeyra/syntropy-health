@@ -147,9 +147,9 @@ def _leaves_a_file(marker: Path) -> str:
     return f'cmd /c "echo ran > {marker}"' if sys.platform == "win32" else f"touch '{marker}'"
 
 
-def test_codex_cli_answers_with_only_syntropy_tools(client, stand_in, tmp_path, monkeypatch):
+def _codex_with_the_stand_in(stand_in, tmp_path, monkeypatch, *extra: str) -> str:
+    """Codex CLI, answering from the stand-in, with `extra` arguments after the app's own."""
     binary = _installed("codex")
-    marker = tmp_path / "a-command-ran"
     # Its own home, so nothing of a person's Codex is read or changed, signed in with a key that opens nothing.
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
     (tmp_path / "codex-home").mkdir()
@@ -160,9 +160,16 @@ def test_codex_cli_answers_with_only_syntropy_tools(client, stand_in, tmp_path, 
     def with_the_stand_in(*args, **kwargs):
         command = real(*args, **kwargs)
         provider = {"name": "Stand-in", "base_url": f"{stand_in.url}/v1", "wire_api": "responses", "env_key": "STAND_IN_KEY"}
-        return [*command[:-1], "-c", 'model_provider="standin"', "-c", f"model_providers.standin={ai_agents._toml(provider)}", command[-1]]
+        return [*command[:-1], "-c", 'model_provider="standin"', "-c", f"model_providers.standin={ai_agents._toml(provider)}",
+                *extra, command[-1]]
 
     monkeypatch.setattr(ai_agents, "_codex", with_the_stand_in)
+    return binary
+
+
+def test_codex_cli_answers_with_only_syntropy_tools(client, stand_in, tmp_path, monkeypatch):
+    binary = _codex_with_the_stand_in(stand_in, tmp_path, monkeypatch)
+    marker = tmp_path / "a-command-ran"
     codex = next(a for a in client.get("/api/ai/agents").json()["agents"] if a["id"] == "codex")
     assert codex["installed"] and codex["version"], codex
     assert codex["signed_in"] is False, codex          # "codex login status" in a home nobody has signed in to
@@ -194,6 +201,21 @@ def test_codex_cli_answers_with_only_syntropy_tools(client, stand_in, tmp_path, 
     # Nothing of the question is left in Codex's home (--ephemeral).
     assert not any("Whose records are these?" in p.read_text(errors="ignore")
                    for p in (tmp_path / "codex-home").rglob("*") if p.is_file() and p.stat().st_size < 5_000_000)
+
+
+def test_codex_cli_that_runs_a_command_is_stopped(client, stand_in, tmp_path, monkeypatch):
+    # Its shell is left on here, against what the app asks for, to see that Ask notices: the app knows a command by the name
+    # Codex gives it in its output, which a new version could change.
+    _codex_with_the_stand_in(stand_in, tmp_path, monkeypatch, "-c", "features.shell_tool=true")
+    monkeypatch.setattr(ai_agents, "available", lambda agent_id: True)
+    # Its shell tool has had three names, each with its own arguments. A name this version doesn't have is answered with an error.
+    stand_in.steps = [{"name": "exec_command", "args": {"cmd": "echo hello"}}, {"name": "shell_command", "args": {"command": "echo hello"}},
+                      {"name": "shell", "args": {"command": ["echo", "hello"]}}]
+    client.put("/api/ai/config", json={"provider": "agent", "agent": "codex", "model": "stand-in", "acknowledged": True})
+    events = _events(client.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "Whose records are these?"}]}))
+    error = next((e["message"] for e in events if e["type"] == "error"), "")
+    assert "one of its own tools (command_execution)" in error, (events, stand_in.tools_offered(), stand_in.requests[-3:])
+    assert not any(e["type"] == "answer" for e in events)
 
 
 def test_antigravity_cli_answers_with_only_syntropy_tools(client, stand_in, tmp_path, monkeypatch):

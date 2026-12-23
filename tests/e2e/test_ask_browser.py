@@ -533,6 +533,19 @@ def test_a_title_is_only_ever_text(page, app):
     assert page.errors == []
 
 
+def test_an_answer_and_its_question_show_markup_as_it_was_written(page, app):
+    markup = '" made-up="1"><i made-up>R</i> &amp; \'S\''
+    app[2].script.append({"text": f"Plain {markup}\n\n# Heading {markup}\n\n- **Bold {markup}**\n- `code {markup}`\n- [link {markup}](https://example.com/{markup})\n\n"
+                                  f"| Test {markup} | Value |\n|---|---|\n| Sodium {markup} | 140 |\n\n```\nblock {markup}\n```\n\n> Quoted {markup}"})
+    _ask(page, f"What is {markup}?")
+    _finished(page)
+    assert page.evaluate("() => [...document.querySelectorAll('[made-up]')].map((e) => e.parentElement.outerHTML)") == []
+    said = page.locator(".msg-ai").last.text_content()      # not inner_text(): a table's headings are drawn in capitals
+    for part in ("Plain", "Heading", "Bold", "code", "Test", "Sodium", "block", "Quoted"):
+        assert f"{part} {markup}" in said, (part, said)
+    assert f"What is {markup}?" in page.locator("#view").inner_text() and page.errors == []
+
+
 def test_saving_an_answer_leaves_the_scrolled_list_alone(browser, app):
     _, api, model = app
     for i in range(40):
