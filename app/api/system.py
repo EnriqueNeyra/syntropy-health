@@ -186,8 +186,7 @@ def _may_claim(request: Request, code: Optional[str]) -> None:
     code this server printed to its log when it started (for setting up a server somewhere else, or behind a proxy)."""
     if _nearby(request):
         return
-    auth.check_attempts(request, "setup-code")
-    auth.note_failure(request, "setup-code")
+    auth.count_attempt(request, "setup-code")
     if not auth.setup_code_matches(code):
         raise HTTPException(403, "Finish setting up from this computer or your home network, or enter the setup code "
                                  "from the server's log.")
@@ -435,11 +434,11 @@ def check_invite(req: InviteCode, request: Request) -> dict:
     """Whom an invitation is for, before choosing a password. Counts toward the guessing limits like a sign-in."""
     if request.headers.get(auth.CSRF_HEADER, "").lower() != auth.CSRF_VALUE:
         raise HTTPException(403, "Missing X-Requested-With: syntropy header.")
-    auth.check_attempts(request, "invite", everywhere=False)
+    auth.count_attempt(request, "invite", everywhere=False)
     invite = accounts.peek_invite(req.code)
     if not invite:
-        auth.note_failure(request, "invite")
         raise HTTPException(404, "That invitation code isn't valid. Codes last a week and work once; ask for a new one.")
+    auth.give_back(request, "invite")
     return {**invite, "name_taken": accounts.name_taken(invite["name"])}
 
 
@@ -463,14 +462,15 @@ def accept_invite(req: JoinRequest, request: Request, response: Response) -> dic
     auth.validate_password(req.password)
     if not req.accept_terms:
         raise HTTPException(400, "Agree to the terms to continue.")
-    auth.check_attempts(request, "invite", everywhere=False)
+    auth.count_attempt(request, "invite", everywhere=False)
     name = (req.name or "").strip() or None
     if name and accounts.name_taken(name):
+        auth.give_back(request, "invite")
         raise HTTPException(409, f"Someone here already signs in as {name}. Choose a different name.")
     account = accounts.accept_invite(req.code, req.password, name)
     if not account:
-        auth.note_failure(request, "invite")
         raise HTTPException(404, "That invitation code isn't valid. Codes last a week and work once; ask for a new one.")
+    auth.give_back(request, "invite")
     _accept_terms(account["id"])
     accounts.touch_login(account["id"])
     if not req.device_name:     # a phone pairs below instead: a password's session would only linger unused

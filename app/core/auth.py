@@ -18,6 +18,7 @@ Local authentication.
 from __future__ import annotations
 
 import hmac
+import threading
 import time
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
@@ -49,6 +50,7 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 # to can always sign in at the server itself.
 _failed_logins: dict[str, deque[float]] = defaultdict(deque)
 _all_failures: deque[float] = deque()
+_attempts_lock = threading.Lock()
 LOGIN_WINDOW, LOGIN_MAX_FAILURES, LOGIN_SLOW_AFTER, LOGIN_SLOW_S = 300, 8, 40, 1.0
 LOGIN_MAX_FAILURES_ANYWHERE = 20
 _ATTEMPTS_KEPT = 10000
@@ -158,8 +160,7 @@ def confirm_password(request: Request, account_id: Optional[str], password: Opti
     if not account_id or not accounts.has_password(account_id):
         return
     who = f"confirm:{account_id}"
-    check_attempts(request, who)
-    note_failure(request, who)
+    count_attempt(request, who)
     if not accounts.verify_password(account_id, password or ""):
         raise HTTPException(status.HTTP_403_FORBIDDEN, wrong)
     forget_failure(request, who)
@@ -224,43 +225,51 @@ def _tries_from(request: Request) -> str:
     return network.client_address(request) or "forwarded"
 
 
-def check_attempts(request: Request, what: str, *, everywhere: bool = True) -> None:
+def count_attempt(request: Request, what: str, *, everywhere: bool = True) -> None:
     """Guessing limits: tries from this address at ``what`` (an account, or "invite"), and from every address at once.
-    They're counted before the answer is known (note_failure), so sending many at once doesn't get more tries than
-    sending them one by one. ``everywhere=False`` leaves out the limit across addresses, for what's too long to guess
-    (an invitation's 80 bits): there it would only let one device keep the invited person out."""
-    now = time.time()
-    window = _failed_logins[f"{_tries_from(request)}|{what}"]
-    anywhere = _failed_logins[f"{_ANYWHERE}|{what}"]
-    for q in (window, anywhere, _all_failures):
-        while q and now - q[0] > LOGIN_WINDOW:
-            q.popleft()
-    if len(window) >= LOGIN_MAX_FAILURES or (everywhere and len(anywhere) >= LOGIN_MAX_FAILURES_ANYWHERE
-                                             and not network.from_this_computer(request)):
-        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again in a few minutes.")
-    if len(_all_failures) >= LOGIN_SLOW_AFTER:
+    A try is counted here, before the answer is known, and in one step with checking the limits, so sending many at once
+    gets no more tries than sending them one by one. Right answers call forget_failure, and what turned out not to be a
+    guess calls give_back. The lock is only held to count: a password check takes a quarter of a second on purpose, and
+    everyone else's sign-in goes on meanwhile. ``everywhere=False`` leaves out the limit across addresses, for what's too
+    long to guess (an invitation's 80 bits): there it would only let one device keep the invited person out."""
+    here = network.from_this_computer(request)
+    with _attempts_lock:
+        now = time.time()
+        if len(_failed_logins) > _ATTEMPTS_KEPT:      # addresses and names that haven't been back are all that's dropped
+            for key in [k for k, q in _failed_logins.items() if not q or now - q[-1] > LOGIN_WINDOW]:
+                del _failed_logins[key]
+        window = _failed_logins[f"{_tries_from(request)}|{what}"]
+        anywhere = _failed_logins[f"{_ANYWHERE}|{what}"]
+        for q in (window, anywhere, _all_failures):
+            while q and now - q[0] > LOGIN_WINDOW:
+                q.popleft()
+        if len(window) >= LOGIN_MAX_FAILURES or (everywhere and len(anywhere) >= LOGIN_MAX_FAILURES_ANYWHERE and not here):
+            raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Try again in a few minutes.")
+        slowly = len(_all_failures) >= LOGIN_SLOW_AFTER
+        for q in (window, anywhere, _all_failures):
+            q.append(now)
+    if slowly:
         time.sleep(LOGIN_SLOW_S)
 
 
-def note_failure(request: Request, what: str) -> None:
-    now = time.time()
-    if len(_failed_logins) > _ATTEMPTS_KEPT:      # addresses and names that haven't been back are all that's dropped
-        for key in [k for k, q in _failed_logins.items() if not q or now - q[-1] > LOGIN_WINDOW]:
-            del _failed_logins[key]
-    _failed_logins[f"{_tries_from(request)}|{what}"].append(now)
-    _failed_logins[f"{_ANYWHERE}|{what}"].append(now)
-    _all_failures.append(now)
+def _take_back(request: Request, what: str) -> None:
+    for q in (_failed_logins.get(f"{_tries_from(request)}|{what}"), _failed_logins.get(f"{_ANYWHERE}|{what}"), _all_failures):
+        if q:
+            q.pop()
+
+
+def give_back(request: Request, what: str) -> None:
+    """The try just counted wasn't a wrong answer. Earlier ones still count."""
+    with _attempts_lock:
+        _take_back(request, what)
 
 
 def forget_failure(request: Request, what: str) -> None:
     """It was right: the tries at this from this address start over (other addresses' tries aren't this one's to clear),
     and this one try no longer counts against everyone's."""
-    _failed_logins.pop(f"{_tries_from(request)}|{what}", None)
-    anywhere = _failed_logins.get(f"{_ANYWHERE}|{what}")
-    if anywhere:
-        anywhere.pop()
-    if _all_failures:
-        _all_failures.pop()
+    with _attempts_lock:
+        _take_back(request, what)
+        _failed_logins.pop(f"{_tries_from(request)}|{what}", None)
 
 
 def login(request: Request, password: str, who: Optional[str] = None) -> str:
@@ -273,15 +282,15 @@ def login(request: Request, password: str, who: Optional[str] = None) -> str:
         if len(candidates) > 1:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose who's signing in. In a phone app, use a pairing code from the web app instead.")
     what = candidates[0]["id"] if candidates else "unknown"
-    check_attempts(request, what)
+    count_attempt(request, what)
     unreadable = next((a for a in candidates if accounts.password_unreadable(a["id"])), None)
     if unreadable:
+        give_back(request, what)
         # Not a wrong password, and saying so would send them guessing for one that can't work.
         raise HTTPException(status.HTTP_409_CONFLICT,
                             "Syntropy Health can't check this password, because its encryption key has changed. Whoever runs "
                             "this server needs to put the original secret.key file back, or set a new password with "
                             f"`syntropy-health accounts reset-password {unreadable['name']}`.")
-    note_failure(request, what)
     account = next((a for a in candidates if accounts.verify_password(a["id"], password)), None)
     if not candidates:
         security.waste_a_password_check(password)

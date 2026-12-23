@@ -11,6 +11,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   ended in the meantime, nothing is added and the page says to start again.
 - **A phone paired for someone you look after can't rename, pin or download your conversations about them,** just as it
   couldn't read them.
+- **Wrong passwords sent all at once count one by one.** The limit on tries is checked and counted in one step, and one slow
+  password check doesn't hold up anyone else's sign-in.
 
 ### Releases and CI
 

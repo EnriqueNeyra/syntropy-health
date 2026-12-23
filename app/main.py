@@ -307,10 +307,9 @@ def create_app() -> FastAPI:
         if (origin and origin.split("://")[-1] != host) or not network.is_local_name(host):
             return Response(status_code=403)
         try:
-            auth.check_attempts(request, "unlock")
+            auth.count_attempt(request, "unlock")
         except HTTPException as exc:
             return HTMLResponse(_problem_page(request.app.state.problem, True, _unlock_form(exc.detail)), status_code=429)
-        auth.note_failure(request, "unlock")
         password = str((await request.form()).get("password") or "")
         if not await asyncio.to_thread(security.recover_key, password):
             return HTMLResponse(_problem_page(request.app.state.problem, True, _unlock_form("That password doesn't open it.")), status_code=401)
