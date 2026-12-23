@@ -174,20 +174,28 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # A release whose image isn't there yet stops here, before anyone is offered it, and is tried again in two hours.
+      - name: It's going out
+        id: going
+        if: steps.due.outputs.promote
+        env:
+          TO: ${{ steps.due.outputs.promote }}
+        run: |
+          docker buildx imagetools inspect "$IMAGE:${TO#v}" > /dev/null
+          python3 -m scripts.rollout going "$TO"
       - name: The image's :latest and :1.2
-        id: image
         if: steps.due.outputs.promote
         env:
           TO: ${{ steps.due.outputs.promote }}
         run: docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"${TO#v}")" "$IMAGE:${TO#v}"
       - name: Offer it to everyone
+        id: offered
         if: steps.due.outputs.promote
         env:
           TO: ${{ steps.due.outputs.promote }}
         run: python3 -m scripts.rollout promote "$TO"
-      # Someone held it back meanwhile, say: the image goes to whatever is right now.
-      - name: The image goes back if that failed
-        if: failure() && steps.image.outcome == 'success'
+      # Someone held it back meanwhile, say, or the run was cancelled: the image goes to whatever is right now.
+      - name: The image goes back if it wasn't
+        if: always() && steps.going.outcome == 'success' && steps.offered.outcome != 'success'
         run: |
-          TO="$(python3 -m scripts.rollout image | sed -n 's/^image=//p')"
+          TO="$(python3 -m scripts.rollout image)"; TO="${TO#image=}"
           docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"${TO#v}")" "$IMAGE:${TO#v}"

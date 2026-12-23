@@ -162,6 +162,6 @@ jobs:
           TAG: ${{ needs.check.outputs.tag }}
           OWN: ${{ needs.publish.outputs.own }}
         run: |
-          now="$(python3 -m scripts.rollout image | sed -n 's/^image=//p')"
+          now="$(python3 -m scripts.rollout image)"; now="${now#image=}"      # not a pipe, which would hide that it failed
           [ "$now" = "$TAG" ] || { echo "::notice::They're for $now now, so they stay."; exit 0; }
           docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"${TAG#v}")" "$OWN"

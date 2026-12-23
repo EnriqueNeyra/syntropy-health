@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 23, 12, tzinfo=UTC)
 
 
-def _release(tag, *, hours=30, trial=False, name=None, draft=False):
-    return {"id": int(tag.replace("v", "").replace(".", "")) if tag[1:2].isdigit() else 1, "tag_name": tag, "name": name or tag, "draft": draft,
+def _release(tag, *, hours=30, trial=False, name=None, draft=False, body="- One."):
+    return {"id": int(tag.replace("v", "").replace(".", "")) if tag[1:2].isdigit() else 1, "tag_name": tag, "name": name or tag, "draft": draft, "body": body,
             "prerelease": trial, "published_at": (NOW - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
@@ -51,6 +51,13 @@ OLD, NEW = _release("v1.9.9", hours=300), _release("v1.10.0", trial=True)
     ([_release("v1.9.8", trial=True), OLD], [_run("v1.9.8")], "", "", False),            # everyone's past it
     ([_release("v1.10.1", trial=True, hours=1), NEW, OLD], [_run("v1.10.0")], "", "", False),      # a newer one took its place
     ([_release("nightly", trial=True), OLD], [], "", "", False),
+    # The one before it was stopped while it was on trial: what was wrong there is in it too, unless it says otherwise.
+    ([_release("v1.10.1", trial=True), _release("v1.10.0", trial=True, name="v1.10.0 (taken back)"), OLD], [_run("v1.10.1")], "", "", True),
+    ([_release("v1.10.1", trial=True), _release("v1.10.0", trial=True, name="v1.10.0 (held back)"), OLD], [_run("v1.10.1")], "v1.10.1", "", True),
+    ([_release("v1.10.1", trial=True, body="- Puts right v1.10.0: units."), _release("v1.10.0", trial=True, name="v1.10.0 (taken back)"), OLD], [_run("v1.10.1")], "", "v1.10.1", False),
+    ([_release("v1.10.2", trial=True, body="Puts right v1.10.1."), _release("v1.10.1", trial=True, name="v1.10.1 (held back)", body="Puts right v1.10.0."),
+      _release("v1.10.0", trial=True, name="v1.10.0 (taken back)"), OLD], [_run("v1.10.2")], "", "v1.10.2", False),
+    ([NEW, OLD, _release("v1.9.8", trial=True, name="v1.9.8 (taken back)")], [_run("v1.10.0")], "", "v1.10.0", False),      # long past
 ])
 def test_when_a_release_is_offered_to_everyone(releases, runs, hurry, due, look):
     got, why, look_at_it = rollout.decide(releases, runs, "v1.9.9", NOW, hurry=hurry)
@@ -102,6 +109,27 @@ def test_a_release_goes_out_and_can_be_taken_back():
         assert hub.latest == "v1.9.9" == rollout.image(hub, hub.all()) and hub.releases[1100]["name"] == "v1.10.0 (taken back)" and not _due(hub)
     assert rollout.come_from(hub.all(), "") == ["v1.9.9", "v1.10.0"], "the next one is tried on whoever has the one that was taken back"
     assert rollout.come_from(hub.all(), "v1.10.0") == ["v1.9.9"]
+
+
+@pytest.mark.parametrize("schema, image", [(["063.sql"], "v1.9.9"), (["063.sql", "064.sql"], "v1.10.0")])
+def test_one_that_stopped_while_it_went_out_counts_as_offered(schema, image):
+    """:latest had moved, and the run was cancelled before the release followed."""
+    hub = _Hub([NEW, OLD], schemas={"v1.10.0": schema})
+    rollout.going(hub, "v1.10.0")
+    rollout.going(hub, "v1.10.0")
+    assert hub.releases[1100]["body"].count("going out") == 1 and hub.latest == "v1.9.9" and _due(hub) == "v1.10.0", "it's finished two hours later"
+    assert rollout.image(hub, hub.all()) == image and rollout.come_from(hub.all(), "") == ["v1.9.9", "v1.10.0"]
+    done = copy.deepcopy(hub)
+    rollout.promote(done, "v1.10.0")
+    assert done.latest == "v1.10.0" and done.releases[1100]["body"] == "- One.", "the app shows these notes"
+    assert rollout.hold(hub, "v1.10.0") and rollout.hold(hub, "v1.10.0"), "so :latest is moved"
+    assert hub.releases[1100]["name"] == "v1.10.0 (taken back)" and rollout.image(hub, hub.all()) == image
+    with pytest.raises(Problem):
+        rollout.going(hub, "v1.10.0")
+
+
+def test_a_hold_before_anyone_was_offered_it_leaves_the_image_alone():
+    assert rollout.hold(_Hub([NEW, OLD]), "v1.10.0") is False
 
 
 def test_an_image_isnt_moved_back_past_a_change_to_the_database():
@@ -203,7 +231,11 @@ def test_nothing_offers_a_release_before_its_trial():
     offer = jobs["offer"]["steps"]
     runs = [s.get("run", "") for s in offer]
     assert next(i for i, r in enumerate(runs) if "imagetools" in r) < next(i for i, r in enumerate(runs) if "rollout promote" in r)
-    assert all(s["if"] == "steps.due.outputs.promote" for s in offer[2:-1]) and offer[-1]["if"] == "failure() && steps.image.outcome == 'success'"
+    assert next(i for i, r in enumerate(runs) if "rollout going" in r) < next(i for i, r in enumerate(runs) if "imagetools create" in r)
+    assert all(s["if"] == "steps.due.outputs.promote" for s in offer[2:-1])
+    assert offer[-1]["if"] == "always() && steps.going.outcome == 'success' && steps.offered.outcome != 'success'" and {"going", "offered"} <= {s.get("id") for s in offer}
+    for name in ("rollout.yml", "docker-refresh.yml"):
+        assert not re.search(r"scripts\.\w+[^\n]*\|(?! tr -d)", (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")), "a pipe hides that it failed"
     assert jobs["next"]["if"] == "github.event_name == 'schedule' && vars.AUTO_RELEASE == 'on'"
 
 
@@ -380,6 +412,9 @@ def test_a_workflow_is_judged_by_its_last_finished_run():
                              [run(1, None, status="in_progress"), run(1, "cancelled"), run(1, "failure"), run(1, "success"), run(2, "success"), run(2, "failure"),
                               run(3, "failure", "workflow_dispatch")])
     assert [w.split("'")[1] for _, w in found] == ["Old", "W1"]
+    titles = [("Rollout hold v1.9.9", "success"), ("Rollout hold v1.9.9", "failure"), ("Rollout hold v1.10.0", "cancelled"), ("Trial v1.10.0", "failure")]
+    found = upkeep.workflows([], [run(4, how, "workflow_dispatch") | {"display_title": title} for title, how in titles])
+    assert len(found) == 1 and "Rollout hold v1.10.0" in found[0][1]
 
 
 @pytest.mark.parametrize("changes, says", [

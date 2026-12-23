@@ -18,6 +18,14 @@ from scripts.issues import claude, desk, followup, guard, policy, replies, resul
 from scripts.issues.github import GitHub
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture(autouse=True)
+def _not_on_github(monkeypatch):
+    """The same here as in CI, where GitHub's own settings would send these to the folders, outputs and page of a real run."""
+    for name in ("GITHUB_ACTIONS", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"):
+        monkeypatch.delenv(name, raising=False)
+
 SAMPLES = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (ROOT / "tests/fixtures/issues").glob("*.json")}
 HOSTILE = [name for name in SAMPLES if name.startswith("hostile")]
 NOW = datetime(2026, 12, 22, 12, tzinfo=UTC)

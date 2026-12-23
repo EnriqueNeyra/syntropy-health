@@ -114,6 +114,12 @@ def workflows(listed: list[dict], runs: list[dict]) -> list[tuple[str, str]]:
     for run in runs:      # newest first
         if run["status"] == "completed" and run["conclusion"] not in ("cancelled", "skipped") and run["event"] in ("push", "schedule"):
             last.setdefault(run["workflow_id"], run)
+    # A release that someone stopped or hurried by hand, when that didn't work and wasn't done again.
+    by_hand: dict[str, dict] = {}
+    for run in runs:
+        if run["event"] == "workflow_dispatch" and run["status"] == "completed" and re.match(r"Rollout (hold|now) ", run.get("display_title") or ""):
+            by_hand.setdefault(run["display_title"], run)
+    out += [("session", f"{plain(title)} was started by hand and didn't finish: {r['html_url']}. Run it again") for title, r in by_hand.items() if r["conclusion"] != "success"]
     return out + [("session", f"{plain(r['name'])} fails on main: {r['html_url']}") for r in last.values() if r["conclusion"] != "success"]
 
 

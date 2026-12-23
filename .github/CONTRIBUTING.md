@@ -135,7 +135,8 @@ gh workflow run rollout.yml -f action=now -f tag=v1.2.3    # no wait, for a fix 
 ```
 
 Starting a run isn't the end of it: check with `gh run list --workflow rollout.yml` that it passed. A release that's tagged and not
-published yet can be held once it is: nobody is offered it for a day. Whoever has installed a release that's taken back keeps it, since a database only
+published yet can be held once it is: nobody is offered it for a day. Everything made after a stopped release has the same fault, so none of
+it is offered until notes say "Puts right v1.2.3": hold the ones on trial too, and put it right in the next. Whoever has installed a release that's taken back keeps it, since a database only
 goes forward, and so does Docker's `:latest` if it changed the database: put it right in a new one, which is then tried on both.
 `python -m scripts.upkeep` lists what's stuck: failed runs, pull requests that passed and weren't merged, a release that
 failed its trial, finished work nobody released.

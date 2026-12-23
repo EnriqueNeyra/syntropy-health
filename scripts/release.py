@@ -50,8 +50,8 @@ def why_not(*, releases: list[dict], merged: list[datetime], main_passed: bool, 
         why.append("one is underway: " + ", ".join(underway))
     if last["prerelease"] and not rollout.held(last):
         why.append(f"{last['tag_name']} is on trial")
-    if rollout.held(last) and not re.search(re.escape(last["tag_name"]) + r"(?![\d.]*\d)", unreleased(changelog)):
-        why.append(f"{last['tag_name']} was stopped, and nothing under Unreleased says that it's put right")
+    if wrong := rollout.still_wrong(releases, unreleased(changelog)):
+        why.append(f"{', '.join(wrong)} was stopped, and nothing under Unreleased says \"Puts right {wrong[-1]}\"")
     if now - when(last["published_at"]) < APART and not rollout.held(last):
         why.append(f"{last['tag_name']} came out in the last day")
     if merged and now - max(merged) < QUIET:
