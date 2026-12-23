@@ -1030,7 +1030,8 @@ def test_no_job_has_both_a_model_and_a_way_to_write():
     writers = {name for name, job in JOBS.items() if "write" in job["permissions"].values() or "ISSUE_APP_PRIVATE_KEY" in _secrets(job)}
     assert models == {"read", "fix", "review"} and writers == {"take-down", "answer", "propose"}
     for name in models:
-        assert JOBS[name]["environment"] == "issue-model" and "self-check claude" in json.dumps(JOBS[name])
+        steps = json.dumps(JOBS[name])
+        assert JOBS[name]["environment"] == "issue-model" and 0 < steps.find("sandbox.sh setup") < steps.find("self-check claude") < steps.find("install_claude.sh")
         assert all("GH_TOKEN" not in step.get("env", {}) for step in JOBS[name]["steps"] if "CLAUDE_CODE_OAUTH_TOKEN" in step.get("env", {}))
     assert JOBS["propose"]["environment"] == "issue-writer"
     assert not re.search(r"sandbox|setup-uv|setup-node|npm|uv sync", json.dumps(JOBS["propose"])), "nothing is installed or run next to the key"
@@ -1057,6 +1058,9 @@ def test_the_sandbox_is_given_no_way_out():
     assert subprocess.run(["bash", "-n", str(ROOT / "scripts/issues/sandbox.sh")]).returncode == 0
     for setting in ("IPAddressDeny=any", "ProtectHome=yes", "ProtectSystem=strict", "NoNewPrivileges=yes", "User=issues", "ProtectProc=invisible", "--expand-environment=no"):
         assert setting in script
+    install = (ROOT / "scripts/issues/install_claude.sh").read_text(encoding="utf-8")
+    runs = [line for line in install.splitlines() if "/claude/claude" in line and not line.startswith(("#", "install "))]
+    assert runs and all('sandbox.sh" tests ' in line for line in runs) and "--ignore-scripts" in install
     lock = json.loads((ROOT / "scripts/issues/claude-code/package-lock.json").read_text(encoding="utf-8"))
     assert all(p["integrity"].startswith("sha512-") for name, p in lock["packages"].items() if name)
 

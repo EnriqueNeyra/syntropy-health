@@ -19,7 +19,7 @@ updates:
     groups:
       actions:
         patterns: ["*"]
-  - package-ecosystem: npm         # Claude Code, for the Issues workflow only. Run that by hand on the branch before merging
+  - package-ecosystem: npm         # Claude Code, for the Issues workflow only
     directory: /scripts/issues/claude-code
     schedule:
       interval: monthly
