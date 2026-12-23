@@ -20,6 +20,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   password manager, and a second one isn't made while there's a first.
 - A release is published with all its files at once: it's a draft until GitHub has every one as it was built. Once it's out,
   nothing in the release workflow changes its files, so the repository's releases can be made immutable.
+- A released Docker image is built from nothing in its own run, and what's published is what was tried there. The weekly runs
+  that try brand-new versions of everything can no longer write to the cache that other builds use.
 
 ## 1.9.4
 

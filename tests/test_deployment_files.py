@@ -318,6 +318,27 @@ def test_arm64_really_runs_before_it_is_published():
     assert "linux/arm64" in next(s for s in steps if s.get("name") == "Smoke test on arm64")["run"]
 
 
+def test_a_released_image_has_nothing_from_the_shared_cache():
+    """Other workflows write to it, and what a release is made of is built in its own run, from nothing."""
+    publish = yaml.safe_load(_read(".github/workflows/docker.yml"))["jobs"]["publish"]
+    assert publish["env"] == {"CACHE_FROM": "${{ !startsWith(github.ref, 'refs/tags/v') && 'type=gha' || '' }}",
+                              "CACHE_TO": "${{ !startsWith(github.ref, 'refs/tags/v') && 'type=gha,mode=max' || '' }}"}
+    builds = {s["name"]: s["with"] for s in publish["steps"] if s.get("uses", "").startswith("docker/build-push-action@")}
+    assert len(builds) == 3
+    for name, given in builds.items():
+        assert given.get("cache-from", "${{ env.CACHE_FROM }}") == "${{ env.CACHE_FROM }}" and given.get("cache-to", "${{ env.CACHE_TO }}") == "${{ env.CACHE_TO }}", name
+    # The two that are tried are built anew. The one that's published reuses those, so it's what was tried.
+    assert builds["Build for the checks"]["no-cache"] == "${{ startsWith(github.ref, 'refs/tags/v') }}" and builds["Build for arm64"]["no-cache"] is True
+    assert "no-cache" not in builds["Build and publish (amd64 and arm64)"]
+    assert "cache-from" not in _read(".github/workflows/docker-refresh.yml")
+
+
+def test_what_runs_unseen_versions_leaves_nothing_in_the_cache():
+    for name in ("supply-chain.yml", "ai-tools.yml"):
+        workflow = yaml.safe_load(_read(f".github/workflows/{name}"))
+        assert workflow["cache-mode"] == "read" and not any("cache-mode" in job for job in workflow["jobs"].values()), name
+
+
 def test_only_a_tag_on_main_is_released():
     """A v* tag on any other commit stops in the version job, which everything that signs or publishes waits for."""
     jobs = yaml.safe_load(_read(".github/workflows/desktop.yml"))["jobs"]
