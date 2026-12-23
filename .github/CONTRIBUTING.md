@@ -147,7 +147,7 @@ gh workflow run rollout.yml -f action=now -f tag=v1.2.3    # no wait, for a fix 
 gh workflow run rollout.yml -f action=next                 # make the next release if nothing stops it, and say what does
 ```
 
-Starting a run isn't the end of it: check with `gh run list --workflow rollout.yml` that it passed. A release that's tagged and not
+Starting a run isn't the end of it: check with `gh run list --workflow rollout.yml` that it passed. After `next`, `gh run view` says what was made, or what stopped it. A release that's tagged and not
 published yet can be held once it is: nobody is offered it for a day. Everything made after a stopped release has the same fault, so none of
 it is offered until notes say "Puts right v1.2.3": hold the ones on trial too, and put it right in the next. Whoever has installed a release that's taken back keeps it, since a database only
 goes forward, and so does Docker's `:latest` if it changed the database: put it right in a new one, which is then tried on both.

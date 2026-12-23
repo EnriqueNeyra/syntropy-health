@@ -10,6 +10,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -330,6 +331,13 @@ def test_the_version_after_this_one():
     assert release.next_version("1.9.9") == "1.9.10"
 
 
+def test_a_run_from_before_main_moved_makes_nothing(monkeypatch):
+    asked = []
+    hub = SimpleNamespace(call=lambda *what: asked.append(what) or {"sha": "b" * 40})
+    monkeypatch.setenv("GITHUB_SHA", "a" * 40)      # run again later, it has the rules of then
+    assert "Start a new one" in release.make(hub, hub, NOW) and len(asked) == 1
+
+
 def _workflow(name):
     return yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))
 
@@ -538,9 +546,9 @@ def test_a_workflow_is_judged_by_its_last_finished_run():
         return {"workflow_id": workflow, "name": f"W{workflow}", "conclusion": conclusion, "event": event, "status": status, "html_url": "u"}
     found = upkeep.workflows([{"name": "Old", "state": "disabled_inactivity"}, {"name": "Off", "state": "disabled_manually"}],
                              [run(1, None, status="in_progress"), run(1, "cancelled"), run(1, "failure"), run(1, "success"), run(2, "success"), run(2, "failure"),
-                              run(3, "failure", "workflow_dispatch")])
-    assert [w.split("'")[1] for _, w in found] == ["Old", "W1"]
-    titles = [("Rollout hold v1.9.9", "success"), ("Rollout hold v1.9.9", "failure"), ("Rollout hold v1.10.0", "cancelled"), ("Rollout now v1.10.0", "cancelled"), ("Trial v1.10.0", "failure")]
+                              run(3, "failure", "workflow_dispatch"), run(5, "failure", "issues")])
+    assert [w.split("'")[1] for _, w in found] == ["Old", "W1", "W5"]
+    titles = [("Rollout hold v1.9.9", "success"), ("Rollout hold v1.9.9", "failure"), ("Rollout hold v1.10.0", "cancelled"), ("Rollout now v1.10.0", "cancelled"), ("Trial v1.10.0", "failure"), ("Rollout hold ", "failure"), ("Rollout next ", "failure")]
     found = upkeep.workflows([], [run(4, how, "workflow_dispatch") | {"display_title": title} for title, how in titles])
     assert len(found) == 1 and "Rollout hold v1.10.0" in found[0][1]
 

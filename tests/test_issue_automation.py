@@ -417,6 +417,19 @@ def test_an_answer_with_a_piece_of_the_token_is_never_used():
     assert not claude.gives_away(json.dumps(FOUND), [secret])
 
 
+@pytest.mark.parametrize("said, problem, red", [
+    ({"subtype": "success", "is_error": True, "api_error_status": 401}, claude.Locked, 1),
+    ({"subtype": "success", "is_error": True, "api_error_status": 529}, claude.Failed, 0),
+])
+def test_a_refused_key_turns_the_run_red_and_a_busy_claude_does_not(said, problem, red, monkeypatch, tmp_path, capsys):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(claude.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, json.dumps(said).encode(), b""))
+    with pytest.raises(claude.Failed) as caught:
+        claude.run("read", "x", tmp_path)
+    assert type(caught.value) is problem and desk._failed(caught.value) == red
+    assert ("::error::" in capsys.readouterr().out) == bool(red)
+
+
 # ---------------------------------------------------------------------------
 # What's fixed, and what isn't
 # ---------------------------------------------------------------------------

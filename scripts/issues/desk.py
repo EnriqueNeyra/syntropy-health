@@ -595,10 +595,11 @@ def _carried() -> tuple[dict | None, bytes]:
 
 def _failed(problem: claude.Failed) -> int:
     """Claude being out of reach or over a limit isn't a fault in here, so the run stays green: the next job sees that
-    there's no result, and the issue's label says what happens next. A credential in an answer is another matter."""
-    leaked = isinstance(problem, claude.GaveAway)
-    print(f"::{'error' if leaked else 'warning'}::{problem}", flush=True)
-    return int(leaked)
+    there's no result, and the issue's label says what happens next. A key that's refused, or part of one in an answer, is
+    another matter."""
+    red = isinstance(problem, claude.GaveAway | claude.Locked)
+    print(f"::{'error' if red else 'warning'}::{problem}", flush=True)
+    return int(red)
 
 
 def main(args: list[str]) -> int:

@@ -123,12 +123,12 @@ def workflows(listed: list[dict], runs: list[dict]) -> list[tuple[str, str]]:
     out = [("session", f"the workflow {plain(w['name'])} is switched off ({w['state']})") for w in listed if w["state"] == "disabled_inactivity"]
     last: dict[int, dict] = {}
     for run in runs:      # newest first
-        if run["status"] == "completed" and run["conclusion"] not in ("cancelled", "skipped") and run["event"] in ("push", "schedule"):
+        if run["status"] == "completed" and run["conclusion"] not in ("cancelled", "skipped") and run["event"] in ("push", "schedule", "issues", "issue_comment"):
             last.setdefault(run["workflow_id"], run)
     # A release that someone stopped or hurried by hand, when that didn't work and wasn't done again.
     by_hand: dict[str, dict] = {}
     for run in runs:
-        if run["event"] == "workflow_dispatch" and run["status"] == "completed" and re.match(r"Rollout (hold|now) ", run.get("display_title") or ""):
+        if run["event"] == "workflow_dispatch" and run["status"] == "completed" and re.match(r"Rollout (hold|now) v", run.get("display_title") or ""):
             by_hand.setdefault(run["display_title"], run)
     out += [("session", f"{plain(title)} was started by hand and didn't finish: {r['html_url']}. Run it again") for title, r in by_hand.items()
             if r["conclusion"] != "success" and not (r["conclusion"] == "cancelled" and title.startswith("Rollout now "))]
