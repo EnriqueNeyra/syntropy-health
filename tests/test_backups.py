@@ -12,6 +12,7 @@ import shutil
 import sqlite3
 import stat
 import struct
+import subprocess
 import sys
 import time
 import zipfile
@@ -23,7 +24,7 @@ from fastapi.testclient import TestClient
 from app import cli
 from app.core import config, db, maintenance, security, settings
 from app.services import backup_file, backups
-from app.store import connections
+from app.store import accounts, connections
 from tests.conftest import BASE, CSRF, LOCAL_CLIENT, PASSPHRASE, connect_institution
 
 SECRET = "a passphrase for this backup"
@@ -149,15 +150,33 @@ def test_tampering_is_noticed_however_it_is_done():
             _read(bad)
 
 
-def test_a_file_can_not_ask_for_all_the_memory():
+def _asking_for(**kdf) -> bytes:
     raw = _sealed(10)
     start = len(backup_file.MAGIC) + 4
     size = struct.unpack(">I", raw[len(backup_file.MAGIC):start])[0]
     header = json.loads(raw[start:start + size])
-    header["kdf"]["n"] = 2**30
+    header["kdf"].update(kdf)
     new = json.dumps(header).encode()
-    with pytest.raises(backup_file.Damaged):
-        _read(backup_file.MAGIC + struct.pack(">I", len(new)) + new + raw[start + size:])
+    return backup_file.MAGIC + struct.pack(">I", len(new)) + new + raw[start + size:]
+
+
+@pytest.mark.parametrize("kdf", [{"n": 2**30}, {"n": 2**22, "r": 32}, {"n": 2**21}, {"n": 2**17, "r": 65}, {"p": 17}, {"r": 0}, {"p": -1}, {"n": 3}])
+def test_a_file_can_not_ask_for_all_the_memory(monkeypatch, kdf):
+    raw = _asking_for(**kdf)
+    monkeypatch.setattr(backup_file, "_scrypt", lambda *a: pytest.fail("it was given the memory"))
+    with pytest.raises(backup_file.Damaged, match="unreasonable"):
+        _read(raw)
+
+
+def test_what_every_version_has_asked_for_is_well_inside_the_limit(monkeypatch):
+    """2**17 and 8 since the first sealed backup, in 1.7.0: a new version may ask for more, and this one still opens it."""
+    asked = []
+    files = [_asking_for(n=n, r=8, p=1) for n in (2**17, 2**20)]
+    monkeypatch.setattr(backup_file, "_scrypt", lambda passphrase, salt, n, r, p: asked.append((n, r, p)) or b"x" * 32)
+    for raw in files:
+        with pytest.raises(backup_file.WrongPassphrase):
+            _read(raw)
+    assert asked == [(2**17, 8, 1), (2**20, 8, 1)]
 
 
 def test_a_short_passphrase_is_refused(client, tmp_path):
@@ -507,6 +526,56 @@ def test_a_swap_that_fails_partway_puts_everything_back(client, tmp_path, monkey
     with db.read() as conn:
         assert conn.execute("SELECT COUNT(*) FROM health_events").fetchone()[0] == 0
     backups.discard(item.id)
+
+
+def _files_with(key: bytes, folder: Path) -> list[str]:
+    """Anything but the key's own file that holds it, as it's written there or inside a zip."""
+    found = []
+    for f in folder.rglob("*"):
+        if f.is_file() and f != folder / "secret.key":
+            raw = f.read_bytes()
+            held = raw + b"".join(zipfile.ZipFile(f).read(n) for n in (zipfile.ZipFile(f).namelist() if zipfile.is_zipfile(f) else []))
+            if any(form in held for form in (key, base64.urlsafe_b64encode(key))):
+                found.append(str(f))
+    return found
+
+
+def test_the_backups_key_is_never_written_beside_its_database(client, tmp_path, monkeypatch):
+    """What's checked and waits to be restored is in the data folder, which Time Machine and sync programs copy."""
+    _owner_data(client)
+    out = _make(tmp_path_outside := tmp_path.parent / f"{tmp_path.name}-outside")
+    key = security.master_key()
+    during = []
+    real = backups._unzip
+
+    def look(archive, folder):
+        during.extend(_files_with(key, config.data_dir()))
+        return real(archive, folder)
+    monkeypatch.setattr(backups, "_unzip", look)
+    item = backups.check(out, SECRET)
+    assert not during and not _files_with(key, config.data_dir())
+    assert (item.folder / "syntropy.db").exists() and not (item.folder / "secret.key").exists()
+    assert item.key == key and base64.urlsafe_b64encode(key).decode() not in repr(item) and str(key) not in repr(item)
+    db.close_readers()
+    assert backups.apply(item)["safety_copy"]
+    assert accounts_can_sign_in()
+    shutil.rmtree(tmp_path_outside)
+
+
+def test_a_key_file_chosen_on_the_page_is_not_kept_either(client, tmp_path, monkeypatch):
+    _owner_data(client)
+    raw = _make(tmp_path, unencrypted=True).read_bytes()
+    key = security.master_key()
+    bare = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(raw)) as src, zipfile.ZipFile(bare, "w") as z:
+        z.writestr("syntropy.db", src.read("syntropy.db"))
+    shutil.rmtree(tmp_path / "out")
+    seen = []
+    real = backups._key_report
+    monkeypatch.setattr(backups, "_key_report", lambda *a: seen.append(_files_with(key, config.data_dir())) or real(*a))
+    r = _check(client, bare.getvalue(), None, key_file=("secret.key", base64.urlsafe_b64encode(key), "application/octet-stream"))
+    assert r.status_code == 200 and r.json()["key"]["status"] == "included" and seen == [[]]
+    assert "isn't valid" in _check(client, bare.getvalue(), None, key_file=("secret.key", b"", "application/octet-stream")).json()["detail"]
 
 
 def test_only_the_last_safety_copies_are_kept(client, tmp_path):
@@ -1014,8 +1083,7 @@ def test_as_root_the_service_account_makes_it_and_root_hands_it_over(client, tmp
     monkeypatch.setenv("SUDO_UID", str(os.getuid()))
     monkeypatch.setenv("SUDO_GID", str(os.getgid()))
     owners = []
-    real_chown = os.chown
-    monkeypatch.setattr(os, "chown", lambda p, u, g: owners.append((str(p), u, g)) or real_chown(p, os.getuid(), os.getgid()))
+    monkeypatch.setattr(cli.os, "fchown", lambda file, u, g: owners.append((os.fstat(file).st_ino, u, g)))
     calls = []
 
     def fake_run(cmd, **kwargs):
@@ -1033,7 +1101,7 @@ def test_as_root_the_service_account_makes_it_and_root_hands_it_over(client, tmp
     assert stat.S_IMODE((target / "syntropy-backup-x.syntropy").stat().st_mode) == 0o600
     assert calls[0][1]["input"] == SECRET
     assert "--passphrase-file" in calls[0][0] and "-" in calls[0][0]
-    assert any(p.endswith("syntropy-backup-x.syntropy") and u == os.getuid() for p, u, g in owners)
+    assert owners == [((target / "syntropy-backup-x.syntropy").stat().st_ino, os.getuid(), os.getgid())]
     assert not [f for f in config.data_dir().iterdir() if f.name.startswith(".backup-work")]
 
 
@@ -1096,10 +1164,10 @@ def test_as_root_a_finished_backup_that_can_not_be_handed_over_is_kept(client, t
     target = tmp_path / "drive"
     real = os.replace
 
-    def refuse(src, dst):
+    def refuse(src, dst, **where):
         if str(dst).startswith(str(target)):
             raise OSError(errno.ENOSPC, "No space left on device")
-        return real(src, dst)
+        return real(src, dst, **where)
     monkeypatch.setattr(cli.os, "replace", refuse)
     with pytest.raises(SystemExit) as stopped:
         cli.main([*service, "backup", str(target), "--passphrase-file", str(pw)])
@@ -1117,8 +1185,8 @@ def test_as_root_a_copy_to_another_drive_has_its_real_name_only_once_complete(cl
     real = os.replace
     seen = []
 
-    def across_drives(src, dst):
-        if ".backup-work" in str(src):
+    def across_drives(src, dst, **where):
+        if where:       # out of the data folder
             raise OSError(errno.EXDEV, "Invalid cross-device link")
         seen.append(sorted(f.name for f in target.iterdir()))
         return real(src, dst)
@@ -1136,10 +1204,10 @@ def test_as_root_a_copy_cut_short_leaves_no_file_with_a_real_name(client, tmp_pa
     target = tmp_path / "drive"
     real = os.replace
 
-    def across_drives(src, dst):
-        if ".backup-work" in str(src) and str(dst).startswith(str(target)):
+    def across_drives(src, dst, **where):
+        if where and str(dst).startswith(str(target)):
             raise OSError(errno.EXDEV, "Invalid cross-device link")
-        return real(src, dst)
+        return real(src, dst, **where)
 
     def cut_short(src, dst, *a):
         dst.write(b"half")
@@ -1159,13 +1227,10 @@ def test_as_root_a_drive_without_owners_still_gets_the_backup(client, tmp_path, 
     monkeypatch.setenv("SUDO_UID", str(os.getuid()))
     monkeypatch.setenv("SUDO_GID", str(os.getgid()))
     target = tmp_path / "drive"
-    real = os.chown
 
-    def refuse(path, uid, gid):
-        if str(path).startswith(str(target)):
-            raise PermissionError(errno.EPERM, "Operation not permitted")
-        return real(path, uid, gid)
-    monkeypatch.setattr(cli.os, "chown", refuse)
+    def refuse(_file, _uid, _gid):
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+    monkeypatch.setattr(cli.os, "fchown", refuse)
     cli.main([*service, "backup", str(target), "--passphrase-file", str(pw)])
     assert (target / "syntropy-backup-x.syntropy").exists()
     out = capsys.readouterr().out
@@ -1193,10 +1258,120 @@ def test_as_root_a_file_that_can_not_be_copied_for_restoring_is_said_in_words(cl
 
     def full(*a, **k):
         raise OSError(errno.ENOSPC, "No space left on device")
-    monkeypatch.setattr(cli.shutil, "copyfile", full)
+    monkeypatch.setattr(cli.shutil, "copyfileobj", full)
     with pytest.raises(SystemExit) as stopped:
         cli.main([*service, "restore", str(real)])
     assert "No space left" in str(stopped.value.code) and _no_work_folders()
+
+
+@_linux_command
+def test_root_hands_over_only_a_file_the_backup_made(client, tmp_path, monkeypatch):
+    """The service's account decides what's in its folder. Something else on the computer, by whatever way it's named there,
+    isn't moved, copied, given away or changed."""
+    import subprocess
+    service, pw = _as_root(monkeypatch, tmp_path)
+    private = tmp_path / "private"
+    private.write_text("not the service's")
+    private.chmod(0o640)
+    target = tmp_path / "drive"
+    given = []
+    monkeypatch.setattr(cli.os, "fchown", lambda file, uid, gid: given.append(os.fstat(file).st_ino))
+
+    def points_elsewhere(cmd, **_):
+        work = Path(cmd[cmd.index("backup") + 1])
+        (work / "syntropy-backup-x.syntropy").symlink_to(private)
+        (work / "notes; ls").write_text("a name to put in a command")
+        return subprocess.CompletedProcess(cmd, 0)
+    monkeypatch.setattr(cli.subprocess, "run", points_elsewhere)
+    with pytest.raises(SystemExit):
+        cli.main([*service, "backup", str(target), "--passphrase-file", str(pw)])
+    assert not given and not list(target.iterdir()) and _no_work_folders()
+    assert stat.S_IMODE(private.stat().st_mode) == 0o640 and private.read_text() == "not the service's"
+
+
+@_linux_command
+def test_root_does_not_follow_a_link_in_the_data_folder_to_read_a_file(client, tmp_path_factory):
+    """Restoring the copy from before an upgrade is what the start-up page suggests, and that's in the data folder."""
+    mine = tmp_path_factory.mktemp("administrator")
+    private = mine / "private"
+    private.write_text("not the service's")
+    copies = config.data_dir() / "pre-upgrade"
+    copies.mkdir()
+    (copies / "real.db").write_bytes(b"a copy")
+    (copies / "link.db").symlink_to(private)
+    (config.data_dir() / "elsewhere").symlink_to(mine)
+    with cli._open_given(copies / "real.db") as opened:
+        assert opened.read() == b"a copy"
+    # Neither the file nor a folder on the way to it: the service's account opens these itself, with its own rights.
+    assert cli._open_given(copies / "link.db") is None
+    assert cli._open_given(config.data_dir() / "elsewhere" / "private") is None
+    with pytest.raises(FileNotFoundError):
+        cli._open_given(copies / "none.db")
+    outside = mine / "chosen"
+    outside.symlink_to(private)
+    with cli._open_given(outside) as opened:        # the administrator's own link, in a folder of theirs
+        assert opened.read() == b"not the service's"
+
+
+@_linux_command
+@pytest.mark.parametrize("command", [["accounts"], ["key", "status"], ["dev", "no-password"], ["pair"]])
+def test_an_older_installs_command_run_as_root_goes_on_as_the_services_account(client, tmp_path, monkeypatch, command):
+    unit = tmp_path / "unit"
+    unit.write_text("[Service]")
+    monkeypatch.setattr(cli, "SYSTEM_UNIT", unit)
+    monkeypatch.setattr(cli.os, "geteuid", lambda: 0)
+    started = []
+
+    def instead(program, args):
+        started.append(args)
+        raise SystemExit(0)
+    monkeypatch.setattr(cli.os, "execvp", instead)
+    with pytest.raises(SystemExit):
+        cli.main(command)
+    import pwd
+    assert started == [["runuser", "-u", pwd.getpwuid(os.getuid()).pw_name, "--", *cli._this_command(), *command]]
+
+
+@_linux_command
+@pytest.mark.parametrize("how", ["module", "program"])
+def test_however_it_was_started_the_service_account_can_start_it_too(client, tmp_path, how):
+    """`python -m app.cli` names a file that can't be run. Here runuser is a stand-in that runs what it's given."""
+    db.close_readers()
+    program = tmp_path / "syntropy-health"
+    program.write_text(f"#!{sys.executable}\nfrom app.cli import main\nmain()\n")
+    program.chmod(0o755)
+    runuser = tmp_path / "bin" / "runuser"
+    runuser.parent.mkdir()
+    runuser.write_text('#!/bin/sh\nshift 3\necho "as the account: $*"\nexec "$@"\n')
+    runuser.chmod(0o755)
+    as_root = ("import os, runpy, sys\nfrom pathlib import Path\nos.geteuid = lambda: 0\nreal = Path.exists\n"
+               "Path.exists = lambda self, **k: str(self).startswith('/etc/systemd/') or real(self, **k)\n"
+               "sys.argv = [sys.argv[1], 'accounts']\n"
+               + ("runpy.run_module('app.cli', run_name='__main__', alter_sys=True)" if how == "module" else "runpy.run_path(sys.argv[0], run_name='__main__')"))
+    root = Path(cli.__file__).resolve().parents[1]
+    done = subprocess.run([sys.executable, "-c", as_root, str(program)], cwd=root, capture_output=True, text=True,
+                          env={**os.environ, "PATH": f"{runuser.parent}:{os.environ['PATH']}", "PYTHONPATH": str(root)})
+    assert done.returncode == 0, done.stderr
+    first, *said = done.stdout.splitlines()
+    assert first == "as the account: " + (f"{sys.executable} -m app.cli accounts" if how == "module" else f"{program} accounts")
+    assert accounts.first_owner()["name"] in "\n".join(said)
+
+
+@_linux_command
+def test_an_older_installs_restore_is_split_the_same_way(client, tmp_path, monkeypatch):
+    import pwd
+    unit = tmp_path / "unit"
+    unit.write_text("[Service]")
+    monkeypatch.setattr(cli, "SYSTEM_UNIT", unit)
+    monkeypatch.setattr(cli.os, "geteuid", lambda: 0)
+    asked = []
+    monkeypatch.setattr(cli, "_as_service_account", lambda account, args: asked.append((account, args.command, args.file)))
+    cli.main(["restore", "/root/a.syntropy"])
+    assert asked == [(pwd.getpwuid(os.getuid()).pw_name, "restore", "/root/a.syntropy")]
+    monkeypatch.setattr(cli, "SYSTEM_UNIT", tmp_path / "none")      # no service of the whole computer: nothing to split
+    monkeypatch.setattr(cli, "restore", lambda file, **_: asked.append(file))
+    cli.main(["restore", "/root/b.syntropy"])
+    assert asked[1:] == ["/root/b.syntropy"]
 
 
 def test_the_ready_dialog_fits_a_phone():

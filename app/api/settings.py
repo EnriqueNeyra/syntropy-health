@@ -187,6 +187,8 @@ def update_source_order(orders: dict[str, list[str]]) -> dict:
 def encryption_status() -> dict:
     """What's encrypted and how, for Settings → Security. Where the files are is for the owner, as elsewhere here."""
     state = encryption.status()
+    principal = context.principal()
+    state["password_recovery"]["yours"] = bool(principal and principal.account_id in state["password_recovery"]["accounts"])
     if not _is_owner():
         state.update(key_file=None, plain_copies=[], why_not="Your records aren't encrypted on this server yet. Ask whoever runs it." if not state["encrypted"] else None)
         state["password_recovery"] = {k: v for k, v in state["password_recovery"].items() if k != "accounts"}

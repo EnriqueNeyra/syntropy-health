@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+import tempfile
 import time
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -16,6 +17,7 @@ from typing import Optional
 
 from app.core import db
 from app.core.sqlite import sqlite3
+from app.services import restored_access
 
 log = logging.getLogger("syntropy.desktop")
 
@@ -81,6 +83,25 @@ def _check(candidate: Path) -> None:
                              "restore it. Nothing has been changed.")
 
 
+def _access_here(path: Path) -> Optional[restored_access.Access]:
+    """Who can connect to the database that's here, if it can be read at all. Opening a database can empty or remove its log, and
+    this one is kept just as it is, so it's read under another name, with a copy of the log."""
+    try:
+        with tempfile.TemporaryDirectory(dir=path.parent, prefix=db.WAITING_COPY_PREFIXES[1]) as folder:
+            twin = Path(folder) / path.name
+            try:
+                os.link(path, twin)
+            except OSError:     # a drive without links
+                shutil.copyfile(path, twin)
+            log_file = Path(f"{path}-wal")
+            if log_file.exists():
+                shutil.copyfile(log_file, f"{twin}-wal")
+            return restored_access.here(twin, read_only=True)
+    except OSError as exc:
+        log.warning("Couldn't look at who can connect to the database that's here: %s", exc)
+        return None
+
+
 def _copy_in(source: Path, dest: Path) -> None:
     if shutil.disk_usage(dest.parent).free < source.stat().st_size + 50_000_000:
         raise RestoreRefused("There isn't room on the disk for that backup. Free up some space and try again. Nothing has "
@@ -132,6 +153,7 @@ def restore(backup: Path, path: Path) -> Path:
         else:
             _copy_in(backup, incoming)
         _check(incoming)
+        restored_access.settle(incoming, _access_here(path))
         for leftover in (Path(f"{incoming}-wal"), Path(f"{incoming}-shm")):
             leftover.unlink(missing_ok=True)
 
@@ -153,7 +175,7 @@ def restore(backup: Path, path: Path) -> Path:
             _restore_uploads(archive, path.parent)
         log.warning("Restored the database from %s; what it replaced is in %s", backup, folder)
         return folder
-    except (OSError, zipfile.BadZipFile) as exc:
+    except (OSError, zipfile.BadZipFile, sqlite3.Error) as exc:
         log.exception("Couldn't restore from %s", backup)
         raise RestoreRefused(f"That backup couldn't be restored: {exc}. Nothing has been changed.") from exc
     finally:

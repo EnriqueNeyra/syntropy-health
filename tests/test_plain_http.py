@@ -7,7 +7,9 @@ from __future__ import annotations
 import ipaddress
 
 import pytest
+import uvicorn
 from fastapi.testclient import TestClient
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.services import door as door_module, network
 from tests.conftest import CSRF
@@ -64,13 +66,99 @@ def test_in_docker_the_machine_running_it_is_answered_by_its_own_name(client, in
     assert _turned_away(_at(client.app, base="http://172.17.0.2:8000").get("/api/status", headers={"Host": "localhost:8000"}))
 
 
-def test_a_reverse_proxy_the_server_was_told_about_is_answered(client, monkeypatch):
-    proxied = {"X-Forwarded-For": "203.0.113.9", "X-Forwarded-Proto": "https", "X-Forwarded-Host": "health.example.com"}
-    behind = _at(client.app, base="http://172.18.0.2:8000", client=("203.0.113.9", 0))    # as uvicorn leaves it
-    assert _turned_away(behind.get("/api/status", headers=proxied))                          # not told about one
-    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "172.18.0.5")
-    assert behind.get("/api/status", headers=proxied).status_code == 200
-    assert _turned_away(behind.get("/api/status"))                                           # straight to the port
+PROXY = "172.18.0.5"
+FAR = "8.8.8.8"         # a visitor from the internet
+SAYS_A_PROXY = [{"X-Forwarded-For": FAR}, {"X-Forwarded-For": PROXY}, {"X-Forwarded-For": f"{FAR}:51234"}, {"X-Forwarded-For": "[2001:db8::1]:443"},
+                {"X-Forwarded-For": f"{OTHER[0]}:{OTHER[1]}"}, {"X-Forwarded-For": f"{PROXY}:40000"}, {"X-Real-IP": PROXY},
+                {"X-Forwarded-Proto": "https"}, {"X-Forwarded-Host": "health.example.com"}, {"Forwarded": f"for={PROXY}"}]
+
+
+def _through_uvicorn(app, peer, trusted) -> TestClient:
+    """The app inside uvicorn's own proxy handling, as every way of starting it has it."""
+    return _at(ProxyHeadersMiddleware(app, trusted_hosts=trusted), base="http://172.18.0.2:8000", client=peer)
+
+
+@pytest.mark.parametrize("headers", SAYS_A_PROXY)
+def test_only_the_proxy_itself_can_say_it_passed_a_request_on(client, monkeypatch, headers):
+    assert _turned_away(_through_uvicorn(client.app, (PROXY, 40000), "127.0.0.1").get("/api/status", headers=headers))      # not told about one
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", PROXY)
+    assert _through_uvicorn(client.app, (PROXY, 40000), PROXY).get("/api/status", headers=headers).status_code == 200
+    # Another device, whatever it says and whichever port it connects from.
+    for port in (OTHER[1], 0):
+        assert _turned_away(_through_uvicorn(client.app, (OTHER[0], port), PROXY).get("/api/status", headers=headers))
+    assert _turned_away(_through_uvicorn(client.app, (PROXY, 40000), PROXY).get("/api/status"))         # passed on by nobody
+
+
+@pytest.mark.parametrize("named", ["172.18.0.0/16", "10.0.0.1, 172.18.0.5", "caddy, 172.18.0.5", "*"])
+def test_a_proxy_can_be_named_by_its_network_among_others_or_as_anyone(client, monkeypatch, named):
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", named)
+    for headers in SAYS_A_PROXY:
+        assert _through_uvicorn(client.app, (PROXY, 40000), named).get("/api/status", headers=headers).status_code == 200, headers
+
+
+def test_in_docker_a_proxy_on_the_machine_itself_is_answered_by_whichever_address_it_was_named(client, in_docker, monkeypatch):
+    passed_on = {"X-Forwarded-For": FAR, "X-Forwarded-Host": "health.example.com"}
+    assert _turned_away(_through_uvicorn(client.app, GATEWAY, "127.0.0.1").get("/api/status", headers=passed_on))      # none named
+    for named in (GATEWAY[0], "192.168.1.10"):
+        monkeypatch.setenv("FORWARDED_ALLOW_IPS", named)
+        assert _through_uvicorn(client.app, GATEWAY, named).get("/api/status", headers=passed_on).status_code == 200
+        assert _turned_away(_through_uvicorn(client.app, OTHER, named).get("/api/status", headers=passed_on))
+
+
+def test_uvicorn_as_it_is_installed_leaves_the_connections_own_address(client, monkeypatch):
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", PROXY)
+    started = uvicorn.Config(client.app, proxy_headers=True, forwarded_allow_ips=PROXY, log_config=None)
+    started.load()
+    assert started.loaded_app is not client.app
+    for peer, answered in (((PROXY, 40000), True), (OTHER, False)):
+        r = _at(started.loaded_app, base="http://172.18.0.2:8000", client=peer).get("/api/status", headers={"X-Forwarded-For": f"{OTHER[0]}:{OTHER[1]}"})
+        assert (r.status_code == 200) == answered
+
+
+@pytest.fixture
+def its_log(monkeypatch):
+    lines: list[str] = []
+    monkeypatch.setattr(network, "_proxies_noted", set())
+    monkeypatch.setattr(network.log, "warning", lambda text, *args: lines.append(text % args))
+    return lines
+
+
+def test_a_proxy_that_is_turned_away_is_told_what_the_server_saw(client, monkeypatch, its_log):
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", PROXY)
+    moved = _through_uvicorn(client.app, ("172.18.0.6", 40000), PROXY)
+    # No visitor is told how things are laid out behind it, whoever the proxy says it is. Whoever runs the server can read its log.
+    for headers in ({"X-Forwarded-For": "192.168.1.30"}, {"X-Forwarded-For": FAR}, {"X-Forwarded-For": f"{FAR}, 192.168.1.30:5000"}, {"X-Forwarded-Proto": "https"}):
+        said = moved.get("/api/status", headers=headers).json()["detail"]
+        assert "172.18" not in said + moved.get("/", headers=headers).text
+        assert said.endswith("set FORWARDED_ALLOW_IPS to its address and start the server again. The server's log says which address it saw.")
+    assert len(its_log) == 1 and "connect from 172.18.0.6, and FORWARDED_ALLOW_IPS says 172.18.0.5." in its_log[0]
+
+
+def test_a_name_in_the_setting_is_said_not_to_work(client, monkeypatch, its_log):
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "caddy")
+    named = _through_uvicorn(client.app, (PROXY, 40000), "caddy")
+    said = named.get("/api/status", headers={"X-Forwarded-For": "192.168.1.30"}).json()["detail"]
+    assert "to its address, not its name, and" in said and "caddy" not in said
+    assert len(its_log) == 1 and "not names (caddy)" in its_log[0]
+
+
+def test_what_is_said_without_a_setting_or_without_a_proxys_headers(client, monkeypatch, its_log):
+    ask = _through_uvicorn(client.app, (PROXY, 40000), "127.0.0.1")
+    assert "The server's log says" in ask.get("/api/status", headers={"X-Forwarded-For": "192.168.1.30"}).json()["detail"]
+    assert "connect from 172.18.0.5, and FORWARDED_ALLOW_IPS isn't set." in its_log[0]
+    assert ask.get("/api/status").json()["detail"].endswith("set FORWARDED_ALLOW_IPS to its address.")
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", PROXY)
+    assert "has to pass on X-Forwarded-Proto and X-Forwarded-Host." in ask.get("/api/status").json()["detail"]
+    assert len(its_log) == 1
+
+
+def test_a_visitor_whose_address_came_with_a_port_is_still_known(raw_client, monkeypatch):
+    """Whether they're near decides who may set the server up."""
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", PROXY)
+    ask = _through_uvicorn(raw_client.app, (PROXY, 40000), PROXY)
+    for says, near in (("192.168.1.30:51000", True), ("192.168.1.30", True), (f"{FAR}:51000", False), (f"192.168.1.30, {FAR}:1", False)):
+        r = ask.post("/api/setup", json={"password": "short", "profile_name": "Alex", "accept_terms": True}, headers={**CSRF, "X-Forwarded-For": says})
+        assert ("setup code" not in r.text) == near, (says, r.text)
 
 
 def test_addresses_named_for_plain_http_are_answered(client, monkeypatch):

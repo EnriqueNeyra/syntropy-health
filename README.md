@@ -149,9 +149,9 @@ developer mode in **Settings → Developer** has the built-in **EHR simulator** 
 > app, checked against the release's checksums, without that warning.
 
 Syntropy Health tells you when a new version is out, and the Mac and Windows apps can install it themselves. Syntropy
-Labs' registrations with health systems, Oura and WHOOP, and its sign-in relay, come with the releases above, which
-carry a key the relay checks. A copy built from the source code, or a fork, uses its own: a client ID in **Settings →
-Developer**, or an Oura or WHOOP app in **Settings → Wearables**.
+Labs' registrations with health systems, Oura and WHOOP come with the releases above. A copy built from the source code,
+or a fork, doesn't offer them and uses its own: a client ID in **Settings → Developer**, or an Oura or WHOOP app in
+**Settings → Wearables**.
 
 Install options, configuration and remote access are covered step by step at
 [health.syntropylabs.io/setup](https://health.syntropylabs.io/setup/).
@@ -252,7 +252,8 @@ can also let browsers on other devices pair (they show a certificate warning fir
 Away from home, the simplest private option is [Tailscale](https://tailscale.com/) on your server and your phone: the
 door works over it as it is. Avoid opening your server to the internet directly. Behind a reverse proxy of your own
 (Caddy, nginx, a Cloudflare Tunnel) in front of port 8000, pass on `X-Forwarded-Proto` and `X-Forwarded-Host`, and set
-`FORWARDED_ALLOW_IPS` to the proxy's address.
+`FORWARDED_ALLOW_IPS` to the proxy's address as the server sees it, or to its network: in Docker, the proxy container's,
+such as `172.18.0.0/16`. A container's name doesn't work there.
 
 </details>
 

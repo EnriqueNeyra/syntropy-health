@@ -41,12 +41,16 @@ function whereText(c) {
   return html`${icon("globe")}<span>Questions and the records it looks up go to ${c.label}.</span>`;
 }
 
+// What Claude Desktop reaches a server on another computer through. An exact version, since npx runs it with the person's
+// token. Nothing updates it by itself: https://github.com/punkpeye/mcp-remote/releases
+const MCP_REMOTE = "mcp-remote@0.19.0";
+
 // Setup for the MCP apps we've tested. The first runs Syntropy Health's MCP server directly on this computer; the rest
 // connect over HTTP with a token, from this computer or any other that can reach it. [name, how, code, needs token]
 function snippets(url, token, local) {
   const t = token || TOKEN_PLACEHOLDER;
   const insecure = url.startsWith("http://") && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(url);
-  const remoteArgs = ["-y", "mcp-remote", url, "--header", "Authorization:${SYNTROPY_AUTH}", ...(insecure ? ["--allow-http"] : [])];
+  const remoteArgs = ["-y", MCP_REMOTE, url, "--header", "Authorization:${SYNTROPY_AUTH}", ...(insecure ? ["--allow-http"] : [])];
   const desktopHow = "In Claude: Settings → Developer → Edit Config. Add this to claude_desktop_config.json, then restart Claude.";
   const json = (v) => JSON.stringify(v, null, 2);
   const httpServer = { url, headers: { Authorization: `Bearer ${t}` } };

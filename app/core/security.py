@@ -479,16 +479,51 @@ def _wrap_kdf(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
     return _scrypt(password, salt, n, r, p)
 
 
+_OUTDATED_LOCKS = "key.outdated_locks"      # accounts whose password has changed and whose lock may still be the old one's
+
+
+def outdated_locks(conn: Any) -> set[str]:
+    row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_OUTDATED_LOCKS,)).fetchone()
+    return set(json.loads(row[0])) if row else set()
+
+
+def note_outdated_lock(conn: Any, account_id: str, outdated: bool = True) -> None:
+    """Saved in the same step as a new password, and cleared once the old one's lock is gone: whatever happens between the
+    two, a full disk or the power going, the next sign-in puts it right."""
+    before = outdated_locks(conn)
+    after = before | {account_id} if outdated else before - {account_id}
+    if after != before:
+        conn.execute("INSERT INTO app_settings(key, value, updated_at) VALUES (?, ?, ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                     (_OUTDATED_LOCKS, json.dumps(sorted(after)), time.time()))
+
+
 def note_owner_password(account_id: str, password: str, *, changed: bool = False) -> None:
-    """An owner has just proved their password, or set a new one: it's the only time it's known. A new one replaces the
-    old one's lock, so an old password can't open a copy from now on. A lock can always be made again at the next sign-in, so
-    failing here is only worth a line in the log."""
-    if not recovery_applies() or (not changed and account_id in keystore.recovery_entries()):
-        return
+    """An owner has just proved their password, or set a new one: it's the only time it's known. The new lock is made first
+    and takes the old one's place in one step. If it can't be made, the old one still goes, since the password it opens with
+    isn't theirs any more. A lock can always be made at the next sign-in, so failing here is only worth a line in the log."""
+    try:
+        with db.read() as conn:
+            outdated = changed or account_id in outdated_locks(conn)
+        applies = recovery_applies()
+        if not outdated and (not applies or account_id in keystore.recovery_entries()):
+            return
+        if not applies or not _lock_with(account_id, password):
+            keystore.drop_recovery(account_id)
+        if outdated:
+            with db.db() as conn:
+                note_outdated_lock(conn, account_id, False)
+    except (OSError, sqlite3.Error) as exc:
+        keystore.log.warning("Couldn't remove what an owner's earlier password opens. Their next sign-in tries again: %s", exc)
+
+
+def _lock_with(account_id: str, password: str) -> bool:
     try:
         keystore.save_recovery(account_id, keystore.wrap(master_key(), password, _wrap_kdf))
-    except (OSError, ValueError, ServerBusy, db.StartupProblem) as exc:
-        keystore.log.warning("Couldn't lock the encryption key with the owner's password: %s", exc)
+        return True
+    except (OSError, ValueError, MemoryError, ServerBusy, db.StartupProblem, keystore.Unreachable) as exc:
+        keystore.log.warning("Couldn't lock the encryption key with an owner's password. Their next sign-in tries again: %s", exc)
+        return False
 
 
 def forget_owner_password(account_id: str) -> None:

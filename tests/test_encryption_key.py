@@ -219,14 +219,14 @@ def test_a_key_made_as_root_belongs_to_whoever_owns_the_data_folder(client, monk
     owner = _key_path().parent.stat()
     given = []
     monkeypatch.setattr(security.os, "geteuid", lambda: 0)
-    monkeypatch.setattr(security.os, "chown", lambda p, uid, gid: given.append((str(p), uid, gid)))
+    monkeypatch.setattr(security.os, "chown", lambda p, uid, gid, **_: given.append((str(p), uid, gid)))
     security.start_new_key()
     assert [(uid, gid) for p, uid, gid in given if "secret.key" in p] == [(owner.st_uid, owner.st_gid)]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="file ownership")
 def test_a_key_is_still_written_where_ownership_cannot_be_changed(client, monkeypatch):
-    def refused(*_a):
+    def refused(*_a, **_k):
         raise PermissionError(1, "Operation not permitted")
     monkeypatch.setattr(security.os, "geteuid", lambda: 0)
     monkeypatch.setattr(security.os, "chown", refused)

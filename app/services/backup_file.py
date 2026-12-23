@@ -34,7 +34,8 @@ MIN_PASSPHRASE = 10
 _SCRYPT = {"n": 2**17, "r": 8, "p": 1}      # about 128 MB and a third of a second
 _LAST = 0x80000000
 # What a file may ask for before it has proved anything: it mustn't be able to make this computer run out of memory.
-_MAX_N, _MAX_R, _MAX_P, _MAX_HEADER, _MAX_FRAME = 2**22, 32, 16, 64 * 1024, 64 * 1024 * 1024
+# scrypt takes 128 * n * r bytes: up to 1 GB, eight times what every version so far has asked for.
+_MAX_SCRYPT_BYTES, _MAX_R, _MAX_P, _MAX_HEADER, _MAX_FRAME = 1024 * 1024 * 1024, 32, 16, 64 * 1024, 64 * 1024 * 1024
 
 
 class BackupFileError(ValueError):
@@ -148,7 +149,7 @@ def _material(header: dict[str, Any], passphrase: Optional[str], key: Optional[S
         n, r, p, salt = int(kdf["n"]), int(kdf["r"]), int(kdf["p"]), base64.b64decode(kdf["salt"])
     except (KeyError, TypeError, ValueError) as exc:
         raise Damaged("its header can't be read") from exc
-    if kdf.get("name") != "scrypt" or n > _MAX_N or r > _MAX_R or p > _MAX_P or n < 2 or n & (n - 1):
+    if kdf.get("name") != "scrypt" or not 1 <= r <= _MAX_R or not 1 <= p <= _MAX_P or n < 2 or n & (n - 1) or 128 * n * r > _MAX_SCRYPT_BYTES:
         raise Damaged("its header asks for something unreasonable")
     return _scrypt(passphrase, salt, n, r, p)
 

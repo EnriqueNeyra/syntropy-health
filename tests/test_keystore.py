@@ -403,6 +403,123 @@ def test_changing_the_password_means_the_old_one_no_longer_opens_it(dpapi, tmp_p
     assert keystore.unwrap(after, PASSPHRASE, security._wrap_kdf) is None
 
 
+def _stops(name: str):
+    def stop(*_a, **_k):
+        raise {"busy": security.ServerBusy("Too many sign-ins at once."), "memory": MemoryError(), "disk": OSError(28, "No space left on device"),
+               "locked": keystore.Unreachable("locked")}[name]
+    return stop
+
+
+def _what_settings_says(client) -> dict:
+    return client.get("/api/settings/encryption").json()["password_recovery"]
+
+
+def _outdated() -> set[str]:
+    with db.read() as conn:
+        return security.outdated_locks(conn)
+
+
+NEW = "a brand new password"
+
+
+def _opens(owner: str, password: str) -> bool:
+    return bool(keystore.unwrap(keystore.recovery_entries()[owner], password, security._wrap_kdf))
+
+
+def _sign_in(client, password: str) -> None:
+    assert client.post("/api/auth/login", json={"password": password}, headers=CSRF).status_code == 200
+
+
+def test_the_new_lock_takes_the_old_ones_place_in_one_step(dpapi, tmp_path, monkeypatch):
+    from app.store import accounts
+    with _start() as c:
+        _set_up(c)
+        owner, written, real = accounts.first_owner()["id"], [], keystore._write_info
+        monkeypatch.setattr(keystore, "_write_info", lambda info: written.append(set(info.get("recovery") or {})) or real(info))
+        accounts.set_password(owner, NEW)
+        assert written == [{owner}] and _opens(owner, NEW) and not _opens(owner, PASSPHRASE)
+        _sign_in(c, NEW)
+        assert len(written) == 1 and not _outdated() and _what_settings_says(c)["yours"]
+
+
+@pytest.mark.parametrize("what", ["busy", "memory", "disk", "locked"])
+def test_an_old_password_opens_nothing_even_when_the_new_lock_can_not_be_made(dpapi, tmp_path, monkeypatch, what):
+    from app.store import accounts
+    with _start() as c:
+        _set_up(c)
+        owner = accounts.first_owner()["id"]
+        assert _what_settings_says(c)["yours"]
+        with monkeypatch.context() as m:
+            m.setattr(security, "_wrap_kdf", _stops(what))
+            assert c.post("/api/auth/password", json={"current": PASSPHRASE, "new": NEW}, headers=CSRF).status_code == 200
+        assert owner not in keystore.recovery_entries()
+        said = _what_settings_says(c)       # until the next sign-in, no password opens it, and Settings doesn't say one does
+        assert said["applies"] and not said["yours"] and not said["accounts"]
+        _sign_in(c, NEW)
+        assert _opens(owner, NEW) and not _opens(owner, PASSPHRASE)
+        assert _what_settings_says(c)["yours"]
+
+
+def test_an_old_lock_that_can_not_be_removed_is_replaced_at_the_next_sign_in(dpapi, tmp_path, monkeypatch):
+    """Even after a restart: that it's outdated was saved with the new password."""
+    from app.store import accounts
+    with _start() as c:
+        _set_up(c)
+        owner = accounts.first_owner()["id"]
+        with monkeypatch.context() as m:
+            m.setattr(keystore, "_write_info", _stops("disk"))
+            accounts.set_password(owner, NEW)
+        assert _opens(owner, PASSPHRASE) and _outdated() == {owner}
+    _fresh_start()
+    with _start() as c:
+        assert not encryption.status()["password_recovery"]["accounts"]
+        _sign_in(c, NEW)
+        made = keystore.recovery_entries()[owner]
+        assert _opens(owner, NEW) and not _opens(owner, PASSPHRASE)
+        assert _what_settings_says(c)["yours"]
+        # And it's settled: signing in again leaves it alone.
+        _sign_in(c, NEW)
+        assert keystore.recovery_entries()[owner] == made
+
+
+def test_after_a_restore_the_lock_waits_for_the_password_that_came_back(dpapi, tmp_path):
+    """The backup's password can be another than the one that opens the key now: change it, restore, and go back again."""
+    from app.services import backup_file
+    from app.store import accounts
+
+    def put_back(name, raw, passphrase=None):
+        report = c.post("/api/restore/check", files={"file": (name, raw)}, data={"passphrase": passphrase} if passphrase else {}, headers=CSRF).json()
+        done = c.post("/api/restore/apply", json={"id": report["id"]}, headers=CSRF)
+        assert done.status_code == 200, done.text
+        return done.json()
+
+    with pytest.MonkeyPatch.context() as m, _start() as c:
+        m.setitem(backup_file._SCRYPT, "n", 2**10)
+        _set_up(c)
+        owner = accounts.first_owner()["id"]
+        raw = c.get(c.post("/api/backups", json={"passphrase": "correct horse battery staple"}, headers=CSRF).json()["download"]).content
+        assert c.post("/api/auth/password", json={"current": PASSPHRASE, "new": NEW}, headers=CSRF).status_code == 200
+        kept = put_back("a.syntropy", raw, "correct horse battery staple")["safety_copy"]
+        assert _outdated() == {owner} and owner not in keystore.recovery_entries()       # the backup's key came with it
+        _sign_in(c, PASSPHRASE)
+        assert not _outdated() and _opens(owner, PASSPHRASE) and not _opens(owner, NEW) and _what_settings_says(c)["yours"]
+        put_back("syntropy.db", (Path(kept) / "syntropy.db").read_bytes())
+        # This one has no key of its own, so the lock is still there, and it's the wrong password's until the next sign-in.
+        assert _outdated() == {owner} and _opens(owner, PASSPHRASE)
+        assert not encryption.status()["password_recovery"]["accounts"]
+        _sign_in(c, NEW)
+        assert not _outdated() and _opens(owner, NEW) and not _opens(owner, PASSPHRASE)
+
+
+def test_a_member_changing_their_password_has_no_lock_to_speak_of(dpapi, tmp_path):
+    from app.store import accounts, profiles
+    with _start() as c:
+        _set_up(c)
+        member = accounts.create(profiles.create_profile("Sam")["id"], "sams own password")
+        accounts.set_password(member["id"], NEW)
+        assert not _outdated() and member["id"] not in keystore.recovery_entries()
+
+
 def test_an_owner_stepping_down_stops_their_password_opening_it(dpapi, tmp_path):
     from app.store import accounts, profiles
     with _start() as c:

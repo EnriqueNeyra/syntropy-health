@@ -389,6 +389,87 @@ def declares_a_proxy() -> bool:
     return False
 
 
+_CONNECTED = "syntropy.connected"
+
+
+def keep_who_connected() -> None:
+    """Has uvicorn's proxy handling, which runs before any of this app, leave the connection's own address in the request
+    beside the one it puts in its place. Every way of starting this server has that around it."""
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    handle = ProxyHeadersMiddleware.__call__
+    if getattr(handle, "keeps_who_connected", False):
+        return
+
+    async def keeping(self: Any, scope: Any, receive: Any, send: Any) -> None:
+        scope.setdefault(_CONNECTED, scope.get("client"))
+        await handle(self, scope, receive, send)
+    keeping.keeps_who_connected = True      # type: ignore[attr-defined]
+    ProxyHeadersMiddleware.__call__ = keeping       # type: ignore[method-assign]
+
+
+def who_connected(request: Any) -> Optional[Union[ipaddress.IPv4Address, ipaddress.IPv6Address]]:
+    """The address the connection itself came from, whatever its headers say: a proxy's own, not its visitor's."""
+    client = request.scope.get(_CONNECTED) or request.scope.get("client")
+    return _address(client[0]) if client else None
+
+
+def from_a_declared_proxy(request: Any) -> bool:
+    """Whether the connection came from a proxy named in FORWARDED_ALLOW_IPS. In Docker, one on the machine itself arrives
+    from the gateway, whichever of the machine's addresses was named."""
+    if not declares_a_proxy():
+        return False
+    peer = who_connected(request)
+    return trusts_every_proxy() or peer is not None and (any(peer in net for net in _networks("FORWARDED_ALLOW_IPS"))
+                                                         or in_docker() and peer == docker_host())
+
+
+def forwarded_for(request: Any) -> Optional[str]:
+    """Who the nearest proxy says it heard from: the last address in X-Forwarded-For, without the port some proxies add."""
+    values = request.headers.getlist("x-forwarded-for")
+    said = values[-1].rsplit(",", 1)[-1].strip() if values else ""
+    if said.startswith("["):
+        return said[1:].partition("]")[0]
+    return (said.partition(":")[0] if said.count(":") == 1 else said) or None
+
+
+def is_near(ip: Optional[Union[ipaddress.IPv4Address, ipaddress.IPv6Address]]) -> bool:
+    """This computer, the home network or Tailscale (not the internet)."""
+    return ip is not None and (ip.is_loopback or ip.is_private or ip.is_link_local or ip in TAILSCALE_NET)
+
+
+_proxies_noted: set[str] = set()
+
+
+def how_to_name_this_proxy(request: Any) -> str:
+    """For a request that's turned away: what a reverse proxy of one's own needs. The addresses are only in the server's log:
+    the page can be seen by whoever the site is published to, who'd learn how the network behind it is laid out, and what
+    a proxy that isn't known says about its visitor doesn't tell who that is."""
+    yours = "If this is a reverse proxy of your own"
+    if not through_a_proxy(request):
+        if from_a_declared_proxy(request):
+            return f"{yours}, it has to pass on X-Forwarded-Proto and X-Forwarded-Host."
+        return f"{yours}, set FORWARDED_ALLOW_IPS to its address."
+    peer, setting = who_connected(request) or "an unknown address", config.env("FORWARDED_ALLOW_IPS").strip()
+    names = ", ".join(e.strip() for e in setting.split(",") if e.strip() and not _is_network(e.strip()))
+    seen = f"the server saw it connect from {peer}, and FORWARDED_ALLOW_IPS " + (f"says {setting}." if setting else "isn't set.")
+    if names:
+        seen += f" It takes addresses and networks, not names ({names})."
+    if seen not in _proxies_noted and len(_proxies_noted) < 50:
+        _proxies_noted.add(seen)
+        log.warning("Turned away a request that a reverse proxy passed on, or says so: %s If it's yours, set it to that address or its network.", seen)
+    return (f"{yours}, set FORWARDED_ALLOW_IPS to its address{', not its name,' if names else ''} and start the server again. "
+            "The server's log says which address it saw.")
+
+
+def _is_network(entry: str) -> bool:
+    try:
+        ipaddress.ip_network(entry, strict=False)
+    except ValueError:
+        return False
+    return True
+
+
 def arrived_on_this_computer(request: Any) -> bool:
     """Whether the connection was made to one of this computer's own loopback addresses, which only it can do. (The
     address connected *to*: a proxy's headers don't change it.) A socket file counts: only this computer can open one."""
@@ -404,7 +485,7 @@ def plain_http_allowed(request: Any) -> bool:
     """Whether a request that didn't come through the network door may be answered. Yes on this computer. Over a network
     interface, only for:
     - an address named in SYNTROPY_PLAIN_HTTP_FROM (addresses or networks, comma-separated);
-    - a reverse proxy the server was told about (FORWARDED_ALLOW_IPS), which says so in its headers;
+    - a reverse proxy the server was told about (FORWARDED_ALLOW_IPS), which says in its headers that it's passing it on;
     - in Docker, the machine running Docker (the container's gateway), opening it by a name that means itself
       (localhost): what a port published to 127.0.0.1 looks like from there.
 
@@ -415,11 +496,11 @@ def plain_http_allowed(request: Any) -> bool:
     is all that's left to tell them apart, and a device can lie about that: publish the port to 127.0.0.1 regardless."""
     if arrived_on_this_computer(request):
         return True
-    peer = _address(request.client.host if request.client else None)
+    peer = who_connected(request)
     if peer is not None and any(peer in net for net in _networks("SYNTROPY_PLAIN_HTTP_FROM")):
         return True
     if through_a_proxy(request):
-        return declares_a_proxy()
+        return from_a_declared_proxy(request)
     if in_docker() and peer is not None and peer == docker_host():
         host = (request.headers.get("host") or "").lower()
         host = host[1:host.find("]")] if host.startswith("[") and "]" in host else host.rsplit(":", 1)[0] if host.count(":") == 1 else host

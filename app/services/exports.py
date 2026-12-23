@@ -40,6 +40,11 @@ log = logging.getLogger("syntropy.exports")
 ARCHIVE_FORMAT = "syntropy-person-archive"
 ARCHIVE_VERSION = 1
 MAX_ARCHIVE_MEMBER = 4 * 1024 * 1024 * 1024
+# One line of an archive's .ndjson files, and how much of them is held before it's stored. The longest is a workout with its
+# route: 20,000 points, or 100,000 stored before 1.5 thinned them, at 100 to 150 characters each. A conversation is under 1 MB.
+MAX_ARCHIVE_LINE = 32 * 1024 * 1024
+ARCHIVE_LINES_HELD = 32 * 1024 * 1024
+_ROW_TAKES = 500        # in memory, however short its line
 _ID_BAD = re.compile(r"[^A-Za-z0-9\-.]")
 _ID_IN_REFERENCE = re.compile(r"^(.*/)?([A-Z][A-Za-z]+)/([^/]+)(/_history/[^/]+)?$")
 
@@ -683,34 +688,43 @@ def _source_for(profile_id: str, origin: Optional[str], sources: dict[str, dict[
     return conn["id"]
 
 
-def _lines(z: zipfile.ZipFile, name: str) -> Iterator[dict[str, Any]]:
+def _lines(z: zipfile.ZipFile, name: str) -> Iterator[tuple[dict[str, Any], int]]:
+    """Each with its length, for whoever keeps several."""
     if name not in z.namelist():
         return
     if _implausible(z.getinfo(name)):
         raise ValueError("Part of this archive is too large to read, so it wasn't imported.")
     with z.open(name) as raw:
-        for line in io.TextIOWrapper(raw, encoding="utf-8"):
-            line = line.strip()
-            if line:
-                try:
-                    item = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(item, dict):
-                    yield item
+        text = io.TextIOWrapper(raw, encoding="utf-8")
+        while line := text.readline(MAX_ARCHIVE_LINE + 1):
+            if len(line) > MAX_ARCHIVE_LINE:
+                raise ValueError("Part of this archive is too large to read, so it wasn't imported.")
+            try:
+                item = json.loads(line)
+            except ValueError:      # an empty line too
+                continue
+            if isinstance(item, dict):
+                yield item, len(line)
 
 
-def _by_source(rows: Iterator[dict[str, Any]], size: int) -> Iterator[tuple[Optional[str], list[dict[str, Any]]]]:
+def _by_source(rows: Iterator[tuple[dict[str, Any], int]], size: int) -> Iterator[tuple[Optional[str], list[dict[str, Any]]]]:
+    """In groups of up to ``size``, and never more in memory than ARCHIVE_LINES_HELD and a line, whatever their sources."""
     pending: dict[Optional[str], list[dict[str, Any]]] = {}
-    for row in rows:
-        group = pending.setdefault(row.get("connection_id"), [])
+    takes: dict[Optional[str], int] = {}
+    held = 0
+    for row, length in rows:
+        origin = row.get("connection_id")
+        group = pending.setdefault(origin, [])
         group.append(row)
-        if len(group) >= size:
-            yield row.get("connection_id"), group
-            pending[row.get("connection_id")] = []
-    for origin, group in pending.items():
-        if group:
-            yield origin, group
+        takes[origin] = takes.get(origin, 0) + length + _ROW_TAKES
+        held += length + _ROW_TAKES
+        if held >= ARCHIVE_LINES_HELD:
+            yield from pending.items()
+            pending, takes, held = {}, {}, 0
+        elif len(group) >= size:
+            yield origin, pending.pop(origin)
+            held -= takes.pop(origin)
+    yield from pending.items()
 
 
 def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_progress: Any = None) -> dict[str, Any]:
@@ -744,9 +758,9 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
             out["samples"] += result["inserted"]
             if on_progress:
                 on_progress(out["samples"])
-        for origin, group in _by_source((_as_workout(w) for w in _lines(z, "workouts.ndjson")), 200):
+        for origin, group in _by_source(((_as_workout(w), n) for w, n in _lines(z, "workouts.ndjson")), 200):
             out["workouts"] += activity.insert_workouts(profile_id, _source_for(profile_id, origin, sources, made), group)
-        for origin, group in _by_source((_as_event(e) for e in _lines(z, "journal.ndjson")), 500):
+        for origin, group in _by_source(((_as_event(e), n) for e, n in _lines(z, "journal.ndjson")), 500):
             out["journal"] += activity.insert_events(profile_id, _source_for(profile_id, origin, sources, made), group)
         if "goals.json" in z.namelist():
             wanted = json.loads(_whole_member(z, "goals.json"))
@@ -760,7 +774,7 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
                     out["goals"] += 1
                 except (ValueError, AttributeError, TypeError):
                     pass
-        for chat in _lines(z, "chats.ndjson"):
+        for chat, _ in _lines(z, "chats.ndjson"):
             out[_bring_in_chat(profile_id, account_id, chat)] += 1
         out["documents"] = _read_documents(z, profile_id)
         if "corrections.json" in z.namelist():

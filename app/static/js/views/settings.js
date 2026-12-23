@@ -50,7 +50,8 @@ function encryptionSection(state) {
   const recovery = state.password_recovery;
   const limits = html`<p>This protects a copy of the files, such as a stolen disk or a backup drive. It can't protect them from someone using this computer as you, so turn on FileVault or BitLocker as well.</p>
     ${household() ? html`<p>Everyone here shares one database, and whoever runs this computer can read all of it.</p>` : ""}`;
-  const lost = recovery.applies ? "If the key is lost, an owner's password or a backup made with a passphrase brings your records back. Nothing else can."
+  const lost = recovery.yours ? "If the key is lost, an owner's password or a backup made with a passphrase brings your records back. Nothing else can."
+    : recovery.applies ? "If the key is lost, a backup made with a passphrase brings your records back. So can your password, from the next time you sign in."
     : "If the key is lost, only a backup made with a passphrase brings your records back.";
   const status = state.encrypted ? row("Your records", state.cipher, html`<span class="badge good">Encrypted</span>`, limits)
     : state.chosen ? row("Your records", "Encrypted the next time Syntropy Health starts: about a minute for every few gigabytes.",

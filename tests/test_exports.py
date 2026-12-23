@@ -9,6 +9,7 @@ import io
 import json
 import time
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -594,6 +595,58 @@ def test_an_archive_import_never_overwrites_a_goal_here(client):
     client.put("/api/goals", params={"profile": target}, json={"metric": "step_count", "target": 5000, "direction": "min"})
     assert _bring_in(client, raw, target)["goals_kept"] == 1
     assert client.get("/api/goals", params={"profile": target}).json()["goals"]["step_count"]["target"] == 5000
+
+
+def _archive_of(tmp_path, **files) -> Path:
+    path = tmp_path / "archive.zip"
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("manifest.json", json.dumps({"format": exports.ARCHIVE_FORMAT, "version": 1, "sources": []}))
+        for name, text in files.items():
+            z.writestr(f"{name}.ndjson", text)
+    return path
+
+
+def test_the_longest_workout_any_version_kept_comes_through_an_archive(client, tmp_path):
+    """Before 1.5 a route kept up to 100,000 points and a heart rate 20,000, and an update leaves them as they are."""
+    pid = client.get("/api/profiles").json()["profiles"][0]["id"]
+    route = [{"lat": 41.123456789012345, "lon": -120.12345678901234, "alt": 1234.5678901234567, "t": "2024-01-02T03:04:05.678Z",
+              "speed": 1.2345678901234567} for _ in range(100_000)]
+    line = json.dumps({"id": "w1", "activity_type": "hiking", "name": "Hike", "start_date": "2024-01-02T03:04:05Z", "end_date": "2024-01-03T07:04:05Z",
+                       "duration_s": 100_800, "source_name": "Watch", "route": route,
+                       "heart_rate": [{"t": "2024-01-02T03:04:05.678Z", "bpm": 101.12345678901234} for _ in range(20_000)]})
+    assert len(line) < exports.MAX_ARCHIVE_LINE / 2
+    assert exports.import_archive(pid, None, _archive_of(tmp_path, workouts=line))["workouts"] == 1
+
+
+def test_a_line_that_would_fill_the_memory_is_refused(client, tmp_path, monkeypatch):
+    pid = client.get("/api/profiles").json()["profiles"][0]["id"]
+    monkeypatch.setattr(exports, "MAX_ARCHIVE_LINE", 1000)
+    event = {"id": "e1", "event_type": "note", "category": "notes", "name": "Note", "start_date": "2024-01-02T03:04:05Z", "end_date": "2024-01-02T03:04:05Z"}
+    fits = json.dumps({**event, "note": "x" * 100}) + "\n"
+    assert exports.import_archive(pid, None, _archive_of(tmp_path, journal=fits))["journal"] == 1
+    with pytest.raises(ValueError, match="too large to read"):
+        exports.import_archive(pid, None, _archive_of(tmp_path, journal=json.dumps({**event, "note": "x" * 1000})))
+
+
+def test_rows_waiting_for_their_group_do_not_pile_up(monkeypatch):
+    """Neither many sources with a few rows each, nor a few rows that are all long."""
+    monkeypatch.setattr(exports, "ARCHIVE_LINES_HELD", 100_000)
+    rows = [({"connection_id": f"c{i % 700}", "n": i}, 1000 if i % 2 else 10) for i in range(5000)]
+    held, came = 0, []          # held: at least this much was read since the last group went, so no more is waiting
+
+    def counted():
+        nonlocal held
+        for row, length in rows:
+            held += length
+            assert held <= 101_000
+            yield row, length
+    for origin, group in exports._by_source(counted(), 200):
+        assert group and {r["connection_id"] for r in group} == {origin}
+        came += [r["n"] for r in group]
+        held = 0
+    assert sorted(came) == list(range(5000))
+    # Short rows of one source still go in full groups.
+    assert [len(g) for _, g in exports._by_source((({"connection_id": None}, 20) for _ in range(250)), 100)] == [100, 100, 50]
 
 
 def test_something_that_is_not_an_archive_is_refused_in_words(client):
