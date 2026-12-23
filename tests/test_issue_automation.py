@@ -453,17 +453,22 @@ def test_a_comment_its_writer_took_down_first_is_no_failure(monkeypatch):
         github.GitHub("a/b").delete_comment(5)
 
 
-@pytest.mark.parametrize("said, problem, red", [
-    ({"subtype": "success", "is_error": True, "api_error_status": 401}, claude.Locked, 1),
-    ({"subtype": "success", "is_error": True, "api_error_status": 529}, claude.Failed, 0),
+@pytest.mark.parametrize("said, problem, red, number", [
+    ({"subtype": "success", "is_error": True, "api_error_status": 401}, claude.Locked, 1, "(401)"),
+    ({"subtype": "success", "is_error": True, "api_error_status": 529}, claude.Failed, 0, "answered 529"),
+    ({"subtype": "success", "is_error": True, "api_error_status": 400}, claude.Failed, 0, "answered 400"),
+    ({"subtype": "error_max_turns", "is_error": True, "api_error_status": None}, claude.Failed, 0, "without an answer"),
+    ({"subtype": "success", "is_error": True, "api_error_status": "some words"}, claude.Failed, 0, "without an answer"),
 ])
-def test_a_refused_key_turns_the_run_red_and_a_busy_claude_does_not(said, problem, red, monkeypatch, tmp_path, capsys):
+def test_a_refused_key_turns_the_run_red_and_a_busy_claude_does_not(said, problem, red, number, monkeypatch, tmp_path, capsys):
+    said = said | {"result": "API Error: some words"}
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setattr(claude.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, json.dumps(said).encode(), b""))
     with pytest.raises(claude.Failed) as caught:
         claude.run("read", "x", tmp_path)
     assert type(caught.value) is problem and desk._failed(caught.value) == red
-    assert ("::error::" in capsys.readouterr().out) == bool(red)
+    out = capsys.readouterr().out
+    assert ("::error::" in out) == bool(red) and number in out and "some words" not in out, "the number, and not what it says"
 
 
 # ---------------------------------------------------------------------------
