@@ -84,7 +84,7 @@ Add an entry under **Unreleased** in [CHANGELOG.md](../CHANGELOG.md).
 | Supply chain | weekly | audits `uv.lock`, scans the published image, and tries the suite on the newest dependencies; anything wrong opens one issue |
 | AI tools | weekly, and pull requests that change how the tools are run | installs the latest Codex CLI and Antigravity CLI on Windows, Mac and Linux and has Ask run them against a stand-in model on the runner (no account, nothing sent out): each tool's own shell, web search and files have to be refused and Syntropy's lookups answered. Not part of "CI passed" |
 | Release | a `v*` tag on a commit on main; by hand | builds and checks the Mac and Windows apps; on a tag it also waits for CI to pass on that commit on main and publishes the release, on trial. By hand (Actions → Release → Run workflow), it builds them without releasing anything |
-| Rollout | every two hours; after a release; by hand | with `AUTO_RELEASE` on, makes the next release when something's waiting for one (`scripts/release.py`). Tries a release's published files on Linux and its apps on a Mac and Windows against the last release's data, and offers it to everyone a day later, `:latest` included. By hand it holds a release back, or skips the wait (`scripts/rollout.py`) |
+| Rollout | every two hours; after a release; by hand | with `AUTO_RELEASE` on, makes the next release when something's waiting for one (`scripts/release.py`). Tries a release's published files on Linux and its apps on a Mac and Windows against the last release's data, and offers it to everyone a day later, `:latest` included. By hand it holds a release back, skips the wait (`scripts/rollout.py`), or makes the next release without waiting for the two hours |
 | Tag release | a change to `APP_VERSION` merged into main | tags that version, which starts Release |
 | Relay | changes to `cloudflare-worker/` on main | deploys the OAuth relay to Cloudflare once its tests pass |
 | Runner retry | a CI or AI tools run that failed; every half hour, for releases and their trials | when the only jobs that didn't pass are ones GitHub never gave a runner (it happens to macOS jobs when its runners are short), runs those again, at most three times, or seven for a release. A job that ran and failed is left for a person to read |
@@ -144,6 +144,7 @@ these are Actions → Rollout → Run workflow, or:
 ```sh
 gh workflow run rollout.yml -f action=hold -f tag=v1.2.3   # stop it. If everyone was offered it, the one before is the latest again
 gh workflow run rollout.yml -f action=now -f tag=v1.2.3    # no wait, for a fix that people need. The trial still has to pass
+gh workflow run rollout.yml -f action=next                 # make the next release if nothing stops it, and say what does
 ```
 
 Starting a run isn't the end of it: check with `gh run list --workflow rollout.yml` that it passed. A release that's tagged and not

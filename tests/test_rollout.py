@@ -15,7 +15,7 @@ import pytest
 import yaml
 
 from scripts import land, release, rollout, upgrade_trial, upkeep
-from scripts.issues.github import Problem
+from scripts.issues.github import GitHub, Problem
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 23, 12, tzinfo=UTC)
@@ -353,17 +353,28 @@ def test_nothing_offers_a_release_before_its_trial():
     assert [s.get("if") for s in jobs["hold"]["steps"]] == [None, None, "steps.held.outputs.image", "steps.held.outputs.image"]
     for name in ("rollout.yml", "docker-refresh.yml"):
         assert not re.search(r"scripts\.\w+[^\n]*\|(?! tr -d)", (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")), "a pipe hides that it failed"
-    assert jobs["next"]["if"] == "github.event_name == 'schedule' && vars.AUTO_RELEASE == 'on'"
+    assert jobs["next"]["if"] == "github.ref == 'refs/heads/main' && (inputs.action == 'next' || (github.event_name == 'schedule' && vars.AUTO_RELEASE == 'on'))"
 
 
 def test_the_rollout_only_runs_from_main_and_puts_no_input_in_a_command():
     text = (ROOT / ".github/workflows/rollout.yml").read_text(encoding="utf-8")
     jobs = yaml.safe_load(text)["jobs"]
-    assert all(("github.ref == 'refs/heads/main'" in job["if"] or name == "next") and "timeout-minutes" in job for name, job in jobs.items())
+    assert all("github.ref == 'refs/heads/main'" in job["if"] and "timeout-minutes" in job for job in jobs.values())
     assert all("${{" not in step.get("run", "") for job in jobs.values() for step in job["steps"])
     assert "write" not in jobs["trial"]["permissions"].values()
     assert "concurrency" not in jobs["hold"], "stopping a release waits for nothing"
     assert re.search(r"^permissions: \{\}$", text, re.M)
+
+
+def test_only_the_next_release_can_be_started_without_naming_one(monkeypatch):
+    jobs = _workflow("rollout.yml")["jobs"]
+    due = next(s["run"] for s in jobs["offer"]["steps"] if s.get("id") == "due")
+    assert '"$GITHUB_EVENT_NAME" != schedule' in due and due.index("rollout now") < due.index("else") < due.index("rollout decide")
+    assert any('"${TAG:?' in s.get("run", "") for s in jobs["trial"]["steps"])
+    monkeypatch.setattr(GitHub, "call", lambda *a, **k: [])
+    for action in ("now", "hold"):
+        with pytest.raises(Problem):
+            rollout.main([action, ""])
 
 
 def test_a_trial_of_nothing_fails():
