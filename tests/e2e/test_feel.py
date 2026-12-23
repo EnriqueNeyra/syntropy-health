@@ -97,6 +97,28 @@ def test_a_card_snaps_through_sizes_from_its_corner_and_keeps_them(session):
     assert session.errors == []
 
 
+def test_a_number_opens_after_a_card_was_removed_and_not_while_editing(session):
+    page = editing_overview(session)
+    tiles = page.locator(".dash-item.is-tile")
+    before = tiles.count()
+    tiles.first.locator('[data-action="remove"]').click()
+    sync_api.expect(tiles).to_have_count(before - 1)
+    card = tiles.first.locator(".card.tile")
+    x, y = to_center(card.bounding_box())
+    page.mouse.click(x, y)
+    assert page.url.endswith("#/overview") and card.evaluate("(n) => { n.focus(); return document.activeElement !== n; }")
+    with page.expect_response(lambda r: "/overview" in r.url and r.request.method == "PUT"):
+        page.get_by_role("button", name="Done").click()
+    metric = card.get_attribute("data-metric")
+    card.click()
+    page.wait_for_url(f"**/#/trends?metric={metric}")
+    # Back as it was, for the tests that follow.
+    client = session.ctx.request
+    pid = client.get(f"{session.server.url}/api/profiles").json()["profiles"][0]["id"]
+    assert client.delete(f"{session.server.url}/api/profiles/{pid}/overview", headers=CSRF).ok
+    assert session.errors == []
+
+
 def test_the_page_follows_a_corner_held_near_the_bottom_of_the_window(session):
     page = editing_overview(session)
     tile = first_tile(page)

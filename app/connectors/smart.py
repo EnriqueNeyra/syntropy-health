@@ -351,13 +351,32 @@ def _token_credentials(tokens: dict[str, Any], previous: Optional[dict[str, Any]
     return creds
 
 
+KEPT = " The sign-in saved here is kept, and Syntropy will try again. If this keeps happening, choose Reconnect."
+
+
+async def _post_sign_in(client: httpx.AsyncClient, endpoint: str, *, then: str = "", **request: Any) -> httpx.Response:
+    """A request that carries a code, a token or a signature. _check_endpoints passed this address and no other, so a redirect
+    is followed only to the same request on the same server (a missing slash, say). Anywhere else it could hand them to someone
+    the health system never named, or send them unencrypted: the person is told instead, and what's saved stays as it is."""
+    resp = await client.post(endpoint, follow_redirects=False, **request)
+    onward = resp.next_request
+    if onward is not None and onward.method == "POST" and _same_server(str(onward.url), endpoint):
+        resp = await client.send(onward, follow_redirects=False)
+        onward = resp.next_request
+    if onward is not None:
+        target = f"{onward.url.scheme}://{onward.url.netloc.decode('ascii', 'replace')}{onward.url.path}"[:120]
+        raise SmartError(f"The sign-in service at {urlparse(endpoint).hostname} pointed to another address ({target}). Syntropy only signs "
+                         f"in at the address the health system lists, so it sent nothing there.{then}", "network")
+    return resp
+
+
 async def exchange_code(*, token_endpoint: str, code: str, redirect_uri: str, client_id: str,
                         code_verifier: str, simulated: bool = False) -> tuple[dict[str, Any], Optional[str]]:
     data = {"grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri,
             "client_id": client_id, "code_verifier": code_verifier}
     async with http_client(simulated) as client:
         try:
-            resp = await client.post(token_endpoint, data=data, headers={"Accept": "application/json"})
+            resp = await _post_sign_in(client, token_endpoint, data=data, headers={"Accept": "application/json"})
         except httpx.HTTPError as exc:
             raise SmartError(f"Token endpoint unreachable: {exc}", "network") from exc
     if resp.status_code != 200:
@@ -396,8 +415,8 @@ async def _revoke(credentials: dict[str, Any], fhir_base_url: Optional[str], sim
         _check_endpoints(fhir_base_url, endpoint, endpoint, simulated)      # held to the same rule as the sign-in addresses
     client_id = (credentials.get("dynamic_client") or {}).get("client_id") or credentials.get("client_id")
     async with http_client(simulated, timeout=REVOKE_SECONDS) as client:
-        resp = await client.post(endpoint, data={"token": credentials[kind], "token_type_hint": kind, **({"client_id": client_id} if client_id else {})},
-                                 headers={"Accept": "application/json"})
+        resp = await _post_sign_in(client, endpoint, headers={"Accept": "application/json"},
+                                   data={"token": credentials[kind], "token_type_hint": kind, **({"client_id": client_id} if client_id else {})})
     return resp.status_code == 200
 
 
@@ -416,7 +435,7 @@ async def refresh(credentials: dict[str, Any], simulated: bool = False) -> dict[
         data["scope"] = credentials["scope"]  # athenahealth requires it on a refresh; the others accept the granted scope
     async with http_client(simulated) as client:
         try:
-            resp = await client.post(credentials["token_endpoint"], data=data, headers={"Accept": "application/json"})
+            resp = await _post_sign_in(client, credentials["token_endpoint"], then=KEPT, data=data, headers={"Accept": "application/json"})
         except httpx.HTTPError as exc:
             raise SmartError("Couldn't reach the source's sign-in service. Syntropy will try again.", "network") from exc
     if resp.status_code != 200:
@@ -456,8 +475,8 @@ async def register_dynamic_client(*, registration_endpoint: str, access_token: s
     body = {"software_id": software_id, "jwks": {"keys": [jwk]}}
     async with http_client(simulated) as client:
         try:
-            resp = await client.post(registration_endpoint, json=body,
-                                     headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"})
+            resp = await _post_sign_in(client, registration_endpoint, json=body,
+                                       headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"})
         except httpx.HTTPError as exc:
             raise SmartError(f"Registration endpoint unreachable: {exc}", "network") from exc
     if resp.status_code not in (200, 201):
@@ -484,7 +503,7 @@ async def _refresh_with_assertion(credentials: dict[str, Any], simulated: bool) 
             "assertion": client_assertion(dynamic, credentials["token_endpoint"])}
     async with http_client(simulated) as client:
         try:
-            resp = await client.post(credentials["token_endpoint"], data=data, headers={"Accept": "application/json"})
+            resp = await _post_sign_in(client, credentials["token_endpoint"], then=KEPT, data=data, headers={"Accept": "application/json"})
         except httpx.HTTPError as exc:
             raise SmartError("Couldn't reach the source's sign-in service. Syntropy will try again.", "network") from exc
     if resp.status_code != 200:

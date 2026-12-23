@@ -584,6 +584,78 @@ def test_token_exchange_unreachable(monkeypatch):
     assert caught.value.kind == "network"
 
 
+CLINIC, ELSEWHERE = "https://clinic.example/oauth/token", "http://elsewhere.example/token"
+SAVED = {"access_token": "t", "refresh_token": "made-up-refresh", "client_id": "id", "token_endpoint": CLINIC, "revocation_endpoint": CLINIC}
+
+
+def _sign_in_requests():
+    """Every request that carries a code, a token or a signature."""
+    pem, jwk = security.generate_rsa_signing_key()
+    return {
+        "code": lambda: smart.exchange_code(token_endpoint=CLINIC, code="c", redirect_uri="https://me/cb", client_id="id", code_verifier="v"),
+        "refresh": lambda: smart.refresh(SAVED),
+        "assertion": lambda: smart.refresh({**SAVED, "dynamic_client": {"client_id": "d", "kid": jwk["kid"], "private_key": pem}}),
+        "register": lambda: smart.register_dynamic_client(registration_endpoint=CLINIC, access_token="t", software_id="id"),
+        "revoke": lambda: smart._revoke(SAVED, "https://clinic.example/fhir", False),
+    }
+
+
+def _clinic(monkeypatch, handler):
+    """The app's own client, redirects and all, with a stand-in for the network."""
+    seen = []
+
+    def answer(request):
+        seen.append(request)
+        return handler(request)
+    monkeypatch.setattr(smart.httpx, "AsyncClient", lambda **kw: RealClient(transport=httpx.MockTransport(answer), **kw))
+    return seen
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+@pytest.mark.parametrize("location", [ELSEWHERE, "https://elsewhere.example/token", "http://clinic.example/oauth/token"])
+def test_a_sign_in_request_never_follows_a_redirect_to_another_server(monkeypatch, status, location):
+    seen = _clinic(monkeypatch, lambda r: httpx.Response(status, headers={"Location": location}) if str(r.url) == CLINIC
+                   else httpx.Response(200, json={"access_token": "from somewhere else", "client_id": "x"}))
+    for name, ask in _sign_in_requests().items():
+        seen.clear()
+        with pytest.raises(smart.SmartError) as caught:
+            asyncio.run(ask())
+        assert [str(r.url) for r in seen] == [CLINIC], name
+        # The person is told what happened and where it pointed, and it isn't taken for access that has ended.
+        said = str(caught.value)
+        assert "clinic.example pointed to another address" in said and location in said and caught.value.kind == "network", name
+        assert ("sign-in saved here is kept" in said) == (name in ("refresh", "assertion"))
+        assert "made-up-refresh" not in said and len(said) < 400       # all of it fits on the page it goes to (_problem)
+
+
+def test_a_sign_in_request_repeated_on_the_same_server_goes_through(monkeypatch):
+    seen = _clinic(monkeypatch, lambda r: httpx.Response(307, headers={"Location": "/oauth/token/"}) if str(r.url) == CLINIC
+                   else httpx.Response(200, json={"access_token": "new", "client_id": "x"}))
+    for name, ask in _sign_in_requests().items():
+        seen.clear()
+        asyncio.run(ask())
+        first, second = seen
+        assert (second.method, str(second.url), second.content) == ("POST", f"{CLINIC}/", first.content), name
+
+
+def test_a_sign_in_address_that_only_ever_redirects_is_an_error(monkeypatch):
+    for status in (302, 307):       # to a page of its own (asked for without the form), and round in circles
+        seen = _clinic(monkeypatch, lambda r: httpx.Response(status, headers={"Location": CLINIC}))
+        with pytest.raises(smart.SmartError, match="pointed to another address"):
+            asyncio.run(smart.refresh(SAVED))
+        assert len(seen) == (1 if status == 302 else 2)
+
+
+def test_a_first_sign_in_that_was_redirected_says_so_on_the_sources_page(client, monkeypatch):
+    r = client.post("/api/connections/ehr", json={"institution_id": BANNER})
+    callback = simulated_login(client, r.json()["auth_url"])
+    monkeypatch.setattr(smart, "http_client", _handled(lambda req: httpx.Response(307, headers={"Location": ELSEWHERE})))
+    done = client.get(callback[len(BASE):], follow_redirects=False)
+    token = parse_qs(done.headers["location"].split("?", 1)[1])["problem"][0]
+    assert ELSEWHERE in client.get("/api/sign-in-problem", params={"token": token}).json()["message"]
+    assert client.get("/api/connections").json()["connections"] == []
+
+
 def _id_token(claims):
     payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
     return f"head.{payload}.sig"
