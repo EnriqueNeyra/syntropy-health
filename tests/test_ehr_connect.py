@@ -16,7 +16,7 @@ from app.core.db import db
 from app.services import connect, sync as sync_svc
 from app.simulator import server as sim
 from app.store import connections, records
-from tests.conftest import BASE, CSRF, LOCAL_CLIENT, connect_institution, simulated_login
+from tests.conftest import BASE, CSRF, LOCAL_CLIENT, PASSPHRASE, connect_institution, simulated_login
 
 
 def _problem_text(response) -> str:
@@ -213,6 +213,71 @@ def test_confirming_finishes_it_in_the_account_that_started_it(client):
     assert "connected=" in yes.headers["location"]
     created = next(e for e in client.get("/api/audit").json()["events"] if e["action"] == "connection.created")
     assert created["actor"].startswith("user:acc") or created["who"] == "Alex"
+
+
+def _carer_of_kid(client):
+    """Maria, who manages Kid, and what the owner calls to change or end that."""
+    from app.store import accounts
+    theirs, maria = _member(client)
+    kid = client.post("/api/profiles", json={"name": "Kid", "relationship": "child"}).json()["id"]
+    account = accounts.for_profile(maria)["id"]
+
+    def access(level):
+        assert client.put(f"/api/profiles/{kid}/access", json={"account_id": account, "level": level}).status_code == 200
+    access("manage")
+    return theirs, kid, access
+
+
+def _sources_of(client, profile):
+    return client.get("/api/connections", params={"profile": profile}).json()["connections"]
+
+
+@pytest.mark.parametrize("level", [None, "view"])
+def test_a_sign_in_finishes_only_while_whoever_started_it_manages_that_person(client, level):
+    theirs, kid, access = _carer_of_kid(client)
+    callback = _started(theirs, profile_id=kid)
+    access(level)
+    done = _stranger(client).get(callback[len(BASE):], follow_redirects=False)
+    assert "expired" in _problem_text(done) and _sources_of(client, kid) == []
+
+
+@pytest.mark.parametrize("level", [None, "view"])
+def test_a_question_left_open_is_answered_by_who_manages_that_person_now(client, level):
+    theirs, kid, access = _carer_of_kid(client)
+    callback = _started(theirs, profile_id=kid)
+    outsider = _stranger(client)
+    place = outsider.get(callback[len(BASE):], follow_redirects=False).headers["location"]
+    state = parse_qs(urlparse(place).query)["state"][0]
+    access(level)
+    yes = outsider.post("/callback/choose", data={"state": state, "decision": "yes"}, follow_redirects=False)
+    assert "expired" in _problem_text(yes) and _sources_of(client, kid) == []
+
+
+def test_someone_elses_chart_is_added_only_by_who_manages_that_person_now(client):
+    theirs, kid, access = _carer_of_kid(client)
+    done = theirs.get(_started(theirs, profile_id=kid)[len(BASE):], follow_redirects=False)
+    cid = done.headers["location"].split("connected=")[1]
+    place = _reconnect(theirs, cid, "jordan.chen").headers["location"]
+    state = parse_qs(urlparse(place).query)["state"][0]
+    access(None)
+    yes = theirs.post("/callback/choose", data={"state": state, "decision": "yes"}, follow_redirects=False)
+    assert "nothing was added" in _problem_text(yes) and [c["id"] for c in _sources_of(client, kid)] == [cid]
+
+
+def test_a_wearables_sign_in_finishes_only_while_whoever_started_it_manages_that_person(client):
+    theirs, kid, access = _carer_of_kid(client)
+    r = theirs.post("/api/connections/wearable", json={"provider": "whoop", "mode": "live", "profile_id": kid})
+    state = parse_qs(urlparse(r.json()["auth_url"]).query)["state"][0]
+    access(None)
+    done = _stranger(client).post("/api/connections/oauth/relay", json={"state": state, "access_token": "AT"}, headers=CSRF)
+    assert done.status_code == 403 and "expired" in done.json()["detail"] and _sources_of(client, kid) == []
+
+
+def test_a_sign_in_started_by_an_account_since_removed_does_not_finish(client):
+    theirs, maria = _member(client)
+    callback = _started(theirs)
+    assert client.request("DELETE", f"/api/profiles/{maria}", json={"password": PASSPHRASE}).status_code == 200
+    assert "problem=" in _stranger(client).get(callback[len(BASE):], follow_redirects=False).headers["location"]
 
 
 def test_the_phones_way_back_through_the_relay_handoff(client, monkeypatch):

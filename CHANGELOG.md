@@ -7,6 +7,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 - **What your phone or a connected source sends always goes into your own record,** also when someone else on the server
   already has readings, workouts or events with the same ids.
+- **A sign-in to a health system or wearable finishes only while whoever started it manages that person.** If their access
+  ended in the meantime, nothing is added and the page says to start again.
 
 ### Releases and CI
 
