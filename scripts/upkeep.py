@@ -170,6 +170,19 @@ def handed_over(hub: GitHub) -> list[tuple[str, str]]:
     return [("session", f"issue {int(i['issue'])} of the server's repository is in the phone apps: {plain(i['found'], 300)}") for i in listed if i["issue"] not in taken]
 
 
+def unsent(hub: GitHub, main: str, now: datetime) -> list[tuple[str, str]]:
+    """Finished work on the iPhone app that nobody has sent to the App Store. That takes the owner's Mac, so it's the owner who hears."""
+    sent = max((t["name"] for t in hub.call("GET", "tags?per_page=100") if re.fullmatch(r"iphone-\d+(\.\d+)+", t["name"])), key=lambda t: phones.number(t.removeprefix("iphone-")), default="")
+    if not sent:
+        return []
+    since = when(hub.call("GET", f"commits/{sent}")["commit"]["committer"]["date"]) + timedelta(seconds=1)
+    waiting = hub.call("GET", f"commits?sha={quote(main)}&path=ios&since={since:%Y-%m-%dT%H:%M:%SZ}&per_page=100")
+    if not waiting or now - (oldest := min(when(c["commit"]["committer"]["date"]) for c in waiting)) < PATIENCE:
+        return []
+    new = "(new) " if now - oldest < PATIENCE + NEW else ""
+    return [("owner", f"{new}{len(waiting)} finished changes to the iPhone app, the oldest from {oldest:%d %B}, aren't in the App Store: ask for a new version when it suits")]
+
+
 def site_behind(read: dict) -> list[tuple[str, str]]:
     """What came out since the website was last read against it."""
     out = []
@@ -211,7 +224,7 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
     out += pulls(found, now)
     out += [("owner", f"{'(new) ' if now - when(i['updated_at']) < NEW else ''}issue {i['number']} {plain(i['title'])}, from {plain(who(i))}, is waiting for the owner") for i in hub.issues(state="open", labels="needs owner")]
     if repository == f"{HERE}-mobile":
-        out += handed_over(hub)
+        out += handed_over(hub) + unsent(hub, main, now)
     if repository == f"{HERE}-site":
         out += site_behind(json.loads(text("follows.json", main)))
     if repository == HERE:

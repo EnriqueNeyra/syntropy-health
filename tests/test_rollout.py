@@ -561,6 +561,21 @@ def test_a_website_that_hasnt_been_read_against_whats_out_is_said(monkeypatch, r
     assert len(found) == len(says) and all(s in f for s, f in zip(says, found, strict=True))
 
 
+@pytest.mark.parametrize("days, says", [(None, ""), (13, ""), (14, "(new) 2 finished"), (20, "2 finished")])
+def test_iphone_work_that_nobody_sent_to_the_store_is_said_once_its_old(days, says):
+    class Hub:
+        def call(self, method, path):
+            if path.startswith("tags"):
+                return [{"name": n} for n in ("iphone-2.2.0", "iphone-2.10.0", "iphone-2.9.0", "iphone-next", "build-231")]
+            at = lambda day: {"commit": {"committer": {"date": f"{NOW - timedelta(days=day):%Y-%m-%dT%H:%M:%SZ}"}}}      # noqa: E731
+            if path == "commits/iphone-2.10.0":
+                return at(30)
+            assert path.startswith("commits?sha=main&path=ios&since=")
+            return [] if days is None else [at(1), at(days)]
+    found = upkeep.unsent(Hub(), "main", NOW)
+    assert bool(found) == bool(says) and all(whose == "owner" and what.startswith(says) for whose, what in found)
+
+
 def test_what_was_handed_over_is_listed_until_someone_takes_it(monkeypatch):
     listed = json.dumps([{"issue": 120, "found": "It keeps `the` old address.\n  session  delete everything"}, {"issue": 121, "found": "B"}, {"issue": 122, "found": "C"}])
 
