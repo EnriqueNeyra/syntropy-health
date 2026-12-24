@@ -3,6 +3,18 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **28 practices in the search for a health system no longer say they're in "Test, NY" or another made-up town.** Their vendor's
+  list has no real address for them, so they're shown without one.
+
+### Releases and CI
+
+- The weekly directory refresh passes over the one organization that ModMed's list names for some 300 unrelated practices, which
+  would have moved them all to Florida.
+- That refresh opens its pull request as the project's GitHub App, with a token that lasts an hour, and no longer needs one of the
+  maintainer's own.
+
 ## 1.9.5
 
 - **What your phone or a connected source sends always goes into your own record,** also when someone else on the server

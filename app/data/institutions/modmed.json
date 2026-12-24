@@ -2127,7 +2127,7 @@
 {
 "id": "modmed-al-xbridge-1",
 "name": "AL XBRIDGE 1",
-"location": "Test, IL",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://alxbridge1.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -4492,7 +4492,7 @@
 {
 "id": "modmed-arthur-j-friedman-od",
 "name": "Arthur J Friedman OD",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://drarthurjfriedman.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -16774,7 +16774,7 @@
 {
 "id": "modmed-diana-nguyen-od",
 "name": "Diana Nguyen OD",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://diananguyenod.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -17894,7 +17894,7 @@
 {
 "id": "modmed-dr-sergio-a-guzman-ltd",
 "name": "Dr Sergio A Guzman Ltd",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://guzmaneyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -20692,7 +20692,7 @@
 {
 "id": "modmed-enterprise-optometry-group-inc",
 "name": "Enterprise Optometry Group Inc",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://eyedoctor-redding.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -22436,7 +22436,7 @@
 {
 "id": "modmed-eyecare-center-of-leesburg-pc",
 "name": "Eyecare Center of Leesburg PC",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://eyecarecenterofleesburg.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -22803,7 +22803,7 @@
 {
 "id": "modmed-eyes-optometrist-p-c-2",
 "name": "Eyes Optometrist P.C.",
-"location": "Test, IL",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://eyesoptometristpc.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -22864,7 +22864,7 @@
 {
 "id": "modmed-eyestyles",
 "name": "Eyestyles",
-"location": "Test, IN",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://eyestyles.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -23370,7 +23370,7 @@
 {
 "id": "modmed-family-optometry",
 "name": "Family Optometry",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://bboptometry.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -23698,7 +23698,7 @@
 {
 "id": "modmed-fhircertification",
 "name": "FHIRCERTIFICATION",
-"location": "Test_City, AK",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://4de7e156-71fe-471b-84a5-ba7f4a5b04e9.gastro.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -34014,7 +34014,7 @@
 {
 "id": "modmed-larry-j-gottlieb-od-inc",
 "name": "Larry J Gottlieb OD Inc",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://doctoreye.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -34482,7 +34482,7 @@
 {
 "id": "modmed-lehua-optometry-inc",
 "name": "Lehua Optometry Inc",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://lehuaoptometry.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -37218,7 +37218,7 @@
 {
 "id": "modmed-mcminnville-vision-clinic",
 "name": "Mcminnville Vision Clinic",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://mcminnvilleeyeclinic.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -39649,7 +39649,7 @@
 {
 "id": "modmed-modmed-pm-dermatology",
 "name": "ModMed PM Dermatology",
-"location": "Unspecified City, FL",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://mavderm.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -40242,7 +40242,7 @@
 {
 "id": "modmed-ms-eye-care-pa",
 "name": "MS Eye Care PA",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://mymseyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -42227,7 +42227,7 @@
 {
 "id": "modmed-northern-ave-eye-care",
 "name": "Northern Ave Eye Care",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://northernaveeyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -43793,7 +43793,7 @@
 {
 "id": "modmed-optiworld-vision-center-llc",
 "name": "Optiworld Vision Center LLC",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://optiworldvisionllc.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -45284,7 +45284,7 @@
 {
 "id": "modmed-park-avenue-laser-vision",
 "name": "Park Avenue Laser Vision",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://parkavenuelasek.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -47600,14 +47600,14 @@
 {
 "id": "modmed-premier-eyecare",
 "name": "Premier Eyecare",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://premier-eyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
 "id": "modmed-premier-eyecare-and-optical",
 "name": "Premier Eyecare and Optical",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://premiereyecareoptical.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -50856,7 +50856,7 @@
 {
 "id": "modmed-robinson-eye-care-clinic-pa-2",
 "name": "Robinson Eye Care Clinic PA",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://robinsoneyecareclinicpa.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -51877,7 +51877,7 @@
 {
 "id": "modmed-sanaga-optical-and-eye-care-llc",
 "name": "Sanaga Optical and Eye Care LLC",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://sanagaeyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -56225,7 +56225,7 @@
 {
 "id": "modmed-stephen-m-kelly-od",
 "name": "Stephen M Kelly OD",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://stephenkellyod.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -56246,7 +56246,7 @@
 {
 "id": "modmed-stephen-ratty-optometrist-inc",
 "name": "Stephen Ratty Optometrist Inc",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://stephenrattyod.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -59510,7 +59510,7 @@
 {
 "id": "modmed-todays-vision-oak-cliff",
 "name": "Todays Vision Oak Cliff",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://todaysvisionoakcliff.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -61962,7 +61962,7 @@
 {
 "id": "modmed-vision-first-optometry",
 "name": "Vision First Optometry",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://visionfirstmodesto.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -62108,7 +62108,7 @@
 {
 "id": "modmed-vision-revision",
 "name": "Vision Revision",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://visionrevision.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -64515,7 +64515,7 @@
 {
 "id": "modmed-yucaipa-valley-optometry",
 "name": "Yucaipa Valley Optometry",
-"location": "Test, NY",
+"location": null,
 "platform": "modmed",
 "fhir_base_url": "https://yucaipavalleyoptometry.ef.prod.fhir.ema-api.com/fhir/r4/"
 },

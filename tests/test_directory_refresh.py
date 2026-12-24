@@ -182,6 +182,7 @@ def test_addresses_must_be_https_with_a_real_host():
     ("Texas", "TX"), ("McKinney, TX", "McKinney, TX"), (None, None), ("", None), ("San Juan, Puerto Rico", "San Juan, PR"),
     ("West Orange, NJ-Ne", "West Orange, NJ"), ("Baytown, TXTX", "Baytown, TX"), ("Key West, FLv", "Key West, FL"), ("Largo, v", "Largo"),
     ("Hartsville, Sc-So", "Hartsville, SC"), ("Aspen, C", "Aspen"), ("., NY", "NY"), ("St. Thomas, US Vi", "St. Thomas, VI"),
+    ("Test, NY", None), ("Test_City, AK", None), ("Unspecified City, FL", None),
 ])
 def test_locations_read_the_same_way_everywhere(given, want):
     assert tidy_location(given) == want
