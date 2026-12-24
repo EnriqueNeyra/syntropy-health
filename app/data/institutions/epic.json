@@ -11292,8 +11292,8 @@
 "Wabash IN",
 "Warsaw IN",
 "Columbia City IN",
-"Huntington IN",
-"Angola IN"
+"Angola IN",
+"Huntington IN"
 ]
 },
 {
@@ -12173,8 +12173,8 @@
 "Missoula MT",
 "Olympia WA",
 "Richland WA",
-"Lacey WA",
-"Pullman WA"
+"Pullman WA",
+"Lacey WA"
 ]
 },
 {
@@ -13151,7 +13151,7 @@
 "name": "Sansum",
 "location": "Santa Barbara, CA",
 "platform": "epic",
-"fhir_base_url": "https://wavesurescripts.sansumclinic.org/FHIR/api/FHIR/R4",
+"fhir_base_url": "https://epicproxy.et0278.epichosted.com/APIProxyLEGPRD/api/FHIR/R4",
 "network": "Sansum Clinic",
 "places": [
 "Santa Barbara CA",
@@ -13160,6 +13160,12 @@
 "San Luis Obispo CA",
 "Santa Maria CA"
 ]
+},
+{
+"id": "epic-sansum-clinic-2",
+"name": "Sansum Clinic",
+"platform": "epic",
+"fhir_base_url": "https://wavesurescripts.sansumclinic.org/FHIR/api/FHIR/R4/"
 },
 {
 "id": "epic-santa-clara",
@@ -14114,13 +14120,9 @@
 {
 "id": "epic-southwest-mississippi-regional-medical-center",
 "name": "Southwest Mississippi Regional Medical Center",
-"location": "Baton Rouge, LA",
 "platform": "epic",
 "fhir_base_url": "https://epicproxy.et0830.epichosted.com/FHIRProxy/api/FHIR/R4",
-"network": "Franciscan Missionaries of Our Lady Health System, Inc.",
-"places": [
-"Baton Rouge LA"
-]
+"network": "Franciscan Missionaries of Our Lady Health System, Inc."
 },
 {
 "id": "epic-spartanburg-regional-health-systems",
@@ -15763,7 +15765,7 @@
 },
 {
 "id": "epic-ucsf-benioff-children-s-hospital",
-"name": "UCSF",
+"name": "UCSF Health",
 "location": "CA, HI, NV",
 "platform": "epic",
 "fhir_base_url": "https://unified-api.ucsf.edu/clinical/apex/api/FHIR/R4",

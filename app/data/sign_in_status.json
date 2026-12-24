@@ -1,6 +1,15 @@
 {
- "checked": "2026-12-21",
+ "checked": "2026-12-24",
  "servers": {
+  "https://api.valleyhealth.org/fhirproxy/api/fhir/r4": {
+   "status": "portal_error",
+   "since": "2026-12-24",
+   "instead": [
+    "ecw-bdbecd",
+    "epic-valley-health-partners",
+    "epic-valley-health-system-va"
+   ]
+  },
   "https://arrprd.kdmc.net/fhir/api/fhir/r4": {
    "status": "client_unknown",
    "since": "2026-10-03"
@@ -8,6 +17,10 @@
   "https://arrprd.mhhcc.org/oauth2/api/fhir/r4": {
    "status": "client_unknown",
    "since": "2026-10-03"
+  },
+  "https://arrprod.midmichigan.net/prodfhir/api/fhir/r4": {
+   "status": "portal_error",
+   "since": "2026-12-24"
   },
   "https://epic-arr.pinnaclehealth.org/prd-fhir-arr/api/fhir/r4": {
    "status": "unreachable",
@@ -32,25 +45,11 @@
    "status": "portal_error",
    "since": "2026-12-21"
   },
-  "https://epicproxy.bswhealth.org/fhir-prd/api/fhir/r4": {
-   "status": "portal_error",
-   "since": "2026-12-21"
-  },
-  "https://epicproxy.bswhealth.org/fhir-prd/bsw/api/fhir/r4": {
-   "status": "portal_error",
-   "since": "2026-12-21"
-  },
-  "https://epicproxy.bswhealth.org/fhir-prd/connect/api/fhir/r4": {
-   "status": "portal_error",
-   "since": "2026-12-21"
-  },
-  "https://epicproxy.et1131.epichosted.com/fhirproxy/api/fhir/r4": {
-   "status": "error_page",
-   "since": "2026-12-21",
+  "https://epicproxy.et0278.epichosted.com/apiproxylegprd/api/fhir/r4": {
+   "status": "client_unknown",
+   "since": "2026-12-24",
    "instead": [
-    "ecw-agccca",
-    "ecw-djhgaa",
-    "epic-baptist-health-ky-in"
+    "ecw-dchjdd"
    ]
   },
   "https://epicproxy.et1200.epichosted.com/oauth2-prd/mobile/api/fhir/r4": {
@@ -227,6 +226,10 @@
   "https://fhir4.healow.com/fhir/r4/adcbdd": {
    "status": "error_page",
    "since": "2026-11-03"
+  },
+  "https://fhir4.healow.com/fhir/r4/adeddd": {
+   "status": "error_page",
+   "since": "2026-12-24"
   },
   "https://fhir4.healow.com/fhir/r4/adejdd": {
    "status": "error_page",
@@ -1988,6 +1991,10 @@
    "status": "error_page",
    "since": "2026-11-16"
   },
+  "https://fhir4.healow.com/fhir/r4/eaefdd": {
+   "status": "error_page",
+   "since": "2026-12-24"
+  },
   "https://fhir4.healow.com/fhir/r4/eafebd": {
    "status": "error_page",
    "since": "2026-11-16"
@@ -2011,6 +2018,10 @@
   "https://fhir4.healow.com/fhir/r4/ebbfbd": {
    "status": "error_page",
    "since": "2026-12-01"
+  },
+  "https://fhir4.healow.com/fhir/r4/ebbgaa": {
+   "status": "error_page",
+   "since": "2026-12-24"
   },
   "https://fhir4.healow.com/fhir/r4/ebccca": {
    "status": "error_page",
@@ -2805,6 +2816,10 @@
   "https://fhir4.healow.com/fhir/r4/fgjced": {
    "status": "error_page",
    "since": "2026-12-21"
+  },
+  "https://fhir4.healow.com/fhir/r4/fhafcd": {
+   "status": "error_page",
+   "since": "2026-12-24"
   },
   "https://fhir4.healow.com/fhir/r4/fhcjdd": {
    "status": "error_page",
@@ -4230,6 +4245,10 @@
    "status": "error_page",
    "since": "2026-11-03"
   },
+  "https://fhir4.healow.com/fhir/r4/iefded": {
+   "status": "error_page",
+   "since": "2026-12-24"
+  },
   "https://fhir4.healow.com/fhir/r4/ieffdd": {
    "status": "error_page",
    "since": "2026-11-03"
@@ -4497,6 +4516,10 @@
   "https://fhir4.healow.com/fhir/r4/jadgba": {
    "status": "error_page",
    "since": "2026-11-03"
+  },
+  "https://fhir4.healow.com/fhir/r4/jaeadd": {
+   "status": "error_page",
+   "since": "2026-12-24"
   },
   "https://fhir4.healow.com/fhir/r4/jafgdd": {
    "status": "error_page",
@@ -4826,6 +4849,10 @@
    "status": "error_page",
    "since": "2026-11-03"
   },
+  "https://fhir4.healow.com/fhir/r4/jgafcd": {
+   "status": "error_page",
+   "since": "2026-12-24"
+  },
   "https://fhir4.healow.com/fhir/r4/jgajad": {
    "status": "error_page",
    "since": "2026-11-03"
@@ -5029,14 +5056,6 @@
    "status": "portal_error",
    "since": "2026-12-01"
   },
-  "https://prdproxy.nomshealthcare.com/prd-oauth2/api/fhir/r4": {
-   "status": "portal_error",
-   "since": "2026-12-21"
-  },
-  "https://prdproxy.nomshealthcare.com/prd-oauth2/noms/api/fhir/r4": {
-   "status": "portal_error",
-   "since": "2026-12-21"
-  },
   "https://reverseproxy.sfmc.net/fhirproxyprd/home/api/fhir/r4": {
    "status": "portal_error",
    "since": "2026-12-21",
@@ -5067,12 +5086,16 @@
   "https://w1soap.wakehealth.edu/fhirproxy/api/fhir/r4": {
    "status": "unreachable",
    "since": "2026-12-15"
-  }
- },
- "watching": {
+  },
   "https://wavesurescripts.sansumclinic.org/fhir/api/fhir/r4": {
    "status": "unreachable",
    "since": "2026-12-21"
+  }
+ },
+ "watching": {
+  "https://ucsoap.uams.edu/fhirproxy/home/api/fhir/r4": {
+   "status": "unreachable",
+   "since": "2026-12-24"
   }
  }
 }

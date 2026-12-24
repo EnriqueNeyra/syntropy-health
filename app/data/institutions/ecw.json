@@ -11301,6 +11301,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/JIEHDD"
 },
 {
+"id": "ecw-cfbeed",
+"name": "Ashlea A Feezel DO PLLC DBA Bright minds pediatric neurology",
+"location": "Houston, TX",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/CFBEED"
+},
+{
 "id": "ecw-igggca",
 "name": "Ashok K Jain, MD",
 "location": "Dearborn, MI",
@@ -26966,6 +26973,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/GAEDED"
 },
 {
+"id": "ecw-ijgdcd",
+"name": "Colorado Surgical Partners, LLC",
+"location": "Thornton, CO",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/IJGDCD"
+},
+{
 "id": "ecw-gjgfdd",
 "name": "Colorectal Wellness Center LLC",
 "location": "Fayetteville, GA",
@@ -35614,6 +35628,13 @@
 "location": "Chandler, AZ",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/BFBCDA"
+},
+{
+"id": "ecw-gjbeed",
+"name": "East Valley Neurosurgery, LLC",
+"location": "Mesa, AZ",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GJBEED"
 },
 {
 "id": "ecw-adbaaa",
@@ -56462,6 +56483,13 @@
 "location": "Spokane, WA",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/BEJEDD"
+},
+{
+"id": "ecw-ecbeed",
+"name": "Inland Pacific Medical Partners PC",
+"location": "Newport Beach, CA",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/ECBEED"
 },
 {
 "id": "ecw-bbfhad",
@@ -103847,6 +103875,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/GJJEBA"
 },
 {
+"id": "ecw-ahceed",
+"name": "SG Shah MD LLC",
+"location": "Troy, MI",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/AHCEED"
+},
+{
 "id": "ecw-eaigaa",
 "name": "SGR Medical Doctor,PC",
 "location": "New York, NY",
@@ -121267,6 +121302,13 @@
 "location": "Houston, TX",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/IDCGCD"
+},
+{
+"id": "ecw-bdhded",
+"name": "Vascular associates of greater houston",
+"location": "Katy, TX",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/BDHDED"
 },
 {
 "id": "ecw-hchaed",
