@@ -68,7 +68,7 @@ restrictions, encryption at rest, PKCE and single-use OAuth state, CSRF and CSP,
   `gh attestation verify oci://ghcr.io/enriqueneyra/syntropy-health:latest -R EnriqueNeyra/syntropy-health`.
   The image also carries an SBOM. The installers, the apps' updates and `syntropy-health update` check what they
   download from a release against its `SHA256SUMS` before installing it, and a Mac app's signature too. Versions after 1.9.5
-  also want `SHA256SUMS` signed, in `SHA256SUMS.sig`, before the apps or `syntropy-health update` install anything (the key is
+  also want `SHA256SUMS` signed, in `SHA256SUMS.sig`, before the apps or `syntropy-health update` install a release (the key is
   `RELEASE_PUBLIC_KEY` in [updates.py](../app/services/updates.py)). The installers and the Docker image don't check that signature.
 - **The OAuth relay** is deployed from `main` by a workflow, and its `/health` names the commit it runs:
   `curl https://syntropy-auth-relay.syntropylabs.workers.dev/health`.

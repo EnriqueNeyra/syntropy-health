@@ -961,3 +961,8 @@ def test_the_version_people_are_offered_is_read_from_its_files(monkeypatch):
     line = "Not Found"
     with pytest.raises(ValueError, match="don't say"):
         upkeep.land.offered()
+
+
+def test_the_trial_asks_the_versions_people_have_whether_they_accept_the_signature():
+    trial = (Path(upkeep.__file__).parent.parent / ".github/workflows/rollout.yml").read_text()
+    assert "updates.fetch_checksums(sys.argv[1])" in trial and 'accepts "$RUNNER_TEMP/new"\n' in trial and 'accepts "$RUNNER_TEMP/$from"\n' in trial

@@ -117,8 +117,12 @@ jobs:
           # key everyone has after this.
           accepts() {
             [ "$RUNNER_OS" = Linux ] || return 0
-            (cd "$RUNNER_TEMP" && SYNTROPY_DATA_DIR="$RUNNER_TEMP/accepts" "$1/venv/bin/python" -c \
-              'import sys; from app.services import updates; print(len(updates.fetch_checksums(sys.argv[1])), "files, as signed")' "${TAG#v}")
+            for wait in 10 60 0; do
+              (cd "$RUNNER_TEMP" && SYNTROPY_DATA_DIR="$RUNNER_TEMP/accepts" "$1/venv/bin/python" -c \
+                'import sys; from app.services import updates; print(len(updates.fetch_checksums(sys.argv[1])), "files, accepted")' "${TAG#v}") && return
+              sleep "$wait"
+            done
+            return 1
           }
           accepts "$RUNNER_TEMP/new"
           for from in $versions; do
