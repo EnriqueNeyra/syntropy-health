@@ -259,9 +259,10 @@ def test_a_renamed_practice_keeps_its_id_when_the_address_is_its_own():
     assert [e["id"] for e in out] == ["epic-old"]
 
 
-def test_a_closed_system_does_not_hand_its_id_to_another_with_the_same_name(capsys):
+@pytest.mark.parametrize("closed", [{"location": "GA"}, {}])       # also when nobody knows where it was
+def test_a_closed_system_does_not_hand_its_id_to_another_with_the_same_name(closed, capsys):
     existing = [{"id": "epic-oh", **row("Memorial Health", "https://oh/R4", location="OH")},
-                {"id": "epic-ga", **row("Memorial Health", "https://ga/R4", location="GA")}]
+                {"id": "epic-ga", **row("Memorial Health", "https://ga/R4", **closed)}]
     out = merge(existing, [row("Memorial Health", "https://oh/R4", location="OH")], "epic-")
     assert [e["id"] for e in out] == ["epic-oh"] and not out[0].get("former_ids")
     assert "dropped (no longer published): Memorial Health" in capsys.readouterr().err

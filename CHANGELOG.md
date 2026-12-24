@@ -5,13 +5,14 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
-- **28 practices in the search for a health system no longer say they're in "Test, NY" or another made-up town.** Their vendor's
-  list has no real address for them, so they're shown without one.
+- **28 practices in the search for a health system no longer say they're in "Test, NY" or another made-up town.** They're shown
+  without one until their vendor's list has a real address for them.
 
 ### Releases and CI
 
-- The weekly directory refresh passes over the one organization that ModMed's list names for some 300 unrelated practices, which
-  would have moved them all to Florida.
+- The weekly directory refresh passes over the one organization that ModMed's list names for some 300 unrelated practices. Its
+  address would have put 24 of them in a town in Florida.
+- When a practice is no longer published, its id goes to another of the same name only if both are known to be in the same place.
 - That refresh opens its pull request as the project's GitHub App, with a token that lasts an hour, and no longer needs one of the
   maintainer's own.
 

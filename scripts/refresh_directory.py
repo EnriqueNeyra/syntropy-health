@@ -730,8 +730,13 @@ def merge(existing: list[dict[str, Any]], entries: list[dict[str, Any]], prefix:
             else:
                 rest.append(old)
         pending = rest
+    # Whoever connects again with the id of one that's gone is sent to where it points now. A namesake whose town, or the old
+    # one's, isn't known could be another practice, so that's not enough here.
+    def surely_there(old: dict[str, Any]) -> list[dict[str, Any]]:
+        return [c for c in same_name_there(old) if c in at_address(old) or old.get("location") and c.get("location")]
+
     for old in pending:
-        target = next(iter(same_name_there(old) + addr_matches(old)), None)
+        target = next(iter(surely_there(old) + addr_matches(old)), None)
         if target:
             target.setdefault("former_ids", []).extend([old["id"], *(old.get("former_ids") or [])])
             target["featured"] = target.get("featured") or bool(old.get("featured"))
