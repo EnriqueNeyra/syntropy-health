@@ -61,7 +61,8 @@ The release key's public half is `RELEASE_PUBLIC_KEY` in [updates.py](../app/ser
 `release` environment, which only runs for a `v*` tag can use, and in the owner's password manager. The apps and `syntropy-health
 update` can't install a release without its signature, and the release workflow fails rather than publish one. It protects against
 someone who can change a release's files, not against someone with the owner's whole GitHub account, who could have the workflow sign.
-The key can't be replaced: apps out there trust only this one. `scripts/new_release_key.py` made it, and makes a fork's.
+The key can't be replaced: apps out there trust only this one. A fork that publishes its own releases empties `RELEASE_PUBLIC_KEY`,
+or puts its own key's public half there.
 
 A Mac or Windows PC that opens another computer's server (one it joined by pairing with it) checks from **Check for
 Updates…** only.

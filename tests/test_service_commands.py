@@ -19,6 +19,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Optional
 
+import httpx
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -720,7 +721,7 @@ def signed_with(monkeypatch):
         public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         signature = (key if right_key else Ed25519PrivateKey.generate()).sign(SUMS.encode())
 
-        def fetch(url):
+        def fetch(url, if_missing=""):
             urls.append(url)
             return signature if url.endswith(".sig") else SUMS.encode()
         monkeypatch.setattr(updates, "RELEASE_PUBLIC_KEY", base64.b64encode(public).decode())
@@ -740,6 +741,16 @@ def test_checksums_are_read_from_the_releases_file_and_its_signature_checked(sig
 def test_checksums_signed_with_another_key_are_refused(signed_with):
     signed_with(right_key=False)
     with pytest.raises(updates.InstallFailed, match="isn't signed with the release key"):
+        updates.fetch_checksums("99.0.0")
+
+
+def test_a_release_without_a_signature_is_refused_and_says_so(monkeypatch):
+    class GitHub(httpx.MockTransport):
+        def __init__(self):
+            super().__init__(lambda request: httpx.Response(404) if request.url.path.endswith(".sig") else httpx.Response(200, text=SUMS))
+    client = httpx.Client
+    monkeypatch.setattr(updates.httpx, "Client", lambda **kw: client(transport=GitHub(), **kw))
+    with pytest.raises(updates.InstallFailed, match="99.0.0 isn't signed with the release key"):
         updates.fetch_checksums("99.0.0")
 
 

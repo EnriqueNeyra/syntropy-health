@@ -179,7 +179,8 @@ def test_a_release_without_this_computers_app(mac):
 # ---------------------------------------------------------------------------
 
 def test_the_app_has_the_release_key():
-    assert len(base64.b64decode(updates.RELEASE_PUBLIC_KEY, validate=True)) == 32
+    # The apps people have trust only this one: with any other here, none of them could ever update again.
+    assert updates.RELEASE_PUBLIC_KEY == "TqpPoBhrShtwDPtEGjf50TzfKN+QQlKfqb5Jt1QcLwI="
 
 
 def test_without_a_signature_nothing_installs(mac):

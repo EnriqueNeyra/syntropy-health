@@ -145,12 +145,14 @@ def wheel_name(version: str) -> str:
     return f"syntropy_health-{version}-py3-none-any.whl"
 
 
-def _download(url: str) -> bytes:
+def _download(url: str, if_missing: str = "") -> bytes:
     try:
         with httpx.Client(timeout=60.0, follow_redirects=True) as client:
             resp = client.get(url, headers={"User-Agent": "Syntropy-Health-update"})
     except httpx.HTTPError as exc:
         raise InstallFailed("GitHub couldn't be reached. Try again later.") from exc
+    if resp.status_code == 404 and if_missing:
+        raise InstallFailed(if_missing)
     if resp.status_code != 200:
         raise InstallFailed(f"GitHub answered {resp.status_code} for {url.rsplit('/', 1)[-1]}. Try again later.")
     return resp.content
@@ -160,8 +162,10 @@ def fetch_checksums(version: str) -> dict[str, str]:
     """File name → SHA-256, from the SHA256SUMS the release workflow publishes with every release."""
     raw = _download(f"https://github.com/{REPO}/releases/download/v{version}/{CHECKSUMS_ASSET}")
     # With a release key, as the Mac and Windows apps ask: someone who can publish but doesn't hold it reaches no one.
-    if RELEASE_PUBLIC_KEY and not signature_is_valid(raw, _download(f"https://github.com/{REPO}/releases/download/v{version}/{SIGNATURE_ASSET}")):
-        raise InstallFailed(f"Version {version} isn't signed with the release key, so nothing was installed.")
+    if RELEASE_PUBLIC_KEY:
+        unsigned = f"Version {version} isn't signed with the release key, so nothing was installed."
+        if not signature_is_valid(raw, _download(f"https://github.com/{REPO}/releases/download/v{version}/{SIGNATURE_ASSET}", unsigned)):
+            raise InstallFailed(unsigned)
     sums = raw.decode("utf-8", "replace")
     found = (line.split(None, 1) for line in sums.splitlines() if line.strip())
     return {name.strip().lstrip("*"): digest.lower() for digest, name in found}
