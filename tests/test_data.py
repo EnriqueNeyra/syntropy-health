@@ -295,6 +295,13 @@ def test_modmed_nextgen_practice_fusion_and_medhost_directories():
     ]}
     [derm] = modmed_entries({"endpoints": endpoints, "gastro": {"entry": []}})
     assert derm["platform"] == "modmed" and derm["location"] == "Tampa, FL"
+    # Hundreds name "Organization/1.null", which is one of them: they aren't all where that one is.
+    nobody = {"entry": [{"resource": {"resourceType": "Organization", "id": "1.null", "name": "Envision", "address": [{"city": "Coral Gables", "state": "FL"}]}}] + [
+        {"resource": {"resourceType": "Endpoint", "id": f"n{n}", "status": "active", "name": f"Eye Care {n}",
+                      "address": f"https://eye{n}.ef.prod.fhir.ema-api.com/fhir/r4/", "managingOrganization": {"reference": "Organization/1.null"}}}
+        for n in range(30)]}
+    listed = modmed_entries({"endpoints": nobody, "gastro": {"entry": []}})
+    assert len(listed) == 30 and {e["location"] for e in listed} == {None}
 
     # NextGen's practices share one endpoint; placeholders and demo practices are dropped.
     national = "https://fhir.nextgen.com/nge/prod/fhir-api-r4/fhir/r4"

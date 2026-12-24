@@ -84,6 +84,7 @@ MODMED_URL = ("https://public-api.mmi.prod.fhir.ema-api.com/fhir/r4/Endpoint"
               "?_include=Endpoint:managingOrganization&connection-type=hl7-fhir-rest")
 MODMED_GASTRO_URL = ("https://public-api.gastro.prod.fhir.ema-api.com/fhir/r4/Endpoint"
                      "?_include=Endpoint:managingOrganization&connection-type=hl7-fhir-rest")
+MODMED_PER_PRACTICE = 10           # endpoints one practice may have; two is the most any had in December 2026
 NEXTGEN_URL = "https://services.fhir.nextgen.com/FhirServiceBaseBundle-R4"
 PRACTICE_FUSION_URL = "https://www.practicefusion.com/assets/static_files/ServiceBaseURLs.json"
 MEDHOST_URL = "https://api.mhdi10xasayd.com/medhost-developer-composition/v1/fhir-base-urls.json"
@@ -285,6 +286,9 @@ def location(places: Counter[tuple[str, str]]) -> Optional[str]:
     return ", ".join(s for s, _ in states.most_common(4)) + (" and more" if len(states) > 4 else "")
 
 
+NO_CITY = re.compile(r"^(?:test(?:[ _]city)?|unspecified(?: city)?)$", re.I)      # what a vendor's form was filled in with
+
+
 def tidy_location(loc: Optional[str]) -> Optional[str]:
     """'Lady Lake, Flori' → 'Lady Lake, FL'; a tail that names no place ('Anchorage, 99515') goes; other countries stay."""
     if not loc or not loc.strip():
@@ -295,6 +299,8 @@ def tidy_location(loc: Optional[str]) -> Optional[str]:
         return state_code(loc) or city_case(loc)
     if all(p.removesuffix(" and more") in CODES for p in loc.split(", ")):
         return loc                                              # states, by size
+    if NO_CITY.match(head.strip(". ")):
+        return None                                             # and the state beside it is as made up
     city = city_case(head.strip(". "))
     code = state_code(tail)
     if not code and (doubled := re.match(r"^([A-Za-z]{2})(?:-[A-Za-z]{2}|[A-Z]{2}|[a-z])$", tail)) and doubled[1].upper() in CODES:
@@ -609,12 +615,16 @@ def greenway_entries(sources: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def modmed_entries(sources: dict[str, Any]) -> list[dict[str, Any]]:
-    """ModMed lists endpoints, each managed by a practice (one practice can have several locations)."""
+    """ModMed lists endpoints, each managed by a practice (one practice can have several locations). About 300 name the same
+    one, "Organization/1.null": the address there is one optician's, and says nothing about the others."""
     out, seen = [], set()
     for bundle in (sources["endpoints"], sources["gastro"]):
         orgs = by_full_url(bundle, "Organization")
+        managed = Counter((e.get("managingOrganization") or {}).get("reference", "") for e in resources(bundle, "Endpoint"))
         for endpoint in resources(bundle, "Endpoint"):
-            org = orgs.get((endpoint.get("managingOrganization") or {}).get("reference", "")) or {}
+            by = (endpoint.get("managingOrganization") or {}).get("reference", "")
+            org = orgs.get(by) if managed[by] <= MODMED_PER_PRACTICE else None
+            org = org or {}
             name = ((endpoint.get("name") or org.get("name") or "")).strip().strip('"').strip()
             address = (endpoint.get("address") or "").strip()
             # gGastro lists unconfigured practices as "Client", with no address or NPI.
@@ -720,8 +730,13 @@ def merge(existing: list[dict[str, Any]], entries: list[dict[str, Any]], prefix:
             else:
                 rest.append(old)
         pending = rest
+    # Whoever connects again with the id of one that's gone is sent to where it points now. A namesake whose town, or the old
+    # one's, isn't known could be another practice, so that's not enough here.
+    def surely_there(old: dict[str, Any]) -> list[dict[str, Any]]:
+        return [c for c in same_name_there(old) if c in at_address(old) or old.get("location") and c.get("location")]
+
     for old in pending:
-        target = next(iter(same_name_there(old) + addr_matches(old)), None)
+        target = next(iter(surely_there(old) + addr_matches(old)), None)
         if target:
             target.setdefault("former_ids", []).extend([old["id"], *(old.get("former_ids") or [])])
             target["featured"] = target.get("featured") or bool(old.get("featured"))
