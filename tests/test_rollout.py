@@ -914,6 +914,7 @@ def test_a_workflow_is_judged_by_its_last_finished_run():
     again = run(1, "success", "workflow_dispatch")
     assert not upkeep.workflows([], [again, run(1, "failure", "schedule")])
     assert len(upkeep.workflows([], [run(1, "failure", "workflow_dispatch"), run(1, "failure", "schedule")])) == 1
+    assert len(upkeep.workflows([], [run(1, "failure", "workflow_dispatch"), again, run(1, "failure", "schedule")])) == 1
     assert len(upkeep.workflows([], [run(1, "failure", "schedule"), again])) == 1
     assert len(upkeep.workflows([], [again | {"display_title": "Trial v1.10.0"}, run(1, "failure", "schedule")])) == 1
     titles = [("Rollout hold v1.9.9", "success"), ("Rollout hold v1.9.9", "failure"), ("Rollout hold v1.10.0", "cancelled"), ("Rollout now v1.10.0", "cancelled"), ("Trial v1.10.0", "failure"), ("Rollout hold ", "failure"), ("Rollout next ", "failure")]
