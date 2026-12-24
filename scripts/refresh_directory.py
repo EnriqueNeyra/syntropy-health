@@ -853,8 +853,8 @@ def check_fresh(path: Path, days: int, today: Optional[str] = None, warn_only: b
         return 0
     when = f"{age} days ago, on {checked}" if age is not None else "at an unknown date"
     level = "warning" if warn_only else "error"
-    print(f"::{level}::The sign-in check last ran {when}, so the warnings people see are out of date. Add the DIRECTORY_TOKEN "
-          "repository secret if it's missing and run the Directory refresh workflow, then merge its pull request.")
+    print(f"::{level}::The sign-in check last ran {when}, so the warnings people see are out of date. Run the "
+          "Directory refresh workflow and see that its pull request gets merged.")
     return 0 if warn_only else 1
 
 

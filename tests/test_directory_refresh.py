@@ -564,7 +564,7 @@ def test_sign_in_check_age_is_reported(tmp_path, capsys):
     assert refresh.check_fresh(status, 21, today="2026-10-20") == 0
     assert refresh.check_fresh(status, 21, today="2026-10-30") == 1
     out = capsys.readouterr().out
-    assert "27 days" in out and "DIRECTORY_TOKEN" in out
+    assert "27 days" in out and "Directory refresh workflow" in out
     assert refresh.check_fresh(status, 21, today="2026-10-30", warn_only=True) == 0
     status.write_text("{}")
     assert refresh.check_fresh(status, 21, today="2026-10-30") == 1
@@ -576,12 +576,12 @@ def test_the_workflow_cannot_hide_a_failure():
     assert "--failures" in WORKFLOW
 
 
-def test_the_workflow_refreshes_without_a_token_and_says_what_is_missing():
-    # The refresh job never has the token; the pull-request job, which does, says when it's missing.
-    assert WORKFLOW.index("name: Refresh") < WORKFLOW.index("DIRECTORY_TOKEN isn't set")
+def test_the_workflow_refreshes_without_the_app_and_says_what_is_missing():
+    # The refresh job never has the app's token; the pull-request job, which does, says when there's no app.
+    assert WORKFLOW.index("name: Refresh") < WORKFLOW.index("ISSUE_APP_CLIENT_ID isn't set")
     assert "actions/upload-artifact" in WORKFLOW and "Open or update the pull request" in WORKFLOW
-    assert re.search(r"name: Open or update the pull request\n\s+if: .*HAS_TOKEN == 'true'", WORKFLOW)
-    assert "Settings" in WORKFLOW.split("DIRECTORY_TOKEN isn't set")[1].split("\n")[0]
+    assert re.search(r"name: Open or update the pull request\n\s+if: .*HAS_APP == 'true'", WORKFLOW)
+    assert "Settings" in WORKFLOW.split("ISSUE_APP_CLIENT_ID isn't set")[1].split("\n")[0]
 
 
 def test_auto_merge_waits_when_a_person_should_look():

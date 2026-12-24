@@ -16,12 +16,12 @@ name: Directory refresh
 # keeps its last list. The others carry on, and the job fails at the end, saying which.
 # The result is always kept as this run's "directory" artifact.
 #
-# Opening the pull request needs DIRECTORY_TOKEN, a fine-grained token for this repository with Contents and Pull requests
-# read and write: a pull request opened with the workflow's own token doesn't start CI, so its required checks would
-# never report. Without it everything else still runs, and the job fails at the end saying so.
-# The token can push to this repository, so only the pull-request job has it, and that job installs nothing and runs
-# nothing from the repository: the refresh job, which installs Playwright and runs the checks, never sees the token and
-# hands over the files and the pull request's text as an artifact.
+# The project's GitHub App opens the pull request (ISSUE_APP_CLIENT_ID, and ISSUE_APP_PRIVATE_KEY in the issue-writer
+# environment, which only main can use): one opened with the workflow's own token doesn't start CI, so its required checks
+# would never report. Without the app everything else still runs, and the job fails at the end saying so.
+# The app's token lasts an hour and can push to this repository, so only the pull-request job has it, and that job installs
+# nothing and runs nothing from the repository: the refresh job, which installs Playwright and runs the checks, never sees
+# the token and hands over the files and the pull request's text as an artifact.
 on:
   schedule:
     - cron: "17 9 * * 1"
@@ -117,14 +117,15 @@ jobs:
           exit "$status"
 
   pull-request:
-    # Holds DIRECTORY_TOKEN, so it installs nothing and runs nothing from the repository or the artifact: it puts the
+    # Holds the app's token, so it installs nothing and runs nothing from the repository or the artifact: it puts the
     # refreshed files on a clean checkout, refuses any change outside them, and runs git with its hooks turned off.
     # A vendor that couldn't be refreshed fails the refresh job, and what did refresh still goes out.
     needs: refresh
     if: ${{ !cancelled() && needs.refresh.outputs.review != '' }}
     runs-on: ubuntu-latest
+    environment: issue-writer
     env:
-      HAS_TOKEN: ${{ secrets.DIRECTORY_TOKEN != '' }}
+      HAS_APP: ${{ vars.ISSUE_APP_CLIENT_ID != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -151,10 +152,18 @@ jobs:
             echo "$outside"
             exit 1
           fi
+      - id: app
+        if: env.HAS_APP == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.ISSUE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.ISSUE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - name: Open or update the pull request
-        if: env.HAS_TOKEN == 'true'
+        if: env.HAS_APP == 'true'
         env:
-          GH_TOKEN: ${{ secrets.DIRECTORY_TOKEN }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           REVIEW: ${{ needs.refresh.outputs.review }}
           REFRESH: ${{ needs.refresh.outputs.refresh }}
         run: |
@@ -182,7 +191,7 @@ jobs:
             gh pr merge "$branch" --disable-auto || echo "Auto-merge wasn't on."
           fi
       - name: Say what's missing
-        if: env.HAS_TOKEN != 'true'
+        if: env.HAS_APP != 'true'
         run: |
-          echo "::error::DIRECTORY_TOKEN isn't set, so nothing reached the app. The repository's owner adds it under Settings, Secrets and variables, Actions: a fine-grained token for this repository with Contents and Pull requests read and write. This run's result is in its directory artifact."
+          echo "::error::ISSUE_APP_CLIENT_ID isn't set, so nothing reached the app. The repository's owner adds the project's GitHub App under Settings: its client ID as that variable, under Secrets and variables, Actions, and its key as ISSUE_APP_PRIVATE_KEY in the issue-writer environment. This run's result is in its directory artifact."
           exit 1
