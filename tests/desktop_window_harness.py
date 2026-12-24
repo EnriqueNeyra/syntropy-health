@@ -607,7 +607,7 @@ def sign_in_sheet():
     # Should a page go somewhere while the window can't show a sheet, it stays in the window, with the away chrome.
     on_main(lambda: mac.ns_window.orderOut_(None))
     main_js(f"location.assign({json.dumps(AWAY + '/hidden')}); true")
-    until(lambda: mac.away, 5)
+    until(lambda: mac.away)     # as long as any other page gets: 5 seconds once weren't enough on a CI Mac
     sheet["no_window_on_screen"] = {"away": mac.away, "sheet": mac.sheet is None}
     window.load_url(f"{HOME}/page")
     until(lambda: (url() or "").endswith("/page") and not mac.away)

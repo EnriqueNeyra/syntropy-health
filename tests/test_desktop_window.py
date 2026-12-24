@@ -202,7 +202,7 @@ def test_a_finished_sheet_lets_go_of_its_web_view(seen):
 
 
 def test_with_no_window_on_screen_the_away_chrome_is_still_there(seen):
-    assert seen["sheet"]["no_window_on_screen"] == {"away": True, "sheet": True}
+    assert seen["sheet"]["no_window_on_screen"] == {"away": True, "sheet": True}, story(seen)
 
 
 def test_a_sheet_doesnt_stop_the_app_quitting(seen):
