@@ -10,7 +10,8 @@
     "with the reason, once the App Store has a later one."
   ],
   "stores": [
-    {"app": "iphone", "version": "2.2.0", "build": 231, "since": "2026-12-22", "contract": "door-1"}
+    {"app": "iphone", "version": "2.2.0", "build": 231, "since": "2026-12-22", "contract": "door-1"},
+    {"app": "iphone", "version": "2.2.1", "build": 237, "since": "2026-12-23", "contract": "door-1"}
   ],
   "next": [
     {"app": "iphone", "contract": "door-1"},
