@@ -3,7 +3,7 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
-## Unreleased
+## 1.9.5
 
 - **What your phone or a connected source sends always goes into your own record,** also when someone else on the server
   already has readings, workouts or events with the same ids.
