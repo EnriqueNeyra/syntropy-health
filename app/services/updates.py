@@ -53,10 +53,11 @@ CHECKSUMS_ASSET = "SHA256SUMS"
 SIGNATURE_ASSET = "SHA256SUMS.sig"
 REQUIREMENTS_ASSET = "Syntropy-Health-requirements.txt"
 
-# The key that signs each release's SHA256SUMS (scripts/new_release_key.py makes it), base64. Empty until the owner makes
-# one. With it, the apps install only releases carrying its signature: someone who can publish to the repository, but
-# doesn't hold the key, can't reach every computer with automatic updates on.
-RELEASE_PUBLIC_KEY = ""
+# The public half of the key that signs each release's SHA256SUMS (scripts/new_release_key.py made it), base64. The apps
+# install only releases carrying its signature: someone who can publish to the repository, but can't get the release
+# workflow to sign, can't reach every computer with automatic updates on. Never change it: the apps out there trust only
+# this one, and would refuse every release after that.
+RELEASE_PUBLIC_KEY = "TqpPoBhrShtwDPtEGjf50TzfKN+QQlKfqb5Jt1QcLwI="
 
 LINUX_VENV = Path("/opt/syntropy-health/venv")
 LINUX_TIMER = Path("/etc/systemd/system/syntropy-health-update.timer")
