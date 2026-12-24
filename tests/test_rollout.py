@@ -910,6 +910,12 @@ def test_a_workflow_is_judged_by_its_last_finished_run():
                              [run(1, None, status="in_progress"), run(1, "cancelled"), run(1, "failure"), run(1, "success"), run(2, "success"), run(2, "failure"),
                               run(3, "failure", "workflow_dispatch")])
     assert [w.split("'")[1] for _, w in found] == ["Old", "W1"]
+    # Done again by hand since: over with, unless that failed too, came before, or was another of Rollout's jobs.
+    again = run(1, "success", "workflow_dispatch")
+    assert not upkeep.workflows([], [again, run(1, "failure", "schedule")])
+    assert len(upkeep.workflows([], [run(1, "failure", "workflow_dispatch"), run(1, "failure", "schedule")])) == 1
+    assert len(upkeep.workflows([], [run(1, "failure", "schedule"), again])) == 1
+    assert len(upkeep.workflows([], [again | {"display_title": "Trial v1.10.0"}, run(1, "failure", "schedule")])) == 1
     titles = [("Rollout hold v1.9.9", "success"), ("Rollout hold v1.9.9", "failure"), ("Rollout hold v1.10.0", "cancelled"), ("Rollout now v1.10.0", "cancelled"), ("Trial v1.10.0", "failure"), ("Rollout hold ", "failure"), ("Rollout next ", "failure")]
     found = upkeep.workflows([], [run(4, how, "workflow_dispatch") | {"display_title": title} for title, how in titles])
     assert len(found) == 1 and "Rollout hold v1.10.0" in found[0][1]
