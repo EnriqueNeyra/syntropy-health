@@ -125,8 +125,8 @@ def test_the_owner_changes_server_settings(raw_client):
     # Her own preferences are hers.
     assert maria_client.put("/api/settings/general", json={"units": "us"}).status_code == 200
     assert maria_client.put("/api/preferences", json={"accent": "teal"}).json()["accent"] == "teal"
-    assert maria_client.get("/api/status").json()["preferences"] == {"units": "us", "accent": "teal"}
-    assert client.get("/api/status").json()["preferences"] == {"units": None, "accent": "heart"}
+    assert maria_client.get("/api/status").json()["preferences"] == {"units": "us", "accent": "teal", "sidebar": None}
+    assert client.get("/api/status").json()["preferences"] == {"units": None, "accent": "heart", "sidebar": None}
     # Each person agrees to the terms and finishes first-run for themselves.
     assert maria_client.get("/api/status").json()["terms_accepted"]
     assert client.put("/api/settings/general", json={"timezone": "Europe/Madrid"}).status_code == 200
