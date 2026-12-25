@@ -5,8 +5,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
-- **On Windows 11, updates install.** Install and restart closed the app and nothing opened again: Windows ended the installing
-  part before it began. This happened in every version so far, 1.9.6 included, so **on Windows, install this one by hand once:**
+- **On Windows 11, updates install.** Puts right v1.9.6: Install and restart closed the app and nothing opened again, since
+  Windows ended the installing part before it began. Every version so far did this, so **on Windows, install this one by hand once:**
   [download it](https://health.syntropylabs.io/) and run it over the one you have, which keeps your records. After that, updates
   work by themselves. If Windows ever stops one from starting, the app stays open and says so.
 - **Running the Windows setup program while the app is open works.** It stopped at "Setup was unable to automatically close all
