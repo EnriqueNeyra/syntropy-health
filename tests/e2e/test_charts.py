@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date, timedelta
 
 import pytest
 
@@ -179,8 +180,9 @@ def test_a_result_outside_its_range_is_never_on_the_green(board, low, high, give
 def test_a_single_result_outside_its_range_is_beside_the_green_of_its_strip(board, low, high):
     wrong = board.evaluate("""([low, high, all]) => all.filter((v) => {
       C.rangeStrip(document.querySelector('#chart'), { t: day(1), v, flag: true }, { band: { low, high }, num: String, label: 'Test' });
-      const green = document.querySelector('#chart .strip.in').getBBox(), mark = document.querySelector('#chart .pt').getBBox(), x = mark.x + mark.width / 2;
-      const inside = x > green.x + 0.06 && x < green.x + green.width - 0.06, near = x > green.x - 0.2 && x < green.x + green.width + 0.2;
+      const strip = document.querySelector('#chart .strip.in'), green = strip.getBBox(), mark = document.querySelector('#chart .pt').getBBox(), x = mark.x + mark.width / 2;
+      const { stroke, strokeWidth, strokeLinecap } = getComputedStyle(strip), cap = stroke !== 'none' && strokeLinecap === 'round' ? parseFloat(strokeWidth) / 2 : 0;
+      const inside = x > green.x - cap + 0.06 && x < green.x + green.width + cap - 0.06, near = x > green.x - 0.2 && x < green.x + green.width + 0.2;
       return (low != null && v < low) || (high != null && v > high) ? inside : !near;
     })""", [low, high, sorted({v for values in RESULTS for v in values})])
     assert wrong == []
@@ -381,6 +383,19 @@ def test_years_of_days_say_theyre_averages_and_show_the_days_behind_them(session
     page.locator("#tr-chart svg").focus()
     page.keyboard.press("Home")
     assert "Average of" in heading(page)[1] and "Week of" in heading(page)[1]
+
+
+@pytest.mark.parametrize("days", [30, 90, 365])
+def test_what_comes_once_a_week_is_a_line_on_its_page(session, days):
+    def weekly(route):
+        real = route.fetch().json()
+        points = [{**real["points"][-1], "day": (date.today() - timedelta(days=n)).isoformat(), "value": 41 + n % 5} for n in range(days // 7 * 7, 0, -7)]
+        route.fulfill(json={**real, "points": points, "start": points[0]["day"], "end": points[-1]["day"]})
+    session.ctx.route("**/api/biometrics/daily*", weekly)
+    session.ctx.add_init_script(f"localStorage.setItem('syntropy-trends-days', '{days}')")
+    page = session.open("#/trends?metric=resting_heart_rate")
+    page.wait_for_selector("#tr-chart svg")
+    assert page.locator("#tr-chart .line").get_attribute("d").count("M") == 1
 
 
 def test_a_narrow_window_shows_the_list_or_a_chart_and_not_both_squeezed(browser, server):
