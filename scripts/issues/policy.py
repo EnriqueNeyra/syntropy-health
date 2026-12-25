@@ -100,6 +100,7 @@ OWNERS_ONLY = {
     "what every page rests on": ("app/static/js/ui.js", "app/static/js/api.js", "app/static/js/app.js"),
     "pairing and the network": (
         "app/services/door.py", "app/services/network.py", "app/services/joining.py", "app/services/qr.py",
+        "app/services/windows_firewall.py", "tests/test_windows_firewall.py",
         "app/store/devices.py", "app/store/screens.py", "app/api/screens.py", "app/static/js/network.js",
         "tests/test_door.py", "tests/test_device_proof.py", "tests/test_paired_phones.py", "tests/test_plain_http.py"),
     "the database's tests": ("tests/test_migrations.py", "tests/test_data_fixes.py", "tests/test_database_*.py"),
