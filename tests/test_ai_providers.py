@@ -787,7 +787,9 @@ def test_when_nothing_fits_the_model_is_told_to_answer_from_what_it_has(client, 
     monkeypatch.setattr(ai_local, "context_info", info)
     vendor.script += [[LOOKUP, "[DONE]"], _text("Done.")]
     events = _chat(client)
-    assert "tool" not in _kinds(events) and "no_room" in vendor.bodies[1]["messages"][-1]["content"]
+    *_, result, told = vendor.bodies[1]["messages"]
+    assert "tool" not in _kinds(events) and result["role"] == "tool" and "no_room" in result["content"]
+    assert told == {"role": "user", "content": ai.NO_MORE_LOOKUPS} and "tools" not in vendor.bodies[1]
 
 
 def test_a_long_history_is_trimmed_to_a_small_window_keeping_the_question(client, vendor, monkeypatch):

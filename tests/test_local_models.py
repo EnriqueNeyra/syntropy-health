@@ -191,6 +191,45 @@ def test_what_a_model_thought_doesnt_crowd_out_what_it_finds(chart, server):
     assert "Let me think" not in json.dumps(rounds[-1])
 
 
+def keeps_looking(messages, tools):
+    """A small model that asks for another lookup for as long as it's offered them, whatever it was told."""
+    if tools:
+        return {"calls": [("search_records", {"query": f"blood type {len(messages)}"}), ("get_health_summary", {})], "thinking": "Not there yet. " * 40}
+    return {"text": "I couldn't find a blood type."}
+
+
+@pytest.mark.parametrize("kind, room", [("ollama", 4096), ("ollama", None), ("lmstudio", 4096), ("llamacpp", 8192), ("vllm", 65536)])
+def test_a_model_that_never_stops_looking_is_asked_for_its_answer(chart, server, kind, room):
+    s = server(kind, answer=keeps_looking, default_context=room or 4096, most=65536)
+    if kind == "ollama":
+        s.set_on_model = room
+    connect(chart, s)
+    events = ask(chart, "What's my blood type?")
+    assert answer(events) == "I couldn't find a blood type." and s.cut == 0
+    assert sum(e["type"] == "tool" for e in events) >= 1
+    *looking, last = [body for _, body in s.asked]
+    assert all(b["tools"] for b in looking) and not last.get("tools") and len(looking) <= ai.MAX_TOOL_ROUNDS
+    assert last["messages"][-1] == {"role": "user", "content": ai.NO_MORE_LOOKUPS}
+
+
+@pytest.mark.parametrize("said", ["", '{"name": "search_records", "arguments": {"query": "blood"}}'])
+def test_a_model_with_nothing_to_say_without_lookups_gets_an_honest_answer(chart, server, said):
+    s = server("lmstudio", answer=lambda messages, tools: keeps_looking(messages, tools) if tools else {"text": said})
+    connect(chart, s)
+    events = ask(chart, "What's my blood type?")
+    assert answer(events) == ai.NOT_FOUND_IN_ROOM and events[-2]["type"] == "answer" and events[-3]["type"] == "reset"
+
+
+def test_lookups_that_dont_all_fit_are_done_as_far_as_they_do(chart, server):
+    def asks_for_many(messages, tools):
+        if messages[-1]["role"] != "tool":
+            return {"calls": [("get_lab_trend", {"test": "A1c"})] * 6}
+        return {"text": str(sum('"results"' in m["content"] for m in messages if m["role"] == "tool"))}
+    s = server("lmstudio", answer=asks_for_many)
+    connect(chart, s)
+    assert 1 <= int(answer(ask(chart))) < 6 and s.cut == 0
+
+
 def test_a_question_that_doesnt_fit_says_what_to_do(chart, server):
     s = server("llamacpp", default_context=4096)
     connect(chart, s, "llama.cpp")

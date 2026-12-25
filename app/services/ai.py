@@ -104,6 +104,7 @@ MAX_CALLS_PER_ROUND = 16
 CHARS_PER_TOKEN = 3
 REPLY_ROOM_CHARS = 3_600
 MIN_RESULT_CHARS = 1_200
+NOT_LOOKED_UP_CHARS = 200       # what's said in place of a result there's no room for
 SMALL_WINDOW = 12_000
 TINY_WINDOW = 7_000
 CORE_TOOLS = ("get_health_summary", "search_records", "get_lab_trend", "get_daily_metric")
@@ -2005,9 +2006,17 @@ async def _answer_with_tools(client: httpx.AsyncClient, cfg: dict[str, Any], pro
         turns = kept
     messages: list[dict[str, Any]] = list(turns)
     hosted, sent = cfg["provider"] != "local", 0        # characters of lookup results sent so far
-    for _ in range(MAX_TOOL_ROUNDS):
+    full, rounds = False, 0
+    while rounds < MAX_TOOL_ROUNDS or not hosted:
+        # A small model goes on asking for lookups for as long as it's offered them, whatever it's told: once there's no
+        # room for another, it's asked for its answer without them. (Only one's own model: some hosted ones refuse a
+        # conversation whose tools change partway.)
+        last = not hosted and (full or rounds == MAX_TOOL_ROUNDS)
+        rounds += 1
+        if last:
+            messages.append({"role": "user", "content": NO_MORE_LOOKUPS})
         reply, shown = None, False
-        async for kind, value in _complete_stream(client, cfg, system, messages, tools, ASK_MAX_TOKENS):
+        async for kind, value in _complete_stream(client, cfg, system, messages, None if last else tools, ASK_MAX_TOKENS):
             if kind == "reply":
                 reply = value
             elif kind == "retry":
@@ -2015,8 +2024,12 @@ async def _answer_with_tools(client: httpx.AsyncClient, cfg: dict[str, Any], pro
             else:
                 shown = shown or kind == "delta"
                 yield {"type": kind} if kind == "reset" else {"type": "delta", "text": value}
+        if last and reply.ending != "refused" and (not reply.text or _written_calls(reply, cfg, tools).calls):        # still asking, in words by now
+            yield {"type": "reset"}
+            yield {"type": "answer", "text": NOT_FOUND_IN_ROOM if full else NOT_FOUND}
+            return
         # A turn that ran out of room may have stopped partway through a lookup's arguments: nothing from it is run.
-        if not reply.calls or reply.ending:
+        if last or not reply.calls or reply.ending:
             if not used and reply.ending != "refused" and reply.text:
                 yield {"type": "note", "text": NOT_CHECKED}
             for event in _closing(cfg, reply):
@@ -2033,7 +2046,12 @@ async def _answer_with_tools(client: httpx.AsyncClient, cfg: dict[str, Any], pro
         messages.append({"role": "assistant", "raw": reply.raw})
         # A result that overflowed a small window would push out the instructions and the question, which go first.
         calls = min(len(reply.calls), MAX_CALLS_PER_ROUND)
-        room = None if window is None else (window * CHARS_PER_TOKEN - REPLY_ROOM_CHARS - _request_chars(system, tools, messages)) // calls
+        room = fit = None
+        if window is not None:
+            free = window * CHARS_PER_TOKEN - REPLY_ROOM_CHARS - _request_chars(system, tools, messages) - NOT_LOOKED_UP_CHARS * calls
+            full = free < MIN_RESULT_CHARS
+            fit = max(1, min(calls, free // MIN_RESULT_CHARS))      # the first ones whole, rather than none because all don't fit
+            room = free // fit
         budget_left = (QUESTION_RESULT_CHARS - sent) // calls if hosted else None
         spent = budget_left is not None and budget_left < MIN_RESULT_CHARS
         if budget_left is not None:
@@ -2045,10 +2063,11 @@ async def _answer_with_tools(client: httpx.AsyncClient, cfg: dict[str, Any], pro
                 result["content"] = json.dumps({"code": "invalid_arguments", "message": "The arguments were not valid JSON. Nothing was looked up. Send the call again."})
             elif i >= MAX_CALLS_PER_ROUND:
                 result["content"] = json.dumps({"code": "too_many_calls", "message": f"Only {MAX_CALLS_PER_ROUND} lookups run at once, so this one didn't. Ask again for what you still need."})
-            elif room is not None and room < MIN_RESULT_CHARS:
+            elif room is not None and (room < MIN_RESULT_CHARS or (fit and i >= fit)):
                 result["content"] = json.dumps({"code": "no_room", "message": (
-                    "This question has already looked up as much as one question can, so this wasn't looked up." if spent else
-                    "This model's context is full, so this wasn't looked up.") + " Answer from what you have, and say what you couldn't check."})
+                    "There was no room for this beside the others, so it wasn't looked up. Ask for it again if you still need it." if fit and not full else
+                    ("This question has already looked up as much as one question can" if spent else "This model's context is full")
+                    + ", so this wasn't looked up. Answer from what you have, and say what you couldn't check.")})
             else:
                 yield {"type": "tool", "name": call["name"], "label": _tool_label(call["name"], call["args"])}
                 budget = TOOL_RESULT_CHARS if room is None else min(TOOL_RESULT_CHARS, room)
@@ -2058,7 +2077,7 @@ async def _answer_with_tools(client: httpx.AsyncClient, cfg: dict[str, Any], pro
                 result.update(content=text, error=is_error)
             results.append(result)
         messages.append({"role": "tools", "results": results})
-    yield {"type": "answer", "text": "I looked up a lot without reaching an answer. Try a narrower question."}
+    yield {"type": "answer", "text": NOT_FOUND}
 
 
 async def _loading(cfg: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
@@ -2073,6 +2092,10 @@ async def _loading(cfg: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
 
 
 LOADING_SHOWN_S = 2.0
+NO_MORE_LOOKUPS = ("Nothing more can be looked up for this question. Answer it now from the results above. If the answer isn't in them, say "
+                   "that you couldn't find it, not that the record doesn't have it.")
+NOT_FOUND = "I looked up a lot without reaching an answer. Try a narrower question."
+NOT_FOUND_IN_ROOM = "I couldn't find it: this model ran out of room to look further. Try a narrower question, or another model."
 NOT_CHECKED = "This answer used no lookups, so it wasn't checked against the record."
 LEFT_OUT_OF_CONVERSATION = "This model has little room, so it didn't see the earlier part of this conversation."
 
