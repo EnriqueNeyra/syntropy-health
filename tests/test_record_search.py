@@ -32,6 +32,13 @@ def _add(record_id, title, *, narrative=None, details=None, category="notes", pr
     return records.record_id(connection, "DocumentReference", record_id)
 
 
+def _add_result(title, number, text, day="2026-01-01"):
+    _add("first", "The source")       # so that there's a connection
+    records.upsert_records(profiles.default_profile()["id"], "con_s", "Mercy Hospital", [{
+        "resource_type": "Observation", "resource_id": title, "category": "labs", "title": title, "value_num": number, "value_text": text,
+        "unit": text.split()[-1], "effective_at": day}])
+
+
 def _titles(query, profile=None, **kw):
     return sorted(r["title"] for r in records.list_records(profile or profiles.default_profile()["id"], q=query, **kw)["items"])
 
@@ -73,6 +80,22 @@ def test_finds_clinicians(searchable):
 def test_codes_and_values(searchable):
     assert _titles("4548-4") == ["Hemoglobin A1c"]
     assert _titles("6.1") == ["Hemoglobin A1c"]
+
+
+def test_a_result_is_found_by_the_number_the_page_shows(searchable):
+    """1180.75 is stored as "1181 ng/mL", which is also what the index holds, and the pages show what was reported."""
+    _add_result("Ferritin", 1180.75, "1181 ng/mL")
+    _add_result("Urea", 123.45, "123.5 mg/dL")
+    _add_result("Weight", 84.9863217, "84.99 kg")
+    for number in ("1180.75", "1181", "1,180.75", "1180", "<1180.75", "ferritin 1180.75", "1180.75 ng/mL", "mercy 1181"):
+        assert _titles(number) == ["Ferritin"], number
+    assert _titles("123.45") == _titles("123.5") == ["Urea"]
+    assert _titles("84.99") == ["Weight"] and _titles("84.986") == []       # shown as 84.99, too
+    # The other words still have to be there, and one record's number isn't another's.
+    for nothing in ("glucose 1180.75", "1180.75 123.45", "1180.76", "ferritin 123.45"):
+        assert _titles(nothing) == [], nothing
+    with db() as conn:
+        assert conn.execute("SELECT value_text FROM clinical_records WHERE title = 'Ferritin'").fetchone()[0] == "1181 ng/mL"
 
 
 def test_case_plurals_and_small_words(searchable):
