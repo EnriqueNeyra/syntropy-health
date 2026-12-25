@@ -490,6 +490,11 @@ _EXPORT_START = re.compile(rb"<!DOCTYPE\s+HealthData\b|<HealthData[\s/>]")
 MAX_XML_LOOKED_AT = 50
 
 
+def is_export(head: bytes) -> bool:
+    """Whether a file that starts like this is an export.xml by itself."""
+    return bool(_EXPORT_START.search(head))
+
+
 def find_export(archive: zipfile.ZipFile) -> Optional[zipfile.ZipInfo]:
     """The export in a zip the Health app made: export.xml, or whatever an iPhone in another language calls it (导出.xml),
     told from the other XML beside it by how it starts."""

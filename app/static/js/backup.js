@@ -64,7 +64,7 @@ export function openBackupDialog(info, onDone) {
       if (password) body.password = password.value;
       done = busyButton(e.currentTarget, "Making it…");
       const made = await api("/api/backups", { method: "POST", body, keepCache: true });
-      m.setBody(html`<div class="banner info">${icon("check")}<div class="grow"><p>Your backup is ready: ${fmtSize(made.size_bytes)}, holding ${made.holds}.</p></div></div>
+      m.setBody(html`<div class="bk-done">${icon("check")}<div class="grow"><p><b>Your backup is ready.</b> ${fmtSize(made.size_bytes)}, holding ${made.holds}.</p></div></div>
         ${made.key === "setting" ? html`<p class="small" style="margin-top:12px">The key for saved sign-ins isn't in it. Keep your SYNTROPY_SECRET_KEY value with your backups. Records in it can be read without one, by anyone who has the file.</p>` : ""}
         <p class="small" style="margin-top:12px;overflow-wrap:anywhere">The file is called ${made.filename}.</p>
         <p class="small muted" style="margin-top:12px">Store it somewhere other than this computer. It still holds anything you delete later.</p>`);
@@ -175,13 +175,13 @@ export function restoreSteps(root, { onCancel, onRestored, needsPassword = false
   const report = (r) => {
     const made = r.created_at ? fmtDateTime(r.created_at) : "an unknown date";
     mount(root, html`
-      <div class="banner info" style="margin-bottom:12px">${icon("check")}<div class="grow"><p><b>This backup is complete and undamaged.</b> Made ${made}${r.app_version ? ` by version ${r.app_version}` : ""}.
+      <div class="bk-done">${icon("check")}<div class="grow"><p><b>This backup is complete and undamaged.</b> Made ${made}${r.app_version ? ` by version ${r.app_version}` : ""}.
         It holds ${r.holds}${r.counts.workouts ? `, ${plural(r.counts.workouts, "workout")}` : ""}${r.counts.journal ? `, ${plural(r.counts.journal, "journal entry", "journal entries")}` : ""}.</p>
         ${r.people.length ? html`<p class="small" style="margin-top:6px">People: ${r.people.join(", ")}</p>` : ""}
         ${r.connects ? html`<p class="small" style="margin-top:6px">Will be able to connect${r.connects.again ? " again" : ""}: ${r.connects.who}</p>` : ""}
         ${KIND_TEXT[r.kind] ? html`<p class="small" style="margin-top:6px">${KIND_TEXT[r.kind]}</p>` : ""}
         ${r.upgrade_needed ? html`<p class="small" style="margin-top:6px">It's upgraded to this version when restored.</p>` : ""}</div></div>
-      <div class="banner ${r.key.ok ? "" : "warn"}" style="margin-bottom:12px">${icon("shield")}<div class="grow"><p>${r.key.message}</p>
+      <div class="${r.key.ok ? "bk-done" : "banner warn"}">${icon("shield")}<div class="grow"><p>${r.key.message}</p>
         ${r.key.ok ? "" : html`<div class="field" style="margin-top:10px"><label class="label" for="rs-key">The secret.key file</label>
           <input class="input" id="rs-key" type="file"><button class="btn btn-sm" data-recheck type="button" style="margin-top:8px">Check again with this key</button></div>
           <label class="checkbox small field"><input type="checkbox" id="rs-nokey"><span>Restore anyway. Nobody can sign in until the key is fixed from this computer's command line.</span></label>`}</div></div>
@@ -211,7 +211,7 @@ export function restoreSteps(root, { onCancel, onRestored, needsPassword = false
       const done = busyButton(e.currentTarget, "Restoring…");
       try {
         const out = await api("/api/restore/apply", { method: "POST", body: { id: r.id, accept_key_problem: accept, ...(password ? { password } : {}) }, keepCache: true });
-        mount(root, html`<div class="banner info" style="margin-bottom:12px">${icon("check")}<div class="grow"><p><b>Restored: ${out.holds}.</b></p></div></div>
+        mount(root, html`<div class="bk-done">${icon("check")}<div class="grow"><p><b>Restored: ${out.holds}.</b></p></div></div>
           <p style="margin-bottom:10px"><b>${out.sign_in}</b></p>
           ${out.connects ? html`<p style="margin-bottom:10px">Able to connect${out.connects.again ? " again" : ""}: ${out.connects.who}.</p>` : ""}
           <p class="small muted" style="margin-bottom:10px">Some sources may ask you to sign in again, and phones paired since the backup need pairing again.</p>

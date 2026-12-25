@@ -21,22 +21,28 @@ def _phone_tab(browser, server, client, profile_id=None) -> Session:
     return s
 
 
+def _from_menu(page, person: str, item: str) -> None:
+    """Chooses from the menu beside someone in Settings, People."""
+    page.click(f"[data-action=person-menu][data-id={person}]")
+    page.click(f".dropdown .menu-item:has-text('{item}')")
+
+
 def test_removing_someone_from_a_phone_asks_for_the_password(browser, fresh_server):
     c = seed(fresh_server, simulated=False)
     kid = c.post("/api/profiles", json={"name": "Robin", "relationship": "child"}).json()["id"]
     s = _phone_tab(browser, fresh_server, c)
     page = s.open("#/settings/people")
-    page.click(f"[data-action=delete-profile][data-id={kid}]")
+    _from_menu(page, kid, "Remove")
     page.fill("#ask-pass", "not my password")
     page.click(".modal [data-yes]")
     page.wait_for_selector("#toasts .toast")
     assert "incorrect" in page.locator("#toasts").inner_text()
     assert any(p["id"] == kid for p in c.get("/api/profiles").json()["profiles"])
 
-    page.click(f"[data-action=delete-profile][data-id={kid}]")
+    _from_menu(page, kid, "Remove")
     page.fill("#ask-pass", PASSWORD)
     page.click(".modal [data-yes]")
-    page.wait_for_selector(f"[data-action=delete-profile][data-id={kid}]", state="detached")
+    page.wait_for_selector(f"[data-action=person-menu][data-id={kid}]", state="detached")
     assert not any(p["id"] == kid for p in c.get("/api/profiles").json()["profiles"])
     assert not [e for e in s.errors if "403" not in e]
     s.close()
@@ -155,7 +161,7 @@ def test_inviting_someone_from_a_phone_asks_for_the_password(browser, fresh_serv
         return next(p for p in c.get("/api/profiles").json()["profiles"] if p["id"] == sam)["invited_until"]
     s = _phone_tab(browser, fresh_server, c)
     page = s.open("#/settings/people")
-    page.click(f"[data-action=invite][data-id={sam}]")
+    _from_menu(page, sam, "Invite")
     page.click(".modal [data-new]")
     page.wait_for_selector("#ask-pass")
     page.locator(".modal", has=page.locator("#ask-pass")).locator("[data-no]").click()
@@ -200,6 +206,7 @@ def test_where_sign_ins_go_is_changed_from_a_phone_with_the_password(browser, fr
     epic = "[data-platform=epic]"
     now = next(p for p in settings()["platforms"] if p["platform"] == "epic")
     label, other = now["label"], "simulated" if now["mode"] != "simulated" else "sandbox"
+    page.click("details[data-fold=epic] summary")
     page.click(f"[data-action=mode]{epic}[data-mode={other}]")
     _asked(page, label)
     page.wait_for_selector(f"[data-action=mode]{epic}[data-mode={other}].active")
@@ -219,8 +226,7 @@ def test_where_sign_ins_go_is_changed_from_a_phone_with_the_password(browser, fr
     assert settings()["relay"]["redirect_uri"] == "https://example.net/callback"
 
     page = s.open("#/settings/wearables")
-    if not page.locator("#w-id-oura").is_visible():
-        page.click("details:has(#w-id-oura) summary")
+    page.click("[data-action=own-app][data-key=oura]")
     page.fill("#w-id-oura", "made-up-app")
     page.click("[data-action=save-wearable][data-key=oura]")
     with page.expect_response(lambda r: r.request.method == "PUT" and "/api/settings/wearables/oura" in r.url):

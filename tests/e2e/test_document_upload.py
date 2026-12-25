@@ -23,9 +23,11 @@ def test_a_document_dropped_on_sources_is_kept_and_opens_in_records(browser, fre
     c = seed(fresh_server, simulated=False)
     s = Session(browser, fresh_server)
     page = s.open("#/sources")
-    page.locator("[data-drop=document]").scroll_into_view_if_needed()
+    page.locator("[data-drop]").scroll_into_view_if_needed()
     shot(page, "sources")
-    drop_on(page, "[data-drop=document]", name="haynie_dental-records.pdf", data=DOCUMENT)
+    drop_on(page, "[data-drop]", name="haynie_dental-records.pdf", data=DOCUMENT)
+    assert "haynie_dental-records.pdf" in page.locator(".modal").inner_text()
+    page.click(".modal [data-kind=document]")
     page.wait_for_selector(".doc-modal .doc-chosen")
 
     # The file is named, and its name is a start on the document's.

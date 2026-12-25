@@ -16,6 +16,7 @@ WIDTH = 90      # how much of each is kept here
 # record, a source, a file or the person in it goes through esc().
 AGREED = r"""
 ai-logos.js: raw(svg.replace("<svg ", `<svg class="ai-logo ${cls}" aria-hidden="true" `));
+brands.js: raw(`<svg viewBox="0 0 24 24" fill="currentColor">${PATHS[brand]}</svg>`)
 ai-logos.js: raw(`<span class="ai-logo ai-logo-letter ${cls}" aria-hidden="true">${esc((label || id ||
 app.js: innerHTML = "";
 ask-panel.js: raw(text.split(new RegExp(`(${pattern})`, "gi")).map((part, i) => (i % 2 ? `<mark>${esc(pa
@@ -55,7 +56,6 @@ views/settings.js: raw(inv.qr) : "";
 views/sources.js: insertAdjacentHTML("beforeend", res.results.map((i) => institutionButton(i).value).join(""
 views/sources.js: innerHTML = '<span class="spinner"></span> Preparing secure sign-in…';
 views/sources.js: raw(res.qr) : "";
-views/sources.js: innerHTML = '<span class="spinner"></span> Syncing…';
 views/trends.js: insertAdjacentHTML("beforeend", '<span class="faint">Paler lines: home readings, daily</sp
 views/workouts.js: raw(`<svg viewBox="0 0 ${w} ${h}" style="width:100%;background:var(--surface-2, var(--surf
 """

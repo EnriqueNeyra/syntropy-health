@@ -7,7 +7,7 @@ import { openRecord } from "./record-detail.js";
 import { moodLabel } from "./journal.js";
 import { duration, openWorkout } from "./workouts.js";
 import {
-  $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, flagBadge, fmtAgo, fmtDate, fmtDateTime, fmtNum, html, icon, loading, modal, mount, onAction,
+  $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, flagBadge, fmtAgo, fmtDate, fmtDateTime, fmtNum, fmtSince, html, icon, loading, modal, mount, onAction,
   plural, prefersStill, raw, recordDate, resultStatus, toast,
 } from "../ui.js";
 import { displayUnit, fmtMeasure, recordValue, unitSystem } from "../units.js";
@@ -376,11 +376,11 @@ export async function render({ el, state, navigate }) {
     const lastSync = connections.map((c) => c.last_sync_at).filter(Boolean).sort().pop();
     const oldest = connections.filter(isStale).sort((a, b) => a.last_sync_at - b.last_sync_at)[0];
     const partly = connections.filter((c) => !c.access_ended && c.last_sync_status === "partial" && c.status === "active");
-    return html`<a class="sync-pill" href="#/sources"><span class="dot ${syncing ? "info pulse" : issues.length || oldest || partly.length ? "warn" : "good"}"></span>
+    return html`<a class="sync-note" href="#/sources">${syncing ? html`<span class="spinner"></span>` : issues.length || oldest || partly.length ? html`<span class="dot warn"></span>` : ""}
       ${syncing ? "Syncing…" : issues.length ? `${plural(issues.length, "source")} need${issues.length === 1 ? "s" : ""} attention`
-        : oldest ? `${oldest.display_name} last synced ${fmtAgo(oldest.last_sync_at)}`
-        : partly.length ? `${partly[0].display_name} synced in part`
-        : `${plural(connections.length, "source")}${lastSync ? ` · synced ${fmtAgo(lastSync)}` : ""}`}</a>`;
+        : oldest ? `${oldest.display_name} last updated ${fmtSince(oldest.last_sync_at)}`
+        : partly.length ? `${partly[0].display_name} updated in part`
+        : `${plural(connections.length, "source")}${lastSync ? `, updated ${fmtSince(lastSync)}` : ""}`}</a>`;
   };
   const headActions = () => (editing ? html`<button class="btn btn-sm btn-ghost" data-action="reset">Reset</button>
       <button class="btn btn-sm" data-action="add">${icon("plus")} Add</button>

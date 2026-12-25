@@ -122,8 +122,8 @@ def test_a_record_files_warnings_stay_on_the_page(browser, fresh_server, tmp_pat
     f.write_text(json.dumps(bundle))
     s = Session(browser, fresh_server)
     page = s.open("#/sources")
-    with page.expect_response(lambda r: "/api/imports/fhir" in r.url) as answer:
-        page.set_input_files("#imp-fhir", str(f))
+    with page.expect_response(lambda r: "/api/imports/file" in r.url) as answer:
+        page.set_input_files("#imp-file", str(f))
     assert answer.value.json()["warnings"]
     page.locator("#imp-status .banner.warn").wait_for()
     assert "something to check" in page.inner_text("#imp-status")
@@ -151,7 +151,7 @@ def test_an_apple_health_imports_progress_shows_while_the_list_is_drawn_again(br
     page = s.open("#/sources")
     f = tmp_path / "export.xml"
     f.write_text(EXPORT_XML)
-    page.set_input_files("#imp-apple", str(f))
+    page.set_input_files("#imp-file", str(f))
     page.wait_for_function("() => /processed/.test(document.querySelector('#imp-status')?.textContent)")
     page.wait_for_function("() => /[3-6]00 samples processed/.test(document.querySelector('#imp-status')?.textContent)")
     page.wait_for_function("() => /Imported/.test(document.querySelector('#imp-status')?.textContent)", timeout=20000)
@@ -248,14 +248,15 @@ def test_settings_ai_keeps_ask_and_other_apps_apart_and_adds_an_ai_from_one_dial
     s = Session(browser, fresh_server)
     page = s.open("#/settings/ai")
     # Two parts: the AI that answers in Ask, and other AI apps reading the records.
-    assert page.locator(".ai-part h3").first.inner_text() == "Ask"
-    assert page.locator(".ai-part").nth(1).locator("h3").first.inner_text() == "Other AI apps"
-    assert page.locator(".ai-part").nth(1).locator("[data-action=connect-app]").count() == 1
+    parts = page.locator("#settings-body .set-group")
+    assert parts.first.locator("h3").inner_text() == "Ask"
+    assert parts.last.locator("h3").inner_text() == "Other AI apps"
+    assert parts.last.locator("[data-action=connect-app]").count() == 1 and page.locator("[data-action=connect-app]").count() == 1
     # Nothing to scroll past: the ways to add an AI are behind one button, each saying what choosing it means.
     assert page.locator(".ai-tile").count() == 0
     page.locator("[data-action=add-ai]").first.click()
     kinds = page.locator(".modal .ai-kind")
-    assert [k.locator("b").first.inner_text() for k in kinds.all()][0] == "A model on your own computer"
+    assert [k.locator("h3").first.inner_text() for k in kinds.all()][0] == "A model on your own computer"
     assert "Your own API key" in kinds.last.inner_text() and "Pay for what you use" in kinds.last.inner_text()
     assert "Nothing leaves your network" in kinds.first.inner_text()
     # Choosing one closes the list and opens that AI's own dialog.

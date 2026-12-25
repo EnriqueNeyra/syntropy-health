@@ -33,7 +33,8 @@ def test_a_report_dropped_on_sources_ends_up_everywhere_and_stays_with_its_resul
     c = seed(fresh_server, simulated=False)
     s = Session(browser, fresh_server, width=width)
     page = s.open("#/sources")
-    drop_on(page, "[data-drop=lab]")
+    drop_on(page, "[data-drop]")
+    page.click(".modal [data-kind=lab]")
     page.wait_for_selector(".lab-panes.lab-both")
     page.wait_for_selector(".lab-page img")
 
@@ -392,7 +393,7 @@ def test_the_way_in_is_on_records_and_trends_and_the_android_app_isnt_offered_a_
         page.locator(".modal.lab-modal [data-cancel]").click()
         page.wait_for_selector(".modal.lab-modal", state="detached")
     page = s.open("#/sources")
-    assert page.locator("[data-drop=lab]").is_visible() and page.locator("#imp-lab").count() == 1
+    assert page.locator("[data-drop]").is_visible() and page.locator("#imp-file").count() == 1
     assert s.errors == []
     s.close()
     android = Session(browser, fresh_server, width="phone", user_agent="Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36 SyntropyHealthApp/1.0 SyntropyNav/1 SyntropyAndroid/1")
