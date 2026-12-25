@@ -818,7 +818,7 @@ export function scatterChart(container, points, opts = {}) {
   const [xlo, xhi] = fit(extent(points.map((p) => p.x)), []), [ylo, yhi] = fit(extent(points.map((p) => p.y)), []);
   const f = frame(container, { height, lo: ylo, hi: yhi, bottom: 42, ticks: axisTicks(ylo, yhi, Math.max(2, Math.round((height - 60) / 62)), { write: opts.tickY }) });
   const x = (v) => f.plot.left + ((v - xlo) / (xhi - xlo)) * f.w;
-  const across = axisTicks(xlo, xhi, Math.max(2, Math.floor(f.w / 80)), { write: opts.tickX }).map((t) => ({ t: t.v, label: t.label }));
+  const across = axisTicks(xlo, xhi, Math.max(3, Math.floor(f.w / 64)), { write: opts.tickX }).map((t) => ({ t: t.v, label: t.label }));
   for (const p of points) { p.px = x(p.x); p.py = f.y(p.y); }
   const body = `${f.axis}${dateLabels(f, across, x)}<g class="axis" aria-hidden="true"><text class="name" x="${f.plot.left + f.w / 2}" y="${height - 4}" text-anchor="middle">${esc(opts.xLabel || "")}</text></g>`
     + points.map((p) => `<path class="dot" d="${mark(false, p.px, p.py, 3.75)}"/>`).join("") + `<path class="hover-dot"/><rect class="hit" width="${f.width}" height="${f.height}"/>`;
