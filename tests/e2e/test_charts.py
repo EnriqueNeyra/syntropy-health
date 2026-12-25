@@ -352,8 +352,10 @@ def test_a_result_without_a_unit_is_never_cut_to_make_one(board):
 UNITS = {
     "1.1": (None, None), "0.5": (None, None), "1,180": (None, None), "1,180.75": (None, None), "<0.01": (None, None), "> 1.030": (None, None),
     "1:80": (None, None), "2+": (None, None), "12-14": (None, None), "1E5": (None, None), "Negative": (None, None), "5 ft 11 in": (None, None), "7h 13m": (None, None),
+    "1/80": (None, None), "120/80": (None, None), "1st trimester": (None, None),
     "6.1 %": (None, "%"), "14/min": (None, "/min"), "121/77 mmHg": (None, "mmHg"), "<5 mg/L": (None, "mg/L"), "97.9 °F": (None, "°F"),
-    "1.2 µIU/mL": (None, "µIU/mL"), "4 #/HPF": (None, "#/HPF"), "33ng/mL": ("33 ng/mL", "ng/mL"),
+    "1.2 µIU/mL": (None, "µIU/mL"), "4 #/HPF": (None, "#/HPF"), "6.2 ×10³/µL": (None, "×10³/µL"), "6.2 x10E3/uL": (None, "x10E3/uL"),
+    "33ng/mL": ("33 ng/mL", "ng/mL"),
 }
 
 

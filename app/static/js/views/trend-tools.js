@@ -53,7 +53,7 @@ export const amount = (value, unit) => (unit ? html`${value}${unit.startsWith("/
 /** The same from text: "6.1 %", "14/min". A length in feet and inches, or hours and minutes, stays as it is. */
 export function splitUnit(text) {
   // A unit starts as units do, so "1.1", "1:80" and "2+" aren't cut into a number and the rest of it.
-  const m = String(text ?? "").match(/^([<>≤≥]?\s*[\d.,]*\d(?:\s*\/\s*[\d.,]*\d)?)\s*((?!.*\s\d|[eE][-+]?\d)[\p{L}%/°#([{].*)$/u);
+  const m = String(text ?? "").match(/^([<>≤≥]?\s*[\d.,]*\d(?:\s*\/\s*[\d.,]*\d)?)\s*((?!.*\s\d|[eE][-+]?\d|\/\s*\d|(?:st|nd|rd|th)\b)[\p{L}×℃‰%/°#([{].*)$/u);
   return m ? amount(m[1], m[2]) : text;
 }
 
