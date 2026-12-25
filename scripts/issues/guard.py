@@ -69,7 +69,7 @@ _USES_NOTE = {why: re.compile(pattern, re.X) for why, pattern in {
         asyncio\.(?:open|start)_)|.*\.create_(?:connection|server|datagram_endpoint)\b""",
     _FILES: r"""builtins\.open\b|(?:import\ )?(?:io\.(?:open|FileIO)|shutil|tempfile|glob|zipfile|tarfile|mmap|os\.(?:f?d?open|remove|unlink|rename|replace|rmdir|
         mkdir|makedirs|removedirs|link|symlink|truncate|chmod|chown|walk|listdir|scandir|environb?|getenv|putenv|unsetenv|chdir|dup2)\b)|.*\.(?:read|write)_(?:text|bytes)\b""",
-    "it uses an inner part of what starts programs": r"(?:import\ )?app\.(?:cli|core\.(?:encryption|keystore)|services\.(?:ai_agents|joining|network|ocr))\._[a-z]",
+    "it uses an inner part of what starts programs": r"(?:import\ )?app\.(?:cli|core\.(?:encryption|keystore)|services\.(?:ai_agents|joining|network|ocr|windows_firewall))\._[a-z]",
     _LOOKED_UP: r"""builtins\.(?:getattr|setattr|delattr|globals|locals|vars)\(|(?:import\ )?operator\.(?:attrgetter|methodcaller)\b|import\ .*\.\*$|.*\.__dict__\b""",
 }.items()}
 

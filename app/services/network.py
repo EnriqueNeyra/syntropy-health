@@ -23,6 +23,7 @@ import time
 from typing import Any, Callable, Optional, Union
 
 from app.core import config
+from app.services import windows_firewall
 
 log = logging.getLogger("syntropy.network")
 # zeroconf logs a traceback for each interface it can't send on yet (at startup, or before macOS allows local
@@ -72,6 +73,10 @@ def problems() -> list[dict[str, str]]:
     if _door_problem["text"]:
         found.append({"id": "network-door", "title": "Your phone and other devices can't connect right now",
                       "text": _door_problem["text"]})
+    if door_port() and windows_firewall.blocks_this_program():
+        found.append({"id": "windows-firewall", "title": "Windows Firewall is stopping your phone and other devices",
+                      "text": "In Windows Security, open Firewall & network protection, then Allow an app through firewall. "
+                              "Choose Change settings and tick Syntropy Health, with Private and Public."})
     if not _moved_port:
         return found
     by = f"another program ({_moved_port['holder']})" if _moved_port["holder"] else "another program"
@@ -776,7 +781,10 @@ def discover(seconds: float = 2.5) -> list[dict[str, Any]]:
         def remove_service(self, zc: Any, type_: str, name: str) -> None:
             pass
 
-    zc = Zeroconf(ip_version=IPVersion.V4Only)
+    # On Windows, listening on mDNS's own port brings up the firewall's question, on the very first page, before anything
+    # needs an answer. Cancel there blocks the app for good, and with it every phone. Asked from a port of its own, servers
+    # answer straight back.
+    zc = Zeroconf(ip_version=IPVersion.V4Only, unicast=sys.platform == "win32")
     try:
         ServiceBrowser(zc, SERVICE_TYPE, Listener())
         time.sleep(seconds)

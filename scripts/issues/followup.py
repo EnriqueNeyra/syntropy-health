@@ -11,7 +11,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 
 from . import policy, replies
-from .desk import LABELS, add_labels, env, labels_of, note, ours
+from .desk import APP_FEEDBACK, LABELS, add_labels, env, from_app, labels_of, note, ours
 from .github import GitHub, Problem, when, who
 
 BRANCH = re.compile(r"fix/issue-(\d+)-\d+")
@@ -32,9 +32,9 @@ def missed(hub: GitHub, now: datetime) -> list[int]:
     found = []
     for issue in hub.issues(state="open", sort="created", direction="desc"):
         age = now - when(issue["created_at"])
-        if not timedelta(hours=2) < age < timedelta(days=3) or who(issue) in (policy.OWNER, replies.BOT):
+        if not timedelta(hours=2) < age < timedelta(days=3) or (who(issue) in (policy.OWNER, replies.BOT) and not from_app(issue)):
             continue
-        if labels_of(issue) & {*LABELS, "invalid"} or any(ours(c) for c in hub.comments(issue["number"])):
+        if labels_of(issue) & {*LABELS, "invalid"} - {APP_FEEDBACK} or any(ours(c) for c in hub.comments(issue["number"])):
             continue
         add_labels(hub, issue["number"], ["needs owner"])
         found.append(issue["number"])

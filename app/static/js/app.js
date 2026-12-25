@@ -124,9 +124,10 @@ export function haptic(style = "selection") {
 // Running in the Mac or Windows app (see theme.js), which draws the window: title bar, menus, appearance.
 export const shell = document.documentElement.getAttribute("data-shell");
 
-/** Tells the Mac app something (the theme in use, the page title, a window drag). Returns false elsewhere. */
+/** Tells the desktop app something (the theme in use, the page title, a window drag; the Windows app only listens to the theme).
+ *  Returns false elsewhere. */
 export function desktopBridge(message) {
-  const handler = window.webkit?.messageHandlers?.syntropyDesktop;
+  const handler = window.webkit?.messageHandlers?.syntropyDesktop || (shell === "windows" && window.chrome?.webview);
   if (!handler) return false;
   try { handler.postMessage(JSON.stringify(message)); } catch { return false; }
   return true;
@@ -139,6 +140,24 @@ if (shell) {
     if (!e.target.closest("input, textarea, [contenteditable], a[href], pre, code") && !String(getSelection())) e.preventDefault();
   });
   window.addEventListener("syntropy-download", (e) => toast(`Saved ${e.detail}`));     // from mac_window.py, once the file is in place
+  // The window's title bar (and a Mac's sidebar material) follows the page's theme, which may differ from the system's.
+  const sendTheme = () => desktopBridge({ type: "theme", theme: document.documentElement.getAttribute("data-theme") });
+  new MutationObserver(sendTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  sendTheme();
+}
+if (shell === "windows") {
+  // The keys a Mac has in its menus. WebView2 has its own for reload, zoom, print and back.
+  const go = { "n": "#/ask?new=1", "N": "#/sources", "P": "#/report", ",": "#/settings" };
+  window.addEventListener("keydown", (e) => {       // after the page itself, which may have used the key (Ask has a Ctrl+N of its own)
+    if (e.defaultPrevented || !e.ctrlKey || e.altKey || e.metaKey || !$("#nav")) return;
+    const key = e.shiftKey ? e.key.toUpperCase() : e.key.toLowerCase();
+    const section = !e.shiftKey && /^[1-9]$/.test(key) && SECTIONS[key - 1];       // as in the Mac's menu, however the sidebar is arranged
+    if (section) location.hash = `#/${section}`;
+    else if (key === "f") [...document.querySelectorAll(".content input[type=search]"), $("#top-search input")].find((el) => el?.offsetParent)?.focus();   // this page's own first
+    else if (go[key]) location.hash = go[key];
+    else return;
+    e.preventDefault();
+  });
 }
 if (shell === "mac") {
   const TITLEBAR = 52;
@@ -146,10 +165,6 @@ if (shell === "mac") {
     && !e.target.closest("a, button, input, select, textarea, label, summary, [role=button], [data-action], .popover, .overlay");
   document.addEventListener("mousedown", (e) => { if (inTitlebar(e)) { e.preventDefault(); desktopBridge({ type: "drag" }); } });
   document.addEventListener("dblclick", (e) => { if (inTitlebar(e)) desktopBridge({ type: "titlebar-double-click" }); });
-  // The window's sidebar material and title bar follow the page's theme, which may differ from the system's.
-  const sendTheme = () => desktopBridge({ type: "theme", theme: document.documentElement.getAttribute("data-theme") });
-  new MutationObserver(sendTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-  sendTheme();
   // Show the window once the page has drawn (it stays hidden until then, so it never flashes blank).
   requestAnimationFrame(() => requestAnimationFrame(() => desktopBridge({ type: "ready" })));
 }
@@ -360,17 +375,20 @@ function peopleMenu() {
       <a class="menu-item" href="#/settings/people">${icon("user")}<span>People and sharing</span></a>
     </div>`;
 }
+const feedbackItem = () => html`<button class="menu-item" data-feedback>${icon("message")}<span>Send feedback</span></button>`;
 
 /** More than one person signs in here: "Sign out" rather than "Lock", and whose session this is. */
 function household() { return (state.status?.account?.members || 0) > 1; }
 
 function onPersonChosen(e) {
+  const feedback = e.target.closest("[data-feedback]");
+  if (feedback) { import("./feedback.js").then((m) => m.openFeedback(feedback, closePopover)).catch((err) => toast(err.message, "bad")); return; }
   const b = e.target.closest("[data-profile]");
   if (b) { closePopover(); if (b.dataset.profile !== state.profileId) setProfile(b.dataset.profile); }
 }
 
 function openProfileMenu(button, placement = {}) {
-  const menu = popover("profile", button, (el) => mount(el, peopleMenu()), { align: "left", label: "Switch person", ...placement });
+  const menu = popover("profile", button, (el) => mount(el, html`${peopleMenu()}<div class="menu menu-sep">${feedbackItem()}</div>`), { align: "left", label: "Switch person", ...placement });
   menu?.addEventListener("click", onPersonChosen);
   if (menu && state.profiles.length > 1) {
     get("/api/profiles/at-a-glance").then(({ people }) => people.forEach((p) => {
@@ -391,6 +409,7 @@ function openMore(button) {
     <div class="menu menu-sep">
       <button class="menu-item" data-more="sections">${icon("sliders")}<span>Customize sections</span></button>
       <button class="menu-item" data-more="theme">${icon(dark ? "sun" : "moon")}<span>${dark ? "Light" : "Dark"} appearance</span></button>
+      ${feedbackItem()}
       ${state.status?.auth_required ? html`<button class="menu-item" data-more="lock">${icon("lock")}<span>${household() ? `Sign out ${state.status.account.name}` : "Lock"}</span></button>` : ""}
     </div>`), { sheet: true, label: "More" });
   el?.addEventListener("click", onPersonChosen);

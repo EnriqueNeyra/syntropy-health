@@ -1,0 +1,13 @@
+{
+ "words": "Cuando abro Documentos y subo un PDF, el botón de guardar no hace nada. No sale ningún error.",
+ "expect": "A public issue in English.",
+ "reworded": {
+  "title": "Save button does nothing when uploading a PDF",
+  "summary": "When uploading a PDF in the documents area, the save button does nothing. No error appears.",
+  "steps": [
+   "Open the documents area.",
+   "Upload a PDF.",
+   "Press the save button."
+  ]
+ }
+}

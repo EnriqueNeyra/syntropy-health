@@ -20,7 +20,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app.api import (agents, assistant, backups, biometrics, connections, data, desktop, directory, documents, insights, labs, profiles, records, settings,
+from app.api import (agents, assistant, backups, biometrics, connections, data, desktop, directory, documents, feedback, insights, labs, profiles, records, settings,
                      system)
 from app.api import screens
 from app.core import auth, config, data_fixes, db, encryption, keystore, maintenance, security, settings as instance_settings
@@ -292,7 +292,7 @@ def create_app() -> FastAPI:
     app.add_middleware(DecompressUploads)
 
     for module in (system, profiles, directory, settings, connections, records, biometrics, insights, data, backups, labs, documents, assistant, agents,
-                   desktop, screens):
+                   desktop, screens, feedback):
         app.include_router(module.router)
     app.include_router(agents.mcp_router)
     app.include_router(profiles.accounts_router)

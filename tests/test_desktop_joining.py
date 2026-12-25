@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "desktop"))
 import joined_server  # noqa: E402
 import own_pages  # noqa: E402
 import syntropy_desktop  # noqa: E402
+from windows_window import WindowsWindow  # noqa: E402
 
 from app.core import auth, keystore, security, tls  # noqa: E402
 from app.services import door as door_module, joining  # noqa: E402
@@ -609,6 +610,14 @@ class FakeWindow:
         return True
 
 
+def a_windows_window(**does) -> SimpleNamespace:
+    """A stand-in for the Windows app's window, with nothing in it that the real one doesn't have. ``shown`` counts how often it was
+    brought back."""
+    shown = []
+    assert all(callable(getattr(WindowsWindow, name)) for name in (*does, "bring_back"))
+    return SimpleNamespace(**does, away=False, bring_back=lambda: shown.append(True), shown=shown)
+
+
 @pytest.fixture
 def desktop(monkeypatch, tmp_path):
     monkeypatch.setenv("SYNTROPY_DATA_DIR", str(tmp_path))
@@ -715,7 +724,7 @@ def test_leaving_a_server_thats_off_still_forgets_it_here(desktop, door, monkeyp
     _joined(desktop, door)
     _rekey(desktop, url=f"https://127.0.0.1:{_free_port()}")
     forgot = []
-    desktop.win = SimpleNamespace(forget_server=forgot.append, away=False, checks_keys=lambda timeout=30: True)
+    desktop.win = a_windows_window(forget_server=forgot.append, checks_keys=lambda timeout=30: True)
     monkeypatch.setattr(desktop, "bring_up_own_server", lambda route="": None)
     desktop.on_request({"type": "pair-again", "_own_page": True})
     assert not desktop.joined and len(forgot) == 1
@@ -744,10 +753,10 @@ def test_the_joined_servers_own_pages_cant_make_this_computer_leave_or_reload(de
 
 def test_a_webview2_that_cant_check_keys_doesnt_open_the_server(desktop, door):
     _joined(desktop, door)
-    desktop.win = SimpleNamespace(checks_keys=lambda timeout=30: False, away=False)
+    desktop.win = a_windows_window(checks_keys=lambda timeout=30: False)
     desktop.open_joined()
     assert desktop.window.loaded == [] and "Update Microsoft Edge WebView2" in desktop.window.pages[-1]
-    assert "send('switch')" in desktop.window.pages[-1]
+    assert "send('switch')" in desktop.window.pages[-1] and desktop.win.shown
 
 
 def test_joining_asks_the_person_in_the_apps_own_dialog(desktop):
