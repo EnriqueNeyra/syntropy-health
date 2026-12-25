@@ -7,6 +7,7 @@
 //   own number there, in bold, and its name under the chart.
 // - The line bends but never passes a value that wasn't measured, and stops where there's nothing to join.
 // - Every point has a dot only while there's room for them. The latest always does.
+// - Green is where a range holds, for as long as it did: a result out of its range is never on it.
 // - The pointer only has to be near a value: a chart snaps to the closest one, by mouse, finger or the arrow keys.
 
 import { esc, fmtDate, fmtDateTime, fmtNum, parseDate } from "./ui.js";
@@ -74,10 +75,10 @@ function niceStep(span, count) {
 }
 
 /** Axis numbers in one style: all in full, or all short (10K) from ten thousand unless a number among them has to be in `full`, and
-    all to the same decimals, `least` or more. */
+    all to the same decimals, `least` or more. `steps` are the round ones for numbers that aren't written in tens (minutes and seconds). */
 const COMPACT = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
-function axisTicks(lo, hi, count, { write, least = 0, full = false } = {}) {
-  const step = niceStep(hi - lo, count);
+function axisTicks(lo, hi, count, { write, least = 0, full = false, steps } = {}) {
+  const step = steps?.find((n) => (hi - lo) / n <= count + 0.5) || niceStep(hi - lo, count);
   const places = Math.max(least, Math.min(6, -Math.floor(Math.log10(step) + 1e-9)));
   const biggest = Math.max(Math.abs(lo), Math.abs(hi));
   const out = [];
@@ -89,17 +90,22 @@ function axisTicks(lo, hi, count, { write, least = 0, full = false } = {}) {
   return out;
 }
 
+/** The limits of a range that a value is beyond. */
+const beyond = (v, range) => [range?.low != null && v < range.low ? range.low : null, range?.high != null && v > range.high ? range.high : null].filter((l) => l != null);
+
 /**
  * The span of values to draw: what was measured and the lines it's read against, with a little air, and no more. A limit so
- * far off that it would press everything measured flat is left out (its number is still given).
+ * far off that it would press everything measured flat is left out (its number is still given), unless something is beyond it:
+ * how far out of range a result is matters more than how two like it differ.
  */
-function fit([lo, hi], limits) {
-  const measured = hi - lo;
+function fit([lo, hi], limits, passed = []) {
+  const measured = hi - lo, off = (v) => Math.max(lo - v, v - hi);
   let kept = limits.filter((v) => v != null);
   let [a, b] = extent([lo, hi, ...kept]);
-  if (measured > 0 && measured < (b - a) * 0.03) {
-    const far = kept.reduce((x, v) => (Math.max(lo - v, v - hi) > Math.max(lo - x, x - hi) ? v : x));
-    kept = kept.filter((v) => v !== far);
+  const spare = kept.filter((v) => !passed.includes(v)).sort((x, y) => off(y) - off(x));
+  for (const v of spare) {
+    if (!(measured > 0 && measured < (b - a) * 0.03) || (v > hi) !== (spare[0] > hi)) break;
+    kept = kept.filter((k) => k !== v);
     [a, b] = extent([lo, hi, ...kept]);
   }
   // A few grams of difference shouldn't fill the plot like a landslide, nor one value have an axis of its own hundredths.
@@ -245,7 +251,7 @@ function frame(container, { height, lo, hi, ticks, rules = [], rail = false, bot
     + placed.map((r) => number(r.at, r.label, "strong")).join("");
   return { width, height, plot, y, w: plot.right - plot.left,
     axis: `<g class="axis" aria-hidden="true">${grid}${numbers}</g>`,
-    rules: rules.map((r) => across(r.v, `rule ${r.kind}`)).join("") };
+    rules: rules.filter((r) => r.kind !== "limit").map((r) => across(r.v, `rule ${r.kind}`)).join("") };
 }
 
 /** The dates under a plot. One that would touch the last is left out. */
@@ -319,8 +325,9 @@ function interact(container, svg, f, { at, draw, clear, words, step, read, onScr
     const glides = !tip.hidden;
     tip.hidden = false;
     const across = (w.x / f.width) * svg.clientWidth, wide = tip.offsetWidth;
+    const down = Math.max(0, Math.min(level, f.plot.bottom - tip.offsetHeight));      // a tall one goes higher rather than over the dates
     tip.classList.toggle("moving", glides);
-    tip.style.transform = `translate(${Math.round(across + 14 + wide <= svg.clientWidth ? across + 14 : Math.max(0, across - 14 - wide))}px, ${level}px)`;
+    tip.style.transform = `translate(${Math.round(across + 14 + wide <= svg.clientWidth ? across + 14 : Math.max(0, across - 14 - wide))}px, ${Math.round(down)}px)`;
   };
   // A tap anywhere else puts the chart back as it was.
   const elsewhere = (ev) => { if (!svg.isConnected || !svg.contains(ev.target)) { document.removeEventListener("pointerdown", elsewhere, true); if (svg.isConnected) set(null); } };
@@ -384,12 +391,24 @@ function stepped(from, by, count) {
 const tipHtml = (values, when, notes = []) => `${values.map((v) => `<div class="tip-value">${v.color ? `<i style="background:${esc(v.color)}"></i>` : ""}<b>${esc(v.text)}</b>${v.name ? ` <span>${esc(v.name)}</span>` : ""}</div>`).join("")}<div class="tip-when">${esc(when)}</div>${
   notes.filter(Boolean).map((n) => `<div class="tip-note">${esc(n)}</div>`).join("")}`;
 
+/** The lowest and highest day behind an average, when it has more than one day behind it. */
+const between = ({ low, high }, num) => (low != null && high > low ? `${num(low)} to ${num(high)}` : "");
+
 /** The events on a day, for what's said about it. */
 const eventsOn = (markers, when) => {
   if (!markers?.length) return [];
   const day = fmtDate(typeof when === "number" ? new Date(when) : when);
   return markers.filter((m) => fmtDate(m.t) === day).map((m) => m.label);
 };
+
+/** What a mark for several events says: the first few, with those of one day under one date. The list under the chart has them all. */
+const EVENTS_NAMED = 3;
+function eventsTip(items) {
+  const days = [];
+  for (const m of items.slice(0, EVENTS_NAMED)) { const day = fmtDate(m.t); if (days.at(-1)?.day === day) days.at(-1).labels.push(m.label); else days.push({ day, labels: [m.label] }); }
+  const more = items.length - EVENTS_NAMED;
+  return days.map((d) => tipHtml(d.labels.map((text) => ({ text })), d.day)).join("") + (more > 0 ? `<div class="tip-note">and ${more} more</div>` : "");
+}
 
 /** A mark for one event opens it. One that stands for several only names them. */
 const openOnly = (group, opts) => { if (group.items.length === 1) opts.onEvent?.(group.items[0]); };
@@ -422,19 +441,84 @@ function eventRail(markers, xOf, f) {
     attach: (svg) => { nodes = [...svg.querySelectorAll(".event")]; },
     near: (px, py) => (py > f.plot.top - 2 ? null : groups.reduce((best, g) => (Math.abs(at(g) - px) < 16 && (!best || Math.abs(at(g) - px) < Math.abs(at(best) - px)) ? g : best), null)),
     highlight: (group) => { nodes.forEach((n, i) => n.classList.toggle("lit", groups[i] === group)); },
-    words: (g) => ({ x: g.x, html: g.items.map((m) => tipHtml([{ text: m.label }], fmtDate(m.t))).join(""), said: g.items.map((m) => `${m.label}, ${fmtDate(m.t)}`).join(". ") }),
+    words: (g) => ({ x: g.x, html: eventsTip(g.items), said: g.items.map((m) => `${m.label}, ${fmtDate(m.t)}`).join(". ") }),
   };
 }
 
 // ------------------------------------------------------------------ lines
+/** Days between readings, and the most a line joins across: a missed day or two, not a week without the device. */
+const JOINS = { day: [1, 3], week: [7, 10], month: [31, 45] };
+
 /**
- * series: [{ name, points: [{ t, v, flag?, bound?, prefix?, label?, notes?, when?, low?, high? }], alt?, faint?, key? }]
- * `low` and `high` are the lowest and highest behind an average, drawn as a pale band around it. `key` names a faint line
- * under the chart (null for one that's named already).
- * opts: { unit, digits, num(v), band: { low, high, name }, goal, goalText, markers: [{ t, label, kind }], range: [first, last],
- * gap (the most days a line may join), keys: [[kind, words]] put first, height, noTable, tick(v), places (the fewest decimals
- * on the axis), read(found), onScrub(found), onPointClick(p),
- * onEvent(marker) }
+ * Whether a line goes on from each point to the next. What's measured once a week, or whenever someone steps on a scale,
+ * keeps its own pace: a gap is one that's long beside those around it.
+ */
+function joining(pts, every) {
+  if (!every) return () => true;
+  const [pace, most] = JOINS[every], days = (i) => (pts[i + 1].time - pts[i].time) / DAY_MS;
+  return (i) => {
+    const gap = days(i), near = [];
+    if (gap <= most) return true;
+    for (let k = Math.max(0, i - 3); k <= Math.min(pts.length - 2, i + 3); k++) near.push(days(k));
+    const usual = near.sort((a, b) => a - b)[(near.length - 1) >> 1];
+    return usual > pace * 1.5 && gap <= usual * 2 + 1;
+  };
+}
+
+/**
+ * Where each range holds along a chart. A result has the range it was reported with (`ref`), so an old one is never read against
+ * today's: the range changes halfway between two results that came with different ones, and there's none around a result without.
+ */
+function rangeSpans(pts, plot) {
+  const out = [], limit = (r, side) => r?.[side] ?? null;
+  pts.forEach((p, i) => {
+    const last = out.at(-1);
+    if (last && ["low", "high"].every((side) => limit(last.ref, side) === limit(p.ref, side))) return;
+    const from = last ? Math.round((pts[i - 1].px + p.px) / 2) : plot.left;
+    if (last) last.to = from;
+    out.push({ ref: p.ref, from, to: plot.right });
+  });
+  return out.filter((s) => limit(s.ref, "low") != null || limit(s.ref, "high") != null);
+}
+
+/** A range over its stretch of the plot, as far as the axis goes, with a line at each limit. */
+function rangeArea({ ref: { low, high }, from, to }, f, [lo, hi]) {
+  const top = high != null && high < hi ? f.y(Math.max(high, lo)) : f.plot.top, bottom = low != null && low > lo ? f.y(Math.min(low, hi)) : f.plot.bottom;
+  const area = bottom > top && to > from ? `<rect class="band" x="${f1(from)}" width="${f1(to - from)}" y="${f1(top)}" height="${f1(bottom - top)}"/>` : "";
+  return area + [low, high].filter((v) => v != null && v >= lo && v <= hi)
+    .map((v) => `<line class="rule limit" x1="${f1(from)}" x2="${f1(to)}" y1="${crisp(f.y(v))}" y2="${crisp(f.y(v))}"/>`).join("");
+}
+
+/** The limits of an earlier range, whose numbers the axis hasn't got: written at their lines, where nothing's in the way. */
+function rangeNumbers({ ref, from, to }, f, [lo, hi], num, pts) {
+  const lineAt = (x) => { const i = pts.findIndex((p) => p.px >= x); if (i < 1) return (pts[Math.max(i, 0)] || pts.at(-1)).py;
+    const a = pts[i - 1], b = pts[i]; return a.py + (b.py - a.py) * (b.px > a.px ? (x - a.px) / (b.px - a.px) : 1); };
+  return [["high", 1], ["low", -1]].map(([side, inward]) => {
+    const v = ref[side];
+    if (v == null || v < lo || v > hi) return "";
+    const label = num(v), w = textWidth(label), y = f.y(v);
+    if (to - from < w + 16) return "";
+    for (const way of [inward, -inward]) {
+      const middle = y + way * 9;
+      if (middle < f.plot.top + 4 || middle > f.plot.bottom - 4) continue;
+      for (const x of [from + 6, to - w - 6]) {
+        if ([0, 0.25, 0.5, 0.75, 1].some((n) => Math.abs(lineAt(x - 4 + (w + 8) * n) - middle) < 13)) continue;
+        return `<text class="limit-number" x="${f1(x)}" y="${f1(middle + 3.8)}">${esc(label)}</text>`;
+      }
+    }
+    return "";
+  }).join("");
+}
+
+/**
+ * series: [{ name, points: [{ t, v, flag?, bound?, prefix?, ref?, label?, notes?, when?, low?, high? }], alt?, faint?, key? }]
+ * `ref` ({ low, high }) is the range a result was reported with, drawn behind the first series for as long as it held. `low` and
+ * `high` are the lowest and highest behind an average, drawn as a pale band around it. `key` names a faint line under the chart
+ * (null for one that's named already).
+ * opts: { unit, digits, num(v), band: { low, high, name } (one range for the whole chart), goal, goalText, markers: [{ t, label,
+ * kind }], range: [first, last], every: "day" | "week" | "month" (breaks the line where readings are missing; without it, all are
+ * joined), keys: [[kind, words]] put first, height, noTable, tick(v), tickSteps, places (the fewest decimals on the axis),
+ * read(found), onScrub(found), onPointClick(p), onEvent(marker) }
  */
 export function lineChart(container, series, opts = {}) {
   const lines = series.map((s) => ({ ...s, pts: s.points.map((p) => ({ ...p, time: parseDate(p.t)?.getTime() }))
@@ -446,14 +530,17 @@ export function lineChart(container, series, opts = {}) {
   const band = opts.band && (opts.band.low != null || opts.band.high != null) ? opts.band : null;
   const spread = all.some((p) => p.low != null);
   const measured = extent(spread ? all.flatMap((p) => [p.low ?? p.v, p.high ?? p.v]) : all.map((p) => p.v));
-  const [lo, hi] = fit(measured, [band?.low, band?.high, opts.goal]);
+  const refs = band ? [band] : [...new Map(lines[0].pts.filter((p) => p.ref).map((p) => [`${p.ref.low}/${p.ref.high}`, p.ref])).values()];
+  const passed = lines[0].pts.flatMap((p) => beyond(p.v, band || p.ref));
+  const [lo, hi] = fit(measured, [...refs.flatMap((r) => [r.low, r.high]), opts.goal], passed);
   const inside = (v) => v != null && v >= lo && v <= hi;
+  const current = band || lines[0].pts.at(-1)?.ref;       // the range whose limits the axis has: the one that reaches it
   const rules = [
-    ...[band?.low, band?.high].filter(inside).map((v) => ({ v, label: num(v), kind: "limit" })),
+    ...[current?.low, current?.high].filter(inside).map((v) => ({ v, label: num(v), kind: "limit" })),
     ...(inside(opts.goal) ? [{ v: opts.goal, label: opts.goalText || num(opts.goal), kind: "goal" }] : []),
   ];
   const height = opts.height || 240, rail = Boolean(opts.markers?.length);
-  const f = frame(container, { height, lo, hi, rules, rail, ticks: axisTicks(lo, hi, Math.max(2, Math.round((height - TOP - BOTTOM) / 62)), { write: opts.tick, least: opts.places, full: rules.length > 0 }) });
+  const f = frame(container, { height, lo, hi, rules, rail, ticks: axisTicks(lo, hi, Math.max(2, Math.round((height - TOP - BOTTOM) / 62)), { write: opts.tick, least: opts.places, full: rules.length > 0, steps: opts.tickSteps }) });
   let [tmin, tmax] = extent(all.map((p) => p.time));
   if (opts.range) { tmin = Math.min(tmin, parseDate(opts.range[0]).getTime()); tmax = Math.max(tmax, parseDate(opts.range[1]).getTime()); }
   const lone = tmin === tmax;
@@ -468,20 +555,17 @@ export function lineChart(container, series, opts = {}) {
 
   let body = f.axis;
   body += dateLabels(f, lone ? [{ t: all[0].time, label: fmtDate(all[0].t) }] : timeTicks(tmin, tmax, f.w), x);
-  if (band) {
-    const top = band.high != null && inside(band.high) ? f.y(band.high) : f.plot.top, bottom = band.low != null && inside(band.low) ? f.y(band.low) : f.plot.bottom;
-    body += `<rect class="band" x="${f.plot.left}" width="${f.w}" y="${f1(top)}" height="${f1(Math.max(0, bottom - top))}"/>`;
-  }
+  for (const s of lines) for (const p of s.pts) { p.px = x(p.time); p.py = f.y(p.v); }
+  const spans = band ? [{ ref: band, from: f.plot.left, to: f.plot.right }] : rangeSpans(lines[0].pts, f.plot);
+  body += spans.map((s) => rangeArea(s, f, [lo, hi])).join("");
   const events = eventRail(opts.markers, (m) => { const t = parseDate(m.t)?.getTime(); return t >= tmin - DAY_MS / 2 && t <= tmax + DAY_MS / 2 ? x(Math.max(tmin, Math.min(tmax, t))) : null; }, f);
   body += events.svg + f.rules;
 
-  const joins = (opts.gap ?? Infinity) * DAY_MS;
   let flagged = false, bounded = false;
   for (const s of lines) {
-    for (const p of s.pts) { p.px = x(p.time); p.py = f.y(p.v); flagged ||= Boolean(p.flag); bounded ||= Boolean(p.bound); }
     // Pieces with nothing missing in them. Where days are missing, so is the line.
-    const pieces = [];
-    for (const p of s.pts) { const last = pieces.at(-1)?.at(-1); if (last && p.time - last.time <= joins) pieces.at(-1).push(p); else pieces.push([p]); }
+    const pieces = [], goesOn = joining(s.pts, opts.every);
+    s.pts.forEach((p, i) => { flagged ||= Boolean(p.flag); bounded ||= Boolean(p.bound); if (i && goesOn(i - 1)) pieces.at(-1).push(p); else pieces.push([p]); });
     const cls = `${s.alt ? " alt" : ""}${s.faint ? " faint" : ""}`;
     if (spread) {
       body += pieces.map((piece) => `<path class="spread${cls}" d="${areaBetween(piece.map((p) => [p.px, f.y(p.high ?? p.v)]), piece.map((p) => [p.px, f.y(p.low ?? p.v)]))}"/>`).join("");
@@ -505,6 +589,7 @@ export function lineChart(container, series, opts = {}) {
     }
     body += dots.reverse().join("");
   }
+  body += `<g class="axis" aria-hidden="true">${spans.filter((s) => s.to < f.plot.right).map((s) => rangeNumbers(s, f, [lo, hi], num, lines[0].pts)).join("")}</g>`;
   if (lines.length === 1) body += farValue(lines[0].pts, f, num);
   body += `<line class="cursor" y1="${f.plot.top}" y2="${f.plot.bottom}" x1="-10" x2="-10"/>${lines.map((s) => `<path class="hover-dot${s.alt ? " alt" : ""}"/>`).join("")}`;
   body += `<rect class="hit" width="${f.width}" height="${f.height}"/>`;
@@ -518,7 +603,7 @@ export function lineChart(container, series, opts = {}) {
   const keys = [
     ...(opts.keys || []),
     ...(series.length > 1 ? series.filter((s) => s.key !== null).map((s) => [s.faint ? "line faint" : s.alt ? "line alt" : "line", s.key || s.name]) : []),
-    ...(band ? [["band", band.name || "Reference range"]] : []),
+    ...(spans.length ? [["band", band?.name || "Reference range"]] : []),
     ...(flagged ? [["flag", "Out of range"]] : []),
     ...(bounded ? [["bound", "A limit, like “<5”"]] : []),
     ...(opts.goal != null ? [["goal", inside(opts.goal) ? "Goal" : `Goal ${opts.goalText || num(opts.goal)}`]] : []),
@@ -526,7 +611,7 @@ export function lineChart(container, series, opts = {}) {
   const wasOpen = tableOpen(container);
   const svg = place(container, { f, label, body, keys: opts.noKeys ? [] : keys });
   if (!opts.noTable) valuesTable(container, () => rows.map((r) => ({ when: whenOf(r.of), text: `${r.prefix || ""}${text(r.value)}`,
-    note: series.length > 1 ? r.series : r.low != null ? `${num(r.low)} to ${num(r.high)}` : "" })), wasOpen);
+    note: series.length > 1 ? r.series : between(r, num) })), wasOpen);
 
   events.attach(svg);
   const cursor = svg.querySelector(".cursor"), dots = [...svg.querySelectorAll(".hover-dot")];
@@ -563,8 +648,9 @@ export function lineChart(container, series, opts = {}) {
       if (event) return events.words(event);
       const values = here.map(({ p, name: which }) => ({ text: `${p.prefix || ""}${text(p.v)}`, name: series.length > 1 ? which : "" }));
       const first = here[0].p;
-      const notes = [first.low != null ? `Days from ${num(first.low)} to ${num(first.high)}` : "", ...new Set(here.flatMap(({ p }) => [...(p.notes || []), p.label])), ...eventsOn(opts.markers, time)];
-      return { x: first.px, html: tipHtml(values, when, notes), said: `${when}: ${values.map((v) => `${v.name} ${v.text}`.trim()).join(", ")}${first.flag ? ", out of range" : ""}` };
+      const days = between(first, num);
+      const notes = [days && `Days from ${days}`, ...new Set(here.flatMap(({ p }) => [...(p.notes || []), p.label])), ...eventsOn(opts.markers, time)];
+      return { x: first.px, html: tipHtml(values, when, notes), said: `${when}: ${values.map((v) => `${v.name} ${v.text}`.trim()).join(", ")}${first.flag ? ", out of range" : ""}${days ? `, days from ${days}` : ""}` };
     },
     step: (current, by) => found(times[stepped(current?.time ? times.indexOf(current.time) : null, by, times.length)]),
     read: opts.read,
@@ -601,9 +687,11 @@ export function rangeStrip(container, point, opts) {
   a = a >= 0 ? Math.max(0, a - air) : a - air;
   b += air;
   const x = (v) => SIDE + ((v - a) / (b - a)) * (f.width - SIDE * 2), row = 44;
-  const from = low != null ? x(low) : SIDE, to = high != null ? x(high) : f.width - SIDE;
+  // Rounded where the range is open, square at a limit: a rounded end would reach past it, under a result that's just outside.
+  const from = low != null ? x(low) : SIDE - 3, to = high != null ? x(high) : f.width - SIDE + 3, cap = Math.min(3, (to - from) / 2);
+  const end = (open, at, out) => (open ? `H${f1(at - out * cap)}a${cap},3 0 0 1 0,${out * 6}` : `H${f1(at)}v${out * 6}`);
   const place1 = (v, label, at, cls) => { const w = textWidth(label); return `<text class="${cls}" x="${f1(Math.max(0, Math.min(f.width - w, x(v) - w / 2)))}" y="${at}">${esc(label)}</text>`; };
-  const body = `<line class="strip" x1="${SIDE}" x2="${f.width - SIDE}" y1="${row}" y2="${row}"/><line class="strip in" x1="${f1(from)}" x2="${f1(to)}" y1="${row}" y2="${row}"/>`
+  const body = `<line class="strip" x1="${SIDE}" x2="${f.width - SIDE}" y1="${row}" y2="${row}"/><path class="strip in" d="M${f1((from + to) / 2)},${row - 3}${end(high == null, to, 1)}${end(low == null, from, -1)}z"/>`
     + `<g class="axis" aria-hidden="true">${[low, high].filter((v) => v != null).map((v) => `<line class="tick" x1="${crisp(x(v))}" x2="${crisp(x(v))}" y1="${row + 7}" y2="${row + 12}"/>${place1(v, opts.num(v), row + 26, "strong")}`).join("")}</g>`
     + `<path class="pt${point.flag ? " flag" : ""}${point.bound ? " bound" : ""}" d="${mark(point.flag, x(point.v), row, 6.5)}"/>${place1(point.v, `${point.prefix || ""}${opts.num(point.v)}`, row - 16, "far")}`;
   const row1 = { day: point.t, value: point.v, prefix: point.prefix, text };
@@ -651,8 +739,9 @@ function slotting(slots, f) {
 }
 
 /**
- * Daily bars. points: [{ day, value, source?, partial?, parts?: { key: hours }, tipLabel?, notes?: [words] }]
- * opts: { unit, avg, digits, goal, markers, stack: [{ key, name, color }], format, tick, range: [first, last], onEvent(marker), every: "day" | "week" |
+ * Daily bars. points: [{ day, value, source?, partial?, parts?: { key: hours }, tipLabel?, notes?: [words], low?, high? }]
+ * `low` and `high`, the lowest and highest day behind an average, are said rather than drawn: one 40,000-step day would flatten the rest.
+ * opts: { unit, avg, avgName, digits, goal, markers, stack: [{ key, name, color }], format, tick, range: [first, last], onEvent(marker), every: "day" | "week" |
  * "month", keys, stackNamed (the parts' names are on the page already), height, noTable, read(found), onScrub(found) }. `format(v)` writes a value with its unit (hours as "7h 13m"); `tick(v)` labels
  * the axis. With `stack` each bar is split into its parts, bottom up in the stack's order.
  */
@@ -690,14 +779,14 @@ export function barChart(container, points, opts = {}) {
   const keys = [
     ...(opts.stackNamed ? [] : opts.stack || []).filter((st) => has.some((p) => p.parts?.[st.key] > 0)).map((st) => ["part", st.name, st.color]),
     ...(opts.keys || []),
-    ...(opts.avg ? [["avg", "Average"]] : []),
+    ...(opts.avg ? [["avg", opts.avgName || "Average"]] : []),
     ...(opts.goal != null ? [["goal", "Goal"]] : []),
     ...(has.at(-1).partial ? [["partial", "So far"]] : []),
   ];
   const whenOf = (p) => `${p.tipLabel || fmtDate(p.day)}${p.partial ? ", so far" : ""}`;
   const wasOpen = tableOpen(container);
   const svg = place(container, { f, label: summary(opts.label || "Daily values", has.map((p) => ({ day: p.day, value: p.value })), text), body, keys: opts.noKeys || opts.noTable ? [] : keys, cls: "bars" });
-  if (!opts.noTable) valuesTable(container, () => has.map((p) => ({ when: whenOf(p), text: text(p.value) })), wasOpen);
+  if (!opts.noTable) valuesTable(container, () => has.map((p) => ({ when: whenOf(p), text: text(p.value), note: between(p, text) })), wasOpen);
   events.attach(svg);
   const lit = litBars(svg), filled = slots.map((q, i) => (q.p ? i : -1)).filter((i) => i >= 0);
   const found = (i) => ({ key: i, i, day: slots[i].day, when: whenOf(slots[i].p), point: slots[i].p });
@@ -711,9 +800,10 @@ export function barChart(container, points, opts = {}) {
     words: ({ i, event, when, point: p }) => {
       if (event) return events.words(event);
       const parts = opts.stack && p.parts ? opts.stack.filter((st) => p.parts[st.key] > 0).map((st) => ({ text: text(p.parts[st.key]), name: st.name, color: st.color })) : [];
-      return { x: s.centre(i) + s.bar / 2 - 6, html: tipHtml([{ text: text(p.value) }], when, [...(p.notes || []), p.source, ...eventsOn(opts.markers, p.day)])
+      const days = between(p, text);
+      return { x: s.centre(i) + s.bar / 2 - 6, html: tipHtml([{ text: text(p.value) }], when, [days && `Days from ${days}`, ...(p.notes || []), p.source, ...eventsOn(opts.markers, p.day)])
           + (parts.length ? `<div class="tip-parts">${tipHtml(parts.reverse(), "").replace('<div class="tip-when"></div>', "")}</div>` : ""),
-        said: `${when}: ${text(p.value)}${parts.length ? `, ${parts.map((q) => `${q.name} ${q.text}`).join(", ")}` : ""}` };
+        said: `${when}: ${text(p.value)}${days ? `, days from ${days}` : ""}${parts.length ? `, ${parts.map((q) => `${q.name} ${q.text}`).join(", ")}` : ""}` };
     },
     step: (current, by) => found(filled[stepped(current?.i != null ? filled.indexOf(current.i) : null, by, filled.length)]),
     read: opts.read,
@@ -811,7 +901,7 @@ export function hypnogram(container, segments, lanes, opts = {}) {
 }
 
 // ------------------------------------------------------------------ one measure against another
-/** One dot per day. points: [{ x, y, day }]; opts: { xLabel, yLabel, fx(v), fy(v), tickX(v), tickY(v), height, onScrub(found) } */
+/** One dot per day. points: [{ x, y, day, when? }] (`when` for a pair from two days); opts: { xLabel, yLabel, fx(v), fy(v), tickX(v), tickY(v), height, onScrub(found) } */
 export function scatterChart(container, points, opts = {}) {
   if (points.length < 3) return nothing(container, "Not enough days with both measures.");
   const fx = opts.fx || fmtNum, fy = opts.fy || fmtNum, height = opts.height || 260;
@@ -820,11 +910,12 @@ export function scatterChart(container, points, opts = {}) {
   const x = (v) => f.plot.left + ((v - xlo) / (xhi - xlo)) * f.w;
   const across = axisTicks(xlo, xhi, Math.max(3, Math.floor(f.w / 64)), { write: opts.tickX }).map((t) => ({ t: t.v, label: t.label }));
   for (const p of points) { p.px = x(p.x); p.py = f.y(p.y); }
+  const whenOf = (p) => p.when || fmtDate(p.day);
   const body = `${f.axis}${dateLabels(f, across, x)}<g class="axis" aria-hidden="true"><text class="name" x="${f.plot.left + f.w / 2}" y="${height - 4}" text-anchor="middle">${esc(opts.xLabel || "")}</text></g>`
     + points.map((p) => `<path class="dot" d="${mark(false, p.px, p.py, 3.75)}"/>`).join("") + `<path class="hover-dot"/><rect class="hit" width="${f.width}" height="${f.height}"/>`;
   const wasOpen = tableOpen(container);
   const svg = place(container, { f, label: `${opts.yLabel} against ${opts.xLabel}, ${points.length} days`, body });
-  valuesTable(container, () => points.map((p) => ({ day: p.day, text: `${opts.xLabel} ${fx(p.x)}, ${opts.yLabel} ${fy(p.y)}` })), wasOpen);
+  valuesTable(container, () => points.map((p) => ({ when: whenOf(p), text: `${opts.xLabel} ${fx(p.x)}, ${opts.yLabel} ${fy(p.y)}` })), wasOpen);
   const hover = svg.querySelector(".hover-dot");
   const found = (p) => ({ key: p.day, day: p.day, point: p });
   const reader = interact(container, svg, f, {
@@ -835,8 +926,8 @@ export function scatterChart(container, points, opts = {}) {
     },
     draw: ({ point: p }) => { svg.classList.add("reading"); hover.setAttribute("d", mark(false, p.px, p.py, 5.5)); },
     clear: () => { svg.classList.remove("reading"); hover.setAttribute("d", ""); },
-    words: ({ point: p }) => ({ x: p.px, html: tipHtml([{ text: fx(p.x), name: opts.xLabel }, { text: fy(p.y), name: opts.yLabel }], fmtDate(p.day)),
-      said: `${fmtDate(p.day)}: ${opts.xLabel} ${fx(p.x)}, ${opts.yLabel} ${fy(p.y)}` }),
+    words: ({ point: p }) => ({ x: p.px, html: tipHtml([{ text: fx(p.x), name: opts.xLabel }, { text: fy(p.y), name: opts.yLabel }], whenOf(p)),
+      said: `${whenOf(p)}: ${opts.xLabel} ${fx(p.x)}, ${opts.yLabel} ${fy(p.y)}` }),
     level: quietLevel(points.map((p) => p.py), f.plot),
     step: (current, by) => found(points[stepped(current ? points.indexOf(current.point) : null, by, points.length)]),
     read: opts.read,
@@ -846,13 +937,19 @@ export function scatterChart(container, points, opts = {}) {
 }
 
 // ------------------------------------------------------------------ small ones
+/** The values a small line's height stands for: its own lowest to highest, or 4% of them if they hardly differ. Height measured at two clinics isn't a mountain range. */
+function smallSpan(values) {
+  const [min, max] = extent(values), middle = (min + max) / 2, least = Math.abs(middle) * 0.04;
+  return max - min >= least ? [min, max] : [middle - least / 2, middle + least / 2];
+}
+
 /** A tile's line (returns SVG markup). It stretches to the tile. */
 export function sparkline(values) {
   const vals = values.filter((v) => v !== null && v !== undefined);
   if (vals.length < 2) return "";
   const w = 160, h = 34, pad = 5;
-  const [min, max] = extent(vals), span = max - min || 1;
-  const pts = vals.map((v, i) => [(i / (vals.length - 1)) * (w - 4), max === min ? h / 2 : h - pad - ((v - min) / span) * (h - pad * 2)]);
+  const [min, max] = smallSpan(vals), span = max - min;
+  const pts = vals.map((v, i) => [(i / (vals.length - 1)) * (w - 4), !span ? h / 2 : h - pad - ((v - min) / span) * (h - pad * 2)]);
   const last = pts.at(-1);
   // The line stretches to the tile's shape. The latest value's dot is drawn over it in page units, or it would stretch too.
   return `<span class="spark ${document.visibilityState === "visible" ? "intro" : ""}" aria-hidden="true"><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path d="${pathThrough(pts, w * 4)}" vector-effect="non-scaling-stroke"/></svg>`
@@ -864,7 +961,7 @@ export function listLine(points, flag = false) {
   const pts = points.map(([t, v]) => [parseDate(t)?.getTime(), v]).filter(([t, v]) => t && Number.isFinite(v));
   if (pts.length < 2) return "";
   const w = 52, h = 24, edge = 4;
-  const [t0, t1] = extent(pts.map((p) => p[0])), [min, max] = extent(pts.map((p) => p[1]));
+  const [t0, t1] = extent(pts.map((p) => p[0])), [min, max] = smallSpan(pts.map((p) => p[1]));
   const at = pts.map(([t, v]) => [edge + ((t - t0) / (t1 - t0 || 1)) * (w - edge * 2), max === min ? h / 2 : h - edge - ((v - min) / (max - min)) * (h - edge * 2)]);
   const [x, y] = at.at(-1);
   return `<svg class="list-line" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path class="line" d="${pathThrough(at, w * 4)}"/><path class="pt${flag ? " flag" : ""}" d="${mark(flag, x, y, 2.5)}"/></svg>`;

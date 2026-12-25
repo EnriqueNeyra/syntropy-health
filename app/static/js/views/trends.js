@@ -9,7 +9,7 @@ import { metricUnit, metricValue } from "./overview.js";
 import { drawSleep } from "./sleep-view.js";
 import {
   amount, bucket, bucketWord, chartHeight, chartNotes, compareCard, fact, flagWord, follow, goalText, isFlagged, loadGoals, loadMarkers, markerList, markerToggle, markersOn,
-  meets, openGoal, periodShown, ALL_DAYS, GAP_DAYS, rangeButtons, saveDays, savedDays, setMarkersOn, splitUnit, trendHead, trendNotes,
+  meets, openGoal, periodShown, ALL_DAYS, rangeButtons, saveDays, savedDays, setMarkersOn, splitUnit, trendHead, trendNotes,
 } from "./trend-tools.js";
 import { convert, displayUnit, fmtMeasure, recordValue } from "../units.js";
 import { openRecord } from "./record-detail.js";
@@ -83,11 +83,12 @@ function leftOutNote(list) {
     <button class="link-btn" data-action="left-out-all">See ${n === 1 ? "it" : "them"}</button></p>`;
 }
 
-/** Decimal places a value was given with (6 → 0, 5.9 → 1). */
+/** Decimal places a value was given with (6 → 0, 5.9 → 1, 0.0025 → 4). More than three, or than four digits of a number under one, come from a conversion. */
 function decimals(v) {
-  if (v == null || !Number.isFinite(Number(v))) return 0;
-  const m = String(Number(v)).match(/\.(\d+)$/);
-  return m ? Math.min(m[1].length, 3) : 0;
+  const n = Math.abs(Number(v));
+  if (!n || !Number.isFinite(n)) return 0;
+  const most = Math.min(n < 1 ? 3 - Math.floor(Math.log10(n)) : 3, 12);
+  return n.toFixed(most).replace(/\.?0+$/, "").split(".")[1]?.length || 0;
 }
 
 /** A number with exactly `places` decimals, in the reader's locale. */
@@ -320,9 +321,10 @@ export async function render({ el, parts, params, state, navigate }) {
     // On a phone the chosen one comes to the middle, so what's on either side of it can be seen.
     tabs.scrollTo({ left: chosen.offsetLeft - (tabs.clientWidth - chosen.offsetWidth) / 2, behavior: still || prefersStill() ? "instant" : "smooth" });
   };
-  // Its first size comes when the page is shown, and another when the font arrives or the window changes.
+  // Its first size comes when the page is shown, and another when the font arrives or the window changes: with their padding,
+  // which is all that differs between a phone upright and on its side.
   const tabSizes = new ResizeObserver(() => drawTabs({ still: true }));
-  $$(".topic", tabs).forEach((t) => tabSizes.observe(t));
+  $$(".topic", tabs).forEach((t) => tabSizes.observe(t, { box: "border-box" }));
   tabs.addEventListener("keydown", (e) => {
     const all = $$(".topic", tabs);
     const at = all.indexOf(e.target.closest(".topic"));
@@ -387,12 +389,13 @@ export async function render({ el, parts, params, state, navigate }) {
     const unit = body ? displayUnit(s.unit, hint) : s.unit || "";
     // Results of one test are shown to the same precision (6.0 next to 5.9, not 6), up to what the lab reported. Across a wide span
     // that's only noise (1,000.00 for a limit of 200.5), so there each number is as it was given.
-    const [least, most] = [Math.min, Math.max].map((f) => f(...[...s.points.map((p) => p.v), s.ref_low, s.ref_high].filter((v) => v != null)));
+    const [least, most] = [Math.min, Math.max].map((f) => f(...[...s.points.flatMap((p) => [p.v, p.ref_low, p.ref_high]), s.ref_low, s.ref_high].filter((v) => v != null)));
     const finest = Math.max(0, ...s.points.map((p) => decimals(p.v))), wide = most - least >= 20;
     const places = body ? undefined : wide ? 0 : finest;
     const num = (v) => (body ? fmtNum(v) : fmtFixed(v, wide ? decimals(v) : places));
     const text = (v) => (body ? fmtMeasure(v, s.unit, hint) : `${num(v)}${/^\//.test(s.unit || "") ? "" : " "}${s.unit || ""}`.trim());
-    const pts = s.points.map((p) => ({ ...p, raw: p.v, v: cv(p.v) }));
+    const ranged = (p) => p.ref_low != null || p.ref_high != null;
+    const pts = s.points.map((p) => ({ ...p, raw: p.v, v: cv(p.v), ref: ranged(p) ? { low: cv(p.ref_low), high: cv(p.ref_high) } : null }));
     s.ref_low = cv(s.ref_low);
     s.ref_high = cv(s.ref_high);
     const latest = pts[pts.length - 1];
@@ -415,8 +418,12 @@ export async function render({ el, parts, params, state, navigate }) {
     const mixed = body && hint && unit === "in";     // a height in feet and inches is words, not a number and a unit
     const shownValue = (p) => (mixed ? `${bound(p)}${text(p.raw)}` : amount(`${bound(p)}${body ? fmtNum(p.v, 1) : num(p.v)}`, unit));
     const refNum = (v) => (body ? fmtNum(v) : fmtFixed(v, Math.max(places, decimals(v))));
-    const ref = s.ref_low != null || s.ref_high != null
-      ? amount(s.ref_low != null && s.ref_high != null ? `${refNum(s.ref_low)}–${refNum(s.ref_high)}` : s.ref_high != null ? `≤ ${refNum(s.ref_high)}` : `≥ ${refNum(s.ref_low)}`, unit) : null;
+    const rangeWords = ({ low, high }) => (low != null && high != null ? `${refNum(low)}–${refNum(high)}` : high != null ? `≤ ${refNum(high)}` : `≥ ${refNum(low)}`);
+    const ref = s.ref_low != null || s.ref_high != null ? amount(rangeWords({ low: s.ref_low, high: s.ref_high }), unit) : null;
+    // The ranges results came with, oldest first, each until the day it was last used. Labs change them, and don't all have the same ones.
+    const ranges = [];
+    for (const p of pts) { if (!p.ref) continue; const words = rangeWords(p.ref); if (ranges.at(-1)?.words === words) ranges.at(-1).until = p.t; else ranges.push({ words, until: p.t }); }
+    const earlier = ranges.length === 2 ? `${ranges[0].words} until ${fmtDate(ranges[0].until)}` : ranges.length > 2 ? "Earlier results came with others" : "";
     // The value at the top: the latest, until another is pointed at.
     const lastOfAll = rows[rows.length - 1];
     const headed = hasComponents ? { value: splitUnit(lastOfAll?.text), when: [fmtDate(lastOfAll?.t), lastOfAll?.source] }
@@ -428,7 +435,7 @@ export async function render({ el, parts, params, state, navigate }) {
           return fact(`${pressureName(c.name)}, lowest to highest`, amount(`${fmtNum(v[0])}–${fmtNum(v[v.length - 1])}`, c.unit)); })
       : [
         // The lab's words when they aren't numbers a chart can draw, and plain words when no range came at all.
-        it.category !== "labs" ? "" : ref ? fact("Reference range", ref)
+        it.category !== "labs" ? "" : ref ? fact("Reference range", ref, earlier)
           : s.ref_text ? fact(s.ref_text.startsWith("Several ranges") ? "Reference range" : "Range as the lab wrote it", s.ref_text) : fact("Reference range", "None given"),
         change !== null ? fact(`Since ${fmtDate(measured[0].t)}`, Math.abs(change) < 1e-9 ? "No change"
           : amount(`${change > 0 ? "+" : "−"}${body ? fmtNum(Math.abs(change), 1) : num(Math.abs(change))}`, unit)) : "",
@@ -487,8 +494,8 @@ export async function render({ el, parts, params, state, navigate }) {
           { label: s.title, num: refNum, unit, band: { low: s.ref_low, high: s.ref_high } });
       } else {
         lineChart(chartEl, [{ name: s.title, points: shownPts.map((p) => ({ t: p.t, v: p.v, flag: isFlagged(p.interpretation), bound: Boolean(p.comparator),
-            prefix: bound(p), label: p.source_name, of: p })) }],
-          { unit, num: body ? undefined : refNum, places: ref && !wide ? Math.max(places || 0, ...[s.ref_low, s.ref_high].map(decimals)) : places, band: { low: s.ref_low, high: s.ref_high }, label: s.title, height: chartHeight(chartEl), markers: events, range: period,
+            prefix: bound(p), ref: p.ref, notes: p.ref && ranges.length > 1 ? [`Range ${rangeWords(p.ref)}`] : [], label: p.source_name, of: p })) }],
+          { unit, num: body ? undefined : refNum, places: ref && !wide ? Math.max(places || 0, ...[s.ref_low, s.ref_high].map(decimals)) : places, label: s.title, height: chartHeight(chartEl), markers: events, range: period,
             read, onEvent, onPointClick: (p) => openRecord(p.of.record_id) });
       }
     };
@@ -605,7 +612,7 @@ export async function render({ el, parts, params, state, navigate }) {
       } else {
         lineChart(chartEl, [{ name: s.label, points: points.map((p) => ({ t: p.day, v: p.value, when: p.tipLabel, low: p.low, high: p.high,
             label: p.count ? `Average of ${plural(p.count, "day")}` : p.source, of: p })) }],
-          { ...shared, height: chartHeight(chartEl), unit: labelUnit, num: chartNum, digits, band: usualBand && { ...usualBand, name: "Your usual range" }, gap: { day: GAP_DAYS, week: 10, month: 45 }[size],
+          { ...shared, height: chartHeight(chartEl), unit: labelUnit, num: chartNum, digits, band: usualBand && { ...usualBand, name: "Your usual range" }, every: size,
             keys: word ? [["line", word], ["spread", "Lowest to highest day"]] : [] });
       }
     };

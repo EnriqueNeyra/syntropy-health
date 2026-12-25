@@ -7,18 +7,23 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 - **Trends has new charts.** Point at one, drag a finger along it or use the arrow keys, and the value and date at the top of
   the card follow. Dragging up or down on a phone still scrolls the page.
-  - The line is smooth but never goes above or below what was measured, and it breaks where there are no readings. Bars leave
-    room for a day that's missing.
+  - The line is smooth but never goes above or below what was measured, and it breaks where there are no readings. What's
+    measured once a week, such as VO2 max, stays one line. Bars leave room for a day that's missing.
   - A result out of its range is a red diamond, and a limit such as "<5" is hollow, so neither depends on telling colors apart.
     The limits of the reference range are written on the axis.
-  - For a year or longer, daily values are drawn as weekly or monthly averages with the lowest and highest days behind them,
-    and the chart says so.
+  - For a year or longer, daily values are drawn as weekly or monthly averages, and the chart says so. The lowest and highest
+    days are drawn behind a line. For bars, such as steps and sleep, they're given when you point at one and in the table.
   - A single lab result is shown as its place in the reference range.
 - **The list in Trends draws how each test or measure has gone,** and puts High or Low beside a result that's out of range.
 - **Sleep in Trends has your nights, bedtimes and stages in one style,** and the stages follow the night you point at.
 - **In Compare, the day you point at in one chart is marked in the others.**
 - **In a narrow window the list and the chart in Trends take turns,** as on a phone, rather than squeezing in side by side.
 - "Show as table" is still under every chart, and thousands of days draw without a wait.
+- **Each lab result is drawn against the reference range it came with.** Where a lab changed its range, the green changes with
+  it. Before, the latest range was drawn over every date, so an older High result could sit inside it.
+- **Results are shown with the digits they were reported with.** 1180.75 was listed as 1181 and 123.45 as 123.5. Saved records
+  aren't changed. Limits and changes smaller than 0.001 have their digits too.
+- In Compare, "The next day" and "The day before" give the second measure's own date.
 
 ## 1.9.6
 

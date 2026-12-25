@@ -48,7 +48,7 @@ def test_a_line_never_passes_what_was_measured(board):
 def test_days_without_readings_are_a_gap_in_the_line_and_between_bars(board):
     pieces = board.evaluate("""() => {
       const points = [...Array(40)].map((_, i) => ({ t: day(40 - i), v: 60 + (i % 5) })).filter((_, i) => i < 15 || i > 24);
-      line(points, { gap: 3 });
+      line(points, { every: 'day' });
       return document.querySelector('#chart .line').getAttribute('d').match(/M/g).length;
     }""")
     assert pieces == 2
@@ -58,6 +58,75 @@ def test_days_without_readings_are_a_gap_in_the_line_and_between_bars(board):
     }""")
     step = lefts[1] - lefts[0]
     assert lefts[3] - lefts[2] == pytest.approx(step * 4, abs=0.5)      # three missing days, and room for them
+
+
+@pytest.mark.parametrize("apart, pieces", [
+    ("7", 1), ("14", 1), ("i % 3 ? 5 : 9", 1),       # once a week, every other week, and whenever someone steps on the scale
+    ("i === 10 ? 60 : 7", 2), ("i === 10 ? 8 : 1", 2),       # two months without a weekly measure, and a week without a daily one
+])
+def test_a_line_keeps_the_pace_of_what_it_measures(board, apart, pieces):
+    """VO2 max comes about once a week, and was drawn as loose dots: every week looked like days without readings."""
+    drawn = board.evaluate(f"""() => {{
+      let n = 400;
+      line([...Array(20)].map((_, i) => ({{ t: day(n -= {apart}), v: 40 + (i % 4) }})), {{ every: 'day' }});
+      return document.querySelector('#chart .line').getAttribute('d').match(/M/g).length;
+    }}""")
+    assert drawn == pieces
+
+
+def test_a_small_line_shows_a_small_change_as_small(board):
+    """Height measured at 177.8 and 178.1 cm went from the bottom of its little chart to the top."""
+    tall = board.evaluate("""() => {
+      const box = document.querySelector('#chart'), height = (html) => { box.innerHTML = String(html); return box.querySelector('path').getBBox().height / box.querySelector('svg').viewBox.baseVal.height; };
+      const dated = (values) => values.map((v, i) => [day(900 - i * 90), v]);
+      return Object.fromEntries([['height', [177.8, 178.1, 177.8, 178]], ['weight', [80, 84, 88, 91]], ['same', [5, 5, 5]]].map(([name, v]) => [name, [height(C.listLine(dated(v))), height(C.sparkline(v))]]));
+    }""")
+    assert max(tall["height"]) < 0.1 and max(tall["same"]) == 0
+    assert min(tall["weight"]) > 0.5
+
+
+def test_an_average_says_the_lowest_and_highest_day_behind_its_bar(board):
+    found = board.evaluate("""async () => {
+      C.barChart(document.querySelector('#chart'), [[6, 8000, 3100, 12400], [3, 7000, 7000, 7000]].map(([n, value, low, high]) => ({ day: day(n), value, low, high })), { label: 'Steps', unit: 'steps' });
+      const svg = document.querySelector('#chart svg');
+      svg.focus();
+      svg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+      document.querySelector('#chart .chart-table summary').click();
+      await new Promise((r) => setTimeout(r, 100));
+      return { tip: document.querySelector('#chart .chart-tip').innerText, said: document.querySelector('#chart [aria-live]').textContent, table: document.querySelector('#chart table').textContent };
+    }""")
+    assert all("3,100 steps to 12,400 steps" in words for words in found.values()), found
+    assert "7,000 steps to" not in found["table"]        # one day behind it has no lowest and highest
+
+
+def test_what_a_chart_says_never_covers_its_dates(board):
+    """Six prescriptions of one visit made a list as tall as the chart, over the dates under it."""
+    tip = board.evaluate("""async () => {
+      const markers = [...Array(6)].map((_, i) => ({ t: day(200), label: `Ordered medicine ${i + 1} with a long name, 600 MG Oral Tablet`, kind: 'med' }));
+      line([{ t: day(400), v: 5 }, { t: day(200), v: 9 }, { t: day(5), v: 5 }], { markers, height: 220 });
+      const mark = document.querySelector('#chart .event circle').getBoundingClientRect(), svg = document.querySelector('#chart svg');
+      svg.dispatchEvent(new PointerEvent('pointermove', { clientX: mark.x + 8, clientY: mark.y + 8, pointerType: 'mouse', bubbles: true }));
+      await new Promise((r) => setTimeout(r, 300));
+      const tip = document.querySelector('#chart .chart-tip'), dates = [...document.querySelectorAll('#chart .tick')].map((n) => n.getBoundingClientRect().top);
+      return { words: tip.innerText, bottom: tip.getBoundingClientRect().bottom, dates: Math.min(...dates) };
+    }""")
+    assert tip["bottom"] <= tip["dates"] + 1
+    assert tip["words"].count("Ordered medicine") == 3 and "and 3 more" in tip["words"]
+    assert len(re.findall(r"\b20\d\d\b", tip["words"])) == 1       # one day, said once
+
+
+def test_a_bar_that_steps_back_doesnt_look_like_a_day_thats_still_going(board):
+    looks = board.evaluate("""async () => {
+      C.barChart(document.querySelector('#chart'), [3, 2, 1, 0].map((n) => ({ day: day(n), value: 5, partial: n === 0 })), { label: 'Steps' });
+      const look = (n) => { const s = getComputedStyle(n); return { line: s.stroke !== 'none' && parseFloat(s.strokeWidth) > 0, seen: Number(s.opacity) }; };
+      const bars = [...document.querySelectorAll('#chart .bar')], svg = document.querySelector('#chart svg'), today = look(bars[3]);
+      svg.focus();
+      svg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+      await new Promise((r) => setTimeout(r, 300));
+      return { today, back: look(bars[1]), key: getComputedStyle(document.querySelector('#chart .key-partial')).borderTopWidth };
+    }""")
+    assert looks["today"] == {"line": True, "seen": 1} and not looks["back"]["line"] and looks["back"]["seen"] < 1
+    assert float(looks["key"].rstrip("px")) >= 1        # and its key is drawn the same way
 
 
 def test_an_out_of_range_result_has_a_shape_of_its_own_and_a_limit_is_hollow(board):
@@ -72,6 +141,64 @@ def test_an_out_of_range_result_has_a_shape_of_its_own_and_a_limit_is_hollow(boa
     assert "a" in found["plain"] and "a" not in found["flagged"]        # round, against a diamond's straight sides
     assert found["hollow"]
     assert found["keys"] == ["Reference range", "Out of range", "A limit, like “<5”"]
+
+
+RANGES = [(None, 100), (100, None), (70, 100), (99.5, 100)]
+RESULTS = [[160, 161], [1600, 1601], [100.1, 100.2], [100, 100], [100, 161], [70, 70], [69.9, 69.8], [20, 21], [0.4, 0.5], [85, 85.1], [20, 161], [99, 101, 99, 101], [160], [20], [100]]
+
+
+@pytest.mark.parametrize("low, high", RANGES)
+@pytest.mark.parametrize("given", ["its own", "the chart's"])
+def test_a_result_outside_its_range_is_never_on_the_green(board, low, high, given):
+    """LDL 160 and 161 with a range of 100 or less were drawn in the middle of it: the limit was off the axis, and the green filled the plot."""
+    wrong = board.evaluate("""([low, high, given, all]) => {
+      const wrong = [], chart = document.querySelector('#chart'), range = { low, high };
+      const out = (v) => (low != null && v < low) || (high != null && v > high);
+      const check = (values, when) => {
+        const boxes = [...chart.querySelectorAll('.band')].map((b) => b.getBBox());
+        const dots = [...chart.querySelectorAll('.pt')].map((p) => p.getBBox()).sort((a, b) => a.x + a.width / 2 - b.x - b.width / 2).map((b) => b.y + b.height / 2);
+        values.forEach((v, i) => {
+          const within = boxes.some((b) => dots[i] > b.y + 0.06 && dots[i] < b.y + b.height - 0.06), touching = boxes.some((b) => dots[i] > b.y - 0.2 && dots[i] < b.y + b.height + 0.2);
+          if (out(v) ? within : !touching) wrong.push(`${v} of ${values} ${when}`);
+        });
+        if (dots.length < values.length) wrong.push(`${values}: ${dots.length} drawn`);
+      };
+      for (const values of all.filter((v) => v.length > 1)) {
+        line(values.map((v, i) => ({ t: day(400 - i * 90), v, flag: out(v), ...(given === 'its own' ? { ref: range } : {}) })), given === 'its own' ? {} : { band: range });
+        check(values, 'as drawn');
+        chart.querySelector('svg').focus();
+        chart.querySelector('svg').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+        check(values, 'while read');
+      }
+      return wrong;
+    }""", [low, high, given, RESULTS])
+    assert wrong == []
+
+
+@pytest.mark.parametrize("low, high", RANGES)
+def test_a_single_result_outside_its_range_is_beside_the_green_of_its_strip(board, low, high):
+    wrong = board.evaluate("""([low, high, all]) => all.filter((v) => {
+      C.rangeStrip(document.querySelector('#chart'), { t: day(1), v, flag: true }, { band: { low, high }, num: String, label: 'Test' });
+      const green = document.querySelector('#chart .strip.in').getBBox(), mark = document.querySelector('#chart .pt').getBBox(), x = mark.x + mark.width / 2;
+      const inside = x > green.x + 0.06 && x < green.x + green.width - 0.06, near = x > green.x - 0.2 && x < green.x + green.width + 0.2;
+      return (low != null && v < low) || (high != null && v > high) ? inside : !near;
+    })""", [low, high, sorted({v for values in RESULTS for v in values})])
+    assert wrong == []
+
+
+def test_each_result_is_read_against_the_range_it_came_with(board):
+    """A lab moved its range up, and the results it had called high sat in the green of a range they never had."""
+    found = board.evaluate("""() => {
+      const old = { low: 65, high: 99 }, now = { low: 70, high: 120 };
+      line([[1200, 105, old], [900, 108, old], [600, 107, null], [300, 107, now], [5, 106, now]].map(([n, v, ref]) => ({ t: day(n), v, ref, flag: ref === old })));
+      const boxes = [...document.querySelectorAll('#chart .band')].map((b) => b.getBBox());
+      const on = [...document.querySelectorAll('#chart .pt')].map((p) => p.getBBox()).sort((a, b) => a.x + a.width / 2 - b.x - b.width / 2).map((b) => { const x = b.x + b.width / 2, y = b.y + b.height / 2;
+        return boxes.some((k) => x >= k.x && x <= k.x + k.width && y > k.y && y < k.y + k.height); });
+      return { on, bands: boxes.length, gap: boxes[1].x - boxes[0].x - boxes[0].width, earlier: [...document.querySelectorAll('#chart .limit-number')].map((t) => t.textContent) };
+    }""")
+    assert found["on"] == [False, False, False, True, True]
+    assert found["bands"] == 2 and found["gap"] > 50        # none around the result that came without a range
+    assert sorted(found["earlier"]) == ["65", "99"]          # what the earlier limits were, where they were
 
 
 def test_the_range_says_its_limits_and_no_two_numbers_sit_on_each_other(board):
@@ -124,7 +251,7 @@ def test_thousands_of_days_draw_no_more_than_the_chart_has_pixels_for(board):
     """Thirteen years of days: a mark, a table row or a curve for each would take longer than a frame to draw."""
     counts = board.evaluate("""() => {
       let v = 70;
-      line([...Array(5000)].map((_, i) => ({ t: day(5000 - i), v: v += Math.sin(i * 7) })), { gap: 3 });
+      line([...Array(5000)].map((_, i) => ({ t: day(5000 - i), v: v += Math.sin(i * 7) })), { every: 'day' });
       return { nodes: document.querySelectorAll('#chart *').length, rows: document.querySelectorAll('#chart tbody tr').length,
         steps: document.querySelector('#chart .line').getAttribute('d').match(/[MLC]/g).length };
     }""")
@@ -285,5 +412,69 @@ def test_the_iphone_app_has_the_only_way_back_from_a_chart(browser, server):
         page = s.open("#/trends?metric=resting_heart_rate")
         page.wait_for_selector("#tr-chart svg")
         assert not page.locator(".split-back").is_visible() and not page.locator("#tr-list").is_visible()
+    finally:
+        s.close()
+
+
+# ------------------------------------------------------------------ on the pages
+
+def test_small_limits_and_changes_keep_their_digits(browser, fresh_server):
+    """A limit of 0.0025 read "0.003", and a fall from 0.0021 to 0.0018 "No change"."""
+    c = fresh_server.client()
+    assert c.post("/api/setup", json={"password": PASSWORD, "profile_name": "Alex", "accept_terms": True}).status_code == 200
+    assert c.post("/api/onboarding/done").status_code == 200
+    rows = [("2024-01-10", 0.0021, 99, 1180.75), ("2025-01-10", 0.0034, 99, 1234.56), ("2026-01-10", 0.0018, 120, 1302.25)]
+    for when, tiny, high, ferritin in rows:
+        results = [{"test": "Tiny marker", "value": tiny, "unit": "ng/mL", "ref_high": 0.0025}, {"test": "Moved marker", "value": 105, "unit": "mg/dL", "ref_low": 70, "ref_high": high},
+                   {"test": "Ferritin", "value": ferritin, "unit": "ng/mL", "ref_low": 30, "ref_high": 400}]
+        assert c.post("/api/labs", json={"collected": when, "results": results}).status_code == 200
+    s = Session(browser, fresh_server)
+    try:
+        page = s.open("#/trends?title=Tiny marker")
+        page.wait_for_selector("#tr-chart svg")
+        facts = page.locator(".stat-row").inner_text()
+        assert heading(page)[0].split() == ["0.0018", "ng/mL"] and "≤ 0.0025" in facts and "−0.0003" in facts, facts
+        assert "0.0025" in page.locator("#tr-chart .axis").first.text_content()
+        # A range that changed says what it was, and until when.
+        page = s.open("#/trends?title=Moved marker")
+        page.locator(".trend-head h2", has_text="Moved marker").wait_for()
+        page.wait_for_selector("#tr-chart svg")
+        facts = page.locator(".stat-row").inner_text()
+        assert "70–120" in facts and "70–99 until Jan 10, 2025" in facts, facts
+        assert page.locator("#tr-chart .band").count() == 2
+        # The list has the digits the lab gave, as the chart does.
+        assert "1302.25" in page.locator("#tr-list .list-item", has_text="Ferritin").inner_text()
+        assert s.errors == []
+    finally:
+        s.close()
+
+
+def test_the_next_days_measure_carries_its_own_date(session):
+    """Compared with the next day's sleep, the night after June 3 was dated June 3."""
+    page = session.open("#/trends?metric=step_count&compare=sleep_duration&lag=1")
+    page.wait_for_selector("[data-chart-b] svg")
+    pairs = page.evaluate("""async () => (await (await fetch(performance.getEntriesByType('resource').map((r) => r.name).find((n) => n.includes('/api/insights/compare')))).json()).pairs""")
+    first, second = page.evaluate("""([a]) => { const d = new Date(a + 'T12:00:00'), say = () => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); const one = say(); d.setDate(d.getDate() + 1); return [one, say()]; }""", [pairs[-1]["day"]])
+    page.locator("[data-chart-b] svg").focus()
+    page.keyboard.press("End")
+    assert second in page.locator("[data-chart-b] .chart-tip").inner_text()
+    assert page.locator("[data-chart-xy] .hover-dot").get_attribute("d")        # the same pair, marked in the other
+    page.locator("[data-chart-xy] summary").click()
+    assert f"{first} and {second}" in page.locator("[data-chart-xy] table").text_content()
+
+
+def test_the_chosen_topic_stays_marked_when_a_phone_is_turned(browser, server):
+    """The tabs have less padding upright than on their side, which changed their size but not that of what's in them."""
+    s = Session(browser, server)
+    try:
+        s.page.set_viewport_size({"width": 390, "height": 844})
+        page = s.open("#/trends/activity")
+        page.wait_for_selector("#tr-tabs .topic[aria-selected=true]")
+        off = """() => { const at = (q) => document.querySelector(q).getBoundingClientRect(), tab = at('#tr-tabs .topic[aria-selected=true]'), mark = at('#tr-tabs .topics-thumb');
+                 return Math.abs(tab.x - mark.x) + Math.abs(tab.width - mark.width); }"""
+        for size in ({"width": 844, "height": 390}, {"width": 390, "height": 844}):
+            page.set_viewport_size(size)
+            page.wait_for_timeout(400)
+            assert page.evaluate(off) < 1, size
     finally:
         s.close()

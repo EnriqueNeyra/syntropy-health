@@ -67,6 +67,12 @@ export const fact = (name, value, more) => html`<div><span>${name}</span><b>${va
 // ------------------------------------------------------------------ weeks and months
 const pad = (n) => String(n).padStart(2, "0");
 const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/** A day some days after another, as "2026-11-03". */
+function dayAfter(day, n) {
+  const d = new Date(`${day}T12:00:00`);
+  d.setDate(d.getDate() + n);
+  return iso(d);
+}
 function weekStart(day) {
   const d = new Date(`${day}T12:00:00`);
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
@@ -285,29 +291,29 @@ export async function compareCard(host, profile, a, days, state, onChange) {
     const fa = measureFormat(res.a), fb = measureFormat(res.b);
     mount(body, html`<p class="compare-summary">${describe(res)}</p>
       ${res.pairs.length ? html`<div class="compare-grid">
-        <div><div class="compare-label">${res.b.label}${res.lag ? ` (${lagWords(res.lag)})` : ""}</div><div data-chart-b></div></div>
-        <div><div class="compare-label">Each day, ${soft(res.a.label)} against ${soft(res.b.label)}</div><div data-chart-xy></div></div>
+        <div><div class="compare-label">${res.b.label}</div><div data-chart-b></div></div>
+        <div><div class="compare-label">Each day, ${soft(res.a.label)} against ${soft(res.b.label)}${res.lag ? ` ${lagWords(res.lag)}` : ""}</div><div data-chart-xy></div></div>
       </div>` : ""}`);
     if (!res.pairs.length) return;
     const bEl = body.querySelector("[data-chart-b]"), xyEl = body.querySelector("[data-chart-xy]");
-    const bPoints = res.pairs.map((p) => ({ t: p.day, v: fb.conv(p.y), when: fmtDate(p.day) }));
+    // A pair goes by the first measure's day. The second's own is that one, or the one before or after it.
+    const lag = res.lag || 0, own = (day) => (day && lag ? dayAfter(day, lag) : day), pairOf = (day) => (day && lag ? dayAfter(day, -lag) : day);
+    const readB = (f) => charts.xy?.show(pairOf(f?.day)), readXY = (f) => charts.b?.show(own(f?.day));
     const bars = res.b.key.startsWith("workouts:");
     const num = res.b.unit === "h" ? fb.text : undefined, unit = num ? "" : fb.unit;
     stops.push(responsive(bEl, () => { charts.b = bars
-      ? barChart(bEl, res.pairs.map((p) => ({ day: p.day, value: fb.conv(p.y) })), { unit, label: res.b.label, height: 220, format: fb.text, tick: hoursTick(res.b), onScrub: (f) => charts.xy?.show(f?.day) })
-      : lineChart(bEl, [{ name: res.b.label, points: bPoints }], { unit, num, label: res.b.label, height: 220, gap: GAP_DAYS, tick: hoursTick(res.b), onScrub: (f) => charts.xy?.show(f?.day) }); }));
-    stops.push(responsive(xyEl, () => { charts.xy = scatterChart(xyEl, res.pairs.map((p) => ({ x: fa.conv(p.x), y: fb.conv(p.y), day: p.day })),
-      { xLabel: res.a.label, yLabel: res.b.label, fx: fa.text, fy: fb.text, tickX: hoursTick(res.a), tickY: hoursTick(res.b), height: 220, onScrub: (f) => charts.b?.show(f?.day) }); }));
+      ? barChart(bEl, res.pairs.map((p) => ({ day: own(p.day), value: fb.conv(p.y) })), { unit, label: res.b.label, height: 220, format: fb.text, tick: hoursTick(res.b), onScrub: readB })
+      : lineChart(bEl, [{ name: res.b.label, points: res.pairs.map((p) => ({ t: own(p.day), v: fb.conv(p.y) })) }], { unit, num, label: res.b.label, height: 220, every: "day", tick: hoursTick(res.b), onScrub: readB }); }));
+    stops.push(responsive(xyEl, () => { charts.xy = scatterChart(xyEl, res.pairs.map((p) => ({ x: fa.conv(p.x), y: fb.conv(p.y), day: p.day, when: lag ? `${fmtDate(p.day)} and ${fmtDate(own(p.day))}` : "" })),
+      { xLabel: res.a.label, yLabel: res.b.label, fx: fa.text, fy: fb.text, tickX: hoursTick(res.a), tickY: hoursTick(res.b), height: 220, onScrub: readXY }); }));
   };
   await draw();
-  return { stop, show: (day) => { charts.b?.show(day); charts.xy?.show(day); } };
+  return { stop, show: (day) => { charts.b?.show(day && state.lag ? dayAfter(day, state.lag) : day); charts.xy?.show(day); } };
 }
 
 // ------------------------------------------------------------------ small shared bits
 /** A main chart's height: less on a phone, where what's under it should show too. */
 export const chartHeight = (box) => (box.clientWidth < 480 ? 252 : 300);
-/** The most days a daily line joins across: a missed day or two, not a week without the device. */
-export const GAP_DAYS = 3;
 /** An axis in hours says so ("7.5h"); any other is plain numbers. */
 export const hoursTick = (m) => (m.unit === "h" ? (v) => `${fmtNum(v, 1)}h` : undefined);
 export const clock = (minutesAfterNoon) => {

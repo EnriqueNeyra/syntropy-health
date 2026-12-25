@@ -819,6 +819,7 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .chart .axis text { fill: var(--text-4); font: 500 11px var(--font-body); font-variant-numeric: tabular-nums; }
 .chart .axis .strong { fill: var(--text-2); font-weight: 650; }
 .chart .axis .name { fill: var(--text-3); }
+.chart .axis .limit-number { fill: var(--text-3); font-weight: 600; }
 .chart .grid-line { stroke: color-mix(in srgb, var(--border) 65%, transparent); stroke-width: 1; }
 .chart .base { stroke: var(--border-strong); stroke-width: 1; }
 .chart .tick { stroke: var(--border-strong); stroke-width: 1; }
@@ -839,9 +840,10 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .chart .pt.bound.flag { stroke: var(--bad); }
 .chart .far { fill: var(--text-2); font: 650 12px var(--font-body); font-variant-numeric: tabular-nums; }
 .chart .strip { stroke: var(--surface-3); stroke-width: 6; stroke-linecap: round; }
-.chart .strip.in { stroke: color-mix(in srgb, var(--good) 42%, var(--surface)); }
+.chart .strip.in { stroke: none; fill: color-mix(in srgb, var(--good) 42%, var(--surface)); }
 .chart .bar { fill: var(--series-1); }
-.chart .bar.partial { opacity: .4; }
+/* An outline: a paler bar is one that's stepped back while another is read. */
+.chart .bar.partial { fill: color-mix(in srgb, var(--series-1) 12%, var(--surface)); stroke: var(--series-1); stroke-width: 1.25; }
 .chart .bars.reading .bar:not(.lit) { opacity: .32; }
 .chart .step { stroke: var(--text-4); stroke-width: 1; opacity: .35; }
 .chart .cursor { stroke: var(--text-3); stroke-width: 1; opacity: 0; pointer-events: none; }
@@ -887,7 +889,7 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .chart-keys .key-flag { width: 8px; height: 8px; border: 0; border-radius: 1px; background: var(--bad); transform: rotate(45deg); }
 .chart-keys .key-bound { width: 9px; height: 9px; border: 1.75px solid var(--series-1); border-radius: 50%; }
 .chart-keys :is(.key-bar, .key-part, .key-partial) { width: 10px; height: 10px; border: 0; border-radius: 3px; background: var(--key, var(--series-1)); }
-.chart-keys .key-partial { opacity: .4; }
+.chart-keys .key-partial { border: 1.25px solid var(--series-1); background: color-mix(in srgb, var(--series-1) 12%, var(--surface)); }
 .chart-table { grid-row: 2; pointer-events: none; }
 .chart-table > * { pointer-events: auto; }
 .chart-table summary { position: relative; width: fit-content; margin-left: auto; padding: 5px 0; list-style: none; color: var(--text-3); font-size: 12px; font-weight: 600; line-height: 18px; cursor: pointer; }
