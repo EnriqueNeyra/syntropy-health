@@ -5,6 +5,12 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **The sidebar is yours to arrange.** Drag its sections into another order and hide the ones you don't use: right-click the
+  sidebar, press the button that appears at its bottom, or go to Settings, General. It works from the keyboard too. Hidden
+  sections still open from links and searches, and Reset puts everything back. It's kept with your account, so it's the same in
+  every browser and in the Mac and Windows apps, and everyone in a household has their own.
+- On a phone's browser, the bar at the bottom and More follow it, and More has the way to change it.
+- In a short window the sidebar's sections scroll, rather than running into what's below them.
 - **Sources is easier to read.** What you've connected comes first, with its name, its mark and when it was last updated. A
   source with a problem is at the top, with the button that fixes it. What you could add is in a list of its own beside it.
 - **One place takes any file.** Drop a patient portal download, an Apple Health export, a lab report or a document anywhere

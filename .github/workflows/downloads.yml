@@ -1,0 +1,30 @@
+name: Downloads
+
+# Adds up what GitHub counted for each release's files, once a day, and puts the number on the `stats` branch, where the
+# README's badge and the website read it (scripts/downloads.py says what's counted).
+on:
+  schedule:
+    - cron: "41 7 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: downloads
+  cancel-in-progress: false
+
+jobs:
+  count:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write      # the stats branch
+      actions: read        # which downloads were our own trials
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m scripts.downloads publish
+        env:
+          GH_TOKEN: ${{ github.token }}

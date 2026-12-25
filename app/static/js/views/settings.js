@@ -1,7 +1,7 @@
 import { api, del, get, patch, post, put } from "../api.js";
 import {
-  ACCENTS, appBridge, applyAccent, currentAccent, embedded, nativeNav, refreshProfiles, sendPreferences, setAccent, setProfile, setTheme, state as appState,
-  themePreference,
+  ACCENTS, appBridge, applyAccent, currentAccent, customizeSections, embedded, nativeNav, noSidebar, refreshProfiles, sendPreferences,
+  setAccent, setProfile, setTheme, state as appState, themePreference,
 } from "../app.js";
 import { regionSystem, setUnitPreference, unitPreference } from "../units.js";
 import { renderAiTab } from "./settings-ai.js";
@@ -160,7 +160,8 @@ async function renderGeneral(body, { settings, redraw, at }) {
       ${limited() ? "" : row("Accent color", "",
         html`<div class="swatches" role="radiogroup" aria-label="Accent color">${ACCENTS.map(([k, name, light, dark]) => html`
           <button class="swatch ${k === currentAccent() ? "active" : ""}" role="radio" aria-checked="${k === currentAccent()}" data-action="accent"
-            data-accent="${k}" title="${name}" aria-label="${name}" style="--sw:${light};--sw-dark:${dark}"></button>`)}</div>`)}`)}
+            data-accent="${k}" title="${name}" aria-label="${name}" style="--sw:${light};--sw-dark:${dark}"></button>`)}</div>`)}
+      ${nativeNav || limited() ? "" : row(noSidebar() ? "Sections" : "Sidebar", "", html`<button class="btn btn-sm" data-action="sections">Customize…</button>`)}`)}
     ${section("Region", html`
       ${limited() ? "" : row("Units", "",
         html`<div class="segmented" role="group" aria-label="Units">${[["", `Automatic (${regionSystem() === "us" ? "US" : "metric"})`], ["metric", "Metric"], ["us", "US"]].map(([k, name]) =>
@@ -221,6 +222,7 @@ async function renderGeneral(body, { settings, redraw, at }) {
       try { await setAccent(accent); } catch (err) { toast(err.message, "bad"); applyAccent(before); mark(before); }
     },
     "copy-folder": () => copy(folder),
+    sections: (_, btn) => customizeSections(btn),
     "report-problem": () => openProblemReport(settings),
     onboarding: async () => { await post("/api/onboarding/restart"); location.hash = "#/"; location.reload(); },
     units: async ({ units }) => {
