@@ -120,6 +120,11 @@ class SingleInstance:
     def signal_existing(self) -> bool:
         try:
             info = json.loads(self.file.read_text())
+            if sys.platform == "win32":
+                # This copy was just opened by the person, so Windows would let it come forward. The one already running may
+                # only once this one lets it: its window otherwise stayed behind the others, flashing in the taskbar.
+                import ctypes
+                ctypes.windll.user32.AllowSetForegroundWindow(-1)
             with socket.create_connection(("127.0.0.1", info["port"]), timeout=2) as s:
                 s.sendall(f"{info['token']} show\n".encode())
                 return s.recv(16).startswith(b"ok")
@@ -674,7 +679,10 @@ class DesktopApp:
                 self.mac.shown = True
                 self.mac.in_dock(True)
             self.window.show()
-            self.window.restore()
+            if self.win:
+                self.win.bring_back()
+            else:
+                self.window.restore()
             if self.tray:
                 self.tray.activate()
 
@@ -1159,6 +1167,8 @@ class DesktopApp:
         if self.tray:
             self.tray.stop()
         if self.window:
+            if self.win:
+                self.win.remember_place()
             self.window.destroy()
 
     def refresh_menu(self) -> None:
@@ -1170,6 +1180,8 @@ class DesktopApp:
         if self.quitting:
             return True
         self.hidden = True
+        if self.win:
+            self.win.remember_place()
         self.window.hide()
         if self.mac:
             self.mac.in_dock(False)       # it runs on in the menu bar alone
@@ -1214,7 +1226,7 @@ class DesktopApp:
 
         actions = self.menu_actions()
         from tray import make_tray
-        self.tray = make_tray(actions, self.menu_state, self.on_app_quit)
+        self.tray = make_tray(actions, self.menu_state, self.on_app_quit, self.prefs)
         if mac:
             from mac_window import MacWindow
             heal_open_at_login()
@@ -1249,7 +1261,7 @@ class DesktopApp:
     def guard_windows_window(self) -> None:
         from windows_window import WindowsWindow
         self.win = WindowsWindow(self.window, self.location, lambda: self.home_url, self.on_request, self.refresh_menu,
-                                 self.on_view_failed, self.pinned_server)
+                                 self.on_view_failed, self.pinned_server, self.prefs)
         try:
             self.win.guard()
         except Exception:  # noqa: BLE001 - sites.guard_external_links still keeps links to the web and mail

@@ -161,15 +161,21 @@ class MacTray:
 # Windows: notification-area icon
 # ---------------------------------------------------------------------------
 
+# As Windows words its own menus.
+WINDOWS_TITLES = {"browser": "Open in browser", "lan": "Let your phone and other devices connect", "login": "Open at login",
+                  "updates": "Check for updates…", "switch": "Use a different server…"}
+
+
 class WindowsTray:
-    def __init__(self, actions: Actions, state: Callable[[], dict[str, Any]], _on_app_quit: Callable[[], None]):
+    def __init__(self, actions: Actions, state: Callable[[], dict[str, Any]], _on_app_quit: Callable[[], None], prefs: Any = None):
         import pystray
         from PIL import Image
 
         self.pystray = pystray
         self.actions, self.state_fn = actions, state
         self.state = state()
-        self.hinted = False
+        self.prefs = prefs
+        self.hinted = bool(prefs and prefs.get("hinted"))
         self.icon = pystray.Icon("SyntropyHealth", Image.open(resource("icon-256.png")), APP_NAME, menu=self._menu())
 
     def _menu(self) -> Any:
@@ -181,7 +187,7 @@ class WindowsTray:
                 items.append(self.pystray.MenuItem(title.strip(), None, enabled=False))
             else:
                 items.append(self.pystray.MenuItem(
-                    title, (lambda a: lambda: threading.Thread(target=self.actions[a], daemon=True).start())(action),
+                    WINDOWS_TITLES.get(action, title), (lambda a: lambda: threading.Thread(target=self.actions[a], daemon=True).start())(action),
                     checked=(lambda c: (lambda _item: c))(checked) if checked is not None else None,
                     default=action == "show"))
         return self.pystray.Menu(*items)
@@ -200,15 +206,17 @@ class WindowsTray:
         self.icon.stop()
 
     def hidden_hint(self) -> None:
+        """The first time the window closes, and never again: Windows keeps new icons out of sight."""
         if not self.hinted:
             self.hinted = True
-            self.icon.notify(f"{APP_NAME} is still running, so your phone can keep syncing. Quit it from this icon.",
-                             APP_NAME)
+            if self.prefs:
+                self.prefs.set("hinted", True)
+            self.icon.notify("Your phone can keep syncing. To quit, right-click the icon near the clock.", f"{APP_NAME} is still running")
 
 
-def make_tray(actions: Actions, state: Callable[[], dict[str, Any]], on_app_quit: Callable[[], None]) -> Any:
+def make_tray(actions: Actions, state: Callable[[], dict[str, Any]], on_app_quit: Callable[[], None], prefs: Any = None) -> Any:
     if sys.platform == "darwin":
         return MacTray(actions, state, on_app_quit)
     if sys.platform == "win32":
-        return WindowsTray(actions, state, on_app_quit)
+        return WindowsTray(actions, state, on_app_quit, prefs)
     return NoTray(actions)
