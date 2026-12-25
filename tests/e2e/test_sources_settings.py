@@ -411,6 +411,23 @@ def test_a_session_that_ends_takes_its_waiting_files_and_their_names_with_it(bro
     c.close()
 
 
+def test_a_session_found_to_have_ended_by_another_page_holds_nothing_up(browser, fresh_server):
+    seed(fresh_server, simulated=False).close()
+    s = Session(browser, fresh_server)
+    page = s.open("#/sources")
+    asked, sent = _asked(page), _held_back(page)
+    page.click("#view h1")
+    _drop(page, *[(f"{n}.json", "application/json", _condition(n)) for n in ("one", "two")])
+    _until(page, lambda: sent)
+    s.ctx.clear_cookies()
+    page.evaluate("location.hash = '#/records'")          # while the first file is still on its way
+    page.wait_for_selector("#login-form")
+    page.evaluate("window.__before = true; setTimeout(() => location.reload())")
+    page.wait_for_function("() => !window.__before && document.querySelector('#login-form')")
+    assert asked == [] and len(sent) == 1
+    s.close()
+
+
 def test_deleting_an_account_with_files_waiting_asks_nothing(browser, fresh_server):
     c, theirs = _with_sam(fresh_server)
     s = _session_of(browser, fresh_server, "Sam", SAMS)
@@ -446,6 +463,15 @@ def test_a_phone_app_says_to_stay_while_files_are_on_their_way(browser, fresh_se
         assert page.locator("#imp-status .src-stay").count() == 0
         s.close()
     c.close()
+
+
+def test_the_first_screens_keep_the_ticks_in_their_lists(browser, fresh_server):
+    s = Session(browser, fresh_server, sign_in=False)
+    page = s.open("#/")
+    page.wait_for_selector("#s-name")
+    ticks = page.locator(".check-list li").evaluate_all("(rows) => rows.map((r) => [getComputedStyle(r, '::before').content, getComputedStyle(r).listStyleType])")
+    assert ticks == [['""', "none"]] * 3
+    s.close()
 
 
 # ---------------------------------------------------------------- Settings

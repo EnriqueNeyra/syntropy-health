@@ -141,7 +141,7 @@ export function renderSetup(status, onDone) {
     screen(1, html`
       <h1>Welcome</h1>
       <p class="muted onboard-lede">Your health records, wearables and lab results in one place.</p>
-      <ul class="check-list onboard-points">
+      <ul class="check-list">
         <li>Your data stays on this computer.</li>
         <li>Connect patient portals, your phone and your wearables.</li>
         <li>Ask about it with an AI you choose.</li></ul>
@@ -262,7 +262,7 @@ export function renderTermsGate(onDone) {
     <div class="auth-wrap" role="main"><div class="card auth-card onboard-card">
       <div class="onboard-top"><div class="brand">${wordmark()}</div></div>
       <h1>Before you continue</h1>
-      <ul class="check-list onboard-points">
+      <ul class="check-list">
         <li>Your health records are stored on this computer, not with us. Keeping it secure, updated and backed up is up to you.</li>
         <li>If you connect an AI provider, it sees your questions and the records it looks up to answer them.</li>
         <li>Syntropy Health organizes your records and doesn't give medical advice.</li></ul>

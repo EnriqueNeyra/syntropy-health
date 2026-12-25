@@ -1568,7 +1568,9 @@ label.set-row, summary.set-row { cursor: pointer; }
 .onboard-dots span.on { background: var(--accent); }
 .onboard-card h1 { margin-bottom: 6px; }
 .onboard-lede { margin-bottom: 18px; }
-.onboard-points { padding: 0 0 18px; }
+.check-list { list-style: none; margin: 0; padding: 0 0 18px; font-size: 13px; line-height: 1.6; }
+.check-list li { position: relative; padding-left: 22px; margin: 4px 0; color: var(--text-2); }
+.check-list li::before { content: ""; position: absolute; left: 2px; top: 6px; width: 10px; height: 6px; border-left: 2px solid var(--good); border-bottom: 2px solid var(--good); transform: rotate(-45deg); }
 .onboard-next { width: 100%; }
 .onboard-foot { display: flex; align-items: center; gap: 8px; margin-top: 20px; }
 .onboard-foot .grow { flex: 1; }
