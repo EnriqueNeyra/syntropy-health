@@ -3,6 +3,7 @@ systemd and Windows' Task Scheduler are stood in for; CI's install jobs run them
 
 from __future__ import annotations
 
+import base64
 import errno
 import hashlib
 import io
@@ -18,7 +19,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Optional
 
+import httpx
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from app import cli
 from app.core import config
@@ -709,16 +713,45 @@ def test_inside_docker_update_gives_the_docker_command(monkeypatch):
 SUMS = f"{'a' * 64}  syntropy_health-99.0.0-py3-none-any.whl\n{'b' * 64}  SHA256SUMS.notes\n"
 
 
-def test_checksums_are_read_from_the_releases_file(monkeypatch):
-    urls = []
+@pytest.fixture
+def signed_with(monkeypatch):
+    """A release whose SHA256SUMS is signed with the key that the server has built in, or with another; what's downloaded is listed."""
+    def release(right_key: bool = True) -> list[str]:
+        key, urls = Ed25519PrivateKey.generate(), []
+        public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        signature = (key if right_key else Ed25519PrivateKey.generate()).sign(SUMS.encode())
 
-    def fetch(url):
-        urls.append(url)
-        return SUMS.encode()
-    monkeypatch.setattr(updates, "_download", fetch)
+        def fetch(url, if_missing=""):
+            urls.append(url)
+            return signature if url.endswith(".sig") else SUMS.encode()
+        monkeypatch.setattr(updates, "RELEASE_PUBLIC_KEY", base64.b64encode(public).decode())
+        monkeypatch.setattr(updates, "_download", fetch)
+        return urls
+    return release
+
+
+def test_checksums_are_read_from_the_releases_file_and_its_signature_checked(signed_with):
+    urls = signed_with()
     sums = updates.fetch_checksums("99.0.0")
     assert sums["syntropy_health-99.0.0-py3-none-any.whl"] == "a" * 64
-    assert urls == [f"https://github.com/{updates.REPO}/releases/download/v99.0.0/SHA256SUMS"]
+    release = f"https://github.com/{updates.REPO}/releases/download/v99.0.0"
+    assert urls == [f"{release}/SHA256SUMS", f"{release}/SHA256SUMS.sig"]
+
+
+def test_checksums_signed_with_another_key_are_refused(signed_with):
+    signed_with(right_key=False)
+    with pytest.raises(updates.InstallFailed, match="isn't signed with the release key"):
+        updates.fetch_checksums("99.0.0")
+
+
+def test_a_release_without_a_signature_is_refused_and_says_so(monkeypatch):
+    class GitHub(httpx.MockTransport):
+        def __init__(self):
+            super().__init__(lambda request: httpx.Response(404) if request.url.path.endswith(".sig") else httpx.Response(200, text=SUMS))
+    client = httpx.Client
+    monkeypatch.setattr(updates.httpx, "Client", lambda **kw: client(transport=GitHub(), **kw))
+    with pytest.raises(updates.InstallFailed, match="99.0.0 isn't signed with the release key"):
+        updates.fetch_checksums("99.0.0")
 
 
 def test_a_release_without_checksums_is_not_installed(monkeypatch):

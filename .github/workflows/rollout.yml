@@ -113,8 +113,21 @@ jobs:
           python() { uv run --no-project --python 3.12 python "$@"; }
           versions="$(python -m scripts.rollout from "$TAG" | tr -d '\r')"
           [ -n "$versions" ] || { echo "::error::There's nothing to try it on."; exit 1; }
+          # Would they install it? Each checks the release's signature with the key it has, and so does the new one, whose
+          # key everyone has after this.
+          accepts() {
+            [ "$RUNNER_OS" = Linux ] || return 0
+            for wait in 10 60 0; do
+              (cd "$RUNNER_TEMP" && SYNTROPY_DATA_DIR="$RUNNER_TEMP/accepts" "$1/venv/bin/python" -c \
+                'import sys; from app.services import updates; print(len(updates.fetch_checksums(sys.argv[1])), "files, accepted")' "${TAG#v}") && return
+              sleep "$wait"
+            done
+            return 1
+          }
+          accepts "$RUNNER_TEMP/new"
           for from in $versions; do
             sh scripts/install_release.sh "$from" "$RUNNER_TEMP/$from"
+            accepts "$RUNNER_TEMP/$from"
             python scripts/upgrade_trial.py --old "$RUNNER_TEMP/$from/venv" --new "$RUNNER_TEMP/new/venv" --app "${APP:-}"
           done
 

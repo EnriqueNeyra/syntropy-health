@@ -28,13 +28,16 @@ from app.core import db  # noqa: E402
 from app.services import updates  # noqa: E402
 
 APP = b"the new app"
-SUMS_OK = f"{hashlib.sha256(APP).hexdigest()}  {updates.MAC_ASSET}\n{'0' * 64}  {updates.wheel_name('9.1.0')}\n"
+WHEEL = f"{'0' * 64}  {updates.wheel_name('9.1.0')}\n"
+SUMS_OK = f"{hashlib.sha256(APP).hexdigest()}  {updates.MAC_ASSET}\n{WHEEL}"
+KEY = Ed25519PrivateKey.generate()       # stands in for the one that signs releases
 DMG_URL, SUMS_URL, SIG_URL = "https://github.com/x/mac.dmg", "https://github.com/x/SHA256SUMS", "https://github.com/x/SHA256SUMS.sig"
 
 
-def _release(sums: str = SUMS_OK, signature: bytes | None = None) -> dict:
+def _release(sums: str = SUMS_OK, signature: bytes | None = None, signed: bool = True) -> dict:
     assets = {updates.MAC_ASSET: DMG_URL, updates.CHECKSUMS_ASSET: f"mem:{sums}"}
-    if signature is not None:
+    if signed:
+        signature = KEY.sign(sums.encode()) if signature is None else signature
         assets[updates.SIGNATURE_ASSET] = "sig:" + base64.b64encode(signature).decode()
     return {"version": "9.1.0", "url": "https://example.test/release", "assets": assets}
 
@@ -51,6 +54,8 @@ def _from_memory(url, dest, limit=updater.MAX_DOWNLOAD):
 @pytest.fixture
 def mac(monkeypatch, tmp_path):
     """An updater on a "Mac" whose downloads come from memory and whose install steps only record what they got."""
+    public = KEY.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    monkeypatch.setattr(updates, "RELEASE_PUBLIC_KEY", base64.b64encode(public).decode())
     monkeypatch.setattr(updater, "_download", _from_memory)
     monkeypatch.setattr(updater.sys, "platform", "darwin")
     monkeypatch.setattr(updater, "WAIT_TICK", 0.01)
@@ -157,9 +162,9 @@ def test_reopening_and_turning_it_off_throws_the_prepared_copy_away(mac, monkeyp
 def test_refuses_a_download_that_doesnt_match(mac):
     u, state = mac
     with pytest.raises(updater.UpdateError, match="checksum"):
-        u(_release(f"{'0' * 64}  {updates.MAC_ASSET}\n"), False)
+        u(_release(f"{'0' * 64}  {updates.MAC_ASSET}\n{WHEEL}"), False)
     with pytest.raises(updater.UpdateError, match="checksum"):
-        u(_release("no entry for this file\n"), False)
+        u(_release(WHEEL), False)       # no entry for this file
     assert not state.staged and not state.quit.is_set()
 
 
@@ -173,29 +178,20 @@ def test_a_release_without_this_computers_app(mac):
 # The release key
 # ---------------------------------------------------------------------------
 
-@pytest.fixture
-def release_key(monkeypatch):
-    key = Ed25519PrivateKey.generate()
-    public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-    monkeypatch.setattr(updates, "RELEASE_PUBLIC_KEY", base64.b64encode(public).decode())
-    return key
+def test_the_app_has_the_release_key():
+    # The apps people have trust only this one: with any other here, none of them could ever update again.
+    assert updates.RELEASE_PUBLIC_KEY == "TqpPoBhrShtwDPtEGjf50TzfKN+QQlKfqb5Jt1QcLwI="
 
 
-def test_a_signed_release_installs(mac, release_key):
-    u, state = mac
-    u(_release(signature=release_key.sign(SUMS_OK.encode())), False)
-    assert state.staged == [APP]
-
-
-def test_without_a_signature_nothing_installs_once_the_app_has_a_key(mac, release_key):
+def test_without_a_signature_nothing_installs(mac):
     u, state = mac
     with pytest.raises(updater.UpdateError, match="isn't signed"):
-        u(_release(), False)
+        u(_release(signed=False), False)
     assert not state.staged
 
 
 @pytest.mark.parametrize("bad", [b"", b"x" * 64, None])
-def test_a_wrong_signature_stops_it_before_the_app_is_even_downloaded(mac, release_key, bad):
+def test_a_wrong_signature_stops_it_before_the_app_is_even_downloaded(mac, bad):
     u, state = mac
     other = Ed25519PrivateKey.generate().sign(SUMS_OK.encode())
     with pytest.raises(updater.UpdateError, match="signature isn't valid"):
@@ -203,25 +199,25 @@ def test_a_wrong_signature_stops_it_before_the_app_is_even_downloaded(mac, relea
     assert not state.staged and not (u.folder / updates.MAC_ASSET).exists()
 
 
-def test_a_signature_for_other_checksums_is_refused(mac, release_key):
+def test_a_signature_for_other_checksums_is_refused(mac):
     u, _ = mac
     forged = f"{'0' * 64}  {updates.MAC_ASSET}\n"
     with pytest.raises(updater.UpdateError, match="signature isn't valid"):
-        u(_release(forged, signature=release_key.sign(SUMS_OK.encode())), False)
+        u(_release(forged, signature=KEY.sign(SUMS_OK.encode())), False)
 
 
-def test_an_old_signed_release_cant_pose_as_a_new_one(mac, release_key):
+def test_an_old_signed_release_cant_pose_as_a_new_one(mac):
     # Someone able to publish, but without the key, reattaching version 9.1.0's signed files to a release called 9.2.0.
     u, state = mac
     with pytest.raises(updater.UpdateError, match="aren't those of version 9.2.0"):
-        u({**_release(signature=release_key.sign(SUMS_OK.encode())), "version": "9.2.0"}, False)
+        u({**_release(), "version": "9.2.0"}, False)
     assert not state.staged
 
 
-def test_no_key_yet_means_no_signature_needed(mac):
-    assert updates.RELEASE_PUBLIC_KEY == "" or pytest.skip("the key has been made")
+def test_a_build_without_a_key_needs_no_signature(mac, monkeypatch):
+    monkeypatch.setattr(updates, "RELEASE_PUBLIC_KEY", "")       # a fork's
     u, state = mac
-    u(_release(), False)
+    u(_release(signed=False), False)
     assert state.staged == [APP]
 
 

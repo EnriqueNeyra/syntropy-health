@@ -42,8 +42,8 @@ The server checks for new releases daily (app/services/updates.py); Settings →
 **Install and restart** and **Install updates automatically**. [updater.py](updater.py) does the installing:
 
 1. Downloads the release's `Syntropy-Health-mac-arm64.dmg` or `Syntropy-Health-windows-x64-setup.exe` and `SHA256SUMS`
-   from GitHub (nowhere else, redirects included), and checks one against the other. Once the app has a release key built
-   in, `SHA256SUMS` needs its signature, `SHA256SUMS.sig`. When the running app is signed, the new one must be signed by
+   from GitHub (nowhere else, redirects included), and checks one against the other. `SHA256SUMS` has to be signed with
+   the release key, in `SHA256SUMS.sig`. When the running app is signed, the new one must be signed by
    the same developer (Apple Team ID with the app's identifier, or Authenticode certificate). A check that can't be made
    counts as failed.
 2. Automatic updates wait until the window is closed. Turning them off cancels the wait, and **Install and restart** ends it.
@@ -57,10 +57,12 @@ The server checks for new releases daily (app/services/updates.py); Settings →
    the database from the copy made before upgrading it, says what happened in Settings and Alerts, and doesn't try the
    same release again automatically for a day. **Install and restart** tries it whenever the owner likes.
 
-The release key is optional until it exists: `python scripts/new_release_key.py` makes one, once. It puts the private half
-in GitHub's `release` environment and in one file for the owner's password manager, without showing it, and says where the
-public half goes. A signature protects against someone who can publish to the repository but doesn't hold the key. Apps that have the
-public key built in can't update to a release without a signature, and the release workflow fails rather than publish one.
+The release key's public half is `RELEASE_PUBLIC_KEY` in [updates.py](../app/services/updates.py). The private half is in GitHub's
+`release` environment, which only runs for a `v*` tag can use, and in the owner's password manager. The apps and `syntropy-health
+update` can't install a release without its signature, and the release workflow fails rather than publish one. It protects against
+someone who can change a release's files, not against someone with the owner's whole GitHub account, who could have the workflow sign.
+The key can't be replaced: apps out there trust only this one. A fork that publishes its own releases empties `RELEASE_PUBLIC_KEY`,
+or puts its own key's public half there, and changes the tests that hold it.
 
 A Mac or Windows PC that opens another computer's server (one it joined by pairing with it) checks from **Check for
 Updates…** only.

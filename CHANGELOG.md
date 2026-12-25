@@ -5,6 +5,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Updates have to be signed.** From this version on, the Mac and Windows apps and `syntropy-health update` install a release
+  only if its list of files carries the signature of Syntropy Health's release key.
 - **28 practices in the search for a health system no longer say they're in "Test, NY" or another made-up town.** They're shown
   without one until their vendor's list has a real address for them.
 
