@@ -454,10 +454,10 @@ def labs_on_days(profile_id: str, days: list[str]) -> list[dict[str, Any]]:
     if not days:
         return []
     with read() as conn:
-        return rows_to_dicts(conn.execute(
+        return _as_reported(rows_to_dicts(conn.execute(
             f"""SELECT id, title, code, code_system, value_num, value_text, unit, source_name, effective_at FROM clinical_records
                 WHERE profile_id = ? AND category = 'labs' AND substr(effective_at, 1, 10) IN ({','.join('?' * len(days))})""",
-            (profile_id, *days)).fetchall())
+            (profile_id, *days)).fetchall()))
 
 
 def delete_for_connection(connection_id: str) -> None:
@@ -473,8 +473,16 @@ def delete_for_connection(connection_id: str) -> None:
 # Reads
 # ---------------------------------------------------------------------------
 
+def _as_reported(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Rows to show, each value with the digits it was reported with."""
+    for r in rows:
+        r["value_text"] = fhir_normalize.in_full(r.get("value_text"), r.get("value_num"))
+    return rows
+
+
 def _load(rows) -> list[dict[str, Any]]:
-    return rows_to_dicts(rows, ["details_json"])
+    out = rows_to_dicts(rows, ["details_json"])
+    return _as_reported(out) if out and "value_text" in out[0] else out
 
 
 NO_INFINITY_FIX = "records-no-infinity"
@@ -837,11 +845,11 @@ def _reported_elsewhere(conn, rec: dict[str, Any]) -> list[dict[str, Any]]:
     """The other sources' rows of the same fact, by the grouping the lists use. Another row from the same source isn't "also reported"."""
     if not rec.get("dedup_key"):
         return []
-    columns = "id, connection_id, source_name, effective_at, value_text, status"
+    columns = "id, connection_id, source_name, effective_at, value_num, value_text, status"
     if rec["category"] not in _LIGHT_ROWS:
-        return rows_to_dicts(conn.execute(
+        return _as_reported(rows_to_dicts(conn.execute(
             f"SELECT {columns} FROM clinical_records WHERE profile_id = ? AND dedup_key = ? AND id != ? AND connection_id != ?",
-            (rec["profile_id"], rec["dedup_key"], rec["id"], rec["connection_id"])).fetchall())
+            (rec["profile_id"], rec["dedup_key"], rec["id"], rec["connection_id"])).fetchall()))
     group = next((rows for rows in _group_rows(_light_rows(conn, rec["profile_id"], rec["category"])).values()
                   if any(r["id"] == rec["id"] for r in rows)), [])
     ids = [r["id"] for r in group if r["connection_id"] != rec["connection_id"]]
@@ -879,6 +887,7 @@ def get_record(record_id_: str, profile_id: Optional[str] = None) -> Optional[di
                 ORDER BY title""",
             (rec["connection_id"], *keys),
         ).fetchall()) if keys else []
+    _as_reported([rec, *results])
     rec["duplicates"] = others
     rec["results"] = results
     rec["renewals"] = renewals
@@ -901,7 +910,7 @@ def visit_links(rec: dict[str, Any]) -> dict[str, Any]:
                 f"SELECT {_LINK_COLUMNS} FROM clinical_records WHERE connection_id = ? AND id != ? AND {_ENCOUNTER_OF} LIKE ? "
                 "ORDER BY category, title LIMIT 300", (rec["connection_id"], rec["id"], f"%Encounter/{rec['resource_id']}")).fetchall(), ["details_json"])
             grouped: dict[str, list[dict[str, Any]]] = {}
-            for row in rows:
+            for row in _as_reported(rows):
                 grouped.setdefault(row["category"], []).append(row)
             out["visit_records"] = grouped
         else:
@@ -918,10 +927,10 @@ def visit_links(rec: dict[str, Any]) -> dict[str, Any]:
                     out["visit"] = dict(row)
         if rec["category"] in ("labs", "vitals", "observations") and rec.get("effective_at"):
             where = ("code = ?", rec["code"]) if rec.get("code") else ("title = ?", rec["title"])
-            earlier = rows_to_dicts(conn.execute(
-                f"SELECT id, code, code_system, title, value_text, interpretation, effective_at, source_name FROM clinical_records "
+            earlier = _as_reported(rows_to_dicts(conn.execute(
+                f"SELECT id, code, code_system, title, value_num, value_text, interpretation, effective_at, source_name FROM clinical_records "
                 f"WHERE profile_id = ? AND category = ? AND {where[0]} AND effective_at < ? ORDER BY effective_at DESC LIMIT 20",
-                (rec["profile_id"], rec["category"], where[1], rec["effective_at"])).fetchall())
+                (rec["profile_id"], rec["category"], where[1], rec["effective_at"])).fetchall()))
             day = str(rec["effective_at"])[:10]
             prior = next((e for e in earlier if _row_key(e) == _row_key(rec) and str(e["effective_at"])[:10] != day), None)
             if prior:
@@ -949,7 +958,7 @@ NEW_GROUPS = [("encounters", "New visits"), ("conditions", "New diagnoses"), ("m
 def new_since(profile_id: str, mark: float) -> dict[str, Any]:
     """What arrived after a moment: counts, titles and dates by kind. A source's first import is one line rather than years of history,
     and a record another source had already sent isn't new."""
-    columns = "r.id, r.dedup_key, r.category, r.title, r.effective_at, r.value_text, r.interpretation, r.source_name, r.connection_id, r.status"
+    columns = "r.id, r.dedup_key, r.category, r.title, r.effective_at, r.value_num, r.value_text, r.interpretation, r.source_name, r.connection_id, r.status"
     stopped_ids = sorted({rid for rid, at in settings.get(stopped_key(profile_id)) or [] if at > mark})
     with read() as conn:
         first_time = {r[0] for r in conn.execute("SELECT id FROM connections WHERE profile_id = ? AND created_at > ?", (profile_id, mark)).fetchall()}
@@ -990,7 +999,7 @@ def new_since(profile_id: str, mark: float) -> dict[str, Any]:
     groups = [(key, label, by_category.get(key, [])) for key, label in NEW_GROUPS] + [("medications_stopped", "Medications marked stopped", stopped), ("documents", "New documents", documents), ("other", "Other new records", other)]
     return {"since": mark, "imported": list(imported.values()), "older": older,
             "groups": [{"key": key, "label": label, "count": len(group),
-                        "items": [{k: r[k] for k in ("id", "title", "effective_at", "value_text", "interpretation", "source_name")} for r in group[:NEW_ITEMS_SHOWN]]}
+                        "items": [{k: r[k] for k in ("id", "title", "effective_at", "value_text", "interpretation", "source_name")} for r in _as_reported(group[:NEW_ITEMS_SHOWN])]}
                        for key, label, group in groups if group]}
 
 
@@ -1333,6 +1342,8 @@ def _unit_series(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "record_id": r["id"], "source_name": r.get("source_name"), "sources": len(r.get("sources") or []),
             "text": r.get("value_text"), "status": r.get("status"),
         }
+        if low is not None or high is not None:
+            point["ref_low"], point["ref_high"] = low, high       # its own: a lab changes its ranges, and an old result isn't read against today's
         if _comparator(r):
             point["comparator"] = _comparator(r)
         if not as_reported and units.converted(r.get("unit"), unit):
@@ -1464,7 +1475,7 @@ def flagged_labs(profile_id: str, today: Optional[date] = None) -> list[dict[str
         rows = rows_to_dicts(conn.execute(
             f"SELECT {_LAB_FLAG_COLUMNS} FROM clinical_records WHERE profile_id = ? AND category = 'labs' "
             "ORDER BY coalesce(effective_at, '') DESC, updated_at DESC", (profile_id,)).fetchall())
-    record_overrides.attach(profile_id, rows)
+    record_overrides.attach(profile_id, _as_reported(rows))
     return _out_of_range(_latest_labs(_dedupe([r for r in rows if not _said_wrong(r)])[:SUMMARY_LABS]), today)
 
 
