@@ -9,7 +9,7 @@ import sys
 import time
 from datetime import date
 from pathlib import Path
-from typing import Optional, Union
+from typing import Annotated, Optional, Union
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -199,7 +199,7 @@ ACCENTS = ("heart", "orange", "green", "teal", "blue", "indigo", "purple", "grap
 def preferences(account: Optional[dict]) -> dict:
     """Each person's own display choices, followed on every device they use."""
     prefs = (account or {}).get("prefs") or {}
-    return {"units": prefs.get("units"), "accent": prefs.get("accent") or "heart"}
+    return {"units": prefs.get("units"), "accent": prefs.get("accent") or "heart", "sidebar": prefs.get("sidebar")}
 
 
 def _principal_account(principal: auth.Principal) -> Optional[dict]:
@@ -213,9 +213,20 @@ def get_preferences(principal: auth.Principal = Depends(auth.require_device_or_u
     return {**preferences(_principal_account(principal)), "accents": list(ACCENTS)}
 
 
+SectionName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
+
+
+class Sidebar(BaseModel):
+    """How someone arranged the sections. Which sections there are is the web app's to know (NAV in app.js), and changes
+    with its version: what's kept here is only what they chose, and sidebar.js fits it to the sections of the day."""
+    groups: dict[SectionName, Annotated[list[SectionName], Field(max_length=64)]] = Field(default_factory=dict, max_length=16)
+    hidden: list[SectionName] = Field(default_factory=list, max_length=64)
+
+
 class PreferencesRequest(BaseModel):
     accent: Optional[str] = None
     units: Optional[str] = None     # "metric", "us", or "" to follow the device's region
+    sidebar: Optional[Sidebar] = None     # {} goes back to the usual one
 
 
 def _own_preferences(principal: auth.Principal) -> None:
@@ -241,6 +252,9 @@ def put_preferences(req: PreferencesRequest, principal: auth.Principal = Depends
         if req.units not in ("", "metric", "us"):
             raise HTTPException(400, "Units must be metric or us.")
         accounts.set_pref(principal.account_id, "units", req.units or None)
+    if req.sidebar is not None:
+        chosen = req.sidebar.model_dump()
+        accounts.set_pref(principal.account_id, "sidebar", chosen if any(chosen.values()) else None)
     return {**preferences(_principal_account(principal)), "accents": list(ACCENTS)}
 
 

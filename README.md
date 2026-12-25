@@ -15,6 +15,7 @@ Free and open source. No Syntropy account, and no Syntropy cloud.
 [Website](https://health.syntropylabs.io/) · [Linux and Docker](#get-started) · [Setup guides](https://health.syntropylabs.io/setup/) · [How it works](https://health.syntropylabs.io/docs/) · [Changelog](CHANGELOG.md)
 
 [![Latest release](https://img.shields.io/github/v/release/EnriqueNeyra/syntropy-health?label=release)](https://github.com/EnriqueNeyra/syntropy-health/releases/latest)
+[![Downloads for Mac, Windows and Linux](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2FEnriqueNeyra%2Fsyntropy-health%2Fstats%2Fbadge.json)](https://github.com/EnriqueNeyra/syntropy-health/releases)
 [![CI](https://github.com/EnriqueNeyra/syntropy-health/actions/workflows/ci.yml/badge.svg)](https://github.com/EnriqueNeyra/syntropy-health/actions/workflows/ci.yml)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
 [![FHIR R4](https://img.shields.io/badge/FHIR-R4%20%C2%B7%20SMART%20on%20FHIR-e33a3a.svg)](https://hl7.org/fhir/R4/)
