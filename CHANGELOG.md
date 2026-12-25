@@ -49,6 +49,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **Journal, Your people and the lists in dialogs** use the same controls and headings as the rest of the app.
 - **A damaged zip is refused with the reason** however it was compressed. Some kinds only gave an error.
 - **Connecting another AI service** no longer moves you to the key box while you're typing its address.
+- **On Windows, restoring a backup waits for a file that another program has open for a moment,** such as an antivirus scanner.
+  The restore stopped partway, and what it had changed wasn't all put back. If something ever can't be put back, the rest still
+  is, and it says what's missing and where the copy from before is kept.
 
 ## 1.9.6
 

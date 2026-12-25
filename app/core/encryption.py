@@ -25,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -305,12 +306,12 @@ def _verify(source: sqlite3.Connection, copy_path: Path, key: Optional[str], ver
     finally:
         conn.close()
         for extra in ("-wal", "-shm"):
-            Path(f"{copy_path}{extra}").unlink(missing_ok=True)
+            db.remove_file(Path(f"{copy_path}{extra}"))
 
 
 def _leftovers(path: Path) -> None:
     for extra in (TEMP_SUFFIX, f"{TEMP_SUFFIX}-wal", f"{TEMP_SUFFIX}-shm", f"{TEMP_SUFFIX}-journal"):
-        Path(f"{path}{extra}").unlink(missing_ok=True)
+        db.remove_file(Path(f"{path}{extra}"))
 
 
 # ---------------------------------------------------------------------------
@@ -447,13 +448,15 @@ def _encrypt_in_place(path: Path) -> None:
     _step("original-kept")
     try:
         for extra in ("-wal", "-shm"):      # a log beside the new file would be applied to it
-            Path(f"{path}{extra}").unlink(missing_ok=True)
+            db.remove_file(Path(f"{path}{extra}"))
         db.same_owner(temp, path)
         _step("before-swap")
         _replace(temp, path)
     except OSError:
-        kept.unlink(missing_ok=True)
-        _leftovers(path)
+        with suppress(OSError):     # why it wasn't swapped is what's to be told, and the next try removes what's left
+            _leftovers(path)
+        with suppress(OSError):
+            db.remove_file(kept)
         raise
     _sync_folder(path.parent)
     _step("swapped")
@@ -556,7 +559,7 @@ def _convert_copy(copy: Path, key: str) -> None:
     finally:
         destroy(aside)
     for extra in ("-wal", "-shm"):
-        Path(f"{copy}{extra}").unlink(missing_ok=True)
+        db.remove_file(Path(f"{copy}{extra}"))
 
 
 def _can_link(source: Path, target: Path) -> bool:
@@ -657,7 +660,7 @@ def encrypt_copy(database: Path, key: str) -> None:
         source.close()
     _replace(temp, database)
     for extra in ("-wal", "-shm"):
-        Path(f"{database}{extra}").unlink(missing_ok=True)
+        db.remove_file(Path(f"{database}{extra}"))
 
 
 # ---------------------------------------------------------------------------

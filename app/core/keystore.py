@@ -35,7 +35,7 @@ from typing import Any, Callable, Iterator, Optional
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from app.core import config
+from app.core import config, db
 
 log = logging.getLogger("syntropy.keystore")
 
@@ -108,7 +108,7 @@ def _write_info(info: dict[str, Any]) -> None:
             json.dump(info, fh, indent=1)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        db.replace_file(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
 

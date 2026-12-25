@@ -164,7 +164,7 @@ def settle(path: Path, current: Optional[Access], keys: Optional[Iterable[str]] 
     finally:
         conn.close()
         for extra in ("-wal", "-shm"):
-            Path(f"{path}{extra}").unlink(missing_ok=True)
+            db.remove_file(Path(f"{path}{extra}"))
     return said(there, current)
 
 

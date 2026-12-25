@@ -199,7 +199,7 @@ def _write_new_key(path: Path, replace: bool = False, key: Optional[bytes] = Non
     db.same_owner(tmp, path.parent)
     try:
         if replace:
-            os.replace(tmp, path)
+            db.replace_file(tmp, path)
             return key
         try:
             os.link(tmp, path)
@@ -348,10 +348,10 @@ def adopt_key(new: bytes, *, keep_replaced: bool = True) -> None:
         store = keystore.save_to_store(new)
         if store == keystore.FILE:
             if keep_replaced and path.exists() and key_from_file(path.read_bytes()) not in (new, None):
-                os.replace(path, path.with_name(f"{path.name}.replaced-{time.strftime('%Y%m%d-%H%M%S')}"))
+                db.replace_file(path, path.with_name(f"{path.name}.replaced-{time.strftime('%Y%m%d-%H%M%S')}"))
             _write_new_key(path, replace=True, key=new)
         else:
-            path.unlink(missing_ok=True)
+            db.remove_file(path)
         if keep or earlier is not None:     # never an empty list in place of one that couldn't be read
             keystore.save_retired_blob(_fernet_for(new).encrypt(json.dumps([base64.b64encode(k).decode() for k in keep]).encode()).decode()
                                        if keep else None)

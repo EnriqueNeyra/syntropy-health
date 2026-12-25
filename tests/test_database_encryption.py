@@ -895,6 +895,48 @@ def test_putting_a_database_back_waits_for_a_file_windows_holds_for_a_moment(mon
     assert not db.is_encrypted(path)
 
 
+def test_a_database_that_cant_be_moved_back_either_is_said_to_be_where_it_is(monkeypatch, tmp_path):
+    """Putting the copy back is refused, and so is undoing it. The log still goes back, and what's left is named."""
+    path = config.db_path()
+    _plaintext_database(path)
+    since = time.time() - 1
+    with _start():
+        pass
+    db.reset_migration_cache()
+    db.close_readers()
+    log = Path(f"{path}-wal")
+    log.write_bytes(b"")
+    real = os.replace
+
+    def replace(source, target):
+        if Path(target) == path:
+            raise PermissionError(13, "Access is denied")
+        real(source, target)
+    with monkeypatch.context() as m:
+        m.setattr(db.os, "replace", replace)
+        with pytest.raises(OSError, match="Access is denied") as said:
+            db.restore_pre_upgrade(since, path)
+    aside = next((path.parent / db.PRE_UPGRADE_DIR).glob("replaced-*")) / path.name
+    assert f"{aside} belongs at {path}" in str(said.value) and str(log) not in str(said.value)
+    assert log.exists() and aside.exists()
+
+
+def test_a_log_windows_holds_for_a_moment_doesnt_put_off_encrypting(monkeypatch, tmp_path):
+    path = config.db_path()
+    _plaintext_database(path)
+    real, refused = Path.unlink, []
+
+    def unlink(self, missing_ok=False):
+        if self == Path(f"{path}-wal") and len(refused) < 2:
+            refused.append(self)
+            raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+        real(self, missing_ok=missing_ok)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    monkeypatch.setattr(db, "WINDOWS", True)
+    with _start():
+        assert db.is_encrypted(path) and len(refused) == 2
+
+
 def test_an_unencrypted_backup_needs_nothing_to_read_and_says_it_is_format_one(tmp_path):
     import zipfile
     with _start() as c:
