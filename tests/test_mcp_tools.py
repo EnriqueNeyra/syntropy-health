@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from datetime import date, timedelta
 
 import pytest
@@ -12,7 +13,7 @@ from app.connectors import fhir_normalize
 from app.core import data_fixes, settings
 from app.core.db import db
 from app.services import ai
-from app.store import activity, profiles, record_overrides, records
+from app.store import activity, biometrics, profiles, record_overrides, records
 from tests.conftest import connect_institution
 
 
@@ -70,10 +71,33 @@ def _workouts(count):
 # ---------------------------------------------------------------------------
 
 def test_an_unknown_metric_is_an_error_naming_the_closest(chart):
-    for wrong, right in (("sleep", "sleep_duration"), ("steps", "step_count"), ("hrv", "hrv_rmssd")):
+    for wrong, right in (("heart rate", "resting_heart_rate"), ("calories", "active_energy"), ("slep_duraton", "sleep_duration")):
         body = fails("get_daily_metric", metric=wrong)
         assert body["code"] == "unknown_metric" and right in body["closest"], wrong
-    assert "sleep_duration" in fails("get_daily_metric", metric="slep_duraton")["closest"]
+
+
+def test_a_plain_name_that_can_only_mean_one_metric_is_that_metric(chart):
+    for said, meant in (("steps", "step_count"), ("sleep", "sleep_duration"), ("Resting heart rate", "resting_heart_rate"),
+                        ("resting-heart-rate", "resting_heart_rate"), ("hrv", "hrv_rmssd"), ("Weight", "body_mass")):
+        assert ok("get_daily_metric", metric=said)["metric"] == meant, said
+    compared = ok("compare_measures", a="hrv", b="steps")
+    assert (compared["a"]["key"], compared["b"]["key"]) == ("hrv_rmssd", "step_count")
+
+
+def test_hrv_is_whichever_of_the_two_this_person_has(client):
+    # A watch reports one kind and a ring the other. With both, or neither, it isn't for the server to choose.
+    assert fails("get_daily_metric", metric="hrv")["closest"]
+    profile = _person_id()
+    with db() as conn:
+        conn.execute("INSERT INTO biometric_daily(profile_id, day, metric_type, source_name, value, sample_count, unit) "
+                     "VALUES (?, ?, 'hrv_sdnn', 'Watch', 41, 1, 'ms')", (profile, date.today().isoformat()))
+    biometrics._derived.clear()
+    assert ok("get_daily_metric", metric="hrv")["metric"] == "hrv_sdnn"
+    with db() as conn:
+        conn.execute("INSERT INTO biometric_daily(profile_id, day, metric_type, source_name, value, sample_count, unit) "
+                     "VALUES (?, ?, 'hrv_rmssd', 'Ring', 45, 1, 'ms')", (profile, date.today().isoformat()))
+    biometrics._derived.clear()
+    assert fails("get_daily_metric", metric="hrv")["code"] == "unknown_metric"
 
 
 def test_a_known_metric_with_nothing_in_the_period_says_where_the_data_is(chart):
@@ -105,7 +129,7 @@ def test_a_known_metric_with_nothing_in_the_period_says_where_the_data_is(chart)
     ("get_sleep_nights", {"start": "2001-01-01"}, "period_too_long"),
     ("list_lab_tests", {"category": "bogus"}, "bad_value"),
     ("get_training_summary", {"workout_type": "Bogus"}, "unknown_workout_type"),
-    ("compare_measures", {"a": "hrv", "b": "step_count"}, "unknown_measure"),
+    ("compare_measures", {"a": "calories", "b": "step_count"}, "unknown_measure"),
     ("get_lab_trend", {"test": ""}, "missing_argument"),
     ("get_lab_trend", {"test": "unobtainium"}, "unknown_test"),
     ("get_record", {"record_id": "nope"}, "not_found"),
@@ -123,7 +147,7 @@ def test_a_cursor_only_works_on_the_tool_that_gave_it(chart):
 def test_errors_say_what_is_allowed(chart):
     assert "labs" in fails("search_records", category="bogus")["valid"]
     assert "since" in fails("search_records", start_date="2026-01-01")["valid"]
-    assert "hrv_rmssd" in fails("compare_measures", a="hrv", b="step_count")["closest"]
+    assert "active_energy" in fails("compare_measures", a="calories", b="step_count")["closest"]
     assert "2026-08-05" in fails("search_records", since="last week")["message"]
 
 
@@ -177,6 +201,26 @@ def test_a_day_means_a_day_where_the_person_is(chart):
     found = {r["id"] for r in ok("search_records", since="2026-08-05", until="2026-08-05", category="notes")["records"]}
     assert {"r_evening", "r_offset"} <= found
     assert not {"r_evening", "r_offset"} & {r["id"] for r in ok("search_records", since="2026-08-06", until="2026-08-06", category="notes")["records"]}
+
+
+def test_a_result_is_dated_the_day_it_was_where_the_person_is(chart):
+    """An evening blood draw in Los Angeles is the next morning in UTC, and the app's pages show the evening."""
+    settings.set("display.timezone", "America/Los_Angeles")
+    profile = _person_id()
+    _note("r_dusk", "text", when="2026-08-06T03:00:00Z", title="Evening note")
+    with db() as conn:
+        conn.execute("INSERT INTO clinical_records(id, profile_id, connection_id, resource_type, resource_id, category, title, effective_at, value_num, "
+                     "value_text, unit, details_json, first_seen_at, updated_at) VALUES ('r_lab', ?, 'con_t', 'Observation', 'r_lab', 'labs', "
+                     "'Evening marker', '2026-08-06T03:00:00Z', 5, '5 mg/dL', 'mg/dL', '{}', 1, 1)", (profile,))
+    note = next(r for r in ok("search_records", since="2026-08-05", until="2026-08-05", category="notes")["records"] if r["id"] == "r_dusk")
+    assert note["effective_at"] == "2026-08-05T20:00-07:00"
+    assert ok("get_record", record_id="r_dusk")["effective_at"] == "2026-08-05T20:00-07:00"
+    assert ok("get_lab_trend", test="Evening marker")["results"][0]["date"] == "2026-08-05T20:00-07:00"
+    assert next(t for t in ok("list_lab_tests")["tests"] if t["test"] == "Evening marker")["latest_date"] == "2026-08-05"
+    # The person's own zone, when it isn't the server's.
+    profiles.update_profile(profile, timezone="Asia/Tokyo")
+    result = ok("get_record", record_id="r_dusk")
+    assert result["effective_at"] == "2026-08-06T12:00+09:00" and "Asia/Tokyo" in result["as_of"]
 
 
 def test_a_full_time_bound_still_works(chart):
@@ -310,6 +354,66 @@ def test_a_series_comes_newest_first_with_stats_over_the_whole_period(chart):
 # ---------------------------------------------------------------------------
 # One record
 # ---------------------------------------------------------------------------
+
+def test_the_lowest_and_highest_are_picked_out(chart):
+    """Small models misread a long list: they name a peak that isn't one."""
+    trend = ok("get_lab_trend", test="LDL")
+    values = [r["value"] for r in trend["results"]]
+    whole = trend["over_all_results"]
+    assert whole["count"] == len(values) and whole["latest"]["value"] == values[0] and whole["first"]["value"] == values[-1]
+    assert whole["lowest"]["value"] == min(values) and whole["highest"]["value"] == max(values)
+    assert whole["flags"] == dict(Counter(r["flag"] for r in trend["results"] if r.get("flag")))
+    nights = ok("get_sleep_nights", days=14)
+    assert nights["stats"]["highest"]["asleep_h"] == max(n["asleep_h"] for n in nights["nights"])
+    assert nights["nights"][0]["weekday"] == f"{date.fromisoformat(nights['nights'][0]['day']):%A}"
+    steps = ok("get_daily_metric", metric="step_count", days=14)
+    counted = [d for d in steps["days"] if not d.get("so_far_today")]
+    assert steps["stats"]["lowest"]["value"] == min(d["value"] for d in counted)
+
+
+def test_each_month_is_averaged_when_there_are_several(chart):
+    longer = ok("get_daily_metric", metric="step_count", days=70)
+    full = [d for d in longer["days"] if not d.get("so_far_today")]
+    by_month = longer["stats"]["by_month"]
+    assert [m["month"] for m in by_month] == sorted({d["day"][:7] for d in full}, reverse=True) and len(by_month) >= 2
+    for m in by_month:
+        values = [d["value"] for d in full if d["day"].startswith(m["month"])]
+        assert m["days"] == len(values) and m["avg"] == pytest.approx(sum(values) / len(values), abs=0.01)
+    day = full[-1]["day"]
+    assert "by_month" not in ok("get_daily_metric", metric="step_count", start=day, end=day)["stats"]
+
+
+def test_a_range_with_one_end_is_said_in_words():
+    said = lambda **r: mcp_server._range({"unit": "mg/dL", **r})
+    assert said(ref_high=99) == "up to 99 mg/dL" and said(ref_low=40) == "40 mg/dL or more"       # "–99" reads as below zero
+    assert said(ref_low=70, ref_high=99) == "70–99 mg/dL" and said() == mcp_server.NO_RANGE
+    assert said(ref_low=70, ref_high=99, ref_text="70-99, fasting") == "70-99, fasting"
+
+
+def test_a_record_says_each_thing_once(chart):
+    med = next(r for r in ok("search_records", category="medications")["records"] if r.get("value_text"))
+    text = json.dumps(med, ensure_ascii=False)
+    assert text.count(json.dumps(med["value_text"], ensure_ascii=False)) == 1 and text.count(med["code"]) == 1
+    assert med["code_system"] == "RxNorm"
+    lab = next(r for r in ok("search_records", category="labs")["records"] if r.get("value_num") is not None)
+    assert "value_norm" not in lab or (lab["value_norm"], lab.get("unit_norm")) != (lab["value_num"], lab["unit"])
+
+
+def test_a_prescriptions_date_isnt_called_a_start(chart):
+    rows = ok("search_records", category="medications")["records"]
+    assert rows and all("prescribed_on" in r and "effective_at" not in r for r in rows)
+
+
+def test_numbers_come_without_a_computers_arithmetic(chart):
+    def floats(value):
+        if isinstance(value, float):
+            yield value
+        for v in value.values() if isinstance(value, dict) else value if isinstance(value, list) else ():
+            yield from floats(v)
+    for tool, args in (("get_health_summary", {}), ("get_daily_metric", {"metric": "sleep_duration"}), ("list_workouts", {}), ("get_sleep_nights", {})):
+        for value in floats(ok(tool, **args)):
+            assert len(f"{value!r}".replace(".", "").lstrip("-0")) <= 10, (tool, value)
+
 
 def test_a_panel_shows_its_results(chart):
     panel = next(r for r in ok("search_records", category="reports", limit=100)["records"] if r["title"] == "Comprehensive metabolic panel")

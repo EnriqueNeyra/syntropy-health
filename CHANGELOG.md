@@ -3,6 +3,36 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+### Ask
+
+- **Models on your own computer answer from more of your record.** Ollama gives a model room for very little on most computers and
+  drops what doesn't fit without saying so, the start of your conversation first. Ask now has it make room for four times as much
+  when there's the memory for it. A length you chose yourself stays.
+- **A model with little room can still look things up,** with shorter instructions and fewer lookups. When something doesn't fit,
+  Ask says so and what to do about it.
+- **oMLX is found by itself,** and so is llama.cpp on the port it uses now.
+- **Ollama Cloud's models count as leaving your network,** since your computer only passes your questions on to Ollama. Ask names
+  Ollama, and asks you before the first question. Until now it said nothing left your network.
+- While a model is loading, Ask says so. A question you stop before its answer no longer looks like an error.
+- Lists inside lists, and numbered lists with something in between, are shown as they were written.
+- OpenAI's newest models can look things up, and OpenAI is asked not to keep your questions or its answers.
+- With your own Anthropic key, Ask starts with Claude Sonnet 5.6.
+
+### Lookups, in Ask and in the AI apps you connect
+
+- **Dates and times are in your own time zone everywhere,** so a late visit or lab result isn't given as the day after.
+- **Averages, highs and lows are worked out for the AI,** for each month too, along with how many results were flagged. Smaller
+  models got them wrong when they had to count for themselves.
+- A medication's date is called the day it was prescribed, not the day you started taking it, and a reference range says which
+  way it goes ("up to 99 mg/dL").
+- Everyday names work: "steps", "sleep", "resting heart rate".
+
+### Lab reports
+
+- A long report read by a model on your own computer goes to it in parts that fit, so results at the end aren't left out.
+
 ## 1.9.6
 
 - **Updates have to be signed.** From this version on, the Mac and Windows apps and `syntropy-health update` install a release

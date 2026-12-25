@@ -6,7 +6,7 @@ import { closeAnimated, html, icon, mount } from "./ui.js";
 import { logo, logoId } from "./ai-logos.js";
 
 const SHOWN = 5;      // models shown per provider before "Show all", unless searching
-const TAG = { local: "Private", key: "Your key", agent: "Your plan" };
+const TAG = { local: "Private", key: "Your key", agent: "Your plan", cloud: "Your account" };
 
 /** Where a group's data goes, as a short tag. */
 function groupTag(g) {
@@ -69,7 +69,7 @@ export function openModelPicker(anchor, { onPick, manageHref = "#/settings/ai", 
       const pinned = all.filter((o) => o.pinned);
       const shown = open ? all : [...pinned, ...all.filter((o) => !o.pinned)].slice(0, Math.max(SHOWN, pinned.length));
       return html`<div class="model-group" role="group" aria-label="${g.label}">
-        <div class="model-group-head">${logo(logoId({ provider: g.kind === "agent" ? "agent" : g.id, agent: g.agent, label: g.label }), g.label, "", g.kind === "local" ? "monitor" : "globe")}
+        <div class="model-group-head">${logo(logoId({ provider: g.kind === "agent" ? "agent" : g.kind === "cloud" ? "local" : g.id, agent: g.agent, label: g.label }), g.label, "", g.kind === "local" ? "monitor" : "globe")}
           <span class="grow truncate">${g.label}</span>${groupTag(g)}</div>
         ${g.kind === "local" && !g.reachable ? html`<div class="model-empty">Not reachable right now. Is it running?</div>` : ""}
         ${shown.map((o) => {

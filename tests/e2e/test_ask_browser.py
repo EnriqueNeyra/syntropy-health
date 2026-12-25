@@ -546,6 +546,26 @@ def test_an_answer_and_its_question_show_markup_as_it_was_written(page, app):
     assert f"What is {markup}?" in page.locator("#view").inner_text() and page.errors == []
 
 
+def test_lists_nest_and_numbered_ones_keep_their_numbers(page, app):
+    app[2].script.append({"text": "1. **Labs**\n   - A1c\n   - LDL\n\n2. Medications\n   as listed\n\nIn between.\n\n3. Sleep\n\n---\n\nThe end."})
+    _ask(page)
+    _finished(page)
+    body = page.locator(".msg-ai .msg-body").last
+    assert body.locator("> ol").evaluate_all("(lists) => lists.map((l) => [l.start, l.children.length])") == [[1, 2], [3, 1]]
+    assert body.locator("> ol > li > ul > li").all_inner_texts() == ["A1c", "LDL"]
+    assert body.locator("> ol > li").nth(1).inner_text() == "Medications\nas listed"
+    assert body.locator("> hr").count() == 1 and "---" not in body.inner_text() and page.errors == []
+
+
+def test_a_question_stopped_before_its_answer_isnt_an_error(page, app):
+    page.route("**/api/ai/chat", lambda route: None)        # never answers
+    _ask(page)
+    page.click("button[aria-label=Stop]")
+    page.wait_for_selector(".msg-ai:has-text('Stopped before an answer.')")
+    assert page.locator(".msg-ai .banner").count() == 0
+    page.unroute("**/api/ai/chat")
+
+
 def test_saving_an_answer_leaves_the_scrolled_list_alone(browser, app):
     _, api, model = app
     for i in range(40):
