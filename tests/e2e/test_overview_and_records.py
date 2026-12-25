@@ -117,6 +117,9 @@ def test_numbers_side_by_side_are_one_panel(browser, fresh_server):
     assert tiles.count() == 4
     joined = tiles.evaluate_all("(items) => items.map((i) => i.dataset.join || '')")
     assert joined[0].split() == ["r", "b"] and joined[3].split() == ["l", "t"], joined
+    # What's under each number starts at the same height, whether or not the number has a unit.
+    under = tiles.evaluate_all("(items) => items.map((i) => Math.round(i.querySelector('.v').nextElementSibling.getBoundingClientRect().top - i.getBoundingClientRect().top))")
+    assert len(set(under)) == 1, under
     # They come first, then what's on record. With nothing but a wearable, the last night comes before them.
     shown = page.locator(".dash-item").evaluate_all("(items) => items.map((i) => i.dataset.id)")
     assert all(i.startswith("m:") for i in shown[:4]) and "labs" in shown[4:], shown
