@@ -3,6 +3,15 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **The sidebar is yours to arrange.** Drag its sections into another order and hide the ones you don't use: right-click the
+  sidebar, press the button that appears at its bottom, or go to Settings, General. It works from the keyboard too. Hidden
+  sections still open from links and searches, and Reset puts everything back. It's kept with your account, so it's the same in
+  every browser and in the Mac and Windows apps, and everyone in a household has their own.
+- On a phone's browser, the bar at the bottom and More follow it, and More has the way to change it.
+- In a short window the sidebar's sections scroll, rather than running into what's below them.
+
 ## 1.9.6
 
 - **Updates have to be signed.** From this version on, the Mac and Windows apps and `syntropy-health update` install a release

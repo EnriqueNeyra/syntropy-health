@@ -134,14 +134,19 @@ svg.ic { width: 16px; height: 16px; flex: none; vertical-align: -3px; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 4px 10px 18px; font-family: var(--font-brand); font-weight: 800; font-size: 16px; color: var(--text); text-decoration: none; }
 @media (hover: hover) { .brand:hover { text-decoration: none; } }
 .brand .wordmark { display: block; height: 22px; width: auto; }
+/* In a short window the sections scroll, between the logo and what's at the bottom, and fade out where there's more of them. */
+.sidebar .nav { flex: 0 1 auto; min-height: 0; overflow: hidden auto; margin: -4px -12px 0; padding: 4px 12px 14px; position: relative;
+  -webkit-mask: linear-gradient(to top, transparent, #000 14px); mask: linear-gradient(to top, transparent, #000 14px); }
 .nav { display: flex; flex-direction: column; gap: 14px; }
-.nav-group { display: flex; flex-direction: column; gap: 2px; }
+.nav-group { flex: none; }
+.nav-rows { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .nav-label { padding: 0 10px 4px; font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--text-4); }
-.nav a {
+.nav .nav-label { padding-bottom: 5px; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+.nav a, .nav-row {
   display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: var(--radius-sm);
   color: var(--text-2); font-weight: 550; text-decoration: none;
 }
-.nav a svg { width: 17px; height: 17px; flex: none; opacity: .85; }
+.nav :is(a, .nav-row) > svg { width: 17px; height: 17px; flex: none; opacity: .85; }
 @media (hover: hover) { .nav a:hover { background: var(--surface-2); color: var(--text); } }
 .nav a.active { background: var(--surface-2); color: var(--text); }
 .nav a.active svg { opacity: 1; color: var(--accent); }
@@ -150,6 +155,45 @@ svg.ic { width: 16px; height: 16px; flex: none; vertical-align: -3px; }
 .sidebar .profile-btn .avatar { width: 28px; height: 28px; }
 .sidebar-footer { padding: 4px 10px 2px; font-size: 11.5px; color: var(--text-3); display: flex; gap: 8px; align-items: flex-start; line-height: 1.45; }
 .sidebar-footer svg { color: var(--good); margin-top: 1px; }
+.sidebar-about { display: flex; align-items: flex-start; justify-content: space-between; }
+
+/* Customizing the sections: the rows stay where they were, and what arranges them appears at their end. */
+.nav-tool { position: relative; flex: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--text-3); cursor: pointer; }
+.nav-tool svg { width: 15px; height: 15px; }
+@media (hover: hover) { .nav-tool:hover { background: var(--surface-3); color: var(--text); } }
+/* The way in waits until the pointer is in the sidebar, or the keyboard gets to it. A finger always sees it. */
+@media (hover: hover) {
+  #customize-btn { opacity: 0; transition: opacity .15s ease; }
+  .sidebar:hover #customize-btn, #customize-btn:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
+}
+.sidebar.customizing > .sidebar-foot > :is(.profile-btn, .sidebar-about) { display: none; }
+.nav-foot { display: none; align-items: center; justify-content: space-between; }
+.sidebar.customizing .nav-foot, .popover .nav-foot { display: flex; }
+.nav-row { padding-right: 4px; cursor: grab; -webkit-user-select: none; user-select: none; }
+@media (hover: hover) { .nav-edit:not(.arranging) .nav-row:hover { background: var(--surface-2); } :root[data-shell="mac"] .nav-edit:not(.arranging) .nav-row:hover { background: rgba(127, 127, 127, .12); } }
+.nav-row .nav-tool { margin: -4px 0; }
+.nav-edit.opening .nav-tool { animation: appear .18s ease both; }
+.nav-row .nav-eye { margin-right: -10px; }
+.nav-grip { cursor: grab; touch-action: none; color: var(--text-4); }
+.nav-row.off { color: var(--text-4); font-weight: 450; }
+.nav-row.off > svg { opacity: .5; }
+/* A group with nothing left in it keeps a place to put something. */
+.nav-rows:empty::before { content: "\200b"; padding: 7px 10px; border-radius: var(--radius-sm); }
+.nav-rows:empty::before, .nav-slot { background: color-mix(in srgb, var(--text) 5%, transparent); }
+/* Dragging: the row follows the pointer and the others slide out of its way (sidebar.js). */
+.nav-edit.arranging :is(.nav-row, .nav-label) { will-change: transform; transition: transform .24s cubic-bezier(.25, .85, .3, 1); }
+.nav-edit .nav-row:is(.dragging, .landing) { position: relative; z-index: 2; background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border-strong), 0 10px 24px -8px rgba(16, 24, 40, .28); }
+:root[data-theme="dark"] .nav-edit .nav-row:is(.dragging, .landing) { background: var(--surface-3); }
+.nav-edit.arranging .nav-row.dragging { transition: none; }
+.nav-slot { position: absolute; left: 0; top: 0; border-radius: var(--radius-sm); pointer-events: none; transition: transform .2s ease-out; }
+:root.nav-dragging, :root.nav-dragging * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
+@media (prefers-reduced-motion: reduce) { .nav-edit :is(.nav-row, .nav-label), .nav-slot { transition: none !important; } }
+@media (pointer: coarse) { .nav-edit .nav-row { min-height: 44px; } .nav-edit .nav-tool { width: 44px; height: 44px; margin-block: -8px; } }
+/* On a phone, in a sheet above the bottom bar, which changes along with it. */
+.popover.sheet:has(.nav-edit) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.sections-title { padding: 14px 16px 8px; }
+.popover .nav-edit { position: relative; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px; gap: 10px; }
+.popover .nav-foot { padding: 8px 12px; border-top: 1px solid var(--border); }
 
 .main { min-width: 0; display: flex; flex-direction: column; }
 .topbar {
@@ -1784,8 +1828,12 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 :root[data-shell="mac"] .nav { gap: 12px; }
 :root[data-shell="mac"] .nav-label { text-transform: none; letter-spacing: 0; font-size: 11px; font-weight: 650; color: var(--text-3); padding: 0 10px 3px; }
 /* The selection moves at once, as in a Mac sidebar, rather than fading across. */
-:root[data-shell="mac"] .nav a { padding: 5px 10px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--text); transition: none; }
-:root[data-shell="mac"] .nav a svg { color: var(--accent); opacity: 1; width: 16px; height: 16px; }
+:root[data-shell="mac"] .nav :is(a, .nav-row) { padding-block: 5px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--text); }
+:root[data-shell="mac"] .nav a { transition: none; }
+:root[data-shell="mac"] .nav :is(a, .nav-row) > svg { color: var(--accent); opacity: 1; width: 16px; height: 16px; }
+:root[data-shell="mac"] .nav-rows:empty::before { padding-block: 5px; font-size: 13px; }
+:root[data-shell="mac"] .nav-row.off { color: var(--text-4); font-weight: 400; }
+:root[data-shell="mac"] .nav-row.off > svg { color: inherit; opacity: .6; }
 @media (hover: hover) { :root[data-shell="mac"] .nav a:hover { background: transparent; } }
 :root[data-shell="mac"] .nav a.active { background: rgba(0, 0, 0, .09); }
 :root[data-shell="mac"][data-theme="dark"] .nav a.active { background: rgba(255, 255, 255, .1); }

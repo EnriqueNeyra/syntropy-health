@@ -3,13 +3,14 @@
 import { api, clearCache, get, onDataChanged, onUnauthorized, post, put, unreachableMessage } from "./api.js";
 import { alertsFollow, markAllSeen, onAlertsChange, refreshAlerts, renderPanel, dismiss, unreadCount } from "./alerts.js";
 import {
-  $, appMenuChosen, busy, closeAnimated, closeDialogs, holdDialogs, html, icon, initials, loading, modal, mount, onAction, pageScroller,
-  scrollToTop, toast, esc, wordmark, SIGNED_OUT,
+  $, $$, appMenuChosen, busy, closeAnimated, closeDialogs, dropdown, holdDialogs, html, icon, initials, loading, modal, mount, onAction,
+  pageScroller, scrollToTop, toast, esc, wordmark, SIGNED_OUT,
 } from "./ui.js";
 import { renderOnboarding, renderPasswordGate, renderSetup, renderTermsGate } from "./onboarding.js";
 import { termsCheckbox } from "./consent.js";
 import { isSample, removeSample } from "./sample.js";
 import { searchBox } from "./search-box.js";
+import { arranged, canHide, editSections, glide, packed, phoneBar } from "./sidebar.js";
 import { setUnitPreference } from "./units.js";
 
 // `symbol` is the section's icon in the iPhone app (an SF Symbol name), and `tab` puts it in the app's tab bar until the
@@ -32,19 +33,23 @@ const ROUTES = {
   // A workout as a page: the iPhone app's workout screen (elsewhere workouts open in a side panel).
   _workout: { label: "Workout", icon: "activity", load: () => import("./views/workout-detail.js") },
 };
-// Sidebar sections. The visit summary is reached from Records and Settings rather than taking a place of its own
-// (on phones and in the iPhone app too).
+// Sidebar sections, by group: its id (kept with an arrangement, so it stays when the label changes), its label, what's in it.
+// Everyone can put them in another order and hide some (sidebar.js). The visit summary is reached from Records and Settings
+// rather than taking a place of its own (on phones and in the iPhone app too).
 const NAV = [
-  [null, ["overview", "ask"]],
-  ["Your health", ["trends", "workouts", "journal", "timeline", "records"]],
-  ["Manage", ["sources", "settings"]],
+  ["top", null, ["overview", "ask"]],
+  ["health", "Your health", ["trends", "workouts", "journal", "timeline", "records"]],
+  ["manage", "Manage", ["sources", "settings"]],
 ];
-const SECTIONS = NAV.flatMap(([, keys]) => keys);
+const SECTIONS = NAV.flatMap(([, , keys]) => keys);
 // The phone tab bar: the everyday places (checking in is a daily habit), the rest under More.
 const MOBILE = ["overview", "trends", "journal", "ask"];
 const MORE = ["records", "workouts", "timeline", "sources", "settings"];
 // Old addresses (bookmarks, links from earlier versions) and where they live now.
 const MOVED = { activity: "journal" };
+const phoneWidth = window.matchMedia("(max-width: 820px)");
+/** No sidebar here: the sections are in a bar and a menu. */
+export const noSidebar = () => embedded || phoneWidth.matches;
 
 // Running inside the iPhone app's Syntropy tab (see theme.js).
 export const embedded = document.documentElement.hasAttribute("data-embedded");
@@ -288,6 +293,7 @@ function closePopover() {
   if (!openPopover) return;
   // Focus was in the panel: it goes back to what opened it rather than to the top of the page.
   if (openPopover.el.contains(document.activeElement)) openPopover.button?.focus({ preventScroll: true });
+  openPopover.closed?.();
   closeAnimated(openPopover.el);
   openPopover.button?.setAttribute("aria-expanded", "false");
   openPopover = null;
@@ -295,12 +301,12 @@ function closePopover() {
   document.removeEventListener("keydown", onEscape);
 }
 function onOutside(e) {
-  if (openPopover && !openPopover.el.contains(e.target) && !openPopover.button?.contains(e.target)) closePopover();
+  if (openPopover && !openPopover.el.contains(e.target) && !openPopover.button?.contains(e.target) && !e.target.closest(".dropdown")) closePopover();
 }
 function onEscape(e) { if (e.key === "Escape") { const b = openPopover?.button; closePopover(); b?.focus(); } }
 
-/** Opens a panel below `button` (a bottom sheet on phones). `fill(el)` draws its contents. */
-function popover(name, button, fill, { align = "right", sheet = false, above = false, label = "" } = {}) {
+/** Opens a panel below `button` (a bottom sheet on phones). `fill(el)` draws its contents, `closed()` tidies up after them. */
+function popover(name, button, fill, { align = "right", sheet = false, above = false, label = "", closed } = {}) {
   const same = openPopover?.name === name;
   closePopover();
   if (same) return null;
@@ -318,7 +324,7 @@ function popover(name, button, fill, { align = "right", sheet = false, above = f
     else el.style.left = `${Math.max(12, r.left)}px`;
   }
   button?.setAttribute("aria-expanded", "true");
-  openPopover = { name, el, button };
+  openPopover = { name, el, button, closed };
   (el.querySelector("button, a[href], input") || el).focus({ preventScroll: true });
   // Tabbing past either end of the panel closes it, and carries on from what opened it.
   el.addEventListener("keydown", (e) => {
@@ -379,8 +385,9 @@ function openMore(button) {
   const dark = document.documentElement.getAttribute("data-theme") === "dark";
   const el = popover("more", button, (el) => mount(el, html`
     ${state.profiles.length ? peopleMenu() : ""}
-    <div class="menu ${state.profiles.length ? "menu-sep" : ""}">${MORE.map((key) => html`<a class="menu-item ${key === current ? "active" : ""}" href="#/${key}">${icon(ROUTES[key].icon)}<span>${ROUTES[key].label}</span></a>`)}</div>
+    <div class="menu ${state.profiles.length ? "menu-sep" : ""}">${phoneSections().more.map((key) => html`<a class="menu-item ${key === current ? "active" : ""}" href="#/${key}">${icon(ROUTES[key].icon)}<span>${ROUTES[key].label}</span></a>`)}</div>
     <div class="menu menu-sep">
+      <button class="menu-item" data-more="sections">${icon("sliders")}<span>Customize sections</span></button>
       <button class="menu-item" data-more="theme">${icon(dark ? "sun" : "moon")}<span>${dark ? "Light" : "Dark"} appearance</span></button>
       ${state.status?.auth_required ? html`<button class="menu-item" data-more="lock">${icon("lock")}<span>${household() ? `Sign out ${state.status.account.name}` : "Lock"}</span></button>` : ""}
     </div>`), { sheet: true, label: "More" });
@@ -389,6 +396,7 @@ function openMore(button) {
     const b = e.target.closest("[data-more]");
     if (!b) return;
     closePopover();
+    if (b.dataset.more === "sections") customizeSections(button);
     if (b.dataset.more === "theme") toggleTheme();
     if (b.dataset.more === "lock") await signOut();
   });
@@ -413,7 +421,139 @@ alertsFollow(() => state.profile?.id ?? null);
 // ------------------------------------------------------------------ shell
 function navLink(key, current) {
   const r = ROUTES[key];
-  return html`<a href="#/${key}" class="${key === current ? "active" : ""}" ${key === current ? html`aria-current="page"` : ""}>${icon(r.icon)}<span>${r.label}</span></a>`;
+  return html`<a href="#/${key}" data-key="${key}" class="${key === current ? "active" : ""}" ${key === current ? html`aria-current="page"` : ""}>${icon(r.icon)}<span>${r.label}</span></a>`;
+}
+
+// The sections as this person arranged them, on every device they use (sidebar.js).
+let layout = arranged(NAV);
+let guest = null;          // a hidden section that's open, from a link or the address: it has its place until they leave it
+let customizing = null;    // the editor, while it's open
+const listed = (key) => !layout.hidden.has(key) || key === guest;
+/** What the bottom bar holds on a phone, and what's under More. */
+function phoneSections() {
+  const { bar, more } = phoneBar(NAV, layout, MOBILE, MORE);
+  return { bar, more: guest && !bar.includes(guest) ? [...more, guest] : more };
+}
+
+/** The arrangement the server keeps for whoever's signed in. A child's phone has its own way: this one is the parent's. */
+function readLayout() {
+  layout = arranged(NAV, state.status?.account?.limited ? null : state.status?.preferences?.sidebar, MOVED);
+}
+
+function renderNav() {
+  const { route: current } = parseHash();
+  const { bar } = phoneSections();
+  const short = (key) => html`<a href="#/${key}" class="${key === current ? "active" : ""}">${icon(ROUTES[key].icon)}<span>${ROUTES[key].short || ROUTES[key].label}</span></a>`;
+  if (!customizing?.inSidebar) {
+    mount($("#nav"), layout.groups.map(({ id, label, keys }) => [id, label, keys.filter(listed)]).filter(([, , keys]) => keys.length)
+      .map(([id, label, keys]) => html`<div class="nav-group">
+        ${label ? html`<div class="nav-label" data-key="#${id}">${label}</div>` : ""}<div class="nav-rows">${keys.map((k) => navLink(k, current))}</div></div>`));
+  }
+  mount($("#mobile-nav"), html`${bar.map(short)}
+    <button class="${SECTIONS.includes(current) && !bar.includes(current) ? "active" : ""}" data-action="more" aria-haspopup="true" aria-expanded="false">${icon("menu")}<span>More</span></button>`);
+  if (embedded) {
+    mount($("#section-bar"), layout.groups.flatMap((g) => g.keys).filter(listed).map(short));
+    centerSection(false);
+  }
+}
+
+let saving = false, unsaved = false;
+/** Keeps the arrangement with the account. Changes made while one is on its way go together in the next. */
+async function saveLayout() {
+  unsaved = true;
+  if (saving) return;
+  saving = true;
+  try {
+    while (unsaved) {
+      unsaved = false;
+      const { sidebar } = await api("/api/preferences", { method: "PUT", body: { sidebar: packed(NAV, layout) }, keepCache: true });
+      if (state.status) state.status.preferences = { ...state.status.preferences, sidebar };
+    }
+  } catch (err) {
+    toast(err.message, "bad");
+    unsaved = false;
+    readLayout();       // what's kept, rather than looking saved when it isn't
+    customizing?.set(layout);
+    if ($("#nav")) renderNav();
+  } finally { saving = false; }
+}
+
+function changeLayout(to) {
+  layout = to;
+  guest = null;
+  renderNav();
+  saveLayout();
+}
+
+/** Arranged on another device since this page was opened. */
+async function followLayout() {
+  if (customizing || saving || nativeNav) return;
+  let sidebar;
+  try { ({ sidebar } = await get("/api/preferences", undefined, { fresh: true })); } catch { return; }
+  if (customizing || saving || !state.status?.preferences || !$("#nav") || JSON.stringify(sidebar) === JSON.stringify(state.status.preferences.sidebar)) return;
+  state.status.preferences.sidebar = sidebar;
+  readLayout();
+  renderNav();
+}
+
+/** Arranging the sections: in the sidebar itself, or in a sheet above the bottom bar where there's no sidebar. */
+export function customizeSections(button) {
+  const options = { nav: NAV, layout, routes: ROUTES, changed: changeLayout };
+  if (noSidebar()) {
+    popover("sections", button, (el) => {
+      mount(el, html`<h2 class="sections-title">Sections</h2><div class="nav"></div><div class="nav-foot"></div>`);
+      customizing = editSections({ ...options, list: $(".nav", el), foot: $(".nav-foot", el), done: closePopover });
+    }, { sheet: true, label: "Customize sections", closed: () => { customizing?.stop(); customizing = null; } });
+    return;
+  }
+  if (customizing) return;
+  const nav = $("#nav"), sidebar = $(".sidebar");
+  sidebar.classList.add("customizing");
+  glide(nav, () => { customizing = editSections({ ...options, list: nav, foot: $("#nav-foot"), done: () => stopCustomizing({ focus: true }) }); });
+  customizing.inSidebar = true;
+  $(".nav-grip", nav).focus({ preventScroll: true });
+}
+
+function stopCustomizing({ focus = false } = {}) {
+  if (!customizing?.inSidebar) return;
+  const nav = $("#nav");
+  const finish = () => { customizing.stop(); customizing = null; nav?.classList.remove("nav-edit"); if (nav) renderNav(); };
+  $(".sidebar")?.classList.remove("customizing");
+  if (nav) glide(nav, finish); else finish();
+  if (focus) $("#customize-btn")?.focus({ preventScroll: true });
+}
+
+// Escape finishes, unless it was for something on top (a menu, a dialog, a search).
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !customizing?.inSidebar || document.querySelector(".overlay, .popover:not(.closing)") || e.target.matches?.("input, textarea")) return;
+  stopCustomizing({ focus: true });
+});
+// The sidebar goes, or comes back, with the window's width: the editor doesn't follow it.
+phoneWidth.addEventListener("change", () => {
+  stopCustomizing();
+  if (openPopover?.name === "sections") closePopover();
+});
+
+/** A right click on the sidebar. In a browser it's still the way to a new tab. */
+function sidebarMenu(e) {
+  if (customizing || !(e.target.closest("#nav") || e.target === e.currentTarget)) return;
+  const link = e.target.closest("a[data-key]");
+  const key = link?.dataset.key;
+  e.preventDefault();
+  const at = e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : null;
+  dropdown(link || $("#customize-btn"), [
+    ...(link && !shell ? [{ label: "Open in new tab", run: () => window.open(link.href, "_blank", "noopener") }, "-"] : []),
+    ...(key && canHide(key) ? [{ label: `Hide ${ROUTES[key].label}`, run: () => hideSection(key) }] : []),
+    { label: "Customize sidebar", run: () => customizeSections() },
+  ], at);
+}
+
+function hideSection(key) {
+  const nav = $("#nav");
+  const at = $$("a", nav).findIndex((a) => a.dataset.key === key);
+  glide(nav, () => changeLayout({ ...layout, hidden: new Set([...layout.hidden, key]) }));
+  $$("a", nav)[Math.min(at, $$("a", nav).length - 1)]?.focus({ preventScroll: true });
+  toast(`${ROUTES[key].label} is hidden. Customize the sidebar to bring it back.`);
 }
 
 function renderShell() {
@@ -422,6 +562,8 @@ function renderShell() {
   const dark = document.documentElement.getAttribute("data-theme") === "dark";
   const p = state.profile;
   if (!root.querySelector(".app")) {
+    customizing?.stop();       // it belonged to the page before this one
+    customizing = null;
     mount(root, html`
       <a class="skip-link" href="#view" data-skip>Skip to content</a>
       <div class="app">
@@ -430,7 +572,9 @@ function renderShell() {
           <nav class="nav" id="nav" aria-label="Sections"></nav>
           <div class="sidebar-foot">
             <button class="profile-btn" id="profile-btn" data-action="profile" aria-haspopup="true" aria-expanded="false"></button>
-            <div class="sidebar-footer" id="sidebar-footer"></div>
+            <div class="sidebar-about"><div class="sidebar-footer" id="sidebar-footer"></div>
+              <button class="nav-tool" id="customize-btn" data-action="customize" aria-label="Customize sidebar" title="Customize sidebar">${icon("sliders")}</button></div>
+            <div class="nav-foot" id="nav-foot"></div>
           </div>
         </aside>
         <div class="main">
@@ -461,7 +605,8 @@ function renderShell() {
       logout: signOut,
       alerts: (_, btn) => openAlerts(btn),
     });
-    onAction(root.querySelector(".sidebar"), { profile: (_, btn) => openProfileMenu(btn, { above: true }) });
+    onAction(root.querySelector(".sidebar"), { profile: (_, btn) => openProfileMenu(btn, { above: true }), customize: () => customizeSections() });
+    root.querySelector(".sidebar").addEventListener("contextmenu", sidebarMenu);
     onAction($("#head-tools"), {
       "head-alerts": (_, btn) => openAlerts(btn),
       "head-profile": (_, btn) => openProfileMenu(btn, { align: "right" }),
@@ -477,16 +622,8 @@ function renderShell() {
     onAction(root.querySelector("#mobile-nav"), { more: (_, btn) => openMore(btn) });
     searchBox($("#top-search"), { profileId: () => state.profile.id, navigate });
   }
-  mount($("#nav"), NAV.map(([label, keys]) => html`<div class="nav-group">
-    ${label ? html`<div class="nav-label">${label}</div>` : ""}${keys.map((k) => navLink(k, current))}</div>`));
-  const moreActive = MORE.includes(current);
-  mount($("#mobile-nav"), html`${MOBILE.map((key) =>
-    html`<a href="#/${key}" class="${key === current ? "active" : ""}">${icon(ROUTES[key].icon)}<span>${ROUTES[key].short || ROUTES[key].label}</span></a>`)}
-    <button class="${moreActive ? "active" : ""}" data-action="more" aria-haspopup="true" aria-expanded="false">${icon("menu")}<span>More</span></button>`);
+  renderNav();
   if (embedded) {
-    mount($("#section-bar"), SECTIONS.map((key) =>
-      html`<a href="#/${key}" class="${key === current ? "active" : ""}">${icon(ROUTES[key].icon)}<span>${ROUTES[key].short || ROUTES[key].label}</span></a>`));
-    centerSection(false);
     // The app has no room for a top bar of its own, so the bell and the person sit beside each page's title.
     mount($("#head-tools"), html`
       <button class="btn btn-ghost btn-icon alerts-btn" data-action="head-alerts" aria-haspopup="true" aria-expanded="false" aria-label="Alerts">
@@ -541,14 +678,16 @@ function centerSection(smooth) {
   bar.scrollTo({ left: active.offsetLeft - (bar.clientWidth - active.offsetWidth) / 2, behavior: smooth ? "smooth" : "auto" });
 }
 
-/** Moves the highlight to the current section without rebuilding the navigation. */
+/** Moves the highlight to the current section without rebuilding the navigation, unless a hidden one comes or goes. */
 function markActive(current) {
+  const visiting = current === shownRoute ? guest : layout.hidden.has(current) ? current : null;
+  if (visiting !== guest) { guest = visiting; renderNav(); }
   for (const a of document.querySelectorAll("#nav a, #mobile-nav a, #section-bar a")) {
     const here = a.getAttribute("href") === `#/${current}`;
     a.classList.toggle("active", here);
     if (here) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
-  $("#mobile-nav [data-action=more]")?.classList.toggle("active", MORE.includes(current));
+  $("#mobile-nav [data-action=more]")?.classList.toggle("active", SECTIONS.includes(current) && !phoneSections().bar.includes(current));
   if (embedded) centerSection(true);
 }
 
@@ -808,12 +947,13 @@ window.SyntropyShell = nativeNav ? {
 // The sections in the iPhone app's order: its tabs first (as they're laid out), then More's list.
 const APP_SECTIONS = ["overview", "trends", "ask", "records", "workouts", "journal", "timeline", "report", "prepare", "sources", "settings"];
 
-/** The sections, for the app's tabs and More: the server decides what there is. */
+/** The sections, for the app's tabs and More: the server decides what there is. All of them, in the app's own order: the app
+ * has its own choice of tabs, and one that went missing here would take its tab away. `hidden` says what's out of the sidebar. */
 function sendSections() {
   if (!appCan("sections")) return;
   const keys = [...APP_SECTIONS, ...Object.keys(ROUTES).filter((k) => !k.startsWith("_") && !APP_SECTIONS.includes(k))];
   appBridge({ type: "sections", sections: keys.map((key) => ({ route: key, label: ROUTES[key].label, symbol: ROUTES[key].symbol,
-                                                               tab: !!ROUTES[key].tab })) });
+                                                               tab: !!ROUTES[key].tab, hidden: layout.hidden.has(key) })) });
 }
 
 /** Settings the app follows on its own screens (the units for Apple Health data). */
@@ -1047,6 +1187,8 @@ async function boot() {
   state.profileId = state.profiles.some((p) => p.id === saved) ? saved : (state.profiles.find((p) => p.is_default) || state.profiles[0])?.id;
   document.getElementById("root").innerHTML = "";
   shownRoute = null;
+  guest = null;
+  readLayout();
   renderShell();
   // Back from a session that ran out: a dialog with something typed in it carries on, for the same person only.
   const resuming = heldFor !== null && heldFor === state.status.account?.id;
@@ -1068,7 +1210,12 @@ async function boot() {
   started = true;
   setInterval(() => { if (!document.hidden && state.status?.authenticated) refreshAlerts(state.profile, state.status); }, 5 * 60 * 1000);
   // Alerts cleared on another device (the computer, or the iPhone app) disappear here when this page is looked at again.
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && state.status?.authenticated) refreshAlerts(state.profile, state.status); });
+  // So does another arrangement of the sections.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || !state.status?.authenticated) return;
+    refreshAlerts(state.profile, state.status);
+    followLayout();
+  });
   // Fetch the other sections' code in the background so the first visit to each doesn't wait for it.
   setTimeout(() => Object.values(ROUTES).forEach((r) => r.load().catch(() => {})), 1500);
 }

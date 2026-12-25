@@ -1,13 +1,10 @@
 // The Overview's grid: how its cards are packed, and how they move. Kept apart from what the cards show (views/overview.js).
-import { $, $$, EASE_OUT, pageScroller, prefersStill } from "./ui.js";
+import { $, $$, EASE_OUT, edgeSpeed, pageScroller, prefersStill, SPRING } from "./ui.js";
 
 export const SIZES = ["s", "m", "l", "xl"];
 export const MAX_ROWS = 6;
 const GAP = 16;       // between cards, both ways (px)
 const ROW = 2;        // the grid's own rows, which a card spans as many of as it's tall (px)
-// A touch past the mark and back, the way things settle on a phone's home screen.
-const SPRING = window.CSS?.supports?.("animation-timing-function", "linear(0, 1)")
-  ? "linear(0, .07 4%, .27 10%, .6 19%, .88 29%, 1.02 39%, 1.05 47%, 1.04 56%, 1.01 70%, 1)" : "cubic-bezier(.2, .9, .3, 1)";
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 /**
@@ -119,15 +116,6 @@ function spanOf(size, cols) {
 function sizeFor(span, cols, current) {
   if (cols >= 4) return SIZES[span - 1];
   return span === 1 ? "s" : current === "s" ? "m" : current;
-}
-
-/** The part of the window that shows the page (in the iPhone app it runs under the title and tab bars), less a margin:
- * something held past it scrolls the page, faster the further it goes. Returns px per second, 0 between the two. */
-function edgeSpeed(y) {
-  const vv = window.visualViewport;
-  const top = (vv?.offsetTop || 0) + 80, bottom = (vv ? vv.offsetTop + vv.height : window.innerHeight) - 80;
-  const past = y < top ? y - top : y > bottom ? y - bottom : 0;
-  return clamp(past / 80, -1, 1) * 1100;
 }
 
 /**
