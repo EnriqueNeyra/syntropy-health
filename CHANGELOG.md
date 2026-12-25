@@ -9,7 +9,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   source with a problem is at the top, with the button that fixes it. What you could add is in a list of its own beside it.
 - **One place takes any file.** Drop a patient portal download, an Apple Health export, a lab report or a document anywhere
   on Sources, several at once if you like. Records and exports are recognized; for a PDF or photo you're asked whether it's a
-  lab report.
+  lab report. One that can't be read doesn't hold up the rest: they go on while you use other pages, and Sources says which
+  weren't added and why.
 - **On a phone, Settings is a list of pages,** each with a way back, in place of the strip of buttons along the top. The same
   goes for Settings in the phone apps, without updating them.
 - **Every Settings page has the same rows, buttons and headings.** What's rarely needed has moved out of the way: your own
@@ -18,6 +19,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **Put your devices in order by dragging them,** or with the arrow keys, in Settings, Wearables.
 - **The access log is grouped by day** and says in words what was done.
 - **Journal, Your people and the lists in dialogs** use the same controls and headings as the rest of the app.
+- **A damaged zip is refused with the reason** however it was compressed. Some kinds only gave an error.
+- **Connecting another AI service** no longer moves you to the key box while you're typing its address.
 
 ## 1.9.6
 

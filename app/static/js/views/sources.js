@@ -1,10 +1,11 @@
-import { api, del, get, post } from "../api.js";
+import { del, get, post } from "../api.js";
 import {
   $, EASE_OUT, confirmDialog, debounce, dropdown, emptyState, fmtDate, fmtDateTime, fmtSince, html, icon, info, loading, modal, mount,
   onAction, plural, prefersStill, raw, toast,
 } from "../ui.js";
 import { embedded, setToolbar, state as appState } from "../app.js";
 import { sourceMark } from "../brands.js";
+import { filesFor, filesHeading, filesList } from "../incoming.js";
 import { networkStatus, renderNetworkPanel } from "../network.js";
 import { PHONE_ASKS, askPassword } from "../phone-password.js";
 import { openDocumentEntry } from "./document-entry.js";
@@ -28,9 +29,11 @@ const ADD_ICONS = { "add:phone": "phone", "add:ehr": "building", "add:file": "up
 /** The Android app isn't on Google Play yet. Pairing one stays for whoever has it: a developer, or the app itself. */
 const androidAppHere = () => appState.status?.developer_mode || /SyntropyAndroid\//.test(navigator.userAgent);
 
-/** A source's name, without "(simulated)" or "Imported" where the row says so. */
+/** A source's name, without what its row says beside it: "(simulated)", "Imported", or the store a phone's data is from. */
+const PHONE_STORE = /^(Apple Health|Health Connect) · /;
 const shownName = (c) => (c.mode === "simulated" ? c.display_name.replace(/\s*\(simulated\)$/i, "")
-  : c.kind === "import" ? c.display_name.replace(/^Imported · /, "") : c.display_name);
+  : c.kind === "import" ? c.display_name.replace(/^Imported · /, "")
+  : c.kind === "device" ? c.display_name.replace(PHONE_STORE, "") : c.display_name.replace(" · ", ", "));
 
 /** Its maker's mark, or what it is. A health system has its first letter: hospitals' logos aren't ours to show. */
 function markOf(c) {
@@ -107,7 +110,7 @@ const upToDate = (c, devices) => {
 /** Where a source's data comes from, where its name doesn't say. */
 function origin(c) {
   if (c.kind === "ehr") return PLATFORM_LABELS[c.provider] || c.provider.toUpperCase();
-  if (c.kind === "device" && c.metadata?.platform === "healthkit-export") return "HealthKit export";
+  if (c.kind === "device") return c.metadata?.platform === "healthkit-export" ? "HealthKit export" : PHONE_STORE.exec(c.display_name)?.[1] || "";
   return "";
 }
 
@@ -136,7 +139,7 @@ function sourceRow(c, devices = []) {
     : signsIn(c) && !ended && (s.problem || !live) ? html`<button class="btn btn-sm ${s.problem ? "btn-primary" : ""}" data-action="reconnect" data-id="${c.id}">Reconnect</button>`
     : ended ? html`<button class="btn btn-sm ${s.problem ? "btn-primary" : ""}" data-action="reconnect" data-id="${c.id}" title="Sign in again to bring in new records">${s.problem ? "Finish" : "Update"}</button>`
     : c.kind === "device" && !paired && c.metadata?.platform !== "healthkit-export" ? html`<button class="btn btn-sm" data-action="pair">Pair again</button>`
-    : canSync ? html`<button class="btn btn-sm btn-ghost btn-icon src-sync" data-action="sync" data-id="${c.id}" ${c.syncing ? "disabled" : ""} aria-label="Update ${c.display_name} now" title="Update now">${icon("sync")}</button>` : "";
+    : canSync ? html`<button class="btn btn-sm btn-ghost btn-icon src-sync" data-action="sync" data-id="${c.id}" ${c.syncing ? "disabled" : ""} aria-label="Update ${shownName(c)} now" title="Update now">${icon("sync")}</button>` : "";
   return html`<div class="src-row ${s.off ? "is-off" : ""}" id="conn-${c.id}">
     ${markOf(c)}
     <div class="src-main">
@@ -149,7 +152,7 @@ function sourceRow(c, devices = []) {
     <div class="src-when">${s.busy ? html`<span class="spinner"></span>${s.busy}` : s.problem ? (c.last_sync_at ? `Updated ${fmtSince(c.last_sync_at)}` : "") : s.when}</div>
     <div class="src-actions">${action}
       <button class="btn btn-sm btn-ghost btn-icon" data-action="menu" data-id="${c.id}" aria-haspopup="menu" aria-expanded="false"
-        aria-label="More for ${c.display_name}" title="More">${icon("more")}</button></div>
+        aria-label="More for ${shownName(c)}" title="More">${icon("more")}</button></div>
   </div>`;
 }
 
@@ -173,7 +176,7 @@ function sourceMenu(c, devices, act) {
   if (c.kind === "wearable" && c.mode === "live" && live) {
     items.push({ label: "Bring in older history", icon: "history", run: () => act("history", { id: c.id }) });
   }
-  if (c.kind === "device" && paired) items.push({ label: "Unpair", icon: "phone", run: () => act("unpair", { id: c.id, name: c.display_name }) });
+  if (c.kind === "device" && paired) items.push({ label: "Unpair", icon: "phone", run: () => act("unpair", { id: c.id, name: shownName(c) }) });
   if (items.length) items.push("-");
   const off = !live && !paired;
   items.push({ label: c.kind === "device" || off || c.kind === "import" ? "Remove…" : "Disconnect or remove…", icon: "trash", danger: true,
@@ -195,13 +198,14 @@ function offers(wear) {
     <h2 tabindex="-1">Add a source</h2>
     <ul>${offer("Connect a health system", "MyChart and other patient portals", { action: "add-ehr" })}</ul>
     <h3>Phones & watches</h3>
-    <ul>${offer("Pair iPhone", "Apple Health, through the iPhone app", { action: "pair" })}
+    <ul>${offer("Pair iPhone", "Apple Health, through the iPhone app", { action: "pair",
+      extra: embedded ? "" : html`<a class="link-btn src-offer-more" href="${IPHONE_APP}" target="_blank" rel="noopener">Get the iPhone app</a>` })}
       ${androidAppHere() ? offer("Pair Android phone", "Health Connect, through the Android app", { action: "pair" })
         : offer("Pair Android phone", "Health Connect, through the Android app", { tag: "Coming soon" })}</ul>
-    ${wearables.length ? html`<h3>Wearables${info("These sync from their own cloud every few hours. Signing in to Oura or WHOOP passes through Syntropy Labs' sign-in relay, which keeps nothing; Garmin connects with a key of your own.", "wearables")}</h3>
+    ${wearables.length ? html`<h3>Wearables${info("These update from their own cloud every few hours. Signing in to Oura or WHOOP passes through Syntropy Labs' sign-in relay, which keeps nothing; Garmin connects with a key of your own.", "wearables")}</h3>
     <ul>${wearables.map(([provider, label, blurb]) => offer(label, blurb, { action: "wearable", data: { provider, mode: "live" },
       extra: appState.status?.developer_mode && !wear.some((c) => c.provider === provider && c.mode === "simulated")
-        ? html`<button type="button" class="link-btn src-simulate" data-action="wearable" data-provider="${provider}" data-mode="simulated">Try simulated data</button>` : "" }))}</ul>` : ""}
+        ? html`<button type="button" class="link-btn src-offer-more" data-action="wearable" data-provider="${provider}" data-mode="simulated">Try simulated data</button>` : "" }))}</ul>` : ""}
   </section>`;
 }
 
@@ -504,7 +508,7 @@ async function openPairing(profile, password) {
         <p class="small" style="margin:0">Or type the address and the code:</p>
         <div class="addr-row"><span class="addr-kind">Address</span><code class="grow">${res.server_url}</code></div>`}
       <div class="code-box">${res.code}</div>
-      ${away && !blocked ? html`<p class="small muted">Away from home: in the app's <b>Settings</b> → <b>Addresses</b> → <b>Away from home</b>, enter <code>${away.url}</code> to sync over Tailscale.</p>` : ""}
+      ${away && !blocked ? html`<p class="small muted">Away from home: in the app's <b>Settings</b> → <b>Addresses</b> → <b>Away from home</b>, enter <code>${away.url}</code> to send data over Tailscale.</p>` : ""}
       ${embedded || blocked || !window.matchMedia("(pointer: coarse)").matches ? "" : html`<a class="btn" href="${res.link}" style="align-self:center">${icon("phone")} Open in the app</a>`}
       <p class="small muted" style="text-align:center">Data is saved to <b>${profile.name}</b>. The code expires in 10 minutes and works once.</p>
     </div>`);
@@ -521,7 +525,7 @@ function fileArea() {
   // The Android app has nothing behind a file box yet, and one that does nothing when tapped looks broken.
   if (cannotPickFiles()) {
     return html`<section class="src-files" id="import-card"><h2>Add a file</h2>
-      <p class="src-files-none">The Android app can't open files yet. To add one, open <b>${location.origin}</b> in a browser.</p><div id="imp-status" role="status"></div></section>`;
+      <p class="src-files-none">The Android app can't open files yet. To add one, open <b>${location.origin}</b> in a browser.</p></section>`;
   }
   const touch = matchMedia("(pointer: coarse)").matches;
   return html`<section class="src-files" id="import-card">
@@ -530,7 +534,6 @@ function fileArea() {
       <span class="src-drop-say">${touch ? "PDF, photo or export" : "Drop any file here"}</span>
       <span class="btn btn-sm">${touch ? "Choose a file" : "Choose a file…"}</span>
       <input type="file" id="imp-file" multiple aria-label="Choose files to add"></label>
-    <div id="imp-status" role="status"></div>
     <ul class="src-takes">
       <li><b>Lab reports and documents</b><span>PDF, photo or scan</span></li>
       <li><b>Patient portal downloads</b><span>C-CDA, XDM or FHIR</span></li>
@@ -557,43 +560,6 @@ function askWhat(files) {
       if (b) { picked = b.dataset.kind; m.close(); }
     });
   });
-}
-
-/**
- * What became of an import: progress while it runs, then how it went. Also picks one up again after leaving the page.
- * `show` puts it in the page's import box, whichever box that is by then: the list is drawn again while an import runs.
- */
-async function watchImport(job_id, show, refresh, left) {
-  let misses = 0;
-  for (;;) {
-    await new Promise((r) => setTimeout(r, 800));
-    // The import carries on on the server; once the page is left there's nothing here to update.
-    if (left()) return;
-    let job;
-    try { job = await get(`/api/imports/${job_id}`, undefined, { fresh: true }); misses = 0; }
-    catch (err) {
-      // A moment without an answer (the server busy with a big import) isn't a failure; a lasting one is.
-      if (err.status || ++misses > 10) throw err;
-      continue;
-    }
-    if (job.status === "error" || job.status === "interrupted") { show(html`<div class="banner bad">${job.error}</div>`); return; }
-    if (job.status === "completed") {
-      const r = job.result || {};
-      const leftAside = Object.values(r.types?.skipped || {}).reduce((a, b) => a + b, 0);
-      const notes = [r.flagged ? `Kept but out of your charts, because they can't be right: ${plural(r.flagged, "reading")}.` : "",
-        r.rejected ? `Couldn't be read: ${plural(r.rejected, "row")}.` : "",
-        r.clinical?.not_read ? `Couldn't be read: ${plural(r.clinical.not_read, "health record")}.` : "",
-        r.unread ? `Couldn't be read: ${r.unread}.` : "",
-        leftAside ? `Skipped, as Syntropy Health doesn't use these kinds of record: ${plural(leftAside, "record")}.` : ""].filter(Boolean).join(" ");
-      const missing = r.warning || r.rejected || r.clinical?.not_read || r.unread || r.skipped_files?.length;
-      show(html`<div class="banner ${missing ? "warn" : "info"}">${icon(missing ? "alert" : "check")}<div class="grow">Imported ${plural(r.inserted || 0, "new sample")} (${plural(r.samples || 0, "sample")} read)${r.clinical ? ` and ${plural(r.clinical.records, "clinical record")}` : ""}.
-        ${r.warning ? html`<div>${r.warning}</div>` : ""}${notes ? html`<div class="small muted">${notes}</div>` : ""}
-        ${r.skipped_files?.length ? html`<p class="small">Left out because they're far larger than an export's files should be: ${r.skipped_files.join(", ")}.</p>` : ""}</div></div>`);
-      refresh();
-      return;
-    }
-    show(html`<p>Importing… ${plural(job.processed, "sample")} processed</p><div class="progress working"><div></div></div>`);
-  }
 }
 
 // ------------------------------------------------------------------ view
@@ -666,6 +632,7 @@ export async function render({ el, params, state, navigate }) {
       <div id="src-banner"></div>
       <div class="src-layout">
         <div class="src-connected">
+          <div id="imp-status"></div><p class="sr-only" id="imp-said" role="status"></p>
           ${group("Needs attention", broken.map(row), "src-broken")}
           ${group("Medical records", rest("ehr"))}
           ${group("Phones & watches", rest("device"))}
@@ -681,7 +648,7 @@ export async function render({ el, params, state, navigate }) {
     if (place) $(place, el)?.focus({ preventScroll: true });
     showRemoving();
     wireUploads();
-    resumeImport();
+    drawFiles();
     renderBanner();
     showArrived(all);
     clearTimeout(pollTimer);
@@ -689,25 +656,21 @@ export async function render({ el, params, state, navigate }) {
     if (all.some((c) => c.syncing)) pollTimer = setTimeout(() => refresh(true).catch(() => { if (!gone) pollTimer = setTimeout(() => refresh(true), 5000); }), 1500);
   };
 
-  // What the import box says: progress, then how the last import went. The list is drawn again while an import runs
-  // (a source syncing) and once it's done, so it's kept here and put back in the box each time, never in one now gone.
-  let importNote = "";
-  const showImport = (content) => {
-    importNote = content || "";
-    mount($("#imp-status", el), importNote);
+  // Files on their way in. They're kept apart from the page, which is drawn again while they are and can be left meanwhile.
+  const files = filesFor(profile);
+  const drawFiles = () => {
+    const box = $("#imp-status", el);
+    if (!box) return;
+    const rows = files.rows();
+    const heading = rows.length ? filesHeading(rows) : "";
+    const said = $("#imp-said", el);
+    if (said.textContent !== heading) said.textContent = heading;
+    // How far one is changes every moment: only its words do, so the bar doesn't start over.
+    const shape = JSON.stringify(rows.map((r) => [r.id, r.state, r.notes.length]));
+    if (box.dataset.shape === shape) for (const r of rows) box.querySelector(`[data-file="${r.id}"] [data-say]`).textContent = r.say || "Waiting";
+    else { box.dataset.shape = shape; mount(box, filesList(rows)); }
   };
-
-  // An import in progress, or one a restart cut off in the last day, is found again rather than forgotten with the page.
-  let importLookedFor = false;
-  const resumeImport = async () => {
-    if (importLookedFor) return;
-    importLookedFor = true;
-    const { imports = [] } = await get("/api/imports", { profile: profile.id }, { fresh: true }).catch(() => ({}));
-    const job = imports[0];
-    if (!job || !$("#imp-status", el) || gone) return;
-    if (["queued", "running"].includes(job.status)) watchImport(job.id, showImport, () => refresh(true), () => gone).catch(() => {});
-    else if (job.status === "interrupted" && job.finished_at > Date.now() / 1000 - 86400) showImport(html`<div class="banner warn">${icon("alert")}<div class="grow">${job.filename}: ${job.error}</div></div>`);
-  };
+  const letGo = files.show({ draw: drawFiles, refresh: () => refresh(true).catch(() => {}), visible: () => el.isConnected && !document.querySelector(".overlay:not(.closing)") });
 
   let arriving = null;
   /** When a new source has finished its first download: what came in, and where to go from here. */
@@ -717,7 +680,7 @@ export async function render({ el, params, state, navigate }) {
     arriving = null;
     const counts = (await get(`/api/connections/${encodeURIComponent(c.id)}`, undefined, { fresh: true }).catch(() => ({}))).record_counts || [];
     if (!counts.length || gone) return;
-    bannerShown = html`<div class="banner info"><div class="grow"><b>${c.display_name}</b>: ${counts.map((x) => `${x.count.toLocaleString()} ${x.label.toLowerCase()}`).join(", ")}.</div>
+    bannerShown = html`<div class="banner info"><div class="grow"><b>${shownName(c)}</b>: ${counts.map((x) => `${x.count.toLocaleString()} ${x.label.toLowerCase()}`).join(", ")}.</div>
       <a class="btn btn-sm btn-primary" href="#/overview">See your Overview</a> <a class="btn btn-sm" href="#/sources?add=ehr">Add another source</a></div>`;
     const box = $("#src-banner", el);
     if (box) mount(box, bannerShown);
@@ -755,66 +718,49 @@ export async function render({ el, params, state, navigate }) {
     if (location.hash.startsWith("#/sources")) history.replaceState(null, "", "#/sources");
   };
 
-  /** A file of data: the server says what's in it. An Apple Health export then takes a while, and reports on itself. */
-  const importData = async (file) => {
-    const form = new FormData();
-    form.append("file", file);
-    form.append("profile_id", profile.id);
-    showImport(html`<p>Adding ${file.name}…</p><div class="progress working"><div></div></div>`);
-    try {
-      const r = await api("/api/imports/file", { method: "POST", form });
-      if (r.job_id) { await watchImport(r.job_id, showImport, refresh, () => gone); return true; }
-      const kept = r.kept_both ? ` ${plural(r.kept_both, "record")} differed from what's here, so both were kept.` : "";
-      const again = r.unchanged ? ` ${plural(r.unchanged, "record")} already here.` : "";
-      if (r.already_imported) toast("This file has already been imported, so nothing changed.");
-      else if (r.matched_earlier) toast(`Updated the earlier import from this source: ${plural(r.inserted, "new record")}, ${plural(r.updated, "change")}${r.removed ? `, ${r.removed} taken back` : ""}`, "good");
-      else toast(`Imported ${plural(r.inserted, "new record")}.${again}${kept}`, "good");
-      // Kept for the list drawn again with the new file in it.
-      showImport(r.warnings?.length ? html`<div class="banner warn"><div class="grow"><b>Imported ${plural(r.records, "record")}, with something to check.</b>
-        ${r.warnings.map((w) => html`<p>${w}</p>`)}</div></div>` : "");
-      await refresh();
-      return true;
-    } catch (err) { showImport(html`<div class="banner bad"><div class="grow"><b>${file.name} wasn't added.</b><p>${err.message}</p></div></div>`); return false; }
+  /** Documents one after the other, each named by the person. Closing one goes on to the next, and what wasn't saved is said. */
+  const openDocuments = async (pages) => {
+    const saved = new Map();
+    let all = true;
+    for (const [i, file] of pages.entries()) {
+      if (gone || !all) break;
+      const res = await new Promise((resolve) => openDocumentEntry(profile, resolve, { file, place: pages.length > 1 ? [i + 1, pages.length] : null,
+        // After what closed it has finished: it may have been saved, or the page left.
+        onClose: (rest) => setTimeout(() => { if (rest) all = false; resolve(null); }) }));
+      if (res) saved.set(file, res);
+    }
+    if (saved.size === pages.length && !gone) navigate(`#/records/notes?open=${encodeURIComponent(saved.get(pages.at(-1)).record_id)}`);
+    else if (pages.length > 1 && (saved.size || gone)) {
+      files.report(pages.map((f) => (saved.has(f) ? { name: f.name, state: "added", say: "Saved." } : { name: f.name, state: "skipped", say: "Closed before it was saved." })));
+      if (!gone) { refresh(true).catch(() => {}); show("#imp-status"); }
+    }
   };
 
-  const openDocuments = ([file, ...more]) => openDocumentEntry(profile, (res) => {
-    if (more.length) openDocuments(more);
-    else navigate(`#/records/notes?open=${encodeURIComponent(res.record_id)}`);
-  }, { file });
-
-  /** Whatever was dropped or chosen, each file to where it goes. One at a time, stopping at one that can't be read. */
-  let taking = false;
-  const take = async (files) => {
-    if (!files.length || taking) return;
-    taking = true;
-    try {
-      const words = files.find(isText);
-      const rest = files.filter((f) => !isText(f));
-      if (words && rest.length) toast(`${words.name} wasn't added. Save it as a PDF, then add that.`, "warn");
-      else if (words) { showImport(html`<div class="banner bad"><div class="grow"><b>${words.name} wasn't added.</b><p>Save it as a PDF, then add that.</p></div></div>`); return; }
-      for (const file of rest.filter((f) => !isPage(f))) if (!(await importData(file)) || gone) return;
-      const pages = rest.filter(isPage);
-      if (!pages.length) return;
-      const what = await askWhat(pages);
-      if (what === "lab") openLabEntry(profile, (address) => navigate(address), { files: pages });
-      else if (what === "document") openDocuments(pages);
-    } finally { taking = false; }
+  /** Whatever was dropped or chosen, each file to where it goes: data straight in, and pages once the person has said what they are. */
+  const take = async (chosen) => {
+    const pages = chosen.filter(isPage);
+    const data = chosen.filter((f) => !isPage(f));
+    if (data.length) { files.add(data, (f) => (isText(f) ? "Save it as a PDF, then add that." : "")); show("#imp-status"); }
+    if (!pages.length) return;
+    const what = await askWhat(pages);
+    if (what === "lab") openLabEntry(profile, (address) => navigate(address), { files: pages });
+    else if (what === "document") openDocuments(pages);
   };
 
   const wireUploads = () => {
-    if (importNote) mount($("#imp-status", el), importNote);
     // The value is cleared each time, so choosing the same file again after a failure counts as a choice.
-    $("#imp-file", el)?.addEventListener("change", (e) => { const files = [...e.target.files]; e.target.value = ""; take(files); });
+    $("#imp-file", el)?.addEventListener("change", (e) => { const chosen = [...e.target.files]; e.target.value = ""; take(chosen); });
   };
 
   // A file can be let go anywhere on the page: the box only says so. A dialog over the page has its own way with files.
-  const takesDrops = (e) => e.dataTransfer?.types?.includes("Files") && $("#imp-file", el) && !document.querySelector(".overlay")
-    && !document.documentElement.hasAttribute("data-view-only");
+  const takesDrops = () => $("#imp-file", el) && !document.querySelector(".overlay") && !document.documentElement.hasAttribute("data-view-only");
+  // One let go where it can't be taken does nothing: left to itself the browser would open it, in place of this page.
+  const strayFiles = (e) => e.dataTransfer?.types?.includes("Files") && !e.defaultPrevented;
   const over = (on) => $("[data-drop]", el)?.classList.toggle("over", on);
   const drops = {
-    dragover: (e) => { if (takesDrops(e)) { e.preventDefault(); over(true); } },
+    dragover: (e) => { if (!strayFiles(e)) return; e.preventDefault(); if (takesDrops()) over(true); else e.dataTransfer.dropEffect = "none"; },
     dragleave: (e) => { if (!e.relatedTarget) over(false); },
-    drop: (e) => { if (!takesDrops(e)) return; e.preventDefault(); over(false); take([...e.dataTransfer.files]); },
+    drop: (e) => { if (!strayFiles(e)) return; e.preventDefault(); over(false); if (takesDrops()) take([...e.dataTransfer.files]); },
   };
   for (const [name, run] of Object.entries(drops)) document.addEventListener(name, run);
 
@@ -844,6 +790,7 @@ export async function render({ el, params, state, navigate }) {
   };
 
   await refresh();
+  files.resume();
   if (params.get("add") === "ehr") openAddHealthSystem(profile.id);
   if (params.get("add") === "iphone" || params.get("add") === "phone") openPairing(profile).catch((err) => toast(err.message, "bad"));
   if (params.get("add") === "import") whenShown(() => show("#import-card", "#imp-file"));
@@ -851,6 +798,7 @@ export async function render({ el, params, state, navigate }) {
 
   const handlers = {
     "add-ehr": () => openAddHealthSystem(profile.id),
+    "files-seen": () => files.clear(),
     add: (_, btn) => dropdown(btn, addMenu().flatMap(({ items }, i) => [...(i ? ["-"] : []), ...items.map((it) => ({
       label: it.label || it.title, icon: ADD_ICONS[it.id] || "watch", run: it.run }))])),
     menu: ({ id }, btn) => {
@@ -891,7 +839,7 @@ export async function render({ el, params, state, navigate }) {
       const c = await get(`/api/connections/${id}`, undefined, { fresh: true });
       const notes = c.last_run?.stats?.warnings || [];
       modal({
-        title: `What came in from ${c.display_name}`,
+        title: `What came in from ${shownName(c)}`,
         body: html`<div class="stack">
           ${c.queries.length ? html`<table class="src-queries"><tbody>${c.queries.map((q) => html`<tr><th scope="row">${q.name}</th>
             <td class="${q.ok ? "muted" : "warn"}">${q.words}</td></tr>`)}</tbody></table>`
@@ -908,7 +856,7 @@ export async function render({ el, params, state, navigate }) {
           <div class="small muted">${r.effective_at ? `From ${fmtDate(r.effective_at)}. ` : ""}${r.reason === "retracted" ? "Marked as wrong by the source" : "No longer sent by the source"} on ${fmtDate(r.removed_at)}.</div></div>
         <button class="btn btn-sm" data-put-back="${r.id}">Put back</button></div>`;
       const m = modal({
-        title: `Removed by ${c?.display_name || "this source"}`,
+        title: `Removed by ${c ? shownName(c) : "this source"}`,
         wide: true,
         body: html`<div class="stack"><p class="muted">These are out of your record. They're kept here for ${Math.round(keep_days / 30)} months in case you want one back.</p>
           ${items.length ? items.map(row) : html`<p class="muted">Nothing here.</p>`}</div>`,
@@ -972,6 +920,7 @@ export async function render({ el, params, state, navigate }) {
   const off = onAction(el, handlers);
   return () => {
     gone = true;
+    letGo();
     off();
     clearTimeout(pollTimer);
     for (const [name, run] of Object.entries(drops)) document.removeEventListener(name, run);

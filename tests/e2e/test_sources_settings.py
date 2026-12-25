@@ -1,15 +1,17 @@
 """Sources and Settings: what's broken comes first, any file goes in one place, and Settings on a phone is a list of pages."""
 from __future__ import annotations
 
+import base64
 import json
 import re
 import time
 
 import pytest
 
-from tests.e2e.conftest import Session, seed
+from tests.e2e.conftest import CSRF, PASSWORD, Session, seed
 from tests.e2e.test_bridge import STAND_IN, UA
-from tests.e2e.test_lab_report import drop_on
+from tests.e2e.test_lab_report import REPORT, drop_on
+from tests.test_data import EXPORT_XML
 
 SECTIONS = ["General", "People", "Wearables", "AI", "Security", "Your data", "Access log", "Developer"]
 BUNDLE = json.dumps({"resourceType": "Bundle", "type": "collection", "entry": [{"resource": {
@@ -66,7 +68,8 @@ def test_one_place_takes_any_file_and_only_asks_when_it_cant_tell(browser, fresh
     page.wait_for_selector(".modal", state="detached")
     # What can't be read is said by name, on the page.
     drop_on(page, "#view h1", name="notes.txt", data=b"hello", kind="text/plain")
-    page.locator("#imp-status", has_text="notes.txt wasn't added").wait_for()
+    page.locator("#imp-status", has_text="This file wasn't added").wait_for()
+    assert "notes.txt" in page.locator("#imp-status").inner_text()
     # With a dialog open, the page behind it takes nothing.
     before = c.get("/api/connections").json()["connections"]
     page.locator("[data-action=pair]").first.click()
@@ -75,6 +78,139 @@ def test_one_place_takes_any_file_and_only_asks_when_it_cant_tell(browser, fresh
     s.settle()
     assert c.get("/api/connections").json()["connections"] == before and not page.locator(".src-name", has_text="more.json").count()
     assert s.errors == []
+    s.close()
+    c.close()
+
+
+def test_a_phone_goes_by_its_own_name_and_the_iphone_app_is_a_link_away(session):
+    with_a_health_system(session.page, kind="device", provider="healthkit", display_name="Apple Health · Test phone", sample_count=40)
+    page = session.open("#/sources")
+    row = page.locator("#conn-con_made_up")
+    assert row.locator(".src-name").inner_text() == "Test phone"
+    assert "Apple Health" in row.locator(".src-line").inner_text() and "·" not in row.inner_text()
+    link = page.locator("#src-add a", has_text="Get the iPhone app")
+    assert link.is_visible() and link.get_attribute("href").startswith("https://apps.apple.com/")
+
+
+def _condition(name: str) -> bytes:
+    return BUNDLE.replace(b'"c1"', json.dumps(name).encode()).replace(b"Asthma", name.encode())
+
+
+def _drop(page, *files) -> None:
+    """Several files let go together: (name, type, what's in it)."""
+    page.evaluate("""(files) => {
+      const dt = new DataTransfer();
+      for (const [name, type, data] of files) dt.items.add(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], name, { type }));
+      for (const step of ["dragover", "drop"]) document.querySelector("#view h1").dispatchEvent(new DragEvent(step, { bubbles: true, cancelable: true, dataTransfer: dt }));
+    }""", [[name, kind, base64.b64encode(data).decode()] for name, kind, data in files])
+
+
+def _broke(s: Session) -> list[str]:
+    """What went wrong in the page itself: the browser also notes each answer that refuses a file."""
+    return [e for e in s.errors if e.startswith("page error")]
+
+
+def _sources(c) -> set[str]:
+    return {x["display_name"].removeprefix("Imported · ") for x in c.get("/api/connections").json()["connections"]}
+
+
+def test_a_file_that_cant_be_read_doesnt_hold_up_the_others(browser, fresh_server):
+    c = seed(fresh_server, simulated=False)
+    s = Session(browser, fresh_server)
+    page = s.open("#/sources")
+    _drop(page, ("one.json", "application/json", _condition("one")), ("bad.csv", "text/csv", b"a,b\n1,2"),
+          ("letter.docx", "", b"words"), ("three.json", "application/json", _condition("three")))
+    page.locator("#imp-status h2", has_text="2 of 4 files weren't added").wait_for()
+    assert {"one.json", "three.json"} <= _sources(c)
+    why = page.locator("#imp-status .src-problem.bad")
+    assert page.locator("#imp-status .src-file:has(.src-problem.bad) .src-name").all_inner_texts() == ["bad.csv", "letter.docx"]
+    assert "couldn't be read" in why.nth(0).inner_text() and "Save it as a PDF" in why.nth(1).inner_text()
+    # It's beside what's connected and on screen, not under the toasts, and stays until it's put away.
+    page.locator(".src-connected .src-group .src-name", has_text="three.json").last.wait_for()
+    box = page.locator("#imp-status").bounding_box()
+    assert box["y"] >= 60 and box["y"] + box["height"] < 700
+    page.click("[data-action=files-seen]")
+    assert page.locator("#imp-status").inner_text() == ""
+    assert _broke(s) == []
+    s.close()
+    c.close()
+
+
+def test_files_dropped_during_an_import_are_taken_and_go_on_after_leaving(browser, fresh_server):
+    c = seed(fresh_server, simulated=False)
+    s = Session(browser, fresh_server)
+    page = s.page
+    held = {"on": True}
+
+    def running(route):
+        if route.request.method != "GET" or not held["on"]:
+            return route.fallback()
+        route.fulfill(json={"id": "made-up", "status": "running", "processed": 1500})
+    page.route(re.compile(r".*/api/imports/[^/?]+$"), running)
+    page = s.open("#/sources")
+    _drop(page, ("export.xml", "text/xml", EXPORT_XML.encode()))
+    page.locator("#imp-status", has_text="1,500 samples processed").wait_for()
+    # A page is asked about at once, and a file of data waits its turn where it can be seen.
+    _drop(page, ("letter.pdf", "application/pdf", REPORT))
+    page.wait_for_selector(".modal [data-kind]")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".modal", state="detached")
+    _drop(page, ("later.json", "application/json", _condition("later")), ("bad.csv", "text/csv", b"a,b\n1,2"))
+    assert "Waiting" in page.locator(".src-file", has_text="later.json").inner_text()
+    # Leaving loses none of them, and the page says how each went when it's opened again.
+    page.evaluate("location.hash = '#/records'")
+    page.wait_for_selector("#view:not([aria-busy]) h1:has-text('Records')")
+    held["on"] = False
+    page.locator(".toast", has_text="bad.csv wasn't added").wait_for(timeout=20000)
+    assert "later.json" in _sources(c) and "Apple Health export" in _sources(c)
+    page = s.open("#/sources")
+    page.locator("#imp-status h2", has_text="1 of 3 files wasn't added").wait_for()
+    assert re.search(r"Imported \d+ new sample", page.locator("#imp-status .src-file", has_text="export.xml").inner_text())
+    # Once it's been read, leaving puts it away.
+    page.evaluate("location.hash = '#/records'")
+    page.wait_for_selector("#view:not([aria-busy]) h1:has-text('Records')")
+    page = s.open("#/sources")
+    assert page.locator("#imp-status").inner_text() == "" and _broke(s) == []
+    s.close()
+    c.close()
+
+
+def test_closing_one_of_several_documents_goes_on_to_the_next(browser, fresh_server):
+    c = seed(fresh_server, simulated=False)
+    s = Session(browser, fresh_server)
+    page = s.open("#/sources")
+
+    def add_letters() -> None:
+        _drop(page, *[(f"letter {i}.pdf", "application/pdf", REPORT) for i in (1, 2, 3)])
+        page.click(".modal [data-kind=document]")
+
+    def dialog(i: int):
+        m = page.locator(".doc-modal", has_text=f"Add a document ({i} of 3)")
+        m.locator(".doc-chosen", has_text=f"letter {i}.pdf").wait_for()
+        return m
+    add_letters()
+    dialog(1).locator("[data-cancel]").click()
+    for i in (2, 3):
+        m = dialog(i)
+        m.locator("[name=date]").fill("2026-01-05")
+        m.locator("[name=kind]").select_option(index=1)
+        m.locator("[data-save]").click()
+    page.locator("#imp-status h2", has_text="1 of 3 files wasn't added").wait_for()
+    assert "Closed before it was saved" in page.locator(".src-file", has_text="letter 1.pdf").inner_text()
+    assert {r["title"] for r in c.get("/api/records", params={"category": "notes"}).json()["items"]} >= {"letter 2", "letter 3"}
+    # Closing them all is one step, and there's nothing to report about that.
+    page.click("[data-action=files-seen]")
+    add_letters()
+    dialog(1).locator("[data-cancel-all]").click()
+    page.wait_for_selector(".modal", state="detached")
+    s.settle()
+    assert page.locator(".modal").count() == 0 and page.locator("#imp-status").inner_text() == ""
+    # Leaving with one open says what wasn't added, and doesn't open the next over another page.
+    add_letters()
+    dialog(1)
+    page.evaluate("location.hash = '#/records'")
+    page.locator(".toast", has_text="3 files weren't added").wait_for()
+    assert page.locator(".modal:not(.closing *)").count() == 0
     s.close()
     c.close()
 
@@ -124,8 +260,10 @@ def test_a_wide_window_shows_the_sections_beside_the_page(browser, server):
     page = s.open("#/settings")
     assert page.locator(".settings-nav a").count() == len(SECTIONS) and page.locator("#set-body").is_visible()
     page.set_viewport_size({"width": 390, "height": 800})
+    page.wait_for_selector("#set-body", state="hidden")
     page.set_viewport_size({"width": 1280, "height": 860})
-    assert page.locator(".settings-nav").is_visible() and page.locator("#set-body").is_visible()
+    page.wait_for_selector("#set-body")       # the page is drawn again for the new width
+    assert page.locator(".settings-nav").is_visible()
     s.close()
 
 
@@ -160,3 +298,67 @@ def test_devices_are_put_in_order_by_dragging_or_with_the_arrow_keys(browser, fr
     assert _order(page) == was and s.errors == []
     s.close()
     c.close()
+
+
+def test_an_order_that_cant_be_saved_doesnt_pull_someone_back_to_it(session):
+    page = session.page
+    page.route("**/api/settings/source-order", lambda route: route.fulfill(status=500, json={"detail": "Something went wrong."}))
+    page = session.open("#/settings/wearables")
+    page.locator("[data-key] [data-grip]").first.focus()
+    page.keyboard.press("ArrowDown")
+    page.evaluate("location.hash = '#/settings/security'")       # before it's been sent
+    page.locator(".toast", has_text="Your device priority wasn't saved").wait_for()
+    session.settle()
+    assert page.evaluate("location.hash") == "#/settings/security"
+    assert page.locator("#set-body [data-grip]").count() == 0 and page.locator("#set-body", has_text="Encryption").is_visible()
+
+
+def test_connecting_another_ai_starts_at_its_name_and_leaves_the_keyboard_where_it_is(session):
+    page = session.page
+    page.add_init_script("""{ const later = window.setTimeout;       // a page so slow that what was to happen in a moment comes in the middle of typing
+      window.setTimeout = (run, ms, ...rest) => later(run, ms === 30 ? 700 : ms, ...rest); }""")
+    page = session.open("#/settings/ai")
+    page.click("[data-action=add-ai] >> nth=0")
+    page.click("[data-id=custom]")
+    page.click("#custom-url")
+    page.keyboard.type("https://ai.example/v1", delay=60)
+    assert page.input_value("#custom-url") == "https://ai.example/v1" and page.input_value("#ai-key") == ""
+    page.keyboard.press("Escape")
+    for provider, first in (("custom", "custom-label"), ("openai", "ai-key")):
+        page = session.open("#/settings")
+        page = session.open("#/settings/ai")
+        page.click("[data-action=add-ai] >> nth=0")
+        page.click(f"[data-id={provider}]")
+        page.wait_for_timeout(900)
+        assert page.evaluate("document.activeElement.id") == first
+
+
+def test_no_page_goes_sideways_with_the_text_twice_as_large(browser, server):
+    s = Session(browser, server, width="phone")
+    # Signed in somewhere else too, so there's a button to sign that out.
+    assert s.ctx.request.post(f"{server.url}/api/auth/login", data={"password": PASSWORD}, headers=CSRF).ok
+    page = s.page
+    for hash_ in ("#/sources", "#/settings/security", "#/settings/ai", "#/settings/data"):
+        page = s.open(hash_)
+        if hash_.endswith("security"):
+            page.wait_for_selector("[data-action=end-others]")
+        assert page.evaluate("""() => {
+          const sizes = [...document.querySelectorAll("#view, #view *")].map((e) => [e, parseFloat(getComputedStyle(e).fontSize)]);
+          for (const [e, size] of sizes) e.style.fontSize = `${size * 2}px`;
+          return document.documentElement.scrollWidth <= innerWidth;
+        }"""), hash_
+    s.close()
+
+
+def test_the_access_log_is_in_words(session):
+    page = session.page
+    said = [("terms.accepted", {"version": 1}, "Agreed to the terms", ""), ("account.role", {"account": "acc_1a2b3c", "role": "member"}, "Role changed", "Member"),
+            ("sync.completed", {"connection": "con_1a2b3c", "status": "partial", "trigger": "manual", "removed": 0, "held": 2}, "Source updated", "in part, 2 records kept that the source no longer sends"),
+            ("auth.login", {"ip": "127.0.0.1"}, "Signed in", "from 127.0.0.1"), ("updates.install", {"version": "2.0.0"}, "Update installed", "version 2.0.0"),
+            ("ai.chat", {"provider": "openai", "model": "made-up-model", "mode": "tools", "tools": ["get_goals", "get_goals"], "seconds": 3.2}, "Asked the AI", "made-up-model, 2 lookups, 3 seconds"),
+            ("mcp.get_lab_trend", {"test": "Made-up test", "outcome": "ok", "ms": 12, "chars": 900}, "AI app looked up lab trend", "test: Made-up test")]
+    page.route("**/api/audit?*", lambda route: route.fulfill(json={"events": [
+        {"at": time.time() - i, "actor": "user", "action": action, "detail": json.dumps(detail), "who": "Alex"} for i, (action, detail, _, _) in enumerate(said)]}))
+    page = session.open("#/settings/log")
+    assert page.locator(".log-what").all_inner_texts() == [what for _, _, what, _ in said]
+    assert page.locator(".log-detail").all_inner_texts() == [detail for _, _, _, detail in said]

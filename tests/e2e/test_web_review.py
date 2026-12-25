@@ -125,7 +125,7 @@ def test_a_record_files_warnings_stay_on_the_page(browser, fresh_server, tmp_pat
     with page.expect_response(lambda r: "/api/imports/file" in r.url) as answer:
         page.set_input_files("#imp-file", str(f))
     assert answer.value.json()["warnings"]
-    page.locator("#imp-status .banner.warn").wait_for()
+    page.locator("#imp-status .src-problem").first.wait_for()
     assert "something to check" in page.inner_text("#imp-status")
     s.close()
 

@@ -878,8 +878,9 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .src-avatar { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; font-family: var(--font-brand); background: var(--surface-2); border: 1px solid var(--border); flex: none; font-size: 13px; }
 /* ---------- Sources and Settings: headings over flat panels of rows ---------- */
 .set-group, .src-group { margin: 0 0 30px; }
-:is(.set-group, .src-files) > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; margin-bottom: 8px; }
-.set-group h3, .src-group > h2, .src-add > h2, .src-files > h2 { font-family: var(--font-body); font-size: 15px; font-weight: 650; letter-spacing: -.005em; }
+:is(.set-group, .src-group) > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 30px; margin-bottom: 8px; }
+.set-group > header .btn { max-width: 100%; white-space: normal; }
+.set-group h3, .src-group h2, .src-add > h2, .src-files > h2 { font-family: var(--font-body); font-size: 15px; font-weight: 650; letter-spacing: -.005em; }
 .src-group > h2, .src-files > h2 { margin-bottom: 10px; }
 .set-list, .src-rows { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
 .set-list > * + *, .set-list > .net-panel > * + *, .set-list > #net-panel > .net-panel > * + *, .upd-panel > * + *, .src-row + .src-row { border-top: 1px solid var(--border); }
@@ -989,7 +990,6 @@ label.set-row, summary.set-row { cursor: pointer; }
 .src-mark { align-self: start; display: grid; place-items: center; width: 34px; height: 34px; margin-top: 2px; border-radius: 9px; background: var(--surface-2); color: var(--text-2); }
 .src-mark svg { width: 18px; height: 18px; }
 .src-letter { font-size: 14px; font-weight: 650; }
-.src-word { font-size: 7px; line-height: 1; font-weight: 800; letter-spacing: .04em; } .src-word.whoop { font-weight: 900; letter-spacing: .06em; }
 .src-main { min-width: 0; }
 .src-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .src-name { min-width: 0; font-weight: 600; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
@@ -1020,7 +1020,7 @@ label.set-row, summary.set-row { cursor: pointer; }
 .src-offer svg { width: 16px; height: 16px; color: var(--text-3); }
 .src-offer-later b { color: var(--text-3); }
 @media (hover: hover) { .src-offer > button:not(.link-btn):hover :is(b, svg) { color: var(--accent); } }
-.src-simulate { display: block; margin: -4px 0 10px; font-size: 13px; font-weight: 500; }
+.src-offer-more { display: block; margin: -4px 0 10px; font-size: 13px; font-weight: 500; }
 .src-files { margin-bottom: 30px; }
 .src-drop { position: relative; display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 12px 12px 12px 14px; border: 1px solid var(--border); border-radius: 12px;
   background: var(--surface); cursor: pointer; transition: border-color .14s ease, background-color .14s ease; }
@@ -1036,9 +1036,10 @@ label.set-row, summary.set-row { cursor: pointer; }
 .src-takes b { font-weight: 500; color: var(--text-2); }
 .src-takes span { color: var(--text-3); text-align: right; }
 .src-files-none { color: var(--text-3); }
-.src-files #imp-status:not(:empty) { margin-top: 12px; }
-.src-files #imp-status .banner { margin: 0; }
-.src-files #imp-status .progress { margin-top: 8px; }
+#imp-status { scroll-margin-block: 90px; }
+#imp-status header { min-height: 0; margin-bottom: 10px; } #imp-status header .btn { margin-block: -8px; }
+.src-file { grid-template-columns: 34px minmax(0, 1fr); }
+.src-file .progress { height: 4px; margin: 8px 0 3px; }
 .src-file-name { margin-bottom: 14px; color: var(--text-3); overflow-wrap: anywhere; }
 .src-queries { width: 100%; border-collapse: collapse; font-size: 14px; }
 .src-queries th { text-align: left; font-weight: 500; padding: 6px 12px 6px 0; vertical-align: top; white-space: nowrap; }

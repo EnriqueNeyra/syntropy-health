@@ -1,6 +1,7 @@
 // The marks of the phones and wearables data comes from. Apple, Android and Google are from Simple Icons
-// (https://simpleicons.org), CC0 1.0; Oura's is drawn for Syntropy Health. WHOOP and Garmin are set as their names. The names
-// and logos are trademarks of their owners and only identify their products: showing them implies no endorsement.
+// (https://simpleicons.org), CC0 1.0; Oura's is drawn for Syntropy Health. WHOOP's and Garmin's are their names, which
+// can't be read at this size, so they have an icon. The names and logos are trademarks of their owners and only identify their
+// products: showing them implies no endorsement.
 import { html, icon, raw } from "./ui.js";
 
 const PATHS = {
@@ -9,12 +10,10 @@ const PATHS = {
   google: '<path d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.133 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z"/>',
   oura: '<rect x="7.5" y="1" width="9" height="2.2" rx="1.1"/><path fill-rule="evenodd" d="M12 5.4a8.8 8.8 0 1 1 0 17.6 8.8 8.8 0 0 1 0-17.6zm0 2.3a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z"/>',
 };
-const WORDS = { whoop: "WHOOP", garmin: "GARMIN" };
 
 /** A source's tile: its maker's mark where there is one, otherwise an icon ("flask") or the first letter of its name. */
 export function sourceMark({ brand = "", iconName = "", name = "" }) {
   const inside = PATHS[brand] ? raw(`<svg viewBox="0 0 24 24" fill="currentColor">${PATHS[brand]}</svg>`)
-    : WORDS[brand] ? html`<span class="src-word ${brand}">${WORDS[brand]}</span>`
     : iconName ? icon(iconName) : html`<span class="src-letter">${(/[\p{L}\p{N}]/u.exec(name) || ["?"])[0].toUpperCase()}</span>`;
   return html`<span class="src-mark" aria-hidden="true">${inside}</span>`;
 }
