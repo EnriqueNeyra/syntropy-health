@@ -19,6 +19,7 @@ Installing a new release in the Mac and Windows apps (app/services/updates.py de
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import logging
@@ -46,6 +47,7 @@ APP_BUNDLE = "Syntropy Health.app"         # its name in the disk image, whateve
 WINDOWS_APP = "Syntropy Health.exe"
 BUNDLE_ID = "io.syntropyhealth.desktop"
 MAX_DOWNLOAD = 1 << 30
+ROOM_MARGIN = 100_000_000                  # Windows: for setup's own files, and a new version larger than this one
 WAIT_TICK = 30.0
 
 ATTEMPT = "update-attempt.json"            # what's being installed: written just before this app quits
@@ -87,6 +89,11 @@ def _download(url: str, dest: Path, limit: int = MAX_DOWNLOAD) -> None:
                     out.write(chunk)
     except httpx.HTTPError as exc:
         raise UpdateError("The new version couldn't be downloaded. Check the internet connection and try again.") from exc
+    except OSError as exc:
+        if exc.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        dest.unlink(missing_ok=True)
+        raise UpdateError("There isn't enough room on the disk to download the new version. Free up some space and try again.") from exc
 
 
 def _expected_sha256(sums: str, name: str) -> Optional[str]:
@@ -239,7 +246,6 @@ $previous = Join-Path $Folder 'previous'
 $ok = Join-Path $Folder 'update-ok'
 $bad = Join-Path $Folder 'update-bad'
 $log = Join-Path $Folder 'setup.log'
-$attempt = Join-Path $Folder 'update-attempt.json'
 Set-Content -LiteralPath (Join-Path $Folder 'update-running') -Value $PID
 function Note($outcome, $detail) {
   @{ outcome = $outcome; detail = $detail } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Folder 'update-result.json') -Encoding UTF8
@@ -258,22 +264,13 @@ function Stop-App {
 # How the app itself is started: alone or with --background. The same program is also the server from `service install`, an AI
 # app's MCP server and every command, and with one of those running, a new version that had closed passed for one still starting.
 $alone = '^\s*("[^"]+"|' + [regex]::Escape($exe) + ')(\s+--background)?\s*$'
-function Find-Running($where) {
-  Get-CimInstance Win32_Process -OperationTimeoutSec 20 -ErrorAction Stop | Where-Object { $_.ExecutablePath } | Where-Object $where
-}
 function App-Open {
   # Not told how it was started, or nothing at all, this counts whatever runs: waiting longer is better than going back on a
   # version that works. (Another person's programs come without a path, and aren't this app.)
-  try { return [bool](Find-Running { $_.ExecutablePath -eq $exe -and (-not $_.CommandLine -or $_.CommandLine -match $alone) }) }
-  catch { return [bool](Get-Process | Where-Object { $_.Path -eq $exe }) }
-}
-function Server-Runs {
-  try { return [bool](Find-Running { $_.ExecutablePath.StartsWith("$AppDir\", 'OrdinalIgnoreCase') -and $_.CommandLine -match '\.exe"?\s+serve(\s|$)' }) }
-  catch { return $false }
-}
-function Start-Server {
-  # Its sign-in task, or what Windows starts instead of one. (With this script's console, or a window would flash.)
-  Start-Process -NoNewWindow -FilePath (Join-Path $AppDir 'syntropy-health.exe') -ArgumentList 'service', 'start'
+  try {
+    return [bool](Get-CimInstance Win32_Process -OperationTimeoutSec 20 -ErrorAction Stop | Where-Object {
+      $_.ExecutablePath -eq $exe -and (-not $_.CommandLine -or $_.CommandLine -match $alone) })
+  } catch { return [bool](Get-Process | Where-Object { $_.Path -eq $exe }) }
 }
 function Go-Back($detail) {
   Stop-App
@@ -284,16 +281,10 @@ function Go-Back($detail) {
     Note 'stuck' "$detail The earlier version couldn't be put back either: install it again from the releases page. A copy is in $previous."
   }
   Open-App
-  if ($served) {
-    # Only once the app has put the database back as it was (review_last_attempt), which it can't while a server has it open.
-    for ($i = 0; $i -lt 300 -and (Test-Path -LiteralPath $attempt); $i++) { Start-Sleep -Seconds 1 }
-    Start-Server
-  }
   exit 1
 }
 
 Wait-Process -Id $AppPid -ErrorAction SilentlyContinue
-$served = Server-Runs       # setup stops it
 if (-not (Copy-Over $AppDir $previous)) {
   Note 'not-started' "Couldn't keep a copy of the program in $previous first, so nothing was changed. Check that the disk has room."
   Open-App
@@ -310,7 +301,6 @@ while ($waited -lt $WatchSeconds) {
   if (Test-Path -LiteralPath $ok) {
     Remove-Item -LiteralPath $ok -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $previous -Recurse -Force -ErrorAction SilentlyContinue
-    if ($served -and -not (Server-Runs)) { Start-Server }       # setup starts its task again, and nothing where there's no task
     exit 0
   }
   if (Test-Path -LiteralPath $bad) { Go-Back ((Get-Content -LiteralPath $bad -Raw) -replace '\s+', ' ') }
@@ -561,8 +551,9 @@ exit 1
         status, signer = self._signature(Path(sys.executable).resolve())
         if status == "NotSigned":       # no developer's signature to compare with: the checksum above is the check
             return
-        if status != "Valid":
-            raise UpdateError("This app's own signature couldn't be read, so the new one can't be checked against it.")
+        if status != "Valid":       # or PowerShell, which reads it, isn't allowed to run
+            raise UpdateError("This app's own signature couldn't be read, so the new one can't be checked against it. Download the new "
+                              "version from https://health.syntropylabs.io and open it.")
         new_status, new_signer = self._signature(setup)
         if new_status != "Valid" or new_signer != signer:
             raise UpdateError("The new version isn't signed by the same developer, so it wasn't installed.")
@@ -571,6 +562,11 @@ exit 1
         current = Path(sys.executable).resolve()
         if current.name != WINDOWS_APP:
             raise UpdateError("This copy of Syntropy Health wasn't installed by its setup program, so it can't update itself.")
+        # The script keeps a copy of the program first. Without room for it, it could only open the app again.
+        needed = sum(f.stat().st_size for f in current.parent.rglob("*") if f.is_file()) + ROOM_MARGIN
+        if shutil.disk_usage(self.folder).free < needed:
+            raise UpdateError(f"Installing the new version takes {needed // 1_000_000} MB of free room on the disk, so nothing was changed. "
+                              "Free up some space and try again.")
         script = self.folder / "apply-update.ps1"
         script.write_text(WINDOWS_SCRIPT, encoding="utf-8-sig")     # with the mark, or PowerShell 5 misreads the file
         args = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", str(script),

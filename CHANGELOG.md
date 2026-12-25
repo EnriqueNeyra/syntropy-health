@@ -11,9 +11,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   shows this version, but says it "has no app for this computer yet" instead of closing. After this one, updates work by
   themselves. If Windows ever stops one from starting, the app stays open and says so.
 - **On Windows, a new version that closes as soon as it opens is undone within a minute,** also with the server from
-  `syntropy-health service install` running. That counted as the app being open, so going back took 25 minutes. The server is
-  started again afterwards.
+  `syntropy-health service install` running. That counted as the app being open, so going back took 25 minutes.
 - **When an update is undone, Alerts says where anything saved in between is kept.**
+- **An update the disk has no room for says so.** On Windows the app stays open, where it closed and opened again unchanged.
 - **Running the Windows setup program while the app is open works.** It stopped at "Setup was unable to automatically close all
   applications".
 - **The Windows app's window fits the screen and opens where you left it,** maximized or not. It opened partly off a small
