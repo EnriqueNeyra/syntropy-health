@@ -189,7 +189,7 @@ export async function render({ el, state }) {
       ${r.coverage.length ? section("insurance", "Insurance", table(["Plan", "Member ID", "Status"],
         r.coverage.map((c) => [html`${c.title}${saidOf(c)}`, c.details?.subscriber_id || "—", capitalize(c.status) || "—"]))) : ""}
 
-      ${r.source_status?.length ? section("sources", "Sources and how old they are", html`${table(["Source", "Last synced", "Newest record"],
+      ${r.source_status?.length ? section("sources", "Sources and how old they are", html`${table(["Source", "Last updated", "Newest record"],
         r.source_status.map((s) => [s.name, s.last_sync_at ? `${s.one_time ? "Imported " : ""}${fmtDate(s.last_sync_at)}` : "—", s.newest_record_at ? fmtDate(s.newest_record_at) : "—"]))}
         ${r.source_status.filter((s) => s.not_fetched?.length).map((s) => html`<p class="small muted" style="margin-top:6px">${s.name}: ${s.not_fetched.join(" ")}</p>`)}`) : ""}
 

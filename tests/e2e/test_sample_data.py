@@ -31,7 +31,7 @@ def test_looking_around_with_sample_data_and_removing_it(browser, fresh_server, 
     s.open("#/report")
     assert "Sample data" in page.locator(".report-head").inner_text()      # and on the sheet that's printed or shown to someone
     s.open("#/settings/people")
-    row = page.locator(".people-row", has_text="Sample person")
+    row = page.locator(".person-row", has_text="Sample person")
     assert "Sample data" in row.inner_text() and row.locator("button").all_inner_texts() == ["Remove"]
     s.open("#/trends")
     label.locator("[data-action=remove-sample]").click()
