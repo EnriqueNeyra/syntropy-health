@@ -425,6 +425,16 @@ def _trend_point(p: dict[str, Any]) -> dict[str, Any]:
                               "flag": p.get("interpretation"), "source": p.get("source_name")}.items() if v is not None}
 
 
+def _range_came_with(points: list[dict[str, Any]], in_numbers: bool) -> Optional[str]:
+    """When a trend's range came with an older result than the latest: that result's date. A lab can leave the range out, or change it."""
+    has_one = "ref_low IS NOT NULL OR ref_high IS NOT NULL" if in_numbers else "ref_text != ''"
+    with read() as conn:
+        having = {r[0] for r in conn.execute(f"SELECT id FROM clinical_records WHERE id IN (SELECT value FROM json_each(?)) AND ({has_one})",
+                                             (json.dumps([p["record_id"] for p in points]),))}
+    at = next((p["t"] for p in reversed(points) if p["record_id"] in having), None)
+    return _here(at) if at and at != points[-1]["t"] else None
+
+
 def t_lab_trend(args: dict[str, Any]) -> Any:
     prof = _profile(args)
     code = _resolve_code(prof["id"], args["test"], args.get("category"))
@@ -434,14 +444,16 @@ def t_lab_trend(args: dict[str, Any]) -> Any:
     days = sorted({p["t"] for p in series["points"]} | {p["t"] for c in series["components"] for p in c["points"]}
                   | {p["t"] for o in others for p in o["points"]} | {t["t"] for t in series["text_results"]}, reverse=True)
     offset = args.get("_offset", 0)
+    # In the unit these results are shown in. The lab's own words only when it gave no numbers, and no result was converted.
+    in_numbers = series["ref_low"] is not None or series["ref_high"] is not None
+    in_words = series["ref_text"] if not in_numbers and not any(p.get("converted") for p in series["points"]) else None
+    reference = _range({**{k: series[k] for k in ("ref_low", "ref_high", "unit")}, "ref_text": in_words})
+    older = _range_came_with(series["points"], in_numbers) if reference != NO_RANGE else None
 
     def trend(size: int) -> dict[str, Any]:
         shown = set(days[offset:offset + size])
         out = {"code": code, "title": series["title"], "unit": series["unit"],
-               # In the unit these results are shown in. The lab's own words only when it gave no numbers, and no result was converted.
-               "reference_range": _range({**{k: series[k] for k in ("ref_low", "ref_high", "unit")}, "ref_text": series["ref_text"]
-                                          if series["ref_low"] is None and series["ref_high"] is None
-                                          and not any(p.get("converted") for p in series["points"]) else None}),
+               "reference_range": reference, **({"reference_range_from_result_on": older} if older else {}),
                "results": [_trend_point(p) for p in reversed(series["points"]) if p["t"] in shown],
                "results_in_other_units": [{"unit": o["unit"], "results": [_trend_point(p) for p in reversed(o["points"]) if p["t"] in shown]}
                                           for o in others if any(p["t"] in shown for p in o["points"])],
@@ -809,7 +821,9 @@ TOOL_DISPLAY: dict[str, tuple[str, dict[str, Any]]] = {
     "get_record": ("Read a record", {"id": _TEXT, "category": _TEXT, "title": _TEXT, "effective_at": _TEXT, "details": _OBJECT, "results": _LIST,
                                      "narrative": _TEXT, "full_text": _TEXT, "text_total_chars": _NUMBER, "text_from_char": _NUMBER}),
     "list_lab_tests": ("List lab tests", {"tests": _LIST}),
-    "get_lab_trend": ("Lab trend", {"code": _TEXT, "title": _TEXT, "reference_range": _TEXT, "results": _LIST, "components": _LIST, "over_all_results": _OBJECT}),
+    "get_lab_trend": ("Lab trend", {"code": _TEXT, "title": _TEXT, "reference_range": _TEXT, "reference_range_from_result_on": {
+        **_TEXT, "description": "Only when the latest result came without a range: the date of the older result this one came with."},
+        "results": _LIST, "components": _LIST, "over_all_results": _OBJECT}),
     "list_wearable_metrics": ("List wearable metrics", {"metrics": _LIST}),
     "get_daily_metric": ("Daily metric", {"metric": _TEXT, "label": _TEXT, "unit": _TEXT, "aggregation": _TEXT, "start": _TEXT, "end": _TEXT,
                                           "stats": _OBJECT, "days": _LIST, "no_data_in_period": _OBJECT, "note": _TEXT, "today_note": _TEXT}),

@@ -39,7 +39,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **Averages, highs and lows are worked out for the AI,** for each month too, along with how many results were flagged. Smaller
   models got them wrong when they had to count for themselves.
 - A medication's date is called the day it was prescribed, not the day you started taking it, and a reference range says which
-  way it goes ("up to 99 mg/dL").
+  way it goes ("up to 99 mg/dL"). When the latest result came without a range, the one given says which older result it came with.
 - Everyday names work: "steps", "sleep", "resting heart rate".
 
 ### Lab reports

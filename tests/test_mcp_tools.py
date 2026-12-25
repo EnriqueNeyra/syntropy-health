@@ -390,6 +390,31 @@ def test_a_range_with_one_end_is_said_in_words():
     assert said(ref_low=70, ref_high=99, ref_text="70-99, fasting") == "70-99, fasting"
 
 
+def test_a_range_that_came_with_an_older_result_says_which(client):
+    """Given without a date, it read as the range of the latest result."""
+    def add(test, day, value, **said):
+        r = client.post("/api/labs", json={"collected": day, "results": [{"test": test, "value": value, "unit": "mg/L", **said}]})
+        assert r.status_code == 200, r.text
+    add("Marker one", "2025-01-05", 3, ref_low=1, ref_high=5)
+    trend = ok("get_lab_trend", test="Marker one")
+    assert trend["reference_range"] == "1–5 mg/L" and "reference_range_from_result_on" not in trend
+    add("Marker one", "2026-02-10", 4)
+    add("Marker one", "2026-03-11", 6, ref_text="See the lab's note")       # words, which aren't the numbers given
+    trend = ok("get_lab_trend", test="Marker one")
+    assert trend["reference_range"] == "1–5 mg/L" and trend["reference_range_from_result_on"] == trend["results"][-1]["date"]
+    assert trend["reference_range_from_result_on"].startswith("2025-01-05")
+    add("Marker one", "2026-04-12", 6, ref_low=2, ref_high=7)               # and it's the latest one's own again
+    trend = ok("get_lab_trend", test="Marker one")
+    assert trend["reference_range"] == "2–7 mg/L" and "reference_range_from_result_on" not in trend
+
+    add("Marker two", "2025-01-05", 3, ref_text="Under 5 when fasting")
+    add("Marker two", "2026-02-10", 4)
+    trend = ok("get_lab_trend", test="Marker two")
+    assert trend["reference_range"] == "Under 5 when fasting" and trend["reference_range_from_result_on"].startswith("2025-01-05")
+    add("Marker three", "2026-02-10", 4)
+    assert "reference_range_from_result_on" not in ok("get_lab_trend", test="Marker three")
+
+
 def test_a_record_says_each_thing_once(chart):
     med = next(r for r in ok("search_records", category="medications")["records"] if r.get("value_text"))
     text = json.dumps(med, ensure_ascii=False)
