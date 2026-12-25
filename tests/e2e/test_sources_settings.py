@@ -12,6 +12,7 @@ from tests.e2e.conftest import CSRF, PASSWORD, Session, seed
 from tests.e2e.test_bridge import STAND_IN, UA
 from tests.e2e.test_lab_report import REPORT, drop_on
 from tests.test_data import EXPORT_XML
+from tests.test_lab_report import pdf
 
 SECTIONS = ["General", "People", "Wearables", "AI", "Security", "Your data", "Access log", "Developer"]
 BUNDLE = json.dumps({"resourceType": "Bundle", "type": "collection", "entry": [{"resource": {
@@ -59,7 +60,7 @@ def test_one_place_takes_any_file_and_only_asks_when_it_cant_tell(browser, fresh
     assert page.locator("#view input[type=file]").count() == 1
     # Dropped anywhere on the page. Records are recognized, so there's nothing to answer.
     drop_on(page, "#view h1", name="records.json", data=BUNDLE, kind="application/json")
-    page.locator(".src-name", has_text="records.json").wait_for()
+    page.locator(".src-row:not(.src-file) .src-name", has_text="records.json").wait_for()      # among the sources, so it's done
     assert page.locator(".modal").count() == 0
     # A page could be either: the person says which, and closing the question adds nothing.
     drop_on(page, "#view h1")
@@ -75,7 +76,7 @@ def test_one_place_takes_any_file_and_only_asks_when_it_cant_tell(browser, fresh
     page.locator("[data-action=pair]").first.click()
     page.wait_for_selector(".modal")
     drop_on(page, "#view h1", name="more.json", data=BUNDLE, kind="application/json")
-    s.settle()
+    page.wait_for_timeout(500)       # as long as it would take to do it
     assert c.get("/api/connections").json()["connections"] == before and not page.locator(".src-name", has_text="more.json").count()
     assert s.errors == []
     s.close()
@@ -216,8 +217,8 @@ def test_closing_one_of_several_documents_goes_on_to_the_next(browser, fresh_ser
     page = s.open("#/sources")
 
     def add_letters() -> None:
-        # Not the same inside: a file that's already there is updated, whatever it's called now.
-        _drop(page, *[(f"letter {i}.pdf", "application/pdf", REPORT + b"\n%% letter %d\n" % i) for i in (1, 2, 3)])
+        # Each says something else: documents of one kind and day with the same words count as one.
+        _drop(page, *[(f"letter {i}.pdf", "application/pdf", pdf([[(72, 720, f"This is letter number {i}.")]])) for i in (1, 2, 3)])
         page.click(".modal [data-kind=document]")
 
     def dialog(i: int):
@@ -239,7 +240,7 @@ def test_closing_one_of_several_documents_goes_on_to_the_next(browser, fresh_ser
     add_letters()
     dialog(1).locator("[data-cancel-all]").click()
     page.wait_for_selector(".modal", state="detached")
-    s.settle()
+    page.wait_for_timeout(500)       # as long as it would take to do it
     assert page.locator(".modal").count() == 0 and page.locator("#imp-status").inner_text() == ""
     # Leaving with one open says what wasn't added, and doesn't open the next over another page.
     add_letters()
@@ -344,7 +345,8 @@ def test_an_order_that_cant_be_saved_doesnt_pull_someone_back_to_it(session):
     page.keyboard.press("ArrowDown")
     page.evaluate("location.hash = '#/settings/security'")       # before it's been sent
     page.locator(".toast", has_text="Your device priority wasn't saved").wait_for()
-    session.settle()
+    page.locator("#set-body", has_text="Encryption").wait_for()     # the page left stays up until this one is ready
+    page.wait_for_timeout(600)                                      # and long enough for the other to be drawn over it
     assert page.evaluate("location.hash") == "#/settings/security"
     assert page.locator("#set-body [data-grip]").count() == 0 and page.locator("#set-body", has_text="Encryption").is_visible()
 
