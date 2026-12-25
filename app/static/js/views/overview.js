@@ -5,7 +5,7 @@ import { barChart, listLine, responsive, sparkline } from "../charts.js";
 import { arrange, glider, masonry, MAX_ROWS, SIZES } from "../dash-grid.js";
 import { moodLabel } from "./journal.js";
 import { openRecord } from "./record-detail.js";
-import { amount, flagWord, isFlagged, splitUnit } from "./trend-tools.js";
+import { flagWord, isFlagged, splitUnit } from "./trend-tools.js";
 import { duration, openWorkout } from "./workouts.js";
 import {
   $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, fmtDate, fmtDateTime, fmtNum, fmtSince, html, icon, loading, modal, mount, onAction,
@@ -314,7 +314,7 @@ export function firstTiles(headline, without = []) {
 
 /** The saved layout, with cards added since it was saved placed at the end (shown if they're on by default). Layouts
  * saved before numbers could be placed one by one kept them in a "today" row; its numbers take its place. */
-export function resolveLayout(saved, defaultMetrics, { sleepFirst = false } = {}) {
+export function resolveLayout(saved, defaultMetrics, { sleepFirst = false, alertFirst = false } = {}) {
   const out = [];
   const seen = new Set();
   const push = (item) => { if (!seen.has(item.id) && out.length < MAX_ITEMS) { seen.add(item.id); out.push(item); } };
@@ -334,7 +334,7 @@ export function resolveLayout(saved, defaultMetrics, { sleepFirst = false } = {}
   }
   if (!saved) {
     const pick = (id) => out.find((i) => i.id === id);
-    const early = [pick("new"), ...(sleepFirst ? [Object.assign(pick("sleep"), { rows: 2 })] : []), ...out.filter((i) => isMetric(i.id)), ...RECORD_CARDS.map(pick)];
+    const early = [pick("new"), ...(alertFirst ? [pick("insights")] : []), ...(sleepFirst ? [Object.assign(pick("sleep"), { rows: 2 })] : []), ...out.filter((i) => isMetric(i.id)), ...RECORD_CARDS.filter((id) => !alertFirst || id !== "insights").map(pick)];
     return [...early, ...out.filter((i) => !early.includes(i))];
   }
   return [...front, ...out].slice(0, MAX_ITEMS);
@@ -355,9 +355,10 @@ export async function render({ el, state, navigate }) {
   // Without medical records, last night and the two weeks before it lead, with the other numbers beside them.
   const lastSleep = defaults.headline.find((h) => h.metric === "sleep_duration")?.latest?.day;
   const sleepFirst = !hasRecords && Boolean(lastSleep) && lastSleep >= new Date(Date.now() - 12 * 86400000).toLocaleDateString("en-CA");
-  const startLayout = () => resolveLayout(null, firstTiles(defaults.headline, sleepFirst ? ["sleep_duration"] : []), { sleepFirst });
-  let layout = saved.widgets ? resolveLayout(saved.widgets, firstTiles(defaults.headline)) : startLayout();
+  const startLayout = () => resolveLayout(null, firstTiles(defaults.headline, sleepFirst ? ["sleep_duration"] : []),
+    { sleepFirst, alertFirst: (data.insights?.insights || []).some((i) => i.kind === "critical") });
   const data = {};
+  let layout = saved.widgets ? resolveLayout(saved.widgets, firstTiles(defaults.headline)) : startLayout();
   let stopCharts = [];
   let editing = false;
 
@@ -535,6 +536,7 @@ export async function render({ el, state, navigate }) {
   };
 
   await load();
+  if (!saved.widgets) layout = startLayout();      // now that what's changed is known: a critical result comes before the numbers
   draw();
   // The bell's alerts come from the same summary and sources (other pages ask for them themselves). Not when another
   // person was chosen while this page loaded: they'd be this person's, shown for the next.

@@ -4,7 +4,7 @@
 import { api, get } from "../api.js";
 import { barChart, lineChart, responsive, scatterChart } from "../charts.js";
 import { hoursText, metricUnit, metricValue } from "./overview.js";
-import { convert, displayUnit } from "../units.js";
+import { convert, displayUnit, fmtMeasure } from "../units.js";
 import { fmtDate, fmtNum, html, icon, modal, mount, plural, toast } from "../ui.js";
 
 // Periods, the same words as Workouts and the Journal. "All" asks for ten years; the chart starts at the first day.
@@ -60,6 +60,55 @@ export function splitUnit(text) {
 const FLAG_WORDS = { high: "High", critical_high: "Critical high", low: "Low", critical_low: "Critical low", abnormal: "Abnormal" };
 export const isFlagged = (interp) => Boolean(interp && interp !== "normal");
 export const flagWord = (interp) => (isFlagged(interp) ? FLAG_WORDS[interp] || interp[0].toUpperCase() + interp.slice(1).replace(/_/g, " ") : "");
+
+// ------------------------------------------------------------------ results of one test
+/** Decimal places a value was given with (6 → 0, 5.9 → 1, 0.0025 → 4). More than three, or than four digits of a number under one, come from a conversion. */
+export function decimals(v) {
+  const n = Math.abs(Number(v));
+  if (!n || !Number.isFinite(n)) return 0;
+  const most = Math.min(n < 1 ? 3 - Math.floor(Math.log10(n)) : 3, 12);
+  return n.toFixed(most).replace(/\.?0+$/, "").split(".")[1]?.length || 0;
+}
+
+/** A number with exactly `places` decimals, in the reader's locale. */
+function fmtFixed(v, places) {
+  if (v === null || v === undefined || isNaN(v)) return "—";
+  return Number(v).toLocaleString(undefined, { minimumFractionDigits: places, maximumFractionDigits: places });
+}
+
+// Body measurements from health records (weight, height, temperature) follow the chosen units; lab results don't.
+const BODY_UNITS = new Set(["kg", "lb", "[lb_av]", "cm", "in", "[in_i]", "°C", "Cel", "°F", "[degF]"]);
+
+export const pressureName = (name) => name.replace(/ blood pressure$/i, "");
+/** Systolic first. */
+export const orderedParts = (components) => [...components].sort((a, b) => /systolic/i.test(b.name) - /systolic/i.test(a.name));
+
+/**
+ * How one test's results in one unit are written, wherever they're shown. `s` is a series from /api/observations/series:
+ * { title, unit, ref_low, ref_high, points }. Its points and range come back in the unit they're shown in.
+ */
+export function resultFormat(s, category) {
+  // Weight, height and temperature in the chosen units; everything else as recorded.
+  const body = category === "vitals" && BODY_UNITS.has(s.unit);
+  const hint = /height|length/i.test(s.title) ? "height" : "";
+  const cv = (v) => (body && v != null ? convert(v, s.unit, hint).value : v);
+  const unit = body ? displayUnit(s.unit, hint) : s.unit || "";
+  // Results of one test are shown to the same precision (6.0 next to 5.9, not 6), up to what the lab reported. Across a wide span
+  // that's only noise (1,000.00 for a limit of 200.5), so there each number is as it was given.
+  const [least, most] = [Math.min, Math.max].map((f) => f(...[...s.points.flatMap((p) => [p.v, p.ref_low, p.ref_high]), s.ref_low, s.ref_high].filter((v) => v != null)));
+  const finest = Math.max(0, ...s.points.map((p) => decimals(p.v))), wide = most - least >= 20;
+  const places = body ? undefined : wide ? 0 : finest;
+  const num = (v) => (body ? fmtNum(v) : fmtFixed(v, wide ? decimals(v) : places));
+  const text = (v) => (body ? fmtMeasure(v, s.unit, hint) : `${num(v)}${/^\//.test(s.unit || "") ? "" : " "}${s.unit || ""}`.trim());
+  const ranged = (p) => p.ref_low != null || p.ref_high != null;
+  const pts = s.points.map((p) => ({ ...p, raw: p.v, v: cv(p.v), ref: ranged(p) ? { low: cv(p.ref_low), high: cv(p.ref_high) } : null }));
+  const bound = (p) => (p.comparator ? p.comparator.replace("<=", "≤").replace(">=", "≥") : "");
+  const mixed = body && hint && unit === "in";     // a height in feet and inches is words, not a number and a unit
+  const shownValue = (p) => (mixed ? `${bound(p)}${text(p.raw)}` : amount(`${bound(p)}${body ? fmtNum(p.v, 1) : num(p.v)}`, unit));
+  const refNum = (v) => (body ? fmtNum(v) : fmtFixed(v, Math.max(places, decimals(v))));
+  const rangeWords = ({ low, high }) => (low != null && high != null ? `${refNum(low)}–${refNum(high)}` : high != null ? `≤ ${refNum(high)}` : `≥ ${refNum(low)}`);
+  return { body, mixed, unit, places, finest, wide, num, text, refNum, rangeWords, bound, shownValue, pts, ref_low: cv(s.ref_low), ref_high: cv(s.ref_high) };
+}
 
 /** A figure under a chart: its name, its value, and a line more when there's something to add. */
 export const fact = (name, value, more) => html`<div><span>${name}</span><b>${value}</b>${more ? html`<em>${more}</em>` : ""}</div>`;

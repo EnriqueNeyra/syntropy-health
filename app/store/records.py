@@ -928,13 +928,13 @@ def visit_links(rec: dict[str, Any]) -> dict[str, Any]:
         if rec["category"] in ("labs", "vitals", "observations") and rec.get("effective_at"):
             where = ("code = ?", rec["code"]) if rec.get("code") else ("title = ?", rec["title"])
             earlier = _as_reported(rows_to_dicts(conn.execute(
-                f"SELECT id, code, code_system, title, value_num, value_text, interpretation, effective_at, source_name FROM clinical_records "
+                f"SELECT id, code, code_system, title, value_num, value_text, unit, interpretation, effective_at, source_name FROM clinical_records "
                 f"WHERE profile_id = ? AND category = ? AND {where[0]} AND effective_at < ? ORDER BY effective_at DESC LIMIT 20",
                 (rec["profile_id"], rec["category"], where[1], rec["effective_at"])).fetchall()))
             day = str(rec["effective_at"])[:10]
             prior = next((e for e in earlier if _row_key(e) == _row_key(rec) and str(e["effective_at"])[:10] != day), None)
             if prior:
-                out["previous"] = {k: prior[k] for k in ("id", "value_text", "interpretation", "effective_at", "source_name")}
+                out["previous"] = {k: prior[k] for k in ("id", "title", "value_num", "value_text", "unit", "interpretation", "effective_at", "source_name")}
     return out
 
 

@@ -5,7 +5,7 @@ import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import { filterBar } from "../filters.js";
 import { foundIn, oneLine } from "../note-text.js";
 import { openRecord, recordTitle } from "./record-detail.js";
-import { recordValue } from "../units.js";
+import { plainUnits, recordValue } from "../units.js";
 import { flagWord, splitUnit } from "./trend-tools.js";
 import {
   $, capitalize, dropdown, emptyState, fieldsChanged, fmtDate, fmtShortDate, html, icon, loadInto, modal, mount, onAction, parseDate, plural, recordDate, recordKind,
@@ -17,7 +17,7 @@ const PAGE = 100;
 const MEASURED = ["labs", "vitals", "observations"];
 /** A result's value, as one line. A long one in words is read under the name instead, and a page of text by opening it. */
 function rowValue(r) {
-  if (!MEASURED.includes(r.category)) return r.category === "goals" ? r.value_text || "" : "";
+  if (!MEASURED.includes(r.category)) return r.category === "goals" ? plainUnits(r.value_text) : "";
   return r.category === "vitals" ? recordValue(r) : oneLine(r.value_text);
 }
 const inWords = (value) => value.length > 24 && splitUnit(value) === value;

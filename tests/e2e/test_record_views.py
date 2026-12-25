@@ -9,7 +9,7 @@ from collections.abc import Iterator
 import httpx
 import pytest
 
-from tests.e2e.conftest import CSRF, Server, Session, seed
+from tests.e2e.conftest import CSRF, Server, Session, add_record, seed
 
 LAB = {"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "laboratory"}
 VITAL = {"system": "http://terminology.hl7.org/CodeSystem/observation-category", "code": "vital-signs"}
@@ -167,7 +167,7 @@ def test_a_lab_read_from_a_report_is_saved_under_the_name_the_dialog_promised(br
     read = {"results": [{"test": "GLUCOSE, SERUM", "value": 95, "unit": "mg/dL", "loinc": "2345-7", "matched_test": "Glucose"},
                         {"test": "ODD THING", "value": 7, "unit": "U/L"}], "collected": "2026-02-03", "method": "local"}
     page.route("**/api/labs/extract", lambda route: route.fulfill(json=read))
-    page.locator("[data-action=add-labs]").first.click()
+    add_record(page, "Lab results")
     page.locator("[data-mode=report]").click()
     page.locator("#lab-file").set_input_files({"name": "report.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4"})
     # The box holds the name it's saved under, and what the report printed is under it.

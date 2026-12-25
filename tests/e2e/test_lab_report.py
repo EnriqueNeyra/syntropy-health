@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from tests.e2e.conftest import CSRF, Session, seed
+from tests.e2e.conftest import CSRF, Session, add_record, seed
 from tests.test_lab_report import pdf, two_columns
 
 REPORT = two_columns()
@@ -91,7 +91,7 @@ def test_the_dialog_doesnt_move_as_it_loads_or_as_the_tabs_change(browser, fresh
     c = seed(fresh_server, simulated=False)
     s = Session(browser, fresh_server)
     page = s.open("#/records/labs")
-    page.locator("[data-action=add-labs]").first.click()
+    add_record(page, "Lab results")
     page.wait_for_selector(".modal.lab-modal")
     typed = box_of(page)
     page.locator("[data-mode=report]").click()
@@ -116,7 +116,7 @@ def test_results_already_on_file_are_pointed_out_and_left_out(browser, fresh_ser
     assert r.status_code == 200
     s = Session(browser, fresh_server)
     page = s.open("#/records/labs")
-    page.locator("[data-action=add-report]").click()
+    add_record(page, "Lab report")
     page.wait_for_selector(".lab-drop")
     page.locator("#lab-file").set_input_files({"name": "report.pdf", "mimeType": "application/pdf", "buffer": REPORT})
     page.wait_for_selector(".lab-panes.lab-both")
@@ -147,7 +147,7 @@ def test_a_file_chosen_while_the_dialog_loads_is_read(browser, fresh_server):
     page = s.open("#/records/labs")
     held = []
     page.route("**/api/labs/reader", lambda route: held.append(route))
-    page.locator("[data-action=add-report]").click()
+    add_record(page, "Lab report")
     page.wait_for_selector(".lab-drop")
     page.evaluate("window.picker = document.querySelector('#lab-file')")     # the person opens the picker
     for _ in range(100):
@@ -184,7 +184,7 @@ def open_report_dialog(browser, fresh_server, *files):
     c = seed(fresh_server, simulated=False)
     s = Session(browser, fresh_server)
     page = s.open("#/records/labs")
-    page.locator("[data-action=add-report]").click()
+    add_record(page, "Lab report")
     page.wait_for_selector(".lab-drop")
     if files:
         page.locator("#lab-file").set_input_files([{"name": name, "mimeType": "application/pdf", "buffer": data} for name, data in files])
@@ -239,7 +239,7 @@ def test_an_ai_app_on_the_computer_is_offered_to_read_every_file_and_where_it_di
         "configured": True, "provider": "agent", "kind": "agent", "label": "Claude Code", "sends_elsewhere": True, "cloud_ack": True,
         "vendor_name": "Anthropic", "vendor_key": "agent:claude"}) if route.request.method == "GET" else route.continue_())
     page.route("**/api/labs/extract", extract)
-    page.locator("[data-action=add-report]").click()
+    add_record(page, "Lab report")
     page.wait_for_selector(".lab-modal[data-loaded]")
     assert "Claude Code is usually better with blurry photos" in page.locator(".lab-modal").inner_text()
     page.locator("#lab-file").set_input_files([{"name": name, "mimeType": "application/pdf", "buffer": data} for name, data in (("page 1.pdf", PAGE_ONE), ("page 2.pdf", PAGE_TWO))])
@@ -371,7 +371,7 @@ def test_a_file_that_cant_be_read_says_why_in_place(browser, fresh_server):
     c = seed(fresh_server, simulated=False)
     s = Session(browser, fresh_server)
     page = s.open("#/records/labs")
-    page.locator("[data-action=add-report]").click()
+    add_record(page, "Lab report")
     page.wait_for_selector(".lab-drop")
     page.locator("#lab-file").set_input_files({"name": "notes.txt", "mimeType": "text/plain", "buffer": b"hello"})
     page.wait_for_selector(".lab-source .banner.bad")
@@ -386,9 +386,9 @@ def test_the_way_in_is_on_records_and_trends_and_the_android_app_isnt_offered_a_
     c = seed(fresh_server, simulated=False)
     s = Session(browser, fresh_server)
     # Each way in opens the dialog ready for a report: a button that's shown and does nothing is no way in.
-    for address, button in (("#/records/labs", "[data-action=add-report]"), ("#/trends/labs", "#tr-add-report")):
+    for address, press in (("#/records/labs", lambda p: add_record(p, "Lab report")), ("#/trends/labs", lambda p: p.locator("#tr-add-report").click())):
         page = s.open(address)
-        page.locator(button).click()
+        press(page)
         page.wait_for_selector(".modal.lab-modal #lab-file", state="attached")
         page.locator(".modal.lab-modal [data-cancel]").click()
         page.wait_for_selector(".modal.lab-modal", state="detached")
@@ -402,7 +402,8 @@ def test_the_way_in_is_on_records_and_trends_and_the_android_app_isnt_offered_a_
     assert page.locator("#import-card input[type=file]").count() == 0
     assert "can't open files yet" in page.locator("#import-card").inner_text()
     page = android.open("#/records/labs")
-    assert page.locator("[data-action=add-report]").is_hidden()
+    page.locator("#view [data-action=add]").click()
+    assert page.locator("[role=menuitem]").all_inner_texts() == ["Lab results", "Medication or allergy", "Document"]
     android.close()
     c.close()
 
@@ -411,7 +412,7 @@ def test_on_a_touch_screen_a_camera_is_offered_as_well_as_files(browser, fresh_s
     c = seed(fresh_server, simulated=False)
     s = Session(browser, fresh_server, width="phone", has_touch=True, is_mobile=True)
     page = s.open("#/records/labs")
-    page.locator("[data-action=add-report]").click()
+    add_record(page, "Lab report")
     page.wait_for_selector(".lab-drop")
     assert page.locator("#lab-camera").get_attribute("capture") == "environment" and page.locator("#lab-camera").get_attribute("accept") == "image/*"
     assert "application/pdf" in page.locator("#lab-file").get_attribute("accept")

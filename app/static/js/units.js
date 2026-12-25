@@ -31,6 +31,9 @@ const LONG_DISTANCE = new Set(["distance_walking_running", "distance_cycling", "
 // UCUM codes (from health records) to the plain symbols used below.
 const UCUM = { "[lb_av]": "lb", "[in_i]": "in", "[in_us]": "in", "[ft_i]": "ft", Cel: "°C", "[degF]": "°F", "kg/m2": "kg/m²", "/min": "/min" };
 
+/** Words from a source with its units as people write them: "130/80 mm[Hg]" is 130/80 mmHg. */
+export const plainUnits = (text) => String(text ?? "").replace(/mm\[Hg\]/g, "mmHg").replace(/\[(lb_av|in_i|in_us|ft_i|degF)\]/g, (code) => UCUM[code]);
+
 /**
  * A value in the units to show: { value, unit, digits }. `metric` is the wearable metric id when known (some
  * conversions depend on what's measured). Units that don't need converting come back as they are.

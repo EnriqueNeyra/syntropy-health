@@ -38,6 +38,8 @@ ui.js: innerHTML || "";
 ui.js: innerHTML = render(html`<div class="menu">${items.map((it, i) => it === "-" ? html`<div cl
 views/journal.js: raw(`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2
 views/overview.js: raw(sparkline(m.spark))}
+views/overview.js: raw(listLine(m.spark.map((v, i) => [day(m.spark.length - 1 - i), v])))}</span>`;
+views/overview.js: raw(listLine(it.spark || [], isFlagged(it.latest?.interpretation))));
 views/overview.js: raw(w.rows ? `data-rows="${w.rows}" style="--rows:${w.rows}"` : "")}>
 views/settings.js: raw(inv.qr) : "";
 views/sources.js: insertAdjacentHTML("beforeend", res.results.map((i) => institutionButton(i).value).join(""

@@ -78,7 +78,7 @@ def test_a_card_snaps_through_sizes_from_its_corner_and_keeps_them(session):
     id_ = tile.get_attribute("data-id")
     box = tile.locator(".dash-inner").bounding_box()
     drag_corner(page, tile, box["width"] + 20, 170)
-    sync_api.expect(page.locator(".dash-sizer")).to_have_text("2 wide · 2 tall")
+    sync_api.expect(page.locator(".dash-sizer")).to_have_text("2 wide, 2 tall")
     page.mouse.up()
     assert page.locator(".dash-sizer").count() == 0
     item = page.locator(f'.dash-item[data-id="{id_}"]')

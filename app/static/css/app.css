@@ -366,9 +366,8 @@ label.btn:has(input[type="file"]):focus-within { outline: 2px solid var(--accent
   .rec-caption { padding: 9px 16px 3px; }
   .rec-value { grid-template-columns: minmax(44px, auto); }
   .rec-value :is(b, .out-of-range) { grid-column: 1; grid-row: 1; }
-  .rec-value .out-of-range { grid-row: 2; margin-right: 86px; text-align: right; font-size: 12.5px; }
-  .rec-value b { grid-template-columns: minmax(0, 1fr) 81px; }
-  .rec-value small { font-size: 12px; }
+  .rec-value .out-of-range { grid-row: 2; margin-right: 97px; text-align: right; font-size: 12.5px; }
+  .rec-value small { font-size: 12px; white-space: nowrap; }
   .rec-doses { gap: 0 18px; } .rec-doses a { padding: 5px 0; }
 }
 
@@ -963,12 +962,51 @@ html.keyboard-up .modal { max-height: 100%; }
 .toast { background: var(--text); color: var(--bg); padding: 11px 14px; border-radius: 10px; box-shadow: var(--shadow-lg); font-size: 13px; animation: fade .2s ease; }
 .toast.bad { background: var(--bad); color: #fff; }
 .toast.good { background: var(--good); color: #fff; }
-.kv { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px 14px; font-size: 13px; }
+.kv { display: grid; grid-template-columns: minmax(110px, 30%) minmax(0, 1fr); gap: 9px 16px; margin: 0; font-size: 14px; line-height: 20px; }
 .kv dt { color: var(--text-3); }
-.kv dd { margin: 0; overflow-wrap: anywhere; }
+.kv dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.kv .link-btn { color: inherit; font-weight: 500; text-align: left; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+
+/* ---------- One record ---------- */
+/* What it says first, large; how it has gone; the facts; what belongs to it; and last, folded, what's rarely needed. */
+.record { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.record-lead .trend-value { min-height: 0; margin: 0; }
+.record-lead .trend-value.words small { margin-left: 0; }
+.record-lead .trend-value.words { font-size: 21px; line-height: 28px; font-weight: 650; }
+.record-lead .trend-when { flex-wrap: wrap; gap: 0 16px; margin-top: 4px; font-size: 13.5px; white-space: normal; }
+.record-lead .trend-when > div { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.record-lead .trend-when > div:first-child > :first-child { color: var(--text-2); }
+.record-history { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 6px; }
+.record-chart { width: 100%; min-height: 176px; }
+.record-chart.keyed { min-height: 200px; }
+.record-chart.strip { min-height: 0; max-width: 460px; }
+.record-chart.none { display: none; }
+.record .banner { margin: 0; }
+.record-section { min-width: 0; }
+.record-section > h3, .record-bar h3 { font-size: 15px; font-weight: 650; }
+.record-section > h3 { margin-bottom: 4px; }
+.record-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.record-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 42px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--border); background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; }
+.record-row:last-child { border-bottom: 0; }
+.record-row > .grow { min-width: 0; }
+.record-row > .muted:not(.grow) { flex: none; font-size: 13px; }
+.record-day { min-width: 86px; text-align: right; font-variant-numeric: tabular-nums; }
+button.record-row { cursor: pointer; }
+@media (hover: hover) { button.record-row:hover { background: linear-gradient(var(--surface-2), var(--surface-2)) no-repeat; } }
+.record-fold { border-bottom: 1px solid var(--border); }
+.record-fold:last-child { border-bottom: 0; }
+.record-fold > summary { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; list-style: none; border-radius: 6px; }
+.record-fold > summary::-webkit-details-marker { display: none; }
+.record-fold > summary > .grow { min-width: 0; overflow-wrap: anywhere; }
+.record-fold > summary > svg { flex: none; width: 15px; height: 15px; color: var(--text-4); transition: transform .16s ease; }
+.record-fold[open] > summary > svg { transform: rotate(180deg); }
+.record-inside { padding: 2px 0 14px; }
+.record-inside > .kv { margin-bottom: 12px; }
+.record-section .record-inside { padding: 0 0 0 14px; }
+.record-end { border-top: 1px solid var(--border); font-size: 14px; }
+.record-end .record-fold > summary { color: var(--text-2); }
+.drawer .modal-head h2 { white-space: normal; overflow-wrap: anywhere; }
 pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-size: 11.5px; overflow: auto; max-height: 420px; white-space: pre-wrap; word-break: break-word; }
-.record-text { border-top: 1px solid var(--border); padding-top: 16px; }
-.record-text > .row { margin-bottom: 12px; }
 /* A note, set to be read: one column at a comfortable measure, headings that stand off from what's above them. */
 .note-text { font-size: 14px; line-height: 1.6; max-width: 70ch; overflow-wrap: anywhere; }
 .note-text > * { margin: 0 0 12px; }
@@ -1607,8 +1645,7 @@ label.set-row, summary.set-row { cursor: pointer; }
   .topbar { padding: 10px 16px; }
   .content { padding: 16px 16px 90px; }
   .grid-2, .grid-3, .grid-4 { grid-template-columns: minmax(0, 1fr); }
-  .kv { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
-  .kv dd { margin-bottom: 8px; }
+  .kv { grid-template-columns: minmax(96px, 34%) minmax(0, 1fr); gap: 8px 14px; }
   .timeline-day { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .timeline-date small:empty { display: none; }
   /* Filters stay on one line that scrolls, so the list starts on the first screen. */
@@ -1916,6 +1953,7 @@ label.set-row, summary.set-row { cursor: pointer; }
 [data-native-nav] .page-head:not([data-long-title]):not(:has(> :not([hidden]) ~ :not([hidden]))):not(:has(> :first-child > :not(h1, p:not([id]))))  { display: none; }
 /* …except under the simulated-data note, which the page's first line would otherwise touch. */
 [data-native-nav] #sim-note:not(:empty) + #view > .page-head:not([data-long-title]):not(:has(> :not([hidden]) ~ :not([hidden]))):not(:has(> :first-child > :not(h1, p:not([id])))) + * { margin-top: 12px; }
+[data-native-nav] .view-only-note { margin-bottom: 12px; }
 /* The search and buttons beside a page's heading: search across the screen, the buttons sharing a row below it. */
 [data-native-nav] .page-head .search { flex: 1 1 100%; min-width: 0 !important; }
 [data-native-nav] .page-head > .row.wrap:has(.search) > .btn { flex: 1 1 0; justify-content: center; }
