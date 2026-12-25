@@ -555,6 +555,8 @@ def restore(file: str, *, check_only: bool = False, key_only: bool = False, yes:
         print(f"Restored: {done['holds']}.")
         if done.get("safety_copy"):
             print(f"What was here before is kept in {done['safety_copy']}.")
+        if done["put_back_first"]:
+            print(done["put_back_first"])
         print(done["sign_in"])
         if done["connects"]:
             print(f"Able to connect{' again' * done['connects']['again']}: {done['connects']['who']}.")

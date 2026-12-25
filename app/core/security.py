@@ -19,6 +19,7 @@ import hmac
 import json
 import os
 import secrets
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -277,14 +278,15 @@ def _retired_keys(key: bytes) -> list[bytes]:
 
 
 def _earlier_keys(key: bytes) -> Optional[list[bytes]]:
-    """As _retired_keys, but None when there's a list this key can't read."""
-    sealed = keystore.retired_blob()
-    if not sealed:
-        return []
-    try:
-        return [base64.b64decode(k) for k in json.loads(_fernet_for(key).decrypt(sealed.encode()))]
-    except (InvalidToken, ValueError):
-        return None
+    """As _retired_keys, but None when there's a list and this key can't read it."""
+    sealed = keystore.retired_blobs()
+    read = []
+    for blob in sealed:
+        try:
+            read.append([base64.b64decode(k) for k in json.loads(_fernet_for(key).decrypt(blob.encode()))])
+        except (InvalidToken, ValueError):
+            pass
+    return [k for keys in read for k in keys] if read or not sealed else None
 
 
 def known_database_keys() -> list[str]:
@@ -292,6 +294,12 @@ def known_database_keys() -> list[str]:
     it doesn't make one: this is only for looking."""
     key = existing_key()
     return [database_key(k) for k in (key, *_retired_keys(key))] if key else []
+
+
+def key_that_opens(database: Path) -> Optional[bytes]:
+    """Which of those opens this copy of a database, as the key itself."""
+    key = existing_key()
+    return next((k for k in (key, *_retired_keys(key)) if opens(database, k)), None) if key else None
 
 
 def explicit_source() -> Optional[str]:
@@ -323,6 +331,19 @@ def existing_key(*, strict: bool = False) -> Optional[bytes]:
         return None
 
 
+def key_remembered() -> Optional[bytes]:
+    """The key this process has in use, which may be all there is of it if its file was removed meanwhile."""
+    with _key_lock:
+        return _key_cache.get(str(keystore.explicit_file() or _key_file()))
+
+
+def _in_store() -> Optional[bytes]:
+    try:
+        return keystore.from_store()
+    except keystore.Unreachable:
+        return None
+
+
 def key_in_use() -> bool:
     """Whether what's here relies on a key, wherever it's kept, without making one: the one this process is using, one this
     computer has, or the one an encrypted database needs."""
@@ -336,25 +357,39 @@ def adopt_key(new: bytes, *, keep_replaced: bool = True) -> None:
     """A key from a backup, or unlocked with a password, becomes this computer's. Saved before anything relies on it, and
     read back. The one it replaces is kept, encrypted with the new one (see _retired_keys). Raises keystore.Unreachable,
     having changed nothing, if the store can't say what the key is now: the keys kept from before can't be carried over
-    without it."""
+    without it.
+
+    Stopped at any moment, _find_key still finds the old key and the new one here, whichever the database needs."""
     if len(new) != keystore.KEY_BYTES:
         raise ValueError("A key is 32 bytes.")
     path = _key_file()
     with _key_lock:
-        old = existing_key(strict=True)
+        # The key here now, and any other that may be what opens the data: a secret.key put back by hand hides the store's.
+        had = [k for k in dict.fromkeys((existing_key(strict=True), _key_cache.get(str(path)), _in_store())) if k]
         # A key brought back with a password is the one the list was saved with, though the store has lost it.
-        earlier = _earlier_keys(old or new)
-        keep = [k for k in dict.fromkeys(([old] if old else []) + (earlier or [])) if k != new]
-        store = keystore.save_to_store(new)
-        if store == keystore.FILE:
+        lists = [earlier for k in dict.fromkeys((*had, new)) if (earlier := _earlier_keys(k)) is not None]
+        keep = [k for k in dict.fromkeys([*had, *(k for earlier in lists for k in earlier)]) if k != new]
+        retired: Optional[str] = keystore.LEAVE_RETIRED     # never an empty list in place of one that couldn't be read
+        if keep:
+            retired = _fernet_for(new).encrypt(json.dumps([base64.b64encode(k).decode() for k in keep]).encode()).decode()
+        elif lists:
+            retired = None
+        if keystore.save_to_store(new, retired=retired) == keystore.FILE:
             if keep_replaced and path.exists() and key_from_file(path.read_bytes()) not in (new, None):
-                db.replace_file(path, path.with_name(f"{path.name}.replaced-{time.strftime('%Y%m%d-%H%M%S')}"))
+                # A copy: moved away, there'd be no key here until the next one is written.
+                kept = path.with_name(f"{path.name}.replaced-{time.strftime('%Y%m%d-%H%M%S')}")
+                shutil.copy2(path, kept)
+                db.same_owner(kept, path.parent)
+            if retired != keystore.LEAVE_RETIRED:
+                keystore.save_retired_blob(retired, keep_before=True)
             _write_new_key(path, replace=True, key=new)
+            if lists:
+                try:
+                    keystore.save_retired_blob(retired)
+                except OSError as exc:      # the new key is in place and has its list: the old key's is only left over
+                    keystore.log.warning("Couldn't tidy the list of earlier keys: %s", exc)
         else:
             db.remove_file(path)
-        if keep or earlier is not None:     # never an empty list in place of one that couldn't be read
-            keystore.save_retired_blob(_fernet_for(new).encrypt(json.dumps([base64.b64encode(k).decode() for k in keep]).encode()).decode()
-                                       if keep else None)
         _key_cache[str(path)] = new
     _key_mismatch.pop(str(config.db_path()), None)
 

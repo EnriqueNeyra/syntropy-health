@@ -319,9 +319,15 @@ def store_of_record() -> Optional[str]:
     return _read_info().get("store")
 
 
-def save_to_store(key: bytes) -> str:
+LEAVE_RETIRED = ""
+
+
+def save_to_store(key: bytes, *, retired: Optional[str] = LEAVE_RETIRED) -> str:
     """Into the system's store, read back before anything relies on it. Returns which store, ``file`` meaning this system
-    has none (or it refused) and the caller keeps the file. What was saved for recovery opened the old key, so it goes."""
+    has none (or it refused) and the caller keeps the file. What was saved for recovery opened the old key, so it goes.
+
+    ``retired`` is the list of keys this one replaces, or None for no list. It's saved in the same write: with DPAPI that
+    write takes the old key away, and stopped before a second one, nothing here would open what the old key does."""
     wanted = wanted_store()
     if wanted == FILE:
         return FILE
@@ -346,6 +352,8 @@ def save_to_store(key: bytes) -> str:
         return FILE
     info.update(version=1, store=wanted)
     info.pop("recovery", None)
+    if retired != LEAVE_RETIRED:
+        _set_retired(info, retired)
     _write_info(info)
     return wanted
 
@@ -360,7 +368,7 @@ def forget() -> None:
                 _keychain_delete(["-a", account])
         if folder := _folder_tag():
             _keychain_delete_all(["-G", folder])
-    _info_path().unlink(missing_ok=True)
+    db.remove_file(_info_path())
 
 
 @contextmanager
@@ -439,14 +447,25 @@ def drop_recovery(account_id: str) -> None:
         _write_info(info)
 
 
-def retired_blob() -> Optional[str]:
-    return _read_info().get("retired")
-
-
-def save_retired_blob(sealed: Optional[str]) -> None:
+def retired_blobs() -> list[str]:
+    """The list of earlier keys, sealed with the current one. While the key file is being replaced there are two: the new
+    key's list and the old key's, since either may turn out to be the current one."""
     info = _read_info()
-    if sealed:
-        info["retired"] = sealed
-    else:
-        info.pop("retired", None)
-    _write_info(info)
+    return [blob for blob in (info.get("retired"), info.get("retired_before")) if blob]
+
+
+def _set_retired(info: dict[str, Any], sealed: Optional[str], before: Optional[str] = None) -> None:
+    for name, blob in (("retired", sealed), ("retired_before", before)):
+        if blob:
+            info[name] = blob
+        else:
+            info.pop(name, None)
+
+
+def save_retired_blob(sealed: Optional[str], *, keep_before: bool = False) -> None:
+    """``keep_before``: the key file still holds the old key, which can only read the list there is now."""
+    info = _read_info()
+    changed = dict(info)
+    _set_retired(changed, sealed, before=info.get("retired") if keep_before else None)
+    if changed != info:
+        _write_info(changed)

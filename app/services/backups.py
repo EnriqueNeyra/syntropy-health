@@ -45,6 +45,8 @@ PLAIN_SUFFIX = ".zip"
 NAME_PREFIX = "syntropy-backup-"
 LAST_KEY = "backup.last"
 SAFETY_COPIES_KEPT = 2
+_UNFINISHED = "unfinished.json"     # in a safety copy, for as long as it holds something that belongs in the data folder
+_SINCE = "-since"       # ends the name of a copy of what was used between a restore that didn't finish and the next try
 _WORK_PREFIX = ".backup-work-"
 _DOWNLOAD_PREFIX, _RESTORE_PREFIX = db.WAITING_COPY_PREFIXES
 _STAGED_LIFETIME = 3600
@@ -667,9 +669,10 @@ def _sign_in_text(info: dict[str, Any], manifest: dict[str, Any]) -> str:
 
 
 def staged(staged_id: str) -> Optional[Staged]:
+    """None too once its database has been moved into place, whatever became of it there."""
     with _lock:
         item = _staged.get(staged_id)
-    return item if item and item.folder.exists() else None
+    return item if item and (item.folder / "syntropy.db").exists() else None
 
 
 def discard(staged_id: str) -> None:
@@ -684,6 +687,8 @@ def discard(staged_id: str) -> None:
 # ---------------------------------------------------------------------------
 
 def _link_or_copy(source: Path, target: Path) -> None:
+    # A link a killed restore left may be to a safety copy, and copying onto it would write over that.
+    db.remove_file(target)
     try:
         os.link(source, target)
     except OSError:
@@ -691,9 +696,170 @@ def _link_or_copy(source: Path, target: Path) -> None:
 
 
 def _prune_safety_copies(folder: Path) -> None:
-    copies = sorted((f for f in folder.iterdir() if f.is_dir()), key=lambda f: f.name)
-    for old in copies[:-SAFETY_COPIES_KEPT]:
-        shutil.rmtree(old, ignore_errors=True)
+    """All that's older than the copies made by the last restores that went through. Those that failed don't count: trying a few
+    times would delete the copy the first of them pointed to."""
+    copies = sorted((f for f in folder.iterdir() if f.is_dir() and not (f / _UNFINISHED).exists()), key=lambda f: f.name)
+    replaced = [f.name for f in copies if not f.name.endswith(_SINCE)][-SAFETY_COPIES_KEPT:]
+    for old in copies:
+        if len(replaced) == SAFETY_COPIES_KEPT and old.name < replaced[0]:
+            shutil.rmtree(old, ignore_errors=True)
+
+
+def _new_safety_folder(suffix: str = "") -> Path:
+    data, root = config.data_dir(), config.db_path().parent / db.PRE_RESTORE_DIR
+    root.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        root.chmod(0o700)
+    db.same_owner(root, data)
+    now = time.time()       # to the millisecond, since the names say which is older
+    made = f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime(now))}-{int(now % 1 * 1000):03d}-"
+    folder = Path(tempfile.mkdtemp(dir=root, prefix=made, suffix=suffix))
+    db.same_owner(folder, data)
+    return folder
+
+
+def _keep_whats_here(folder: Path) -> None:
+    """The database, its log and the key's file. The uploads are moved there when their turn comes."""
+    path, key = config.db_path(), config.data_dir() / keystore.KEY_FILE
+    if path.exists():
+        db.checkpoint(path)      # so the copy kept is complete by itself, where possible
+    for f in _database_files(path):
+        if f.exists():
+            _link_or_copy(f, folder / f.name)
+    # Only where the key is beside the data anyway. Otherwise it stays in the system's store, with the keys it has replaced.
+    if key.exists() and keystore.store_of_record() not in keystore.PROTECTED_STORES:
+        shutil.copy2(key, folder / key.name)
+
+
+def _database_files(path: Path) -> list[Path]:
+    return [path, *(Path(f"{path}{extra}") for extra in ("-wal", "-shm"))]
+
+
+def _note_unfinished(aside: Path, **said: Any) -> None:
+    """Beside the copy rather than in memory: the server may be killed, and the next one has to know that what's in this
+    folder isn't one of several copies but the only one."""
+    note = aside / _UNFINISHED
+    said = {**_read_note(aside), **said}
+    tmp = note.with_suffix(".tmp")
+    tmp.write_text(json.dumps(said), encoding="utf-8")
+    db.same_owner(tmp, aside)
+    db.replace_file(tmp, note)
+
+
+def _read_note(aside: Path) -> dict[str, Any]:
+    try:
+        said = json.loads((aside / _UNFINISHED).read_text(encoding="utf-8"))
+        return said if isinstance(said, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def _needed(aside: Path, said: dict[str, Any]) -> list[str]:
+    """What in this copy belongs in the data folder and isn't there: it couldn't be put back, or the server was stopped partway.
+    Nothing, once someone has moved it back by hand."""
+    path = config.db_path()
+    database = [f.name for f in _database_files(path)]
+    kept, log_kept = aside / database[0], aside / database[1]
+    has_log = log_kept.exists() and log_kept.stat().st_size > 0
+    uploads = ["uploads"] if (aside / "uploads").exists() else []
+    if said.get("left"):
+        files = [f for f in said.get("files", []) if f != "uploads"]
+        still = [f for f in files if (has_log if f == log_kept.name else f != database[2] and (aside / f).exists())]
+        return (files if still else []) + uploads
+    if kept.exists() and said.get("replaced", True) and not _same_file(kept, path):
+        return database + uploads
+    # Stopped with the old database here but not its log, which holds what was saved last.
+    if has_log and not Path(f"{path}-wal").exists() and _untouched(path, said):
+        return database + uploads
+    return uploads
+
+
+def _untouched(path: Path, said: dict[str, Any]) -> bool:
+    try:
+        return path.stat().st_mtime_ns == said.get("changed")
+    except OSError:
+        return False
+
+
+def _unfinished() -> list[tuple[Path, dict[str, Any]]]:
+    root = config.db_path().parent / db.PRE_RESTORE_DIR
+    return [(note.parent, _read_note(note.parent)) for note in sorted(root.glob(f"*/{_UNFINISHED}"))]
+
+
+def problems() -> list[dict[str, str]]:
+    """For Alerts: what a restore that failed or was stopped has left to be put back."""
+    out = []
+    for aside, said in _unfinished():
+        if files := _needed(aside, said):
+            text = said.get("left") or f"Restoring a backup was interrupted. {_how_to_put_back(aside, files)}"
+            out.append({"id": "restore-unfinished", "title": "A restore didn't finish",
+                        "text": f"{text} To keep what's here now instead, move {aside} somewhere else."})
+    return out
+
+
+def _finish_putting_back() -> Optional[str]:
+    """What an earlier restore left to be put back goes back before another begins. The next one would otherwise keep a copy of
+    the half that's here, and count the only copy of the rest among those it may delete. What's here now has been in use since,
+    so it's kept as well. Returns what to tell the person, or None if there was nothing to do."""
+    told = None
+    for aside, said in _unfinished():
+        if not _needed(aside, said):
+            _no_longer_needed(aside)
+            continue
+        used, left = _put_back_later(aside, said)
+        forget_everything_kept()
+        since = f" What was in use since then is kept in {used}." if used.exists() else ""
+        if left:
+            raise BackupProblem(f"An earlier restore still has to be put back, so this one wasn't started. {left}{since}")
+        told = f"What was here before an earlier restore that didn't finish was put back first.{since}"
+        log.warning(told)
+    return told
+
+
+def _put_back_later(aside: Path, said: dict[str, Any]) -> tuple[Path, Optional[str]]:
+    """_put_back, when the server may have run since. Returns where what was in use went, if any of it had to, and what's left."""
+    path = config.db_path()
+    kept, key_kept = aside / path.name, aside / keystore.KEY_FILE
+    replaced = kept.exists() and not _same_file(kept, path)
+    used = aside.parent / said["used"] if said.get("used") else None
+    if used is None or not used.is_dir() or (replaced and (used / path.name).exists()):
+        used = _new_safety_folder(_SINCE)
+        _note_unfinished(aside, used=used.name)     # so that a try that gets further finds it
+    if replaced:
+        _keep_whats_here(used)
+    elif not _untouched(path, said):       # it's back, and has been written to since: the log kept isn't its log any more
+        for f in _database_files(path):
+            with suppress(OSError):
+                (aside / f.name).unlink(missing_ok=True)
+    old_key = ((security.key_from_file(key_kept.read_bytes()) if key_kept.exists() else None)
+               or (security.key_that_opens(kept) if kept.exists() else None) or security.existing_key(strict=True))
+    left = _put_back(aside, old_key, replaced, used)
+    if _same_file(used / path.name, path):      # still here, so there's nothing to keep a copy of
+        for name in (*(f.name for f in _database_files(path)), keystore.KEY_FILE):
+            with suppress(OSError):
+                (used / name).unlink(missing_ok=True)
+    with suppress(OSError):
+        used.rmdir()        # only when it's empty
+    return used, left
+
+
+def _no_longer_needed(aside: Path) -> None:
+    """An ordinary safety copy from now on, or nothing if all it has is what's here."""
+    path = config.db_path()
+    log_kept = aside / f"{path.name}-wal"
+    with suppress(OSError):
+        db.remove_file(aside / _UNFINISHED)
+        if _same_file(aside / path.name, path) and not (log_kept.exists() and log_kept.stat().st_size):
+            shutil.rmtree(aside, ignore_errors=True)
+        else:
+            aside.rmdir()       # only when it's empty
 
 
 def _encrypt_what_came_in(item: Staged) -> None:
@@ -716,33 +882,27 @@ def _swap(item: Staged) -> tuple[Optional[Path], Optional[bytes]]:
     corrupted it. The key is saved first, keeping the old one, so that a crash midway still has one for whichever database is
     here. An OSError means everything is as it was, and a BackupProblem says what isn't."""
     data, path = config.data_dir(), config.db_path()
-    siblings = [Path(f"{path}{extra}") for extra in ("-wal", "-shm")]
     key, uploads = data / keystore.KEY_FILE, data / "uploads"
-    old_key = security.existing_key(strict=True)     # without it, putting things back if this fails couldn't open them
+    # Without it, putting things back if this fails couldn't open them. Its file may be gone while the server still has it.
+    old_key = security.existing_key(strict=True) or security.key_remembered()
     aside = None
     if path.exists() or key.exists() or uploads.exists():
-        if path.exists():
-            db.checkpoint(path)      # so the copy kept is complete by itself, where possible
-        root = path.parent / db.PRE_RESTORE_DIR
-        root.mkdir(parents=True, exist_ok=True)
-        if os.name != "nt":
-            root.chmod(0o700)
-        db.same_owner(root, data)
-        aside = Path(tempfile.mkdtemp(dir=root, prefix=time.strftime("%Y%m%d-%H%M%S-", time.gmtime())))
-        db.same_owner(aside, data)
-        for f in (path, *siblings):
-            if f.exists():
-                _link_or_copy(f, aside / f.name)
-        # Only where the key is beside the data anyway. Otherwise it stays in the system's store, with the keys it has replaced.
-        if key.exists() and keystore.store_of_record() not in keystore.PROTECTED_STORES:
-            shutil.copy2(key, aside / key.name)
+        aside = _new_safety_folder()
+        try:
+            _note_unfinished(aside, replaced=False)     # first, so that half a copy never passes for a whole one
+            _keep_whats_here(aside)
+            _note_unfinished(aside, changed=path.stat().st_mtime_ns if path.exists() else None)
+        except OSError:
+            shutil.rmtree(aside, ignore_errors=True)
+            raise
+        log.info("What's here now is kept in %s while a backup is restored", aside)
     replaced = False
     try:
         if item.key and not security.explicit_source():
             security.adopt_key(item.key)
         # One kept for reuse holds the files open on Windows. Elsewhere it would take the new database's log for its own.
         db.close_readers()
-        for f in siblings:
+        for f in _database_files(path)[1:]:
             db.remove_file(f)
         restored = item.folder / "syntropy.db"
         if os.name != "nt":
@@ -750,6 +910,8 @@ def _swap(item: Staged) -> tuple[Optional[Path], Optional[bytes]]:
         db.same_owner(restored, data)
         with open(restored, "rb+") as fh:
             os.fsync(fh.fileno())
+        if aside:
+            _note_unfinished(aside, replaced=True)
         db.replace_file(restored, path)
         replaced = True
         if aside and uploads.exists():
@@ -761,17 +923,34 @@ def _swap(item: Staged) -> tuple[Optional[Path], Optional[bytes]]:
         if left := _put_back(aside, old_key, replaced):
             raise BackupProblem(f"The backup couldn't be restored: {str(exc).rstrip('.')}. {left}") from exc
         raise
-    if aside:
-        _prune_safety_copies(aside.parent)
     return aside, old_key
 
 
-def _put_back(aside: Optional[Path], old_key: Optional[bytes] = None, replaced: bool = True) -> Optional[str]:
+def _put_back_alone(aside: Optional[Path], old_key: Optional[bytes]) -> Optional[str]:
+    """_put_back once the restored database has been in use, if only for a moment. Whatever else has it open would write to the
+    old one as if it were the new, which is how a database is corrupted, so again nothing may be using it."""
+    db.pause(RESTORING_TEXT)
+    try:
+        if db.wait_until_idle(_BUSY_SECONDS):
+            db.close_readers()
+            left = _put_back(aside, old_key)
+        else:
+            files = [f.name for f in _database_files(config.db_path())]
+            left = _whats_left({"the database": (OSError("Syntropy Health is still busy with it"), files)}, aside)
+        forget_everything_kept()
+        return left
+    finally:
+        db.resume()
+
+
+def _put_back(aside: Optional[Path], old_key: Optional[bytes] = None, replaced: bool = True,
+              used: Optional[Path] = None) -> Optional[str]:
     """Back to what was there, from the copy kept, or to an empty folder if nothing was. ``replaced``: whether the database
-    that came in got as far as its place. Each part goes back whatever becomes of the others. Returns None once everything is
-    as it was. Otherwise the copy keeps what isn't, and this is what to tell the person."""
+    that came in got as far as its place. ``used``: where to keep the uploads that came in, if people have used them since.
+    Each part goes back whatever becomes of the others. Returns None once everything is as it was. Otherwise the copy keeps what
+    isn't, and this is what to tell the person."""
     data, path = config.data_dir(), config.db_path()
-    database = [path.name, f"{path.name}-wal", f"{path.name}-shm"]
+    database = [f.name for f in _database_files(path)]
     left: dict[str, tuple[OSError, list[str]]] = {}
 
     def part(name: str, files: list[str], step: Callable[[], None]) -> None:
@@ -797,18 +976,21 @@ def _put_back(aside: Optional[Path], old_key: Optional[bytes] = None, replaced: 
     if aside is None:
         for name in reversed(database):
             part("the database", [], lambda f=path.with_name(name): db.remove_file(f))
-        part("the encryption key", [], lambda: db.remove_file(data / keystore.KEY_FILE))
-        keystore.forget()
+        if "the database" not in left:      # what's still there needs its key, or the next start stops at it
+            part("the encryption key", [], lambda: db.remove_file(data / keystore.KEY_FILE))
+            part("the encryption key", [], keystore.forget)
         part("the uploaded files", [], lambda: db.remove_folder(data / "uploads"))
-        why = "; ".join(f"{name} ({exc})" for name, (exc, _files) in left.items())
-        return f"Nothing was here before, and not everything that came in could be removed from {data} again: {why}." if left else None
+        return _whats_left(left, aside) if left else None
     part("the database", database, lambda: _put_database_back(aside, path, replaced))
-    part("the encryption key", [keystore.KEY_FILE], lambda: _put_key_file_back(aside, data, had_key=bool(old_key)))
+    needs_the_new_key = not old_key and "the database" in left
+    part("the encryption key", [keystore.KEY_FILE], lambda: _put_key_file_back(aside, data, had_key=bool(old_key) or needs_the_new_key))
     if key_problem and security.existing_key() != old_key:
         left.setdefault("the encryption key", (key_problem, [keystore.KEY_FILE]))
-    part("the uploaded files", [], lambda: _put_uploads_back(aside, data / "uploads"))
+    part("the uploaded files", [], lambda: _put_uploads_back(aside, data / "uploads", used))
     if left:
-        return _whats_left(left, aside, path)
+        return _whats_left(left, aside)
+    with suppress(OSError):     # first: with only this left behind, the folder would say it's still needed
+        db.remove_file(aside / _UNFINISHED)
     shutil.rmtree(aside, ignore_errors=True)
     return None
 
@@ -838,28 +1020,63 @@ def _put_key_file_back(aside: Path, data: Path, had_key: bool) -> None:
     kept, here = aside / keystore.KEY_FILE, data / keystore.KEY_FILE
     if kept.exists():
         if not here.exists() or here.read_bytes() != kept.read_bytes():
-            shutil.copy2(kept, here)
+            back = here.with_name(f"{here.name}.back")      # whole or not at all
+            try:
+                shutil.copy2(kept, back)
+                db.replace_file(back, here)
+            finally:
+                with suppress(OSError):
+                    back.unlink(missing_ok=True)
     elif not had_key:
         db.remove_file(here)
 
 
-def _put_uploads_back(aside: Path, uploads: Path) -> None:
+def _put_uploads_back(aside: Path, uploads: Path, used: Optional[Path]) -> None:
     if (aside / "uploads").exists():
         if uploads.exists():    # out of the way in one move: removed file by file, one that's open would leave the folder there
-            db.replace_file(uploads, aside / "uploads-from-the-backup")
+            away, n = (used / "uploads" if used else aside / "uploads-from-the-backup"), 1
+            while away.exists():        # an earlier try got this far, and there have been uploads since
+                n += 1
+                away = away.with_name(f"uploads-{n}")
+            db.replace_file(uploads, away)
         db.replace_file(aside / "uploads", uploads)
 
 
-def _whats_left(left: dict[str, tuple[OSError, list[str]]], aside: Path, path: Path) -> str:
-    said = (f"Not everything could be put back as it was: {'; '.join(f'{name} ({exc})' for name, (exc, _files) in left.items())}. "
-            f"What was here before is kept in {aside}.")
+def _whats_left(left: dict[str, tuple[OSError, list[str]]], aside: Optional[Path]) -> str:
+    """What to tell the person, which goes in the log too and stays in Alerts for as long as it's so."""
+    why = "; ".join(f"{name} ({exc})" for name, (exc, _files) in left.items())
+    if aside is None:
+        text = f"Nothing was here before, and not everything that came in could be removed from {config.data_dir()} again: {why}."
+        log.error(text)
+        return text
+    path = config.db_path()
+    if "the database" in left and _same_file(aside / path.name, path):
+        # What's here is the old database short of its log, and the next start will write to it: the copy mustn't change with it.
+        own = aside / f"{path.name}.own"
+        try:
+            shutil.copy2(path, own)
+            os.replace(own, aside / path.name)
+        except OSError as exc:
+            log.error("Couldn't make %s a copy of its own: %s", aside / path.name, exc)
+            with suppress(OSError):
+                own.unlink(missing_ok=True)
     files = [f for _exc, names in left.values() for f in names if f != keystore.KEY_FILE or (aside / f).exists()]
     if (aside / "uploads").exists():
         files.append("uploads")
-    if not files:
-        return said
-    return (f"{said} To put it back, close Syntropy Health, delete {', '.join(files)} from {path.parent} if they're there, and move "
-            f"what {aside.name} has of them there.")
+    text = f"Not everything could be put back as it was: {why}. {_how_to_put_back(aside, files)}"
+    log.error(text)
+    try:
+        _note_unfinished(aside, left=text, files=files)
+    except OSError as exc:      # it still says that this copy is needed, from before anything was changed
+        log.error("Couldn't note in %s what's left: %s", aside, exc)
+    return text
+
+
+def _how_to_put_back(aside: Path, files: list[str]) -> str:
+    if not files:       # only the store's key, which has the old one in its list
+        return "The records that were here before are back, and still open."
+    return (f"What was here before is kept in {aside}. To put it back, close Syntropy Health, delete {', '.join(files)} from "
+            f"{config.db_path().parent} if they're there, and move what {aside.name} has of them there.")
 
 
 def forget_everything_kept() -> None:
@@ -898,6 +1115,18 @@ def apply(item: Staged, accept_key_problem: bool = False, *, actor: str = "cli",
         security.existing_key(strict=True)
     except keystore.Unreachable as exc:
         raise BackupProblem(f"{security.locked_text(exc)} The backup wasn't restored.") from exc
+    put_back_first = _finish_putting_back()
+    try:
+        return {**_replace_whats_here(item, accept_key_problem, actor, when_swapped), "put_back_first": put_back_first}
+    except (BackupProblem, sqlite3.Error, OSError) as exc:
+        if not put_back_first:
+            raise
+        why = str(exc) if isinstance(exc, BackupProblem) else f"The backup couldn't be restored: {exc}"
+        raise BackupProblem(f"{why.rstrip('.')}. {put_back_first}") from exc
+
+
+def _replace_whats_here(item: Staged, accept_key_problem: bool, actor: str, when_swapped: Optional[Callable[[], None]]) -> dict[str, Any]:
+    report = item.report
     try:
         connects = restored_access.settle(item.folder / "syntropy.db", restored_access.here(), _keys_to_try(item.key))
     except sqlite3.Error as exc:
@@ -911,11 +1140,15 @@ def apply(item: Staged, accept_key_problem: bool = False, *, actor: str = "cli",
         _settle(report, accept_key_problem, actor)
     except (db.StartupProblem, sqlite3.Error, OSError) as exc:
         log.exception("The restored database didn't open")
-        left = _put_back(aside, old_key)
-        forget_everything_kept()
-        if left:
+        if left := _put_back_alone(aside, old_key):
             raise BackupProblem(f"The restored data wouldn't open: {str(exc).rstrip('.')}. {left}") from exc
         raise BackupProblem(f"The restored data wouldn't open, so everything has been put back as it was: {exc}") from exc
+    if aside:
+        try:
+            db.remove_file(aside / _UNFINISHED)
+        except OSError as exc:
+            log.warning("Couldn't note that the restore is finished: %s", exc)
+        _prune_safety_copies(aside.parent)
     with _lock:
         _staged.pop(item.id, None)
     shutil.rmtree(item.folder, ignore_errors=True)

@@ -20,7 +20,7 @@ from app import directory
 from app.api.deps import request_origin
 from app.core import auth, config, context, data_fixes, maintenance, security, settings, tls
 from app.core.db import audit, db, read, rows_to_dicts
-from app.services import ai_agents, backup_schedule, network, scheduler, updates
+from app.services import ai_agents, backup_schedule, backups, network, scheduler, updates
 from app.store import accounts, agents, devices, profiles
 
 router = APIRouter(tags=["system"])
@@ -63,8 +63,13 @@ def health_details() -> dict:
         "scheduler": {"enabled": config.scheduler_enabled(), "last_tick_at": tick, "age_seconds": round(now - tick) if tick else None},
         "last_sync": {kind: {"at": at, "age_seconds": round(now - at) if at else None} for kind, at in syncs.items()},
         "data_fixes": data_fixes.status(),
-        "problems": maintenance.problems() + updates.problems() + backup_schedule.problems() + directory.problems() + network.problems(),
+        "problems": _problems(),
     }
+
+
+def _problems() -> list[dict[str, str]]:
+    return (maintenance.problems() + backups.problems() + updates.problems() + backup_schedule.problems() + directory.problems()
+            + network.problems())
 
 
 @router.get("/api/status")
@@ -110,7 +115,7 @@ def status(request: Request) -> dict:
             if update["available"]:
                 out["update"] = {"version": update["latest"]["version"], "installs": update["method"]["installs"]}
         if principal.owner:
-            out["problems"] = maintenance.problems() + updates.problems() + backup_schedule.problems() + directory.problems() + network.problems()
+            out["problems"] = _problems()
             if backup_schedule.never_made():
                 out["never_backed_up"] = True
     return out

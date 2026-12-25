@@ -52,6 +52,12 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **On Windows, restoring a backup waits for a file that another program has open for a moment,** such as an antivirus scanner.
   The restore stopped partway, and what it had changed wasn't all put back. If something ever can't be put back, the rest still
   is, and it says what's missing and where the copy from before is kept.
+- **A restore that fails or is cut off no longer puts what was there before at risk.** On any computer:
+  - Its key is kept at every step. On Windows, a restore stopped at the wrong moment could leave records that nothing opened.
+  - The copy from before is never deleted while it's still needed, however often you try again. The next restore puts it back
+    first.
+  - What went wrong stays on the page until you close it, and in Alerts until it's dealt with. It was gone after a few seconds.
+  - Nothing else reads or writes while the old records are put back, which could damage them.
 
 ## 1.9.6
 

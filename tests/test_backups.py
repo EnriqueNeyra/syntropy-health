@@ -611,6 +611,7 @@ def test_a_file_held_for_good_leaves_everything_as_it_was(client, tmp_path, monk
         held = Held(m, config.data_dir() / name, inside)
         with pytest.raises(PermissionError):        # which every caller tells the person changed nothing
             backups._swap(item)
+        assert held.refused > 1 or os.name == "nt"      # it was given its moments first
         held.let_go()
     _as_it_was(key)
     assert not list((config.data_dir() / "pre-restore").iterdir())
@@ -657,7 +658,7 @@ def test_a_connection_of_our_own_kept_for_reuse_is_closed_rather_than_waited_for
     """Every five seconds the server's maintenance reads a setting, and its connection stays open for the next read. Opened
     after the check that nothing uses the database, it held the log for good."""
     item, _key = _ready_to_swap(client, tmp_path)
-    real, real_remove, seen = backups.restored_access.settle, db.remove_file, []
+    real, real_remove, seen = backups.restored_access.settle, Path.unlink, []
 
     def reads(*args):
         assert maintenance.integrity_due() in (True, False) and db._read_pool
@@ -665,31 +666,32 @@ def test_a_connection_of_our_own_kept_for_reuse_is_closed_rather_than_waited_for
     monkeypatch.setattr(backups.restored_access, "settle", reads)
     monkeypatch.setattr(db, "_REPLACE_WAITS", ())
 
-    def remove(path):
-        if path.parent == config.data_dir():
-            seen.append((path.name, len(db._read_pool)))
-        real_remove(path)
-    monkeypatch.setattr(db, "remove_file", remove)
+    def remove(self, missing_ok=False):
+        if self.parent == config.data_dir() and self.name.startswith("syntropy.db-"):
+            seen.append((self.name, len(db._read_pool)))
+        real_remove(self, missing_ok=missing_ok)
+    monkeypatch.setattr(Path, "unlink", remove)
     assert backups.apply(item)["safety_copy"]
-    assert seen == [("syntropy.db-wal", 0), ("syntropy.db-shm", 0)]
+    assert seen[:2] == [("syntropy.db-wal", 0), ("syntropy.db-shm", 0)]
 
 
-def test_a_connection_opened_while_waiting_is_closed_too(client, monkeypatch):
-    log = Path(f"{config.db_path()}-wal")
-    maintenance.stop()
-    tries = []
+def test_a_connection_opened_while_waiting_is_closed_too(client, tmp_path, monkeypatch):
+    item, _key = _ready_to_swap(client, tmp_path)
+    real, log, tries = Path.unlink, Path(f"{config.db_path()}-wal"), []
 
     def remove(self, missing_ok=False):
-        if not tries:
-            with db.read() as conn:
-                conn.execute("SELECT 1")
-        tries.append(bool(db._read_pool))
-        if tries[-1]:
-            raise PermissionError(13, "in use", str(self))
+        if self == log and len(tries) < 2:
+            if not tries:
+                with db.read() as conn:
+                    conn.execute("SELECT 1")
+            tries.append(bool(db._read_pool))
+            if tries[-1]:       # as Windows has it, for as long as a connection has the log open
+                raise PermissionError(13, "in use", str(self))
+        real(self, missing_ok=missing_ok)
     with monkeypatch.context() as m:
         m.setattr(db, "WINDOWS", True)
         m.setattr(Path, "unlink", remove)
-        db.remove_file(log)
+        backups._swap(item)
     assert tries == [True, False]
 
 
