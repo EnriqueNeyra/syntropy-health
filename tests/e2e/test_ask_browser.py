@@ -228,7 +228,7 @@ def test_settings_calls_only_a_private_server_private_and_agreements_can_be_take
     api.post("/api/ai/acknowledge", json={"vendor": "openai", "name": "OpenAI"})
     page.goto("/#/settings/ai")
     page.wait_for_selector(".ai-default")
-    assert page.locator(".ai-conn .badge.good").count() == 1      # the fake model is on this computer
+    assert page.locator(".ai-conn .tag", has_text="Private").count() == 1      # the fake model is on this computer
     page.wait_for_selector("[data-action=withdraw-ai]")
     page.click("[data-action=withdraw-ai]")
     page.click("button:has-text('Take back') >> nth=-1")

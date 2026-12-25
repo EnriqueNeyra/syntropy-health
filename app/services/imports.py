@@ -18,6 +18,7 @@ import logging
 import shutil
 import threading
 import time
+import zipfile
 from pathlib import Path
 from typing import Any, Iterable, Optional
 from xml.etree.ElementTree import ParseError
@@ -238,6 +239,30 @@ def import_fhir_file(profile_id: str, filename: str, raw: bytes) -> dict[str, An
         who = ", ".join(f"{p.get('full_name') or 'Unnamed patient'}{' (born ' + records.shown_date(p['birth_date']) + ')' if p.get('birth_date') else ''}" for p in named)
         result["warnings"] = [*result.get("warnings", []), f"The records here now name more than one person: {who}. Check that this file belongs to this person."]
     return result
+
+
+def kind_of(path: Path) -> str:
+    """Which import reads an uploaded file, by what's in it rather than its name: "apple_health" for the Health app's export
+    (in any language), and "records" for a health summary or FHIR file, whose own import says what's wrong with anything else.
+    Raises ValueError for Syntropy Health's own files, which are brought in somewhere else."""
+    from app.services import backup_file, exports
+
+    with private_files.open_read(path) as fh:
+        head = fh.read(64 * 1024)
+    if head.startswith(backup_file.MAGIC):
+        raise ValueError("This is a backup of Syntropy Health. To restore it, open Settings → Your data.")
+    if head[:4] != b"PK\x03\x04":
+        return "apple_health" if apple_health.is_export(head) else "records"
+    try:
+        with private_files.open_read(path) as fh, zipfile.ZipFile(fh) as archive:
+            names = set(archive.namelist())
+            if "manifest.json" in names and exports.ARCHIVE_FORMAT.encode() in archive.open("manifest.json").read(64 * 1024):
+                raise ValueError("This is everything about one person, from another Syntropy Health. To bring it in, open Settings → Your data.")
+            if apple_health.find_export(archive) or any("clinical-records/" in name for name in names):
+                return "apple_health"
+    except apple_health.UNREADABLE as exc:
+        raise ValueError("This zip file couldn't be opened. It may be incomplete: copy or download it again.") from exc
+    return "records"
 
 
 def _keep_originals(profile_id: str, result: dict[str, Any], summary: ccda.Summary) -> None:

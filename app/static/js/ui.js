@@ -165,6 +165,17 @@ export function fmtAgo(value) {
   if (s < 86400 * 30) return `${Math.round(s / 86400)} d ago`;
   return fmtDate(d);
 }
+/** How long ago, in words that read as a sentence: "just now", "2 hours ago", "3 days ago", then the date. */
+export function fmtSince(value) {
+  const d = parseDate(value);
+  if (!d) return "";
+  const s = (Date.now() - d.getTime()) / 1000;
+  if (s < 90) return "just now";
+  if (s < 3600) return `${plural(Math.round(s / 60), "minute")} ago`;
+  if (s < 86400) return `${plural(Math.round(s / 3600), "hour")} ago`;
+  if (s < 86400 * 14) return `${plural(Math.round(s / 86400), "day")} ago`;
+  return fmtDate(d);
+}
 export function fmtNum(v, digits) {
   if (v === null || v === undefined || isNaN(v)) return "—";
   const n = Number(v);
@@ -660,6 +671,12 @@ export function emptyState(title, text, action = "") {
  */
 export function info(text, about = "") {
   return html`<button type="button" class="info-tip" aria-label="${about ? `About ${about}` : "More information"}">${icon("info")}<span class="info-text" hidden>${text}</span></button>`;
+}
+
+/** A title with its "i", which goes to the next line with the title's last word rather than alone. */
+export function withInfo(title, text) {
+  const at = title.lastIndexOf(" ") + 1;
+  return html`${title.slice(0, at)}<span class="nowrap">${title.slice(at)}${info(text, title)}</span>`;
 }
 
 let tip = null;   // { button, el, pinned }: pinned by a click or tap, so it stays until something else is pressed

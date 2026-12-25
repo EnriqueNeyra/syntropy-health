@@ -2,7 +2,7 @@
 // it, and the choices to check for updates and to install them automatically. See app/services/updates.py.
 
 import { get, post, put } from "./api.js";
-import { fmtDateTime, html, icon, mount, toast } from "./ui.js";
+import { fmtSince, html, icon, mount, toast } from "./ui.js";
 
 const PROGRESS = {
   downloading: "Downloading the update…",
@@ -19,10 +19,10 @@ const HOW = {
 };
 
 function statusLine(u) {
-  if (u.available) return html`<b>Syntropy Health ${u.latest.version} is available.</b> You have ${u.current}.`;
+  if (u.available) return `Syntropy Health ${u.latest.version} is available`;
   if (u.error && !u.checked_at) return html`Couldn't check for updates: ${u.error}`;
-  if (!u.checked_at) return u.check ? "Not checked yet." : "Checking for updates is off.";
-  return html`You have the latest version, ${u.current}.`;
+  if (!u.checked_at) return u.check ? "Not checked yet" : "Checking for updates is off";
+  return `Version ${u.current} is the latest`;
 }
 
 function switchRow(id, title, hint, on, disabled = false) {
@@ -42,20 +42,21 @@ export async function renderUpdates(el, { askPassword } = {}) {
 function draw(el, u) {
   const m = u.method;
   const busy = u.progress && !["failed", "waiting"].includes(u.progress.state);
-  const checked = u.checked_at ? html` Checked ${fmtDateTime(u.checked_at)}${u.error ? html` (the last check failed: ${u.error})` : ""}.` : "";
+  const checked = u.available ? `You have ${u.current}.` : u.checked_at ? `Checked ${fmtSince(u.checked_at)}.` : "";
+  const failed = u.error && u.checked_at ? ` The last check failed: ${u.error}` : "";
   const notes = u.available && u.latest.url ? html` <a href="${u.latest.url}" target="_blank" rel="noopener">What's new</a>` : "";
-  let action = html`<button class="btn btn-sm" data-upd="check" ${busy || !u.check_allowed ? "disabled" : ""}>${icon("sync")} Check now</button>`;
+  let action = html`<button class="btn btn-sm" data-upd="check" ${busy || !u.check_allowed ? "disabled" : ""}>Check now</button>`;
   if (u.available && m.installs) {
-    action = html`<button class="btn btn-sm btn-primary" data-upd="install" ${busy ? "disabled" : ""}>${icon("download")} Install and restart</button>`;
+    action = html`<button class="btn btn-sm btn-primary" data-upd="install" ${busy ? "disabled" : ""}>Install and restart</button>`;
   } else if (u.available && m.kind === "app") {
-    action = html`<a class="btn btn-sm btn-primary" href="${u.latest.url}" target="_blank" rel="noopener">${icon("download")} Download</a>`;
+    action = html`<a class="btn btn-sm btn-primary" href="${u.latest.url}" target="_blank" rel="noopener">Download</a>`;
   }
   const autoHint = m.kind === "linux"
     ? "Overnight, by the installer's daily timer."
     : "Installed while the window is closed.";
   mount(el, html`
     <div class="set-row"><div class="set-label"><div class="set-title">${statusLine(u)}</div>
-      <div class="set-hint">${checked}${notes}</div></div><div class="set-control">${action}</div></div>
+      <div class="set-hint">${checked}${failed}${notes}</div></div><div class="set-control">${action}</div></div>
     ${u.progress ? html`<div class="banner upd-note ${u.progress.state === "failed" ? "bad" : "info"}">${icon(u.progress.state === "failed" ? "alert" : "download")}<div class="grow">
       ${u.progress.state === "failed" ? html`Couldn't install the update: ${u.progress.detail}` : PROGRESS[u.progress.state] || u.progress.state}</div></div>` : ""}
     ${u.available && m.command ? html`<div class="upd-how"><p class="small muted">${HOW[m.kind]}</p><pre class="raw upd-cmd">${m.command}</pre></div>` : ""}

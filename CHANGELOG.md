@@ -32,6 +32,22 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   every browser and in the Mac and Windows apps, and everyone in a household has their own.
 - On a phone's browser, the bar at the bottom and More follow it, and More has the way to change it.
 - In a short window the sidebar's sections scroll, rather than running into what's below them.
+- **Sources is easier to read.** What you've connected comes first, with its name, its mark and when it was last updated. A
+  source with a problem is at the top, with the button that fixes it. What you could add is in a list of its own beside it.
+- **One place takes any file.** Drop a patient portal download, an Apple Health export, a lab report or a document anywhere
+  on Sources, several at once if you like. Records and exports are recognized; for a PDF or photo you're asked whether it's a
+  lab report. One that can't be read doesn't hold up the rest: they go on while you use other pages, and Sources says which
+  weren't added and why.
+- **On a phone, Settings is a list of pages,** each with a way back, in place of the strip of buttons along the top. The same
+  goes for Settings in the phone apps, without updating them.
+- **Every Settings page has the same rows, buttons and headings.** What's rarely needed has moved out of the way: your own
+  Oura, WHOOP or Google app and changing your password are dialogs, and inviting, sharing and removing people is in the menu
+  beside each.
+- **Put your devices in order by dragging them,** or with the arrow keys, in Settings, Wearables.
+- **The access log is grouped by day** and says in words what was done.
+- **Journal, Your people and the lists in dialogs** use the same controls and headings as the rest of the app.
+- **A damaged zip is refused with the reason** however it was compressed. Some kinds only gave an error.
+- **Connecting another AI service** no longer moves you to the key box while you're typing its address.
 
 ## 1.9.6
 

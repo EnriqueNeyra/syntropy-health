@@ -309,7 +309,7 @@ export function renderOnboarding(status, onDone) {
       <div class="onboard-tiles">
         ${tile("ehr", "records", "Doctors and hospitals", "MyChart and other patient portals")}
         ${tile("iphone", "phone", "Your phone and watch", "Apple Health, through the iPhone app")}
-        ${tile("wearables", "watch", "Oura, WHOOP, Garmin or Google Health", "Connect once and they keep syncing")}
+        ${tile("wearables", "watch", "Oura, WHOOP, Garmin or Google Health", "Connect once and they stay up to date")}
         ${tile("import", "upload", "Files", "A lab report, a portal download or an Apple Health export")}
         ${owner ? tile("sample", "eye", "Look around with sample data", "A made-up person. Remove it any time.") : ""}
       </div>
