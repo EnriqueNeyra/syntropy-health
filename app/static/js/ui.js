@@ -336,6 +336,16 @@ export const CATEGORY_ICON = {
   immunizations: "syringe", encounters: "building", procedures: "scissors", notes: "note", reports: "image",
   care_team: "user", care_plans: "records", goals: "check", devices: "watch", coverage: "shield", observations: "records", other: "records",
 };
+const RECORD_KIND = {
+  conditions: "Condition", medications: "Medication", allergies: "Allergy", labs: "Lab result", vitals: "Vital sign", immunizations: "Immunization",
+  encounters: "Visit", procedures: "Procedure", notes: "Note", reports: "Report", care_team: "Care team", care_plans: "Care plan", goals: "Goal",
+  devices: "Device", coverage: "Insurance", observations: "Observation", other: "Other record",
+};
+/** What one record is, in a word or two. */
+export function recordKind(r) {
+  if (r.category === "reports") return { lab: "Lab report", imaging: "Imaging report" }[r.details?.kind] || "Report";
+  return RECORD_KIND[r.category] || capitalize(String(r.category || "record").replace(/_/g, " "));
+}
 
 // ---------------------------------------------------------------- markdown (assistant replies)
 /** Small, safe Markdown subset: everything is escaped first, then headings, lists, tables, bold, italics,
