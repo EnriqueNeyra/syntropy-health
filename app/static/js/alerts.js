@@ -137,9 +137,9 @@ function collect({ profile, summary, connections, status }) {
   for (const l of summary?.flagged_labs || []) {
     if (l.older) continue;
     const word = /low/.test(l.interpretation) ? "low" : /high/.test(l.interpretation) ? "high" : "out of range";
-    const critical = /^critical/.test(l.interpretation) ? " · The lab marked this critical" : "";
+    const critical = /^critical/.test(l.interpretation) ? ". The lab marked this critical" : "";
     out.push({ id: `lab:${l.id}`, level: "lab", icon: "flask", title: `${l.title} is ${word}`,
-               text: `${l.value_text}${l.ref_text ? ` (range ${l.ref_text})` : ""} · ${fmtDate(l.effective_at)}${["preliminary", "registered"].includes(String(l.status).toLowerCase()) ? " · preliminary, may change" : ""}${critical}`,
+               text: `${l.value_text}${l.ref_text ? ` (range ${l.ref_text})` : ""}, ${fmtDate(l.effective_at)}${["preliminary", "registered"].includes(String(l.status).toLowerCase()) ? ", preliminary, may change" : ""}${critical}`,
                href: `#/trends/labs?${l.code ? `code=${encodeURIComponent(l.code)}` : `title=${encodeURIComponent(l.title)}`}`, action: "See trend" });
   }
   return out;

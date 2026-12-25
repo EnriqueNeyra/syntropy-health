@@ -5,11 +5,12 @@ import { barChart, listLine, responsive, sparkline } from "../charts.js";
 import { arrange, glider, masonry, MAX_ROWS, SIZES } from "../dash-grid.js";
 import { moodLabel } from "./journal.js";
 import { openRecord } from "./record-detail.js";
+import { inWords } from "./records.js";
 import { flagWord, isFlagged, splitUnit } from "./trend-tools.js";
 import { duration, openWorkout } from "./workouts.js";
 import {
-  $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, fmtDate, fmtDateTime, fmtNum, fmtSince, html, icon, loading, modal, mount, onAction,
-  plural, prefersStill, raw, recordDate, resultStatus, toast,
+  $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, facts, fmtDate, fmtDateTime, fmtNum, fmtSince, html, icon, loading, modal, mount, onAction,
+  plural, prefersStill, raw, recordDate, resultStatus, sourceName, toast,
 } from "../ui.js";
 import { displayUnit, fmtMeasure, recordValue, unitSystem } from "../units.js";
 
@@ -138,8 +139,6 @@ export function drugName(title) {
   const m = String(title || "").match(/^(\S.*?)\s+(\d[\d.,/-]*\s*(?:mg|mcg|ug|µg|g|ml|meq|mmol|unt|units?|iu|%)\b.*)$/i);
   return m ? html`${m[1]} <span class="drug-form">${m[2]}</span>` : title;
 }
-/** Things about a row, spaced apart. */
-const facts = (...list) => { const said = list.filter(Boolean); return said.length ? html`<div class="meta facts">${said.map((f) => html`<span>${f}</span>`)}</div>` : ""; };
 /** Where a result's small line goes once the results have loaded (fillLines). */
 const lineFor = (code, title) => html`<span class="row-line" data-line="${code || title}"></span>`;
 /** The same line for a wearable number, whose last month is already here. */
@@ -187,7 +186,7 @@ export const WIDGETS = [
           ${n.groups.length ? html`<div class="new-groups">${n.groups.map((g) => html`<div class="new-group"><h3>${g.label}${g.count > 1 ? html` <span>${g.count}</span>` : ""}</h3>
             ${g.items.map((r) => html`<div class="new-item clickable" data-action="record" data-id="${r.id}" role="link" tabindex="0">
               <span class="title">${r.title}</span>${r.value_text ? html`<span class="value">${splitUnit(r.value_text)}${isFlagged(r.interpretation) ? html` <span class="out-of-range">${flagWord(r.interpretation)}</span>` : ""}</span>` : ""}
-              ${facts(fmtDate(r.effective_at), r.source_name)}</div>`)}
+              ${facts(fmtDate(r.effective_at), sourceName(r.source_name))}</div>`)}
             ${g.count > g.items.length ? html`<p class="meta">and ${g.count - g.items.length} more</p>` : ""}</div>`)}</div>` : ""}
           ${n.older ? html`<p class="widget-line muted">${plural(n.older, "older record")} also arrived.</p>` : ""}`,
         { beside: html`<button class="btn btn-sm" data-action="seen-new">Mark as seen</button>` });
@@ -224,7 +223,7 @@ export const WIDGETS = [
   { id: "workouts", title: "Recent workouts", desc: "Your latest workouts from the phone apps and wearables", size: "m", on: true, needs: ["workouts"],
     render: (d) => listSection("Recent workouts", d.workouts.workouts, (w) => html`
       <div class="list-item clickable" data-action="workout" data-id="${w.id}">
-        <div class="grow"><div class="title truncate">${w.name}</div>${facts(fmtDateTime(w.start_date), w.source_name)}</div>
+        <div class="grow"><div class="title truncate">${w.name}</div>${facts(fmtDateTime(w.start_date), sourceName(w.source_name))}</div>
         <span class="row-figure">${w.distance_m ? splitUnit(fmtMeasure(w.distance_m, "m", "distance_walking_running")) : ""}</span>
         <span class="row-figure">${duration(w.duration_s)}</span>
       </div>`, { href: "#/workouts", more: "All workouts" }) },
@@ -237,9 +236,10 @@ export const WIDGETS = [
       return section("Lab results", html`<div class="widget-lead"><b>${lead[0]}</b><span>${lead[1]}</span>${rest.length ? html`<em>${rest.join(", ")}</em>` : ""}</div>
         ${out.length ? html`<div class="list">${out.slice(0, LIST_MAX).map((l) => html`
           <div class="list-item clickable ${l.older ? "older" : ""}" data-action="lab" data-code="${l.code || ""}" data-title="${l.title}">
-            <div class="grow"><div class="title">${l.title}</div>${facts(l.older ? `${fmtDate(l.effective_at)}, ${ageWords(l.effective_at)}` : fmtDate(l.effective_at), l.ref_text ? `Range ${l.ref_text}` : "")}</div>
-            ${lineFor(l.code, l.title)}
-            <div class="value">${splitUnit(l.value_text)}<span class="out-of-range">${flagWord(l.interpretation)}</span>${resultStatus(l.status)}</div>
+            <div class="grow"><div class="title">${l.title}</div>${facts(l.older ? `${fmtDate(l.effective_at)}, ${ageWords(l.effective_at)}` : fmtDate(l.effective_at), l.ref_text ? `Range ${l.ref_text}` : "")}
+              ${inWords(l.value_text || "") ? html`<div class="meta row-words">${l.value_text}</div>` : ""}</div>
+            ${inWords(l.value_text || "") ? "" : lineFor(l.code, l.title)}
+            <div class="value">${inWords(l.value_text || "") ? "" : splitUnit(l.value_text)}<span class="out-of-range">${flagWord(l.interpretation)}</span>${resultStatus(l.status)}</div>
           </div>`)}</div>` : ""}
         ${out.length > LIST_MAX ? html`<p class="widget-rest">${out.length - LIST_MAX} more out of range in <a href="#/trends/labs">Trends</a>.</p>` : ""}`,
         { href: "#/trends/labs", more: "Lab trends" });
@@ -282,7 +282,7 @@ export const WIDGETS = [
       return listSection("Visits", [...soon, ...d.summary.recent_encounters], (e) => html`
         <div class="list-item clickable" data-action="record" data-id="${e.id}">
           <span class="row-date">${fmtDate(e.effective_at)}</span>
-          <div class="grow"><div class="title">${e.title}</div>${facts((e.details?.clinicians || [])[0], e.source_name)}</div>
+          <div class="grow"><div class="title">${e.title}</div>${facts((e.details?.clinicians || [])[0], sourceName(e.source_name))}</div>
           ${soon.includes(e) ? html`<span class="row-word">Upcoming</span>` : ""}
         </div>`, { href: "#/timeline", more: "Timeline" });
     } },
@@ -292,7 +292,7 @@ export const WIDGETS = [
         <div class="grow title">${i.title}</div><span class="row-when">${recordDate(i)}</span></div>`, { href: "#/records/immunizations" }) },
   { id: "sources", title: "Sources", desc: "Each connected source and when it was last updated", size: "m", on: false, needs: ["conns"],
     render: (d) => listSection("Sources", d.connections, (c) => html`
-      <a class="list-item clickable" href="#/sources"><div class="grow title truncate">${c.display_name}</div>
+      <a class="list-item clickable" href="#/sources"><div class="grow title truncate">${sourceName(c.display_name)}</div>
         ${c.access_ended ? html`<span class="row-when">Imported ${fmtSince(c.last_sync_at)}</span>` : c.status === "needs_reauth" ? html`<span class="row-when warn-text">Reconnect needed</span>`
           : c.status === "error" ? html`<span class="row-when bad-text">Update failed</span>` : html`<span class="row-when">Updated ${fmtSince(c.last_sync_at)}</span>`}</a>`,
       { href: "#/sources", more: "Manage sources" }) },
@@ -421,7 +421,7 @@ export async function render({ el, state, navigate }) {
     const oldest = connections.filter(isStale).sort((a, b) => a.last_sync_at - b.last_sync_at)[0];
     const partly = connections.filter((c) => !c.access_ended && c.last_sync_status === "partial" && c.status === "active");
     const act = !syncing && (issues.length ? `${plural(issues.length, "source")} need${issues.length === 1 ? "s" : ""} attention`
-      : oldest ? `${oldest.display_name} last updated ${fmtSince(oldest.last_sync_at)}` : partly.length ? `${partly[0].display_name} updated in part` : "");
+      : oldest ? `${sourceName(oldest.display_name)} last updated ${fmtSince(oldest.last_sync_at)}` : partly.length ? `${sourceName(partly[0].display_name)} updated in part` : "");
     return html`<a class="sync-note ${act ? "act" : ""}" href="#/sources">${syncing ? html`<span class="spinner"></span>` : act ? icon("alert") : ""}
       <span>${syncing ? "Updating…" : act || `${plural(connections.length, "source")}${lastSync ? `, updated ${fmtSince(lastSync)}` : ""}`}</span></a>`;
   };

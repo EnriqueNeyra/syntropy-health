@@ -133,9 +133,9 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
 
   // ---- Drawing. The frame stays put; only what's inside a pane changes, so nothing jumps as parts load or as the tabs change.
   m.setBody(html`<div class="lab-entry">
-    <div class="chips lab-tabs" role="group" aria-label="How to add results">
-      <button class="chip" data-mode="type">Type them in</button>
-      <button class="chip" data-mode="report">${icon("upload")} From a report<span class="lab-long"> (PDF or photos)</span></button></div>
+    <div class="lab-tabs"><div class="seg" role="group" aria-label="How to add results">
+      <button data-mode="type">Type them in</button>
+      <button data-mode="report">From a report<span class="lab-long"> (PDF or photos)</span></button></div></div>
     <div class="lab-panes">
       <section class="lab-source" id="lab-source" aria-label="The report"></section>
       <section class="lab-review" id="lab-review"></section>
@@ -274,7 +274,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     }
     const name = files.length > 1 ? `${files.length} files` : files[0].name;
     mount(source, html`<div class="lab-pages-head">
-        <span class="small truncate grow" title="${files.map((f) => f.name).join(", ")}"><b>${name}</b>${pages.length > 1 ? ` · ${pages.length} pages` : ""}</span>
+        <span class="small truncate grow" title="${files.map((f) => f.name).join(", ")}"><b>${name}</b>${pages.length > 1 ? `, ${pages.length} pages` : ""}</span>
         ${aiReads() ? html`<button class="btn btn-sm btn-ghost" data-read="ai">${icon("sparkles")} Read with ${ai.label}</button>` : ""}
         <label class="btn btn-sm btn-ghost">${icon("plus")} Add pages<input type="file" id="lab-more" accept="${REPORT_FILES}" multiple aria-label="Add more pages of this report"></label>
         <label class="btn btn-sm btn-ghost">Choose another<input type="file" id="lab-file" accept="${REPORT_FILES}" multiple aria-label="Choose another report"></label></div>
@@ -306,7 +306,10 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     panes.classList.toggle("lab-both", Boolean(both));
     source.hidden = mode !== "report";
     review.hidden = mode === "report" && !both;
-    for (const chip of $$("[data-mode]", m.el)) chip.classList.toggle("active", chip.dataset.mode === mode);
+    for (const tab of $$("[data-mode]", m.el)) {
+      tab.classList.toggle("active", tab.dataset.mode === mode);
+      tab.setAttribute("aria-pressed", String(tab.dataset.mode === mode));
+    }
     m.el.querySelector("[data-save]").hidden = review.hidden;
   };
 

@@ -9,23 +9,23 @@ import { plainUnits, recordValue } from "../units.js";
 import { flagWord, splitUnit } from "./trend-tools.js";
 import {
   $, capitalize, dropdown, emptyState, fieldsChanged, fmtDate, fmtShortDate, html, icon, loadInto, modal, mount, onAction, parseDate, plural, recordDate, recordKind,
-  resultStatus, toast,
+  resultStatus, sourceName, toast,
 } from "../ui.js";
 
 const PAGE = 100;
 
 const MEASURED = ["labs", "vitals", "observations"];
 /** A result's value, as one line. A long one in words is read under the name instead, and a page of text by opening it. */
-function rowValue(r) {
+export function rowValue(r) {
   if (!MEASURED.includes(r.category)) return r.category === "goals" ? plainUnits(r.value_text) : "";
   return r.category === "vitals" ? recordValue(r) : oneLine(r.value_text);
 }
-const inWords = (value) => value.length > 24 && splitUnit(value) === value;
+export const inWords = (value) => value.length > 24 && splitUnit(value) === value;
 
 // What a finished visit, a final report or a given vaccine always says isn't news. Whether a medication or condition is current is.
-const USUAL = ["final", "completed", "finished"];
+const USUAL = ["final", "completed", "finished", "current"];
 const STANDING = ["conditions", "medications", "allergies", "care_team", "care_plans", "goals", "devices", "coverage"];
-function rowStatus(r) {
+export function rowStatus(r) {
   if (!r.status) return "";
   if (MEASURED.includes(r.category)) return resultStatus(r.status);
   const status = String(r.status).toLowerCase();
@@ -47,18 +47,24 @@ function rowFacts(r) {
   ].filter(Boolean);
 }
 
+/** A result at the end of its row: the value over its unit's column, and the word for one out of range. */
+export function valueColumn(r) {
+  const value = rowValue(r);
+  const shown = value && !inWords(value);
+  const flag = flagWord(r.interpretation);
+  return shown || flag ? html`<div class="rec-value">${flag ? html`<span class="out-of-range">${flag}</span>` : ""}<b>${shown ? splitUnit(value) : ""}</b></div>` : "";
+}
+
 /** One record. `mixed` lists say what kind each one is; `dated` ones, which have no days to stand under, say when and where from. */
 function recordRow(r, { mixed, dated = false, q = "" }) {
-  const value = rowValue(r);
   const status = rowStatus(r);
-  const shown = value && !inWords(value);
   const kind = mixed ? recordKind(r) : "";
-  const facts = [...(dated ? [recordDate(r), (r.sources || []).length > 1 ? null : r.source_name] : []), ...rowFacts(r)].filter(Boolean);
+  const facts = [...(dated ? [recordDate(r), (r.sources || []).length > 1 ? null : sourceName(r.source_name)] : []), ...rowFacts(r)].filter(Boolean);
   return html`<div class="list-item clickable" data-action="open" data-id="${r.id}">
     <div class="rec-main"><div class="title">${recordTitle(r)}</div>
       ${kind || status || facts.length ? html`<div class="meta facts">${kind ? html`<span class="rec-kind">${kind}</span>` : ""}${status ? html`<span class="rec-status">${status}</span>` : ""}${facts.map((f) => html`<span>${f}</span>`)}</div>` : ""}
       ${r.override ? html`<div class="meta">You said: ${r.override.text}</div>` : ""}${foundIn(r, q)}</div>
-    ${shown || flagWord(r.interpretation) ? html`<div class="rec-value">${flagWord(r.interpretation) ? html`<span class="out-of-range">${flagWord(r.interpretation)}</span>` : ""}<b>${shown ? splitUnit(value) : ""}</b></div>` : ""}
+    ${valueColumn(r)}
   </div>`;
 }
 
@@ -115,7 +121,7 @@ function byDate(items, shown, sparse) {
   const undated = groups.length === 1 && groups[0].key === "No date";
   return groups.map((month) => html`<section>${undated ? "" : html`<div class="list-head" role="heading" aria-level="2"><b>${month.key}</b></div>`}
     <div class="card">${grouped(month.items, (r) => JSON.stringify([dayOf(r, sparse), r.source_name || ""])).map(({ items: day }) => html`<div class="rec-day">
-      <div class="rec-when">${dayOf(day[0], sparse) ? html`<b>${dayOf(day[0], sparse)}</b>` : ""}<span>${day[0].source_name || ""}</span></div>
+      <div class="rec-when">${dayOf(day[0], sparse) ? html`<b>${dayOf(day[0], sparse)}</b>` : ""}<span>${sourceName(day[0].source_name)}</span></div>
       <div class="rec-rows">${dayRows(day, shown)}</div></div>`)}</div></section>`);
 }
 

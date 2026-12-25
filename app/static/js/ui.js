@@ -347,6 +347,12 @@ export function recordKind(r) {
   return RECORD_KIND[r.category] || capitalize(String(r.category || "record").replace(/_/g, " "));
 }
 
+/** A source as it's shown: an imported file is kept as "Imported · chart.json", a phone's data as "Apple Health · Alex's iPhone". */
+export const sourceName = (name) => String(name || "").replace(/^Imported · /, "Imported ").replaceAll(" · ", ", ");
+
+/** A line of facts under a name, told apart by space. Nothing when there are none. */
+export const facts = (...list) => { const said = list.filter(Boolean); return said.length ? html`<div class="meta facts">${said.map((f) => html`<span>${f}</span>`)}</div>` : ""; };
+
 // ---------------------------------------------------------------- markdown (assistant replies)
 /** Small, safe Markdown subset: everything is escaped first, then headings, lists, tables, bold, italics,
  *  inline code and code blocks are formatted. Links are shown as text (no navigation from model output). */
@@ -660,14 +666,6 @@ export function confirmDialog(title, message, { confirmLabel = "Confirm", danger
 
 export function loading(lines = 3) {
   return html`<div class="stack">${Array.from({ length: lines }, () => html`<div class="skeleton" style="height:64px"></div>`)}</div>`;
-}
-
-/** On a phone a line of chips scrolls: this brings the chosen one into view without moving the page. */
-export function showActiveChip(strip) {
-  const chip = strip.querySelector(".chip.active");
-  if (!chip || strip.scrollWidth <= strip.clientWidth) return;
-  const [s, c] = [strip.getBoundingClientRect(), chip.getBoundingClientRect()];
-  strip.scrollLeft += c.left - s.left - (s.width - c.width) / 2;
 }
 
 export function emptyState(title, text, action = "") {

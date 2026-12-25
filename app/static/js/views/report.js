@@ -4,7 +4,7 @@ import { appBridge, nativeNav, setToolbar } from "../app.js";
 import { labStatusText, metricUnit, metricValue } from "./overview.js";
 import { fmtMeasure, recordValue } from "../units.js";
 import { isSample } from "../sample.js";
-import { ageText, capitalize, fmtDate, fmtDateTime, html, icon, loading, mount, plural, recordDate, resultStatus, toast } from "../ui.js";
+import { ageText, capitalize, fmtDate, fmtDateTime, html, icon, loading, mount, plural, recordDate, resultStatus, sourceName, toast } from "../ui.js";
 
 const STALE_METRIC_DAYS = 14;   // a measure with nothing newer than this isn't shown as if it were current
 
@@ -22,7 +22,7 @@ export const SECTIONS = [
 const flagWord = (interp) => (interp && interp !== "normal" ? capitalize(interp.replace("_", " ")) : "");
 const saidOf = (r) => (r.override ? html`<div class="small muted">Patient-reported: ${r.override.text}</div>` : "");
 const assessedWord = (interp) => (interp === "normal" ? "In range" : flagWord(interp) || "Not assessed");
-const sourcesOf = (m) => (m.sources || []).map((s) => s.source_name).filter(Boolean).join(", ") || m.source_name || "—";
+const sourcesOf = (m) => (m.sources || []).map((s) => sourceName(s.source_name)).filter(Boolean).join(", ") || sourceName(m.source_name) || "—";
 /** A date with where it came from, on two lines so a table stays narrow. */
 const CONCLUSION_SHOWN = 300;
 function conclusion(p) {
@@ -55,7 +55,7 @@ function medRow(m) {
     dated(fmtDate(m.last_prescribed), m)];
 }
 
-const visitRow = (e) => [fmtDate(e.effective_at), html`${e.title}${saidOf(e)}`, (e.details?.clinicians || [])[0] || "—", e.details?.provider || e.source_name || "—"];
+const visitRow = (e) => [fmtDate(e.effective_at), html`${e.title}${saidOf(e)}`, (e.details?.clinicians || [])[0] || "—", e.details?.provider || sourceName(e.source_name) || "—"];
 
 /** Doses of the same vaccine on one row, with every date. Nothing is left off. */
 function vaccineRows(vaccines) {
@@ -107,8 +107,8 @@ export async function render({ el, state }) {
     <article class="report card card-pad">
       <div class="report-head">
         <div><h1>${name}</h1>${isSample(state.profile) ? html`<div><b>Sample data, not a real person</b></div>` : ""}
-          <div class="muted">${[dob ? `Born ${fmtDate(dob)}${years ? ` (${years})` : ""}` : null, identity.gender ? capitalize(identity.gender) : null,
-            identity.mrn ? `MRN ${identity.mrn}${identity.source_name ? ` (${identity.source_name})` : ""}` : null].filter(Boolean).join(" · ")}</div></div>
+          <div class="muted facts">${[dob ? `Born ${fmtDate(dob)}${years ? ` (${years})` : ""}` : null, identity.gender ? capitalize(identity.gender) : null,
+            identity.mrn ? `MRN ${identity.mrn}${identity.source_name ? ` (${sourceName(identity.source_name)})` : ""}` : null].filter(Boolean).map((x) => html`<span>${x}</span>`)}</div></div>
         <div class="small muted" style="text-align:right">Health summary<br>Generated ${fmtDateTime(r.generated_at)}</div>
       </div>
       ${conflict.length ? html`<div class="banner warn"><div class="grow"><p><b>Warning: this summary mixes records from different people</b> —
@@ -171,7 +171,7 @@ export async function render({ el, state }) {
       ${r.imaging?.length ? section("imaging", "Recent imaging", html`${table(["Study", "Conclusion", "Date and source"],
         r.imaging.map((p) => [html`${p.title}${saidOf(p)}`, conclusion(p), dated(fmtDate(p.effective_at), p)]))}${more(r.imaging_more)}`) : ""}
 
-      ${r.smoking ? section("smoking", "Smoking status", html`<p class="small">${r.smoking.value_text || "—"} · ${fmtDate(r.smoking.effective_at)} · ${sourcesOf(r.smoking)}</p>${saidOf(r.smoking)}`) : ""}
+      ${r.smoking ? section("smoking", "Smoking status", html`<p class="small facts"><b>${r.smoking.value_text || "—"}</b><span>${fmtDate(r.smoking.effective_at)}</span><span>${sourcesOf(r.smoking)}</span></p>${saidOf(r.smoking)}`) : ""}
 
       ${r.journal?.length ? section("journal", "Logged in the journal (90 days)", table(["Entry", "Times", "Last logged"],
         r.journal.map((j) => [j.name, String(j.count), fmtDate(j.last_at)]))) : ""}

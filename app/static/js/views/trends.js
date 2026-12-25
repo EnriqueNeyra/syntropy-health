@@ -16,7 +16,7 @@ import { openRecord } from "./record-detail.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import {
   scrollToTop,
-  $, $$, confirmDialog, emptyState, fmtDate, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, prefersStill, raw, resultStatus, toast,
+  $, $$, confirmDialog, emptyState, facts, fmtDate, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, prefersStill, raw, resultStatus, sourceName, toast,
 } from "../ui.js";
 
 const LEFT_OUT_REASON = { range: "Outside what's possible", unit: "In a unit Syntropy Health doesn't know", date: "The date can't be right" };
@@ -55,7 +55,7 @@ async function openReadings(profile, { metric, label, leftOut = false }, onChang
     mount(rows, samples.length ? html`
       <div class="list">${samples.map((s) => html`<div class="list-item">
         <div class="grow" style="min-width:0"><div class="title">${metric ? "" : `${s.label}: `}${readingText(s)}</div>
-          <div class="meta">${[new Date(s.start_date).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }), s.source_name].filter(Boolean).join(" · ")}</div>
+          ${facts(new Date(s.start_date).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }), sourceName(s.source_name))}
           ${leftOut ? html`<div class="meta">${LEFT_OUT_REASON[s.flag] || ""}</div>` : ""}</div>
         <button class="btn btn-sm btn-ghost btn-danger" data-delete data-remove="${encodeURIComponent(s.id)}">Remove</button></div>`)}</div>
       ${samples.length >= READINGS_SHOWN ? html`<p class="small muted" style="margin-top:8px">Showing the newest ${READINGS_SHOWN}. Choose an earlier date to see older ones.</p>` : ""}`
@@ -125,7 +125,7 @@ export function componentRows(components) {
   const byResult = new Map();
   parts.forEach((c, i) => c.points.forEach((p) => {
     const key = p.record_id || p.t;
-    if (!byResult.has(key)) byResult.set(key, { t: p.t, record_id: p.record_id, source: p.source_name, values: [] });
+    if (!byResult.has(key)) byResult.set(key, { t: p.t, record_id: p.record_id, source: sourceName(p.source_name), values: [] });
     byResult.get(key).values[i] = p.v;
   }));
   const unit = parts[0]?.unit || "";
@@ -376,8 +376,8 @@ export async function render({ el, parts, params, state, navigate }) {
     const change = measured.length > 1 ? Number((measured[measured.length - 1].v - measured[0].v).toFixed(body ? 6 : finest)) : null;
     const rows = hasComponents ? componentRows(s.components)
       : [...pts.map((p) => ({ t: p.t, record_id: p.record_id, text: body ? `${bound(p)}${text(p.raw)}` : p.text || `${bound(p)}${text(p.raw)}`,
-            standard: p.converted ? `${bound(p)}${text(p.raw)}` : null, status: p.status, interpretation: p.interpretation, source: p.source_name })),
-         ...(all.text_results || []).map((p) => ({ t: p.t, record_id: p.record_id, text: p.text, status: p.status, interpretation: p.interpretation, source: p.source_name }))]
+            standard: p.converted ? `${bound(p)}${text(p.raw)}` : null, status: p.status, interpretation: p.interpretation, source: sourceName(p.source_name) })),
+         ...(all.text_results || []).map((p) => ({ t: p.t, record_id: p.record_id, text: p.text, status: p.status, interpretation: p.interpretation, source: sourceName(p.source_name) }))]
         .sort((a, b) => String(a.t).localeCompare(String(b.t)));
     const wordsOnly = !hasComponents && !pts.length && rows.length > 0;
     const lastRow = wordsOnly ? rows[rows.length - 1] : latest && rows.find((r) => r.record_id === latest.record_id);
@@ -390,7 +390,7 @@ export async function render({ el, parts, params, state, navigate }) {
     const lastOfAll = rows[rows.length - 1];
     const headed = hasComponents ? { value: splitUnit(lastOfAll?.text), when: [fmtDate(lastOfAll?.t), lastOfAll?.source] }
       : wordsOnly ? { value: lastRow.text, words: true, flag: flagWord(lastRow.interpretation), when: [fmtDate(lastRow.t), lastRow.source, resultStatus(lastRow.status)] }
-      : latest ? { value: shownValue(latest), flag: flagWord(latest.interpretation), when: [fmtDate(latest.t), latest.source_name, resultStatus(latest.status)] } : null;
+      : latest ? { value: shownValue(latest), flag: flagWord(latest.interpretation), when: [fmtDate(latest.t), sourceName(latest.source_name), resultStatus(latest.status)] } : null;
     const lowest = measured.reduce((a, p) => (!a || p.v < a.v ? p : a), null), highest = measured.reduce((a, p) => (!a || p.v > a.v ? p : a), null);
     const facts = hasComponents
       ? shownComponents.slice(0, 2).filter((c) => c.points.length).map((c) => { const v = c.points.map((p) => p.v).sort((a, b) => a - b);
@@ -446,7 +446,7 @@ export async function render({ el, parts, params, state, navigate }) {
         const from = rows.find((r) => r.t === day)?.source;
         return { value: amount([sys, dia].map((p) => (p ? fmtNum(p.v) : "—")).join(" / "), s.components[0].unit), when: [when, clinic.some(Boolean) ? from : "At home"] };
       }
-      : ({ when, points: [{ p }] }) => ({ value: shownValue(p.of), flag: flagWord(p.of.interpretation), when: [when, p.of.source_name, resultStatus(p.of.status)] });
+      : ({ when, points: [{ p }] }) => ({ value: shownValue(p.of), flag: flagWord(p.of.interpretation), when: [when, sourceName(p.of.source_name), resultStatus(p.of.status)] });
     const read = follow(detail, headed, reading);
     const draw = () => {
       if (hasComponents) {
@@ -457,7 +457,7 @@ export async function render({ el, parts, params, state, navigate }) {
           { label: s.title, num: refNum, unit, band: { low: s.ref_low, high: s.ref_high } });
       } else {
         lineChart(chartEl, [{ name: s.title, points: shownPts.map((p) => ({ t: p.t, v: p.v, flag: isFlagged(p.interpretation), bound: Boolean(p.comparator),
-            prefix: bound(p), ref: p.ref, notes: p.ref && ranges.length > 1 ? [`Range ${rangeWords(p.ref)}`] : [], label: p.source_name, of: p })) }],
+            prefix: bound(p), ref: p.ref, notes: p.ref && ranges.length > 1 ? [`Range ${rangeWords(p.ref)}`] : [], label: sourceName(p.source_name), of: p })) }],
           { unit, num: body ? undefined : refNum, places: ref && !wide ? Math.max(places || 0, ...[s.ref_low, s.ref_high].map(decimals)) : places, label: s.title, height: chartHeight(chartEl), markers: events, range: period,
             read, onEvent, onPointClick: (p) => openRecord(p.of.record_id) });
       }
@@ -602,7 +602,7 @@ export async function render({ el, parts, params, state, navigate }) {
       <div class="card"><div class="card-head"><h3>History</h3></div>
         <div class="table-wrap"><table class="table results-table"><thead><tr><th>When</th><th>Details</th><th>Source</th></tr></thead>
         <tbody>${events.map((e) => html`<tr><td>${new Date(e.start_date).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</td>
-          <td>${detailText(e) || "—"}</td><td class="small muted">${e.source_name || ""}</td></tr>`)}</tbody></table></div></div>`);
+          <td>${detailText(e) || "—"}</td><td class="small muted">${sourceName(e.source_name)}</td></tr>`)}</tbody></table></div></div>`);
   };
 
   const drawDetail = async () => {

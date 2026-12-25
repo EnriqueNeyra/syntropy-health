@@ -3,16 +3,15 @@
 // workouts and daily check-ins.
 import { get } from "../api.js";
 import { filterBar } from "../filters.js";
-import { foundIn, oneLine } from "../note-text.js";
+import { foundIn } from "../note-text.js";
 import { openRecord, recordTitle } from "./record-detail.js";
-import { openWorkout, duration, workoutIcon } from "./workouts.js";
+import { inWords, rowValue, valueColumn } from "./records.js";
+import { openWorkout, duration } from "./workouts.js";
 import { moodLabel } from "./journal.js";
-import { fmtMeasure, recordValue } from "../units.js";
+import { fmtMeasure } from "../units.js";
 import {
-  $, CATEGORY_ICON, emptyState, flagBadge, html, icon, loadInto, loading, mount, onAction, parseDate, resultStatus,
+  $, emptyState, facts, html, icon, loadInto, loading, mount, onAction, parseDate, plural, recordKind, resultStatus, sourceName,
 } from "../ui.js";
-
-const JOURNAL_ICONS = { symptoms: "stethoscope", medication: "pill", notes: "note", cycle: "heart", stateOfMind: "sparkles", other: "list" };
 
 // The local day (a check-in at 10:48 PM belongs to that evening, not to the next day in UTC).
 function dayKey(r) {
@@ -22,41 +21,37 @@ function dayKey(r) {
   return d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` : "unknown";
 }
 
-/** What a medication row on the timeline actually records: an order that was written, or something short of one. */
-function medicationVerb(r) {
+/** What a medication on the timeline actually records: an order that was written, or something short of one. */
+function medicationKind(r) {
   const intent = (r.details?.intent || "").toLowerCase();
-  if (["draft", "intended"].includes(String(r.status).toLowerCase()) || ["proposal", "option"].includes(intent)) return "Proposed, not started ·";
+  if (["draft", "intended"].includes(String(r.status).toLowerCase()) || ["proposal", "option"].includes(intent)) return "Proposed, not started";
   if (r.details?.reported || r.resource_type === "MedicationStatement") return "Reported taking";
-  return intent === "plan" ? "Planned ·" : "Prescribed";
+  return intent === "plan" ? "Planned" : "Prescribed";
 }
 
-function describe(r) {
-  if (r.kind === "workout") {
-    const bits = [r.distance_m ? fmtMeasure(r.distance_m, "m", "distance_walking_running") : null, duration(r.duration_s)].filter(Boolean).join(" · ");
-    return html`Workout · <b>${r.title}</b> ${bits}`;
-  }
-  if (r.kind === "journal") {
-    if (r.category === "stateOfMind") return html`Checked in · <b>${r.value != null ? moodLabel(r.value) : "Mood"}</b>${r.note ? html` <span class="muted">“${r.note}”</span>` : ""}`;
-    const verb = r.category === "medication" ? "Took" : r.category === "symptoms" ? "Logged" : "";
-    return html`${verb ? `${verb} · ` : ""}<b>${r.title}</b>${r.value_label ? html` <span class="badge">${r.value_label}</span>` : ""}${r.note ? html` <span class="muted">${r.note}</span>` : ""}`;
-  }
-  if (r.kind === "signal") return html`<b>${r.title}</b>${r.value_label && r.value_label !== "Occurred" ? ` · ${r.value_label}` : ""}`;
+/** What happened, in a word or two. Under its name, so a day reads down one column of names. */
+function kindOf(r) {
   switch (r.category) {
-    case "labs": case "vitals": return r.details?.document ? html`Report · <b>${recordTitle(r)}</b>`
-      : html`<b>${r.title}</b> ${r.category === "vitals" ? recordValue(r) : oneLine(r.value_text)} ${resultStatus(r.status)} ${flagBadge(r.interpretation)}`;
-    case "conditions": return ["unconfirmed", "provisional", "differential"].includes(r.details?.verification)
-      ? html`Possible diagnosis, not confirmed · <b>${r.title}</b>` : html`Diagnosed <b>${r.title}</b>`;
-    case "medications": return html`${medicationVerb(r)} <b>${r.title}</b>`;
-    case "immunizations": return String(r.status).toLowerCase() === "not-done"
-      ? html`Vaccine not given · <b>${r.title}</b>${r.details?.status_reason ? html` <span class="muted">${r.details.status_reason}</span>` : ""}`
-      : html`Vaccinated · <b>${r.title}</b>`;
-    case "allergies": return html`Allergy recorded · <b>${r.title}</b>`;
-    case "procedures": return html`Procedure · <b>${r.title}</b>`;
-    case "reports": return html`Report · <b>${r.title}</b>`;
-    case "notes": return html`Note · <b>${r.title}</b>`;
-    case "encounters": return html`<b>${r.title}</b>${(r.details?.clinicians || [])[0] ? html` with ${r.details.clinicians[0]}` : ""}`;
-    default: return html`<b>${r.title}</b>`;
+    case "conditions": return ["unconfirmed", "provisional", "differential"].includes(r.details?.verification) ? "Possible diagnosis, not confirmed" : "Diagnosed";
+    case "medications": return medicationKind(r);
+    case "immunizations": return String(r.status).toLowerCase() === "not-done" ? "Vaccine not given" : "Vaccinated";
+    case "allergies": return "Allergy recorded";
+    default: return recordKind(r);
   }
+}
+
+/** An entry's name, the facts under it, and what was written with it. */
+function told(r) {
+  if (r.kind === "workout") return { title: r.title, facts: ["Workout", r.distance_m ? fmtMeasure(r.distance_m, "m", "distance_walking_running") : "", duration(r.duration_s)] };
+  if (r.kind === "journal") {
+    if (r.category === "stateOfMind") return { title: r.value != null ? moodLabel(r.value) : "Mood", facts: ["Checked in"], note: r.note };
+    return { title: r.title, facts: [r.category === "medication" ? "Took" : r.category === "symptoms" ? "Logged" : "", r.value_label], note: r.note };
+  }
+  if (r.kind === "signal") return { title: r.title, facts: [r.value_label === "Occurred" ? "" : r.value_label] };
+  const measured = ["labs", "vitals"].includes(r.category);
+  const value = measured && !r.details?.document ? rowValue(r) : "";
+  return { title: recordTitle(r), facts: [measured ? (r.details?.document ? "Report" : "") : kindOf(r), value && inWords(value) ? value : "", measured ? resultStatus(r.status) : "",
+    r.category === "encounters" ? (r.details?.clinicians || [])[0] : "", r.category === "immunizations" ? r.details?.status_reason : ""] };
 }
 
 export async function render({ el, params, state, navigate }) {
@@ -104,10 +99,17 @@ export async function render({ el, params, state, navigate }) {
       const yearHead = dayYear === year ? "" : html`<h2 class="timeline-year">${dayYear}</h2>`;
       year = dayYear;
       // A day from one place says so once, by its date, instead of under every line.
-      const sourceOf = (e) => (e.kind === "journal" && e.manual ? "Journal" : e.source_name || "");
+      const sourceOf = (e) => (e.kind === "journal" && e.manual ? "Journal" : sourceName(e.source_name));
       const names = new Set(evs.map(sourceOf));
       const shared = names.size === 1 ? [...names][0] : "";
-      const metaOf = (e) => [shared ? "" : sourceOf(e), e.kind && e.kind !== "record" ? new Date(e.effective_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "", e.override ? `You said: ${e.override.text}` : ""].filter(Boolean).join(" · ");
+      const timeOf = (e) => (e.kind && e.kind !== "record" ? new Date(e.effective_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "");
+      const entry = (e) => {
+        const { title, facts: about, note } = told(e);
+        return html`<div class="ev" data-action="open" data-id="${e.id}" data-kind="${e.kind || "record"}" data-type="${e.event_type || ""}">
+          <div class="rec-main"><div class="title">${title}</div>${facts(...about, timeOf(e), shared ? "" : sourceOf(e))}
+            ${note ? html`<div class="ev-note">${note}</div>` : ""}${e.override ? html`<div class="meta">You said: ${e.override.text}</div>` : ""}${foundIn(e, chosen.q)}</div>
+          ${e.kind && e.kind !== "record" ? "" : valueColumn(e)}</div>`;
+      };
       const labs = evs.filter((e) => e.category === "labs");
       const other = evs.filter((e) => e.category !== "labs");
       const flagged = labs.filter((l) => l.interpretation && l.interpretation !== "normal");
@@ -116,16 +118,13 @@ export async function render({ el, params, state, navigate }) {
           : d.toLocaleDateString(undefined, { month: "short", day: "numeric" }))}
           <small>${shared}</small></div>
         <div>
-          ${other.map((e) => html`<div class="ev ${e.kind ? `ev-${e.kind}` : ""}" data-action="open" data-id="${e.id}" data-kind="${e.kind || "record"}" data-type="${e.event_type || ""}">
-            <span class="ev-icon">${icon(e.kind === "workout" ? workoutIcon(e.title) : e.kind === "journal" ? JOURNAL_ICONS[e.category] || "book"
-              : e.kind === "signal" ? (e.event_type === "ecg" ? "heart" : "bell") : CATEGORY_ICON[e.category] || "records")}</span>
-            <div class="grow"><div>${describe(e)}</div><div class="small muted">${metaOf(e)}</div>${foundIn(e, chosen.q)}</div></div>`)}
-          ${labs.length > 3 && !expanded.has(day) && !asked() ? html`<div class="ev" data-action="labs" data-day="${day}"><span class="ev-icon">${icon("flask")}</span>
-              <div class="grow"><div><b>${labs.length} lab results</b>${flagged.length ? html` · <span class="flag-high">${flagged.length} out of range</span>` : ""}</div>
-              <div class="small muted">${labs.slice(0, 5).map((l) => l.title).join(", ")}${labs.length > 5 ? "…" : ""}</div>
-              ${labs.filter((l) => l.override).map((l) => html`<div class="small muted">${l.title} · You said: ${l.override.text}</div>`)}</div></div>`
-            : labs.map((e) => html`<div class="ev" data-action="open" data-id="${e.id}"><span class="ev-icon">${icon("flask")}</span>
-              <div class="grow"><div>${describe(e)}</div><div class="small muted">${metaOf(e)}</div>${foundIn(e, chosen.q)}</div></div>`)}
+          ${other.map(entry)}
+          ${labs.length > 3 && !expanded.has(day) && !asked() ? html`<div class="ev" data-action="labs" data-day="${day}" aria-expanded="false">
+              <div class="rec-main"><div class="title">${plural(labs.length, "lab result")}</div>
+                <div class="meta">${labs.slice(0, 5).map((l) => l.title).join(", ")}${labs.length > 5 ? "…" : ""}</div>
+                ${labs.filter((l) => l.override).map((l) => html`<div class="small muted">${l.title}. You said: ${l.override.text}</div>`)}</div>
+              ${flagged.length ? html`<span class="out-of-range">${flagged.length} out of range</span>` : ""}${icon("chevronDown")}</div>`
+            : labs.map(entry)}
         </div></div>`;
     })}
     ${nextBefore ? html`<div style="text-align:center;padding-top:14px"><button class="btn" data-action="more">Show earlier</button></div>` : ""}`);

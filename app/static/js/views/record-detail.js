@@ -8,7 +8,7 @@ import { printLetter } from "./records-request.js";
 import { lineChart, rangeStrip, responsive } from "../charts.js";
 import { decimals, flagWord, isFlagged, orderedParts, pressureName, resultFormat, splitUnit } from "./trend-tools.js";
 import {
-  capitalize, confirmDialog, fmtDate, fmtDateTime, html, icon, loading, modal, mount, recordDate, recordKind, resultStatus, toast,
+  capitalize, confirmDialog, fmtDate, fmtDateTime, html, icon, loading, modal, mount, recordDate, recordKind, resultStatus, sourceName, toast,
 } from "../ui.js";
 
 const some = (v) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.filter(Boolean).length);
@@ -57,7 +57,7 @@ function lead(r) {
 
 const leadBlock = (r, { value, words, flag, when }) => html`<div class="record-lead">
   ${value ? html`<div class="trend-value ${words ? "words" : ""}"><span>${value}</span>${flag ? html`<span class="out-of-range">${flag}</span>` : ""}</div>` : ""}
-  <div class="trend-when">${[when, [r.source_name, recordKind(r)]].map((part) => part.filter(Boolean)).filter((part) => part.length)
+  <div class="trend-when">${[when, [sourceName(r.source_name), recordKind(r)]].map((part) => part.filter(Boolean)).filter((part) => part.length)
     .map((part) => html`<div>${part.map((w) => html`<span>${w}</span>`)}</div>`)}</div></div>`;
 
 /** Everything else the record says, by name. What's said at the top isn't said again. */
@@ -183,7 +183,7 @@ function recordBody(r, text) {
       ${reading ? facts : ""}
       ${r.duplicates?.length || r.renewals?.length ? section("Also reported by", [
         ...r.duplicates.map((dup) => [dup, "", ["conditions", "allergies", "medications"].includes(r.category)]), ...(r.renewals || []).map((dup) => [dup, "Another order", true]),
-      ].map(([dup, note, withStatus]) => html`<div class="record-row"><span class="grow">${dup.source_name}${note ? html` <span class="muted">${note}</span>` : ""}</span>
+      ].map(([dup, note, withStatus]) => html`<div class="record-row"><span class="grow">${sourceName(dup.source_name)}${note ? html` <span class="muted">${note}</span>` : ""}</span>
         ${withStatus && dup.status ? html`<span class="muted">${statusWords(dup.status)}</span>` : ""}<span class="muted record-day">${fmtDate(dup.effective_at)}</span></div>`)) : ""}
       <div class="record-end">
         ${r.editable ? html`<div class="record-row"><span class="grow muted">${r.category === "notes" ? "You added this." : "You entered this."}</span>
@@ -328,7 +328,7 @@ function wire(el, r, text, { leave, done }) {
   });
   el.querySelector("[data-leave]")?.addEventListener("click", () => leave());
   el.querySelector("[data-print]")?.addEventListener("click", () => {
-    printLetter(`${r.title}\n${[fmtDate(r.effective_at), r.source_name].filter(Boolean).join(", ")}\n\n${plainNote(text)}`);
+    printLetter(`${r.title}\n${[fmtDate(r.effective_at), sourceName(r.source_name)].filter(Boolean).join(", ")}\n\n${plainNote(text)}`);
   });
   // The clipboard needs a secure page: opened by its home-network address over plain http, it isn't there.
   const copy = el.querySelector("[data-copy]");
