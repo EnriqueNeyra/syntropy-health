@@ -75,19 +75,79 @@ def facts(item: dict) -> dict:
     return {name: str(item.get(name, "")) if re.fullmatch(pattern, str(item.get(name, ""))) else "" for name, pattern in _KNOWN.items()}
 
 
-# Words that are about a person and not the app, even where the project's own text uses them.
-_NEVER = frozenset("""abortion addiction adhd aids alcohol alcoholic alzheimer anemia antidepressant anxiety arthritis asthma autism baby bipolar birth boyfriend
-brother cancer chemo chemotherapy child children colonoscopy covid dad daughter dementia depressed depression diabetes diabetic dialysis disability disease died
-drug drugs epilepsy epileptic father fertility fever girlfriend grandfather grandmother hepatitis herpes hiv husband illness infection injury insulin ivf kid kids
-lupus menopause mental migraine migraines miscarriage mom mother obese obesity opioid overdose parkinson period periods pregnancy pregnant prostate psychiatric
-psychiatrist rehab schizophrenia seizure seizures sex sexual sister smoker smoking son std stroke suicidal suicide surgeon surgery syphilis therapist therapy
-transplant tumor tumour vaccine vaccines wife
-cholesterol glucose hemoglobin vitamin vitamins""".split())
+def _forms(words: str) -> frozenset[str]:
+    """Those words with their other endings, so that "vomit" is also "vomiting". Some of what comes out isn't a word."""
+    out = set()
+    for word in words.split():
+        stem = word[:-1] if word[-1] in "ey" else word
+        out |= {word, *(word + end for end in ("s", "es", "'s", "d", "ed", "ing", "y")), *(stem + end for end in ("ing", "y", "ies", "ied")),
+                *(word + word[-1] + end for end in ("ed", "ing"))}
+    return frozenset(out)
+
+
+# Words that are about a person and not the app, even where the project's own pages have them, as its journal does symptoms.
+# Whatever those pages don't have is left out anyway. What the app names a feature by isn't here ("sleep", "heart rate",
+# "allergy", "mood"), and `_THEIR_HEALTH` is for what can be said about someone with those. By group, so a gap shows.
+_NEVER = _forms("""
+ache achy acne bleed bloat blister breathless bruise chill clot congestion constipation constipated cough cramp dehydration diarrhea dizziness dizzy
+drowsy exhausted exhaustion fainted fainting fatigue fever feverish headache heartbeat heartburn hives hurt incontinence indigestion inflamed inflammation
+insomnia itch lightheaded lump migraine nausea nauseous nauseated numb numbness pain painful palpitation queasy rash seizure shiver sick sickness sleepless
+sneeze snore sore soreness spasm stiffness swallow sweat swell swelling swollen symptomatic tenderness tingle tinnitus tired tiredness tremor twitch unwell
+vertigo vomit weakness wheeze wound
+
+abdomen abdominal ankle artery belly bladder bone bowel brain breast breath breathe chest ear elbow eyes eyesight groin hearing hip intestine jaw kidney knee
+leg liver lung mouth neck nerve nose ovary pancreas pelvic pelvis penis prostate shoulder sight spine stomach teeth testicle throat toe tongue tonsil tooth
+uterus vagina vein womb
+
+addiction adhd aids alcohol alcoholic allergic alzheimer anemia anorexia apnea arrhythmia arthritis asthma autism autoimmune blind blindness bulimia
+cancer celiac concussion covid deaf deafness dementia diabetes diabetic disability disease disorder drug eczema epilepsy epileptic fibromyalgia flu fracture
+genetic glaucoma gout hepatitis herpes hiv hypertension hypotension illness infected infection influenza injured injury leukemia lupus lymphoma measles
+melanoma neuropathy obese obesity osteoporosis overdose overweight parkinson pneumonia psoriasis recessive relapse remission sclerosis sepsis shingles smoke
+smoker smoking sti std stroke syphilis thyroid tuberculosis tumor tumour ulcer underweight
+
+abortion birth born breastfeeding conceive contraception contraceptive contraction embryo fertile fertility gestation infertile infertility ivf lactation
+menopause menstrual menstruation miscarriage newborn ovulation postpartum pregnancy pregnant sex sexual trimester
+
+anger angry anxiety anxious bipolar counseling counselling counsellor counselor depressed depression grief lonely loneliness mania manic mental ocd panic
+paranoia psychiatric psychiatrist psychologist psychosis ptsd rehab sad sadness scared schizophrenia sober stressed stressful suicidal suicide therapist
+therapy trauma traumatic upset worried worry
+
+accident ambulance amputation anesthesia anesthetic biopsy catheter chemo chemotherapy colonoscopy dental dentist diagnosed diagnosis diagnoses dialysis
+discharge endoscopy hospice hospitalised hospitalized hospitalization hysterectomy injection mammogram misdiagnosed pacemaker prosthesis prosthetic radiation
+stent surgeon surgery surgical syringe transfusion transplant ultrasound vaccinated vaccination vaccine vasectomy wheelchair
+
+antacid antibiotic anticoagulant antidepressant antihistamine antipsychotic antiviral cannabis cigarette diuretic hormone hormonal inhaler insulin laxative
+marijuana narcotic nicotine opiate opioid painkiller pill sedative statin steroid stimulant tobacco tranquilizer vape
+
+albumin bilirubin calcium cholesterol cortisol creatinine electrolyte estrogen ferritin glucose hematocrit hemoglobin ketone lipid lymphocyte magnesium
+metals osmolality platelet potassium progesterone sodium stool testosterone triglyceride urinalysis urine vitamin
+
+aunt baby babies boyfriend brother child children cousin dad daughter died father fiance girlfriend grandchild grandchildren granddaughter grandfather grandma
+grandmother grandpa grandson husband infant kid mom mother mum nephew niece parent partner sibling sister son spouse teen teenager toddler twin uncle widow
+wife wives""")
+# The same, said in words that are each the app's own. A summary with one of these is for a person to read.
+_SOMEONE = r"\b(?:user|person|patient|sender|writer|reporter|someone|he|she)\s(?:(?:also|now|still|often)\s)?"
+_THEIR_HEALTH = re.compile(rf"""
+    \b(?:heart|blood|medical|mood|oxygen|sleep|stress|weight|(?<!apple\s)(?<!syntropy\s)health)[\s-]
+      (?:attack|condition|failure|issue|medicine|medication|problem|procedure|repair|scan|thinner|trouble)
+    | \b(?:rare|serious|moderate|permanent)\sconditions?\b
+    | \b(?:abnormal|bad|failing|irregular|poor|rapid|slow|weak|weaker)\s(?:heart(?!\srate)|pulse)\b | \b(?:mood|sleep)\schanges\b | \b(?:heart|blood)\s\(left
+    | \b(?:cats?|food|medicine|medication|out\))\sallerg | \ballerg(?:y|ies)\sto\b
+    | \b(?:complete|red|white)\s(?:blood|cell)|\bblood\s(?:cell|count|lead)|\blead,\sblood\b
+    | \b(?:high|low|raised|elevated|increased|dangerous)\s(?:blood|mood|oxygen|pulse)\b      # a chart's "high blood pressure" too: nobody can tell them apart
+    | (?<!\btime\s)(?<!\brest\s)(?<!\bsame\s)(?<!\blong\s)(?<!\bshort\s)(?<!\blonger\s)(?<!\bshorter\s)\bperiods?\b(?!\sof\b)
+    | \bblood\spressure\s(?:is|was|gets)\s(?:\w+\s)?(?:high|low)\b
+    | \b(?:can['’]?t|cannot|couldn['’]?t|unable\sto|trouble|difficulty|problems?)\s(?:fall(?:ing)?\s)?(?:asleep|sleep|sleeping)\b
+    | \b(?:passed\sout|thr[oe]w(?:s|ing)?\sup|clinical\strial|weight\sgain|(?:gain|los)(?:e|es|ed|t|ing)\s(?:\w+\s){{0,2}}weight)\b
+    | {_SOMEONE}(?:feels?|felt|suffers?|is\s(?:disabled|recovering|(?:being\s)?treated))\b
+    | {_SOMEONE}(?:(?:has|had)(?!\s(?:to|no)\b)|takes?|took|is\s(?:on|taking))\b[^.!?\n]{{0,40}}\b(?:allerg\w+|blood|condition|disabled|dose|heart|
+      medicine|medication|mood|oxygen|prescription|procedure|sleep|stress|symptom|weight)
+    """, re.I | re.X)
 # Ordinary words that are also people's names: left out when they're written like one.
-_NAMES_TOO = frozenset("April Art August Bill Chase Dean Drew Faith Frank Grace Grant Guy Heather Holly Hope Ivy Jack Jean Joy June Lance Mark Max May Miles Olive "
-                       "Pat Penny Pierce Ray Reed Rich Rob Robin Rose Ruby Skip Sky Sue Summer Tag Victor Violet Wade Will".split())
+_NAMES_TOO = frozenset("April Art August Bill Chance Chase Dean Drew Faith Frank Grace Grant Guy Heather Holly Hope Ivy Jack Jean Joy June Lance Mark Max May Miles Olive "
+                       "Pat Penny Pierce Ray Reed Rich Rob Robin Rose Ruby Sharp Skip Sky Sue Summer Tag Victor Violet Wade Will".split())
 _PROPER = frozenset("""Syntropy Health GitHub iPhone iPad iPhones iPads iOS iPadOS macOS Android Mac Macs Windows Linux Docker Chrome Safari Firefox Edge Opera Apple Google
-Pixel Oura WHOOP Garmin Fitbit Withings Epic MyChart Claude OpenAI ChatGPT Ollama Codex Gemini PDF PDFs CSV JSON XML ZIP CCDA FHIR DICOM MCP AI URL QR USB VPN PIN
+Pixel Oura WHOOP Garmin Fitbit Withings Epic MyChart Claude OpenAI ChatGPT Ollama Codex Gemini PDF PDFs CSV JSON XML ZIP CCDA FHIR DICOM MCP AI URL QR USB Tab VPN PIN
 ID IDs OK API BMI HRV REM UI US UK I English Spanish French German Portuguese Italian Overview Ask Timeline Records Trends Workouts Journal Sources Settings Alerts
 People General Wearables Security Developer Log Connect Watch Face Touch Tailscale Bluetooth Wi Fi TV""".split())
 _TOKEN = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*|\d+(?:[.,:/%-]\d+)*|.", re.S)
@@ -109,8 +169,9 @@ class Plain:
     def knows(self, word: str) -> bool:
         def base(w: str) -> bool:
             return w in self.words and w not in _NEVER
-        if word in _NEVER or word.removesuffix("s") in _NEVER:
+        if word in _NEVER:
             return False
+        word = word.removesuffix("'s")
         return base(word) or any(word.endswith(end) and len(word) > len(end) + 2 and any(base(word[:-len(end)] + more) for more in ("", "e"))
                                  for end in ("s", "es", "ed", "ing", "ly"))
 
@@ -139,7 +200,7 @@ class Plain:
     def _an_error(said: str) -> bool:
         """A sentence, and about nobody's health."""
         words = [w.lower().replace("’", "'") for w in re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)*", said)]
-        return len(words) >= 3 and said[0].isupper() and said.rstrip()[-1] in ".?!" and not any({w, w.removesuffix("s")} & _NEVER for w in words)
+        return len(words) >= 3 and said[0].isupper() and said.rstrip()[-1] in ".?!" and _NEVER.isdisjoint(words)
 
     def message(self, said: str) -> str:
         """The app's own error message that this is, or is the start of, and nothing for any other text. It's the app's words
@@ -184,7 +245,7 @@ def public(form: dict) -> dict | None:
         return None
     out = {**form, "title": title, "summary": summary, "steps": [step for step, _ in steps], "messages": [m for m in map(plain().message, form["messages"]) if m]}
     whole = "\n".join([title, summary, *out["steps"]])
-    return None if any(text.private_details(whole)) or text.steering(whole) else out
+    return None if any(text.private_details(whole)) or text.steering(whole) or _THEIR_HEALTH.search(whole) else out
 
 
 # People are told that what's published is reworded. A model was asked to do that, and this is what makes sure it did. The

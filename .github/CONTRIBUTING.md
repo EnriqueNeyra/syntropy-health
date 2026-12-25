@@ -122,9 +122,10 @@ What each does, which files a fix may never touch and every other limit is in `s
 
 Settings → About → Send feedback works without a GitHub account. Someone's own server sends what they wrote, with the version, how
 it's installed, the system and the browser, to the relay (`cloudflare-worker/feedback.js`). The relay deletes it within 30 days, and
-Cloudflare can bring it back for 30 more, so people are told 60. Every four hours the Feedback workflow has a model with no tools put it into new words, and code lets through only words that the app's
-own pages use (`Plain` in `scripts/issues/feedback.py`). That becomes an issue labelled `app feedback`, which the Issues workflow
-treats as any other, with fewer fixes a day, and each of them waits for the owner whatever the level.
+Cloudflare can bring it back for 30 more, so people are told 60. Every four hours the Feedback workflow has a model with no tools put
+it into new words, and code lets through only words that the app's own pages use, without those about anyone's health (`Plain` in
+`scripts/issues/feedback.py`). That becomes an issue labelled `app feedback`, which the Issues workflow treats as any other, with
+fewer fixes a day, and each of them waits for the owner whatever the level.
 
 - **Nobody's own words are ever published:** not in an issue, a run's log, an output or an artifact. What can't be said safely (private
   details, security, medical questions, attempts to steer an AI, words `Plain` doesn't know, or a summary that repeats the message
@@ -133,12 +134,20 @@ treats as any other, with fewer fixes a day, and each of them waits for the owne
 - To read one: Cloudflare's dashboard → Storage & databases → Durable Objects → `FeedbackBox` → Data Studio, open the object
   named `feedback`, then `SELECT * FROM feedback WHERE ref = 'K7M2P9QX'`. The address for a reply, if one was left, is only there.
 - Whoever reads it there gives an AI with tools the problem in their own words, never the message: a stranger wrote it.
+- To start it, in this order:
+  1. The website's privacy page says what happens to feedback, and is live.
+  2. **Model improvement is off** for the Claude account whose token is in the `issue-model` environment (claude.ai → Settings →
+     Privacy). The privacy page says so. With it on, Anthropic keeps what people wrote for up to five years and trains on it.
+  3. `gh variable set APP_FEEDBACK --body on && gh workflow run relay.yml`
+  4. A dry run: Actions → Feedback → Run workflow.
 - To stop it: `gh variable set APP_FEEDBACK --body off && gh workflow run relay.yml`. Send feedback then opens the report on GitHub
-  instead. To stop it at once, set `FEEDBACK` to `off` among the relay's variables in Cloudflare's dashboard as well.
+  instead, and what's still waiting isn't read by the workflow any more, only deleted in its time. If GitHub can't deploy, set
+  `FEEDBACK` to `off` among the relay's variables in Cloudflare's dashboard too. That alone doesn't last: the next deploy goes by
+  `APP_FEEDBACK`.
 - **Don't revert the relay to before feedback, or roll it back in Cloudflare:** once the class that holds feedback is deployed,
   Cloudflare refuses any version without it, and the Oura and WHOOP sign-ins with it. To put the sign-ins back to how they were,
-  bring back `worker.js` alone and keep the class, its binding and its migration. `wrangler.toml` has the commands. Try them with
-  `npx wrangler deploy --dry-run` in `cloudflare-worker/` before merging.
+  set `APP_FEEDBACK` to `off`, bring back `worker.js` alone and keep the class, its binding and its migration. `wrangler.toml` has the
+  commands. Try them with `npx wrangler deploy --dry-run` in `cloudflare-worker/` before merging.
 - To see what it would do, without doing it: Actions → Feedback → Run workflow, or on your own computer
   `python3 -m scripts.issues.feedback try FILE`, with a file like those in `tests/fixtures/feedback`.
 

@@ -9,12 +9,14 @@ or its log. Anyone who's signed in can send it, since it's about the app and not
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
@@ -26,6 +28,7 @@ log = logging.getLogger("syntropy.feedback")
 router = APIRouter(prefix="/api/feedback", tags=["feedback"], dependencies=[Depends(auth.require_user)])
 
 MOST_CHARACTERS = 4000
+ASK_SECONDS = 3
 _tries = Tries(limit=20, window=3600)       # each account's, so that nobody uses this server to flood the relay
 
 
@@ -44,27 +47,33 @@ def _can_send() -> bool:
     return config.official_build() or bool(config.env("SYNTROPY_FEEDBACK_URL"))
 
 
-def _open() -> bool:
+async def _open() -> bool:
     """Whether what's written would be taken. If it wouldn't, or nobody can say within a few seconds, the page opens the report
-    on GitHub: a form that only ever refuses is worse than none. A relay from before there was feedback answers 404."""
+    on GitHub: a form that only ever refuses is worse than none. A relay from before there was feedback answers 404.
+
+    The time is for all of it. httpx's own limit starts again for each step, and doesn't count looking up the name."""
     if not _can_send():
         return False
     try:
-        with httpx.Client(timeout=3.0) as client:
-            said = client.get(_relay(), headers=_key())
+        async with asyncio.timeout(ASK_SECONDS), httpx.AsyncClient(timeout=ASK_SECONDS) as client:
+            said = await client.get(_relay(), headers=_key())
         answer = said.json() if said.status_code == 200 else None
-    except (httpx.HTTPError, ValueError) as exc:
+    except (httpx.HTTPError, ValueError, TimeoutError) as exc:
         log.info("Couldn't ask whether feedback is open: %s", type(exc).__name__)
         return False
     return isinstance(answer, dict) and answer.get("open") is True
 
 
 @router.get("")
-def opened() -> dict[str, Any]:
+async def opened() -> dict[str, Any]:
     """For the dialog, each time someone opens it."""
+    return await run_in_threadpool(_about, await _open())
+
+
+def _about(available: bool) -> dict[str, Any]:
     principal = context.principal()
     owner = principal is None or principal.owner
-    return {"available": _open(), "version": config.APP_VERSION, "install": problem_report.install(), "system": problem_report.system(),
+    return {"available": available, "version": config.APP_VERSION, "install": problem_report.install(), "system": problem_report.system(),
             # Not sent. For the GitHub form, and only to the owner: it usually names their account on this computer.
             **({"log": problem_report.log_location()} if owner else {})}
 

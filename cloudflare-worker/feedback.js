@@ -21,8 +21,9 @@
  * at any time in the 30 days before, which can't be turned off, so it's 60 days until nobody can get at it, and that's what
  * people are told. The senders' counts can come back the same way for 30 days.
  *
- * Off unless FEEDBACK is "on", which relay.yml takes from the APP_FEEDBACK repository variable at each deploy. To stop it at
- * once, change it in Cloudflare's dashboard: Workers, syntropy-auth-relay, Settings, Variables.
+ * Off unless FEEDBACK is "on", which relay.yml takes from the APP_FEEDBACK repository variable at each deploy. To stop it, set
+ * that to "off" and deploy. Cloudflare's dashboard has FEEDBACK too (Workers, syntropy-auth-relay, Settings, Variables), but
+ * what's set there lasts only until the next deploy.
  */
 
 export const DAYS_KEPT = 29;         // and until midnight after that, when it's deleted: never more than 30

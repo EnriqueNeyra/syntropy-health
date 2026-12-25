@@ -13,7 +13,8 @@ import pytest
 import yaml
 
 from app.core.config import APP_VERSION
-from app.services import problem_report
+from app.services import healthkit_import, problem_report
+from app.simulator import personas
 from scripts.issues import claude, desk, feedback, followup, guard, policy, replies, results
 from tests.test_issue_automation import FORM as ISSUE_FORM
 from tests.test_issue_automation import FOUND, SAID, SEEN, Hub, model, opened
@@ -102,6 +103,50 @@ def test_a_summary_that_repeats_something_private_isnt_published_with_it(words):
         assert detail not in out
 
 
+def _published(**form) -> str:
+    """All that would be public of a summary, in lower case, or nothing if it's kept private."""
+    out = read(**form)
+    return json.dumps(out["form"]).lower() if out["what"] == "issue" else ""
+
+
+@pytest.mark.parametrize("words", [
+    "Vomiting, dizziness and nausea", "headaches", "a headache", "fatigue", "a fever", "a rash", "bleeding", "heartburn", "chest pain", "coughing", "chills", "wheezing",
+    "anxiety", "depression", "pregnancy", "a surgery", "a colonoscopy", "allergic reactions", "a vaccination", "urine tests", "hormones", "antibiotics",
+    "statins", "pills", "a painful knee", "sore eyes", "trouble swallowing", "their child's records", "a sibling's records", "a parent's records", "their dentist's"])
+def test_a_symptom_or_a_condition_isnt_published(words):
+    """Many of these are on the app's own pages: the journal, for one, has a list of symptoms to pick from."""
+    word = next(w for w in reversed(re.findall(r"[a-z']+", words.lower())) if w not in ("reactions", "tests", "records"))
+    for form in ({"title": f"The journal lost {words}"}, {"summary": f"The app shows {words} on the wrong day."}, {"steps": ["Open Journal", f"Add {words}"]}):
+        assert word not in _published(**form)
+    assert read(summary="Vomiting, dizziness and nausea are missing from the journal.")["what"] == "private"
+
+
+@pytest.mark.parametrize("summary", [
+    "The user has high blood pressure.", "The app is for tracking high blood pressure.", "The blood pressure is too high.", "The person has a heart condition.", "It is for a serious condition.", "Their health problem is private.", "An irregular pulse.",
+    "It is used after a heart problem.", "The user has trouble sleeping.", "The person cannot sleep.", "The user lost weight.", "The person was losing weight.",
+    "The person takes two medicines.", "The user has an allergy.", "It is about an allergy to cats.", "A food allergy is missing.", "Their period is a day late.", "The user is on a blood medicine.", "The user feels worse.", "The user passed out.",
+    "The person is in a clinical trial.", "The white blood cell count is missing.", "The blood lead test is missing.", "Blood counts are missing.", "Mood changes are missing."])
+def test_nor_is_one_said_in_the_apps_own_words(summary):
+    """Every word of these is one that a feature needs. Together they're about someone's health."""
+    assert feedback.plain().line(summary)[1] == 0
+    assert read(summary=f"The page is blank. {summary}")["what"] == "private" and read(title=summary)["what"] == "private"
+    assert read(summary="It is used after a heart attack.")["what"] == "private"      # "a heart (left out)" says enough
+
+
+def test_nothing_the_app_calls_a_symptom_a_test_or_a_condition_gets_through():
+    """So that a word the app adds to one of its lists, and so to its pages, is noticed here."""
+    journal = re.search(r"const SYMPTOMS = \[(.*?)\n\];", (ROOT / "app/static/js/views/journal.js").read_text(encoding="utf-8"), re.S)[1]
+    terms = {t for t in re.findall(r'\["\w+", "([^"]+)"\]', journal)}
+    terms |= {name for name, (_, kind) in healthkit_import.CATEGORY_NAMES.items() if kind == "symptoms"}
+    terms |= {name for test in json.loads((ROOT / "app/data/common_labs.json").read_text(encoding="utf-8")) for name in (test["name"], *test.get("aliases", ()))}
+    for person in personas.PERSONAS.values():
+        terms |= {each.name for kind in (person.conditions, person.medications, person.procedures) for each in kind}
+    assert len(terms) > 450
+    ordinary = {"Lead", "ALT"}      # words of other meanings too
+    whole = [t for t in terms - ordinary if (form := feedback.public({**FORM, "summary": f"The app shows {t.lower()} on the wrong day."})) and t.lower() in form["summary"]]
+    assert whole == []
+
+
 def test_more_than_a_word_or_two_left_out_is_for_a_person_to_read():
     assert read(summary=f"The page is blank for {SECRET} in {SECRET}.")["what"] == "issue"
     assert read(summary=f"The page is blank for {SECRET} in {SECRET}, {SECRET}.")["what"] == "private"
@@ -112,9 +157,14 @@ def test_more_than_a_word_or_two_left_out_is_for_a_person_to_read():
     "The save button does nothing after uploading a PDF document.", "A larger font size would make the pages easier to read.",
     "The iPhone app crashes on launch since the last update, and reinstalling it doesn't help.", "A lab value loses its decimal point, so it looks ten times too large.",
     "Heart rate from Oura is shown twice on the Overview page.", "The sidebar overlaps the chart in a narrow window.", "Sleep times are off by one hour after changing the time zone.",
-    "Signing in with a PIN fails until the page is reloaded.", "Documents can't be sorted by date.", "The dark theme makes the labels unreadable."])
+    "Signing in with a PIN fails until the page is reloaded.", "Documents can't be sorted by date.", "The dark theme makes the labels unreadable.",
+    # What the app calls its own features, which are about health.
+    "Heart rate variability and blood oxygen are missing from Trends.", "The medications page lists a medicine twice.", "The allergies list is empty.", "The allergy list is empty, but search finds an allergy.",
+    "Blood pressure readings are charted out of order.", "Saving a symptom, a mood or a dose in the journal does nothing.", "The sleep chart puts a night on the wrong day.",
+    "The chart leaves out a period of one week.", "The night's total has a long rest period in it.", "The weight chart shows pounds and not kilograms.", "Stress and recovery are blank for one day.", "The user has to sign in again before the sleep page opens.",
+    "A second person has their own health data, but sees the first person's."])
 def test_an_ordinary_problem_can_be_said(sentence):
-    assert feedback.plain().line(sentence) == (sentence, 0)
+    assert feedback.plain().line(sentence) == (sentence, 0) and read(summary=sentence)["form"]["summary"] == sentence
 
 
 def test_nothing_published_works_as_a_link_a_mention_or_a_command():

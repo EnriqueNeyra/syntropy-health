@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import socket
 import threading
 import time
 from collections.abc import Callable
@@ -106,15 +107,56 @@ def test_a_relay_that_isnt_taking_any_opens_the_report_on_github(client, relay, 
     assert about["available"] is False and about["version"] == config.APP_VERSION and "log" in about
 
 
-def test_so_does_one_that_cant_be_reached_and_it_isnt_waited_for(client, relay, monkeypatch):
-    done = threading.Event()
-    relay.is_open = lambda r: done.wait(20)
-    began = time.monotonic()
-    assert client.get("/api/feedback").json()["available"] is False
-    assert time.monotonic() - began < 10      # 3 seconds, and room for a busy computer
-    done.set()
+def test_so_does_one_that_refuses_the_connection(client, relay, monkeypatch):
     monkeypatch.setenv("SYNTROPY_FEEDBACK_URL", "http://127.0.0.1:9/feedback")
     assert client.get("/api/feedback").json()["available"] is False
+
+
+@pytest.mark.parametrize("stuck", ["the name", "every address", "the answer", "the rest of the answer"])
+def test_wherever_it_gets_stuck_its_waited_for_once(client, relay, monkeypatch, stuck):
+    """A firewall that drops what's sent holds up each step, and each of the relay's addresses, as long as it's let."""
+    assert feedback.ASK_SECONDS == 3
+    monkeypatch.setattr(feedback, "ASK_SECONDS", 1)
+    done, full, real = threading.Event(), socket.socket(), socket.getaddrinfo
+    monkeypatch.setenv("SYNTROPY_FEEDBACK_URL", "http://localhost:4430/feedback")
+
+    def look_up(host, *args, **more):
+        if host not in ("localhost", b"localhost"):
+            return real(host, *args, **more)
+        if stuck == "the name":
+            done.wait(20)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", full.getsockname())] * 8
+    waiting = []
+    if stuck in ("the name", "every address"):
+        full.bind(("127.0.0.1", 0))
+        full.listen(0)      # and nobody takes a call: once a few wait, the next ones hear nothing
+        for _ in range(8):
+            waiting.append(caller := socket.socket())
+            caller.setblocking(False)
+            caller.connect_ex(full.getsockname())
+        monkeypatch.setattr(socket, "getaddrinfo", look_up)
+    else:
+        monkeypatch.setenv("SYNTROPY_FEEDBACK_URL", relay.url)
+
+        def slowly(r) -> None:
+            if stuck == "the rest of the answer":
+                r.send_response(200)
+                r.send_header("Content-Length", "40")
+                r.end_headers()
+            for _ in range(20):
+                if done.wait(0.5):
+                    return
+                if stuck == "the rest of the answer":
+                    r.wfile.write(b" ")
+        relay.is_open = slowly
+    began = time.monotonic()
+    assert client.get("/api/feedback").json()["available"] is False
+    took = time.monotonic() - began
+    done.set()
+    for each in (full, *waiting):
+        each.close()
+    assert took < 6      # 1 second, and room for a busy computer
+    assert took > 0.9 or stuck == "every address"      # Windows refuses those rather than leave them waiting
 
 
 def test_an_invited_person_can_send_it_and_isnt_told_where_the_log_is(raw_client, relay):
@@ -189,7 +231,8 @@ def test_one_account_cant_use_this_server_to_flood_it(client, relay):
 
 def test_a_copy_built_from_the_source_reports_on_github_and_asks_nobody(client, monkeypatch):
     monkeypatch.setattr(config, "relay_key", lambda: "")
-    monkeypatch.setattr(feedback.httpx, "Client", lambda **_: pytest.fail("it asked the relay"))
+    for kind in ("Client", "AsyncClient"):
+        monkeypatch.setattr(feedback.httpx, kind, lambda **_: pytest.fail("it asked the relay"))
     assert client.get("/api/feedback").json()["available"] is False
     status, said = send(client)
     assert status == 503 and "GitHub" in said["detail"]

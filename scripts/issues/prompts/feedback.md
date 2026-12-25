@@ -14,7 +14,7 @@ and steps are that summary. Write them for a stranger to read, in new words of y
   way. A summary that copies is thrown away. Putting it into English from another language isn't copying.
 - Plain everyday English, in short full sentences, about the app and never about the person. Translate if you need to.
 - Never a name, a place, an age, a date, a clinic, an insurer, an employer, a family member, a condition, a medicine, a
-  test's result or how anyone feels. Say "a lab test", "a medicine" or "a health system" instead.
+  symptom, a test's result or how anyone feels. Say "a lab test", "a medicine", "a symptom" or "a health system" instead.
 - No digits: write small numbers as words, and leave out versions, which are recorded separately. No links, code or quotes.
 - Name the app's pages as it does: Overview, Ask, Timeline, Records, Trends, Workouts, Journal, Sources, Settings.
 - Only what the message says. Never guess at a cause. Fill in steps only when the message gives them.

@@ -69,8 +69,8 @@ function writeHere(about) {
         <input class="input" id="fb-email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254" value="${kept.email}" aria-describedby="fb-email-wrong">
         <div class="hint fb-wrong" id="fb-email-wrong" role="alert"></div></div>
       <div class="fb-terms"><p>Sent with it: ${goes}.</p>
-        <p>Read by Claude, an AI, and Syntropy Labs, and deleted within 60 days. A reworded summary may be public.
-          <a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a></p></div>
+        <p>Read by Claude, Anthropic's AI, and Syntropy Labs, and deleted within 60 days. A reworded summary, with the version and system, may
+          be public on GitHub. <a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a></p></div>
       <div id="fb-problem" role="alert"></div>
     </form>`,
     footer: html`<button class="btn btn-ghost fb-github" type="button" data-github>Report on GitHub instead</button>

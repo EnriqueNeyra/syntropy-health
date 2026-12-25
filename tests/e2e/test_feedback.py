@@ -65,7 +65,8 @@ def test_what_goes_is_on_the_page_first(browser, server, relay, width):
     for shown in ("version", "install", "system", "browser"):
         assert body[shown] and body[shown] in text
     assert set(body) == {"id", "words", "email", "version", "install", "system", "browser"}
-    for said in ("Claude, an AI", "Syntropy Labs", "within 60 days", "summary may be public", "Leave out names and health details"):
+    for said in ("Read by Claude, Anthropic's AI, and Syntropy Labs, and deleted within 60 days.", "A reworded summary, with the version and system, may be public on GitHub.",
+                 "Leave out names and health details"):
         assert said in text
     # Sent is done: the next one starts empty, as another message.
     _open(page)
