@@ -23,9 +23,16 @@ name = "FEEDBACK_LIMITER"
 namespace_id = "1002"
 simple = { limit = 5, period = 60 }
 
-# Where feedback waits to be read (feedback.js). A deploy makes it. Once one has, this class has to stay in the code and here,
-# or Cloudflare refuses every deploy after it, the sign-in relay's included: so to be without feedback, turn it off (FEEDBACK
-# below) rather than reverting this. Really removing it is a migration of its own (deleted_classes), and deletes what's held.
+# Where feedback waits to be read (feedback.js). A deploy makes it. Once one has, Cloudflare refuses every deploy whose code or
+# settings don't have this class, the sign-in relay's included, and won't roll back to a version from before it. So:
+#   - To be without feedback, turn it off (FEEDBACK below).
+#   - If the sign-ins themselves have to go back to how they were, put back worker.js alone and keep the rest. In a commit:
+#       git show COMMIT:cloudflare-worker/worker.js > cloudflare-worker/worker.js      (COMMIT: the last one that was right)
+#       echo 'export { FeedbackBox } from "./feedback.js";' >> cloudflare-worker/worker.js
+#       git rm cloudflare-worker/test/feedback.test.mjs
+#     feedback.js, the binding, the migration and the settings below stay as they are (test/class-stays.test.mjs). Feedback
+#     is then off, since nothing answers for it, and what's held is still deleted in its time.
+#   - Really removing it is a migration of its own (deleted_classes), and deletes what's held.
 [[durable_objects.bindings]]
 name = "FEEDBACK_BOX"
 class_name = "FeedbackBox"

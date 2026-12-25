@@ -2,7 +2,7 @@ name: Feedback
 run-name: "Feedback${{ inputs.dry_run && ', dry run' || '' }}"
 
 # Reads what people send from inside the app (Settings, Send feedback). It waits on the relay (cloudflare-worker/feedback.js),
-# where it's deleted after 30 days. What can be said in public without any personal detail becomes an issue, in new words,
+# where it's deleted within 30 days. What can be said in public without any personal detail becomes an issue, in new words,
 # and the Issues workflow takes it from there. The rest is for the owner to read. scripts/issues/feedback.py.
 #
 # It runs while the APP_FEEDBACK repository variable is "on" and ISSUE_AUTOMATION isn't off. To stop people sending more as

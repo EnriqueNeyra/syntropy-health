@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker, { FeedbackBox } from "../worker.js";
-import { AUDIENCE, DAYS_KEPT, forgetKeys, network, PER_DAY, PER_SENDER } from "../feedback.js";
+import { AUDIENCE, DAYS_KEPT, forgetKeys, MORE_PER_DAY, MOST_WAITING, network, PER_SENDER, SENDERS_PER_DAY } from "../feedback.js";
 
 const TOML = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
 const setting = (name) => new RegExp(`^${name} = "([^"]*)"`, "m").exec(TOML)[1];
@@ -95,7 +95,7 @@ test("what isn't a message from the app isn't taken", async () => {
     assert.deepEqual(await send(message(more)), [400, { error: "invalid" }], JSON.stringify(more).slice(0, 80));
   }
   for (const body of ["", "null", "[]", "{", '"x"', "7"]) assert.equal((await send(body))[0], 400, body);
-  assert.equal((await send("", {}, "GET"))[0], 405);
+  assert.equal((await send(message(), {}, "PUT"))[0], 405);
   assert.equal(rows().length, 0);
 });
 
@@ -133,9 +133,18 @@ test("off, or without its database, it takes nothing and says so", async () => {
     const before = env;
     env = { ...env, ...change };
     assert.deepEqual(await send(message()), [503, { error: "closed" }]);
+    assert.deepEqual(await send("", {}, "GET"), [200, { open: false }]);
     env = before;
   }
   assert.match(TOML, /^FEEDBACK = "off"$/m, "until the owner's variable says otherwise");
+});
+
+test("a server can ask whether it's open, for the build it is, and nothing is kept of that", async () => {
+  assert.deepEqual(await send("", {}, "GET"), [200, { open: true }]);
+  assert.deepEqual(await send("", { "X-Syntropy-Key": "someone-elses" }, "GET"), [200, { open: false }], "it wouldn't take what this one sends");
+  assert.deepEqual([rows(), rows("SELECT * FROM sender"), rows("SELECT * FROM salt"), box.alarmSetFor.at], [[], [], [], null]);
+  const r = await worker.fetch(new Request("https://relay.test/feedback/waiting"), env);
+  assert.equal(r.status, 405);
 });
 
 // ---------------------------------------------------------------- how much
@@ -157,33 +166,62 @@ test("a whole range of IPv6 addresses is one sender", async () => {
   assert.equal((await send(message(), { from: "2001:db8:8::1" }))[0], 200);
 });
 
+test("a few senders can't use up everyone else's day", async () => {
+  // Eight of them could, when everyone shared one limit.
+  const answers = [];
+  for (let n = 1; n <= 30; n++) for (let m = 1; m <= PER_SENDER; m++) answers.push((await send(message(), { from: `198.51.100.${n}` }))[1].error || "ok");
+  assert.equal(answers.filter((a) => a === "ok").length, 30 + MORE_PER_DAY);
+  assert.deepEqual(await send(message(), { from: "198.51.100.30" }), [429, { error: "full" }]);
+  assert.deepEqual(await send(message(), { from: "192.0.2.1" }), [200, { ok: true }], "someone who hasn't sent any today");
+});
+
 test("many senders together have a limit too", async () => {
-  for (let n = 1; n <= PER_DAY; n++) assert.equal((await send(message(), { from: `198.51.100.${n}` }))[0], 200);
+  for (let n = 0; n < SENDERS_PER_DAY; n++) assert.equal((await send(message(), { from: `10.0.${n >> 8}.${n & 255}` }))[0], 200);
   assert.deepEqual(await send(message(), { from: "192.0.2.1" }), [429, { error: "full" }]);
-  assert.equal(rows().length, PER_DAY);
+  clock += DAY;
+  assert.equal((await send(message(), { from: "192.0.2.1" }))[0], 200);
+});
+
+test("what's been dealt with takes nobody's place", async () => {
+  const held = (state, count) => { for (let n = 0; n < count; n++) box.sql.exec("INSERT INTO feedback (ref, id, at, nth, words, email, version, install, system, browser, state) VALUES (?, ?, ?, 1, 'x', '', '', '', '', '', ?)", `${state}${n}`, `${state}${n}`, clock, state); };
+  held("done", MOST_WAITING + 100);
+  held("new", MOST_WAITING - 1);
+  assert.equal((await send(message()))[0], 200);
+  assert.deepEqual(await send(message(), { from: "192.0.2.1" }), [429, { error: "full" }], "as many wait as can be read before they're deleted");
+  box.sql.exec("UPDATE feedback SET state = 'done' WHERE ref = 'new0'");
+  assert.equal((await send(message(), { from: "192.0.2.1" }))[0], 200);
+});
+
+test("what's kept to count a sender by is too little to say who it was", async () => {
+  await send(message());
+  assert.match(rows("SELECT * FROM sender")[0].who, /^[0-9a-f]{5}$/);
 });
 
 test("the limit per minute comes first, and isn't the one sign-ins have", async () => {
   const keys = [];
   env = { ...env, FEEDBACK_LIMITER: { limit: async ({ key }) => { keys.push(key); return { success: false }; } }, RATE_LIMITER: { limit: async () => assert.fail("the sign-ins' limit") } };
-  assert.deepEqual(await send(message(), { from: "2001:db8:7:1::9" }), [429, { error: "too_many" }]);
+  assert.deepEqual(await send(message(), { from: "2001:db8:7:1::9" }), [429, { error: "too_fast" }]);
   assert.deepEqual(keys, ["2001:db8:7:1::/64"]);
 });
 
 // ---------------------------------------------------------------- how long
-test("everything is gone after its days, with nobody asking", async () => {
-  await send(message({ email: "sam@example.com" }));
-  assert.equal(box.alarmSetFor.at, Date.UTC(2026, 11, 25, 0, 0, 1));
-  clock += (DAYS_KEPT - 1) * DAY;
-  box.alarmSetFor.at = null;
-  await box.alarm();
-  assert.equal(rows().length, 1);
-  assert.ok(box.alarmSetFor.at > clock, "it wakes up again while there's something to delete");
-  clock += DAY;
-  box.alarmSetFor.at = null;
-  await box.alarm();
-  assert.equal(rows().length, 0);
-  assert.equal(box.alarmSetFor.at, null);
+test("everything is gone within 30 days of being sent, with nobody asking", async () => {
+  // The worst time to send one is just after midnight: it has the longest wait for the midnight it's deleted at.
+  for (const sentAt of [Date.UTC(2026, 11, 24, 0, 0, 2), Date.UTC(2026, 11, 24, 12), Date.UTC(2026, 11, 24, 23, 59, 59)]) {
+    clock = sentAt;
+    await send(message({ email: "sam@example.com" }));
+    let nights = 0;
+    while (rows().length) {      // each alarm, when it's due
+      assert.ok(box.alarmSetFor.at > clock, "it wakes up again while there's something to delete");
+      clock = box.alarmSetFor.at;
+      box.alarmSetFor.at = null;
+      await box.alarm();
+      nights++;
+    }
+    assert.ok(clock - sentAt <= 30 * DAY && clock - sentAt > (DAYS_KEPT - 1) * DAY && nights <= 30, `${(clock - sentAt) / DAY} days`);
+    assert.equal(box.alarmSetFor.at, null);
+    assert.equal(rows("SELECT * FROM sender").length, 0);
+  }
 });
 
 // ---------------------------------------------------------------- who can read it
@@ -194,7 +232,7 @@ test("the workflow gets the words, but not the address someone left", async () =
   const [status, { feedback }] = await workflow("collect", { most: 5 });
   assert.equal(status, 200);
   assert.deepEqual(feedback, [{ ref: rows()[0].ref, words: "The trend chart is upside down.", version: "1.9.7", install: "Mac app", system: "macOS 15.2", browser: "Chrome on Mac",
-    tries: 0, can_reply: true, deleted_on: "2027-01-24" }]);
+    tries: 0, can_reply: true, deleted_on: "2027-01-23" }]);
   assert.deepEqual(asked, ["https://token.actions.githubusercontent.com/.well-known/jwks"], "and GitHub's keys are asked for once");
 });
 
@@ -259,9 +297,7 @@ test("a workflow's request that makes no sense changes nothing", async () => {
   assert.equal(rows()[0].state, "new");
 });
 
-test("its settings name this repository's workflow, which is there, and its class", () => {
+test("its settings name this repository's workflow, which is there", () => {
   assert.equal(setting("FEEDBACK_WORKFLOW"), "EnriqueNeyra/syntropy-health/.github/workflows/feedback.yml@refs/heads/main");
   assert.ok(existsSync(new URL("../../.github/workflows/feedback.yml", import.meta.url)));
-  assert.match(TOML, /class_name = "FeedbackBox"/);
-  assert.match(TOML, /new_sqlite_classes = \["FeedbackBox"\]/);
 });

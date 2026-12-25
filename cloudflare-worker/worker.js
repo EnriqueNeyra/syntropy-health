@@ -15,8 +15,9 @@
  *                      own page picks them up. Nothing is stored.
  *   POST /callback   The same, once the person has confirmed an address the worker asked them about.
  *   POST /refresh    { provider, refresh_token } -> fresh tokens (same secret-holding role).
- *   POST /feedback   what someone wrote under Send feedback in the app. The one thing here that's stored, for 30 days, apart
- *                    from everything above: feedback.js says where, who can read it and how to turn it off.
+ *   POST /feedback   what someone wrote under Send feedback in the app. The one thing here that's stored, apart from
+ *                    everything above: feedback.js says where, for how long, who can read it and how to turn it off.
+ *   GET  /feedback   whether that's on.
  *   GET  /health     liveness probe, with the commit this deploy was built from (set by relay.yml), so anyone
  *                    can check the running relay against the code in the repository.
  *

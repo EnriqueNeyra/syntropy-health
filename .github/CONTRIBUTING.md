@@ -120,8 +120,8 @@ What each does, which files a fix may never touch and every other limit is in `s
 ### Feedback
 
 Settings → About → Send feedback works without a GitHub account. Someone's own server sends what they wrote, with the version, how
-it's installed, the system and the browser, to the relay (`cloudflare-worker/feedback.js`), which deletes it after 30 days. Every
-four hours the Feedback workflow has a model with no tools put it into new words, and code lets through only words that the app's
+it's installed, the system and the browser, to the relay (`cloudflare-worker/feedback.js`). The relay deletes it within 30 days, and
+Cloudflare can bring it back for 30 more, so people are told 60. Every four hours the Feedback workflow has a model with no tools put it into new words, and code lets through only words that the app's
 own pages use (`Plain` in `scripts/issues/feedback.py`). That becomes an issue labelled `app feedback`, which the Issues workflow
 treats as any other, with fewer fixes a day, and each of them waits for the owner whatever the level.
 
@@ -131,9 +131,12 @@ treats as any other, with fewer fixes a day, and each of them waits for the owne
 - To read one: Cloudflare's dashboard → Storage & databases → Durable Objects → `FeedbackBox` → Data Studio, open the object
   named `feedback`, then `SELECT * FROM feedback WHERE ref = 'K7M2P9QX'`. The address for a reply, if one was left, is only there.
 - Whoever reads it there gives an AI with tools the problem in their own words, never the message: a stranger wrote it.
-- To stop it: `gh variable set APP_FEEDBACK --body off && gh workflow run relay.yml`. The app then says that feedback is off, and keeps
-  what was written. To stop it at once, set `FEEDBACK` to `off` among the relay's variables in Cloudflare's dashboard as well.
-  Don't revert the relay's change instead (`wrangler.toml` says why).
+- To stop it: `gh variable set APP_FEEDBACK --body off && gh workflow run relay.yml`. Send feedback then opens the report on GitHub
+  instead. To stop it at once, set `FEEDBACK` to `off` among the relay's variables in Cloudflare's dashboard as well.
+- **Don't revert the relay to before feedback, or roll it back in Cloudflare:** once the class that holds feedback is deployed,
+  Cloudflare refuses any version without it, and the Oura and WHOOP sign-ins with it. To put the sign-ins back to how they were,
+  bring back `worker.js` alone and keep the class, its binding and its migration. `wrangler.toml` has the commands. Try them with
+  `npx wrangler deploy --dry-run` in `cloudflare-worker/` before merging.
 - To see what it would do, without doing it: Actions → Feedback → Run workflow, or on your own computer
   `python3 -m scripts.issues.feedback try FILE`, with a file like those in `tests/fixtures/feedback`.
 

@@ -1,5 +1,5 @@
 """Feedback sent from inside the app, for .github/workflows/feedback.yml. It waits on the relay (cloudflare-worker/feedback.js),
-where it's deleted after 30 days, and the words in it are never published:
+where it's deleted within 30 days, and the words in it are never published:
 
     look      proves what it is to the relay     is there anything to read?
     collect   the same, and gets the words       into a file the next step reads

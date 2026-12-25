@@ -1,7 +1,8 @@
 /**
  * Feedback sent from inside Syntropy Health, held here until the project's own workflow has read it.
  *
- *   POST /feedback           from someone's own server, when they press Send. Kept for DAYS_KEPT days, then deleted.
+ *   GET  /feedback           whether it's taking any, asked by someone's own server when they open Send feedback
+ *   POST /feedback           from the same server, when they press Send
  *   POST /feedback/waiting   how many haven't been read
  *   POST /feedback/collect   the ones to read next, words included
  *   POST /feedback/settle    these have been dealt with
@@ -13,17 +14,23 @@
  * What's kept: the words, the address for a reply if one was left, and the version, installation, system and browser the
  * person was shown before sending. Nothing logs any of it, and an address left for a reply is never handed out: the owner
  * reads it in Cloudflare's dashboard. Who sent something isn't kept with it. To limit how much one sender can send, each
- * sender's count for the day is kept under a hash of their network address made with that day's random salt, and both are
- * deleted when the day is over.
+ * sender's count for the day is kept under the start of a hash of their network address, made with that day's random salt.
+ * It's too short to say which address it was: thousands have the same. Both are deleted when the day is over.
+ *
+ * How long: a message is deleted within 30 days of being sent. Cloudflare can put a database like this one back to how it was
+ * at any time in the 30 days before, which can't be turned off, so it's 60 days until nobody can get at it, and that's what
+ * people are told. The senders' counts can come back the same way for 30 days.
  *
  * Off unless FEEDBACK is "on", which relay.yml takes from the APP_FEEDBACK repository variable at each deploy. To stop it at
  * once, change it in Cloudflare's dashboard: Workers, syntropy-auth-relay, Settings, Variables.
  */
 
-export const DAYS_KEPT = 30;
+export const DAYS_KEPT = 29;         // and until midnight after that, when it's deleted: never more than 30
 export const PER_SENDER = 5;         // in a day, from one IPv4 address or one IPv6 /48
-export const PER_DAY = 40;           // in a day, everyone's together
-export const MOST_HELD = 500;
+// Everyone's first message of a day has room of its own, so that a few senders with a lot to say can't use up the others'.
+export const SENDERS_PER_DAY = 200;
+export const MORE_PER_DAY = 40;      // second and later messages, everyone's together
+export const MOST_WAITING = 800;     // not read yet. About as many as feedback.yml gets to before the last of them is deleted
 const MOST_BYTES = 60_000;           // of a request: 4,000 characters, each written as \uXXXX\uXXXX, and the rest
 const MOST_WORDS = 8_000;            // UTF-16 units. The app stops at 4,000 characters, and an emoji is two units
 const TRIES = 5;                     // times one is handed out before it's left for the owner to find in the dashboard
@@ -36,12 +43,13 @@ const answer = (status, body) => new Response(JSON.stringify(body), {
 
 /** `client` is who the request is from, `keyed` whether it has a release build's key: worker.js knows how to tell both. */
 export async function handleFeedback(request, path, env, { client, keyed }) {
+  const open = env.FEEDBACK === "on" && Boolean(env.FEEDBACK_BOX);
+  if (request.method === "GET" && path === "/feedback") return answer(200, { open: open && keyed });
   if (request.method !== "POST") return answer(405, { error: "method" });
-  if (!env.FEEDBACK_BOX) return answer(503, { error: "closed" });
-  if (path !== "/feedback") return forTheWorkflow(request, path.slice("/feedback/".length), env);
+  if (path !== "/feedback") return env.FEEDBACK_BOX ? forTheWorkflow(request, path.slice("/feedback/".length), env) : answer(503, { error: "closed" });
 
-  if (env.FEEDBACK !== "on") return answer(503, { error: "closed" });
-  if (env.FEEDBACK_LIMITER && !(await env.FEEDBACK_LIMITER.limit({ key: client })).success) return answer(429, { error: "too_many" });
+  if (!open) return answer(503, { error: "closed" });
+  if (env.FEEDBACK_LIMITER && !(await env.FEEDBACK_LIMITER.limit({ key: client })).success) return answer(429, { error: "too_fast" });
   // A page on another site can't send this type without asking first, and nothing here answers that question.
   if (!/^application\/json\b/i.test(request.headers.get("content-type") || "")) return answer(415, { error: "invalid" });
   if (!keyed) return answer(403, { error: "release_build_required" });
@@ -185,15 +193,16 @@ export class FeedbackBox {
     this.sql.exec("INSERT OR IGNORE INTO salt VALUES (?, ?)", today, crypto.randomUUID());
     const salt = this.row("SELECT value FROM salt WHERE day = ?", today).value;
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${salt} ${sender}`));
-    const who = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+    const who = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("").slice(0, 5);
     await this.wakeUp();
 
     // The same message again, because the answer to the first one got lost: it's here, and that's what to say.
     if (this.row("SELECT 1 FROM feedback WHERE id = ?", item.id)) return [200, { ok: true }];
     const { sent = 0 } = this.row("SELECT sent FROM sender WHERE day = ? AND who = ?", today, who) || {};
     if (sent >= PER_SENDER) return [429, { error: "too_many" }];
-    const { everyones } = this.row("SELECT COALESCE(SUM(sent), 0) AS everyones FROM sender WHERE day = ?", today);
-    if (everyones >= PER_DAY || this.row("SELECT COUNT(*) AS held FROM feedback").held >= MOST_HELD) return [429, { error: "full" }];
+    const { senders, everyones } = this.row("SELECT COUNT(*) AS senders, COALESCE(SUM(sent), 0) AS everyones FROM sender WHERE day = ?", today);
+    const used = sent ? everyones - senders >= MORE_PER_DAY : senders >= SENDERS_PER_DAY;
+    if (used || this.waiting() >= MOST_WAITING) return [429, { error: "full" }];
     this.sql.exec("INSERT INTO sender VALUES (?, ?, 1) ON CONFLICT (day, who) DO UPDATE SET sent = sent + 1", today, who);
     this.sql.exec("INSERT INTO feedback (ref, id, at, nth, words, email, version, install, system, browser) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       reference(), item.id, this.now(), sent + 1, item.words, item.email, item.version, item.install, item.system, item.browser);
@@ -224,7 +233,7 @@ export class FeedbackBox {
     this.sql.exec("DELETE FROM salt WHERE day <> ?", today);
   }
 
-  /** At the end of today, when today's counts go. That's also often enough for the words. */
+  /** At the end of today, when today's counts go, and the words that have had their days. */
   async wakeUp() {
     if (await this.ctx.storage.getAlarm() === null) await this.ctx.storage.setAlarm((Math.floor(this.now() / DAY) + 1) * DAY + 1000);
   }
