@@ -10,7 +10,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from tests.e2e.conftest import Server, Session, seed
+from tests.e2e.conftest import PASSWORD, Server, Session, seed
 from tests.e2e.test_bridge import STAND_IN, UA
 from tests.e2e.test_record_views import LAB, lab, pressure
 
@@ -117,11 +117,41 @@ def test_numbers_side_by_side_are_one_panel(browser, fresh_server):
     assert tiles.count() == 4
     joined = tiles.evaluate_all("(items) => items.map((i) => i.dataset.join || '')")
     assert joined[0].split() == ["r", "b"] and joined[3].split() == ["l", "t"], joined
-    # With nothing but a wearable, the last night comes before them.
-    assert page.locator(".dash-item").first.get_attribute("data-id") in ("sleep", "new")
+    # They come first, then what's on record. With nothing but a wearable, the last night comes before them.
+    assert page.locator(".dash-item").evaluate_all("(items) => items.map((i) => i.dataset.id)")[4] == "labs"
+    first = page.evaluate("""async () => (await import("/static/js/views/overview.js")).resolveLayout(null, ["step_count"], { sleepFirst: true }).filter((w) => w.visible).map((w) => w.id)""")
+    assert first[:3] == ["new", "sleep", "m:step_count"], first
     assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 1
     assert s.errors == []
     s.close()
+
+
+def test_all_of_whats_changed_can_be_shown(session):
+    changes = [{"id": f"i{n}", "kind": "metric", "tone": "info", "title": f"Change {n}", "text": f"What changed, {n}.", "link": "#/trends?metric=step_count", "data": {}} for n in range(7)]
+    session.page.route("**/api/insights?*", lambda route: route.fulfill(json={"insights": changes}))
+    page = session.open("#/overview")
+    rows = page.locator(".insight")
+    assert rows.count() == 4
+    page.get_by_role("button", name="Show 3 more").focus()
+    page.keyboard.press("Enter")
+    page.locator(".insight", has_text="Change 6").wait_for()
+    assert rows.count() == 7 and page.locator("[data-action=all-insights]").count() == 0
+    # The keyboard goes on from the first of those it brought.
+    assert page.evaluate("document.activeElement.innerText") == "Change 4"
+    assert session.errors == []
+
+
+def test_add_says_which_sections_are_waiting_for_something_to_show(session):
+    page = session.open("#/overview")
+    assert page.locator('.dash-item[data-id="goals"]').count() == 0
+    page.locator("[data-action=edit]").click()
+    page.locator("[data-action=add]").click()
+    waiting = page.locator(".modal .list-item:not(button)", has_text="Goals")
+    waiting.wait_for()
+    assert page.locator(".modal button.list-item", has_text="Goals").count() == 0
+    page.locator("[data-done]").click()
+    page.locator("[data-action=done]").click()
+    assert session.errors == []
 
 
 def test_a_result_the_lab_marked_critical_comes_first(browser, fresh_server):
@@ -204,7 +234,7 @@ def test_a_result_says_the_result_first_then_how_it_has_gone(sized):
     details = page.locator(".drawer .kv").first.inner_text()
     assert "135–145" in details and "139" in details and "Mar 2, 2026" in details
     page.locator(".drawer [data-leave]").click()
-    page.wait_for_url("**/#/trends/labs?code=2951-2")
+    page.wait_for_function("() => location.hash.startsWith('#/trends/labs?code=2951-2')")
 
 
 def test_codes_and_the_original_are_out_of_the_way_and_still_there(sized):
@@ -242,6 +272,7 @@ def test_every_kind_of_record_has_its_own_first_line(session, title, first, also
 @pytest.mark.parametrize("address", ["#/overview", "#/records", "#/records/immunizations", "#/timeline", "#/journal", "#/workouts", "#/report", "#/prepare", "#/ask"])
 def test_facts_are_told_apart_by_space(session, address):
     c = session.server.client()
+    assert c.post("/api/auth/login", json={"password": PASSWORD}).status_code == 200
     if address == "#/journal" and not c.get("/api/journal", params={"days": 30}).json().get("events"):
         r = c.post("/api/journal", json={"event_type": "check_in", "category": "stateOfMind", "name": "Check-in", "start": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "value": 1,
                                          "value_label": "Pleasant", "details": {"energy": 4, "stress": 2}})

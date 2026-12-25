@@ -228,7 +228,8 @@ export function arrange(root, { isEditing, glide, haptic, item, moved, resized, 
       const origin = grid.getBoundingClientRect();
       held.x = last.x - grab.x - origin.left;
       held.y = last.y - grab.y - origin.top;
-      slide(inner, { x: held.x - home[at].x, y: held.y - home[at].y });
+      // Not a transform: the held card is drawn slightly larger (scale), and that would take it further than the pointer went.
+      inner.style.translate = `${held.x - home[at].x}px ${held.y - home[at].y}px`;
       // The place nearest to where the card is held. It has to be clearly nearer than the one it has, or a card held
       // between two would have everything going back and forth.
       const far = layouts.map((l) => Math.hypot(l[at].x - held.x, l[at].y - held.y));
@@ -258,6 +259,7 @@ export function arrange(root, { isEditing, glide, haptic, item, moved, resized, 
         document.documentElement.classList.remove("dash-arranging");
         slot.remove();
         nodes.forEach((n) => { n.firstElementChild.style.transform = ""; });
+        inner.style.translate = "";
         if (changed) {
           grid.insertBefore(node, k < others.length ? nodes[others[k]] : null);
           scrolled.forEach(([n, y]) => { n.scrollTop = y; });
@@ -327,7 +329,9 @@ export function arrange(root, { isEditing, glide, haptic, item, moved, resized, 
     const scroller = pageScroller();
     const scrollStart = scroller.scrollTop;
     const scrolled = () => scroller.scrollTop - scrollStart;
+    let drawnAt = 0;
     const draw = (width, height) => {
+      drawnAt = scrolled();
       Object.assign(outline.style, { width: `${width}px`, height: `${height}px`,
         left: `${side[1] === "r" ? box.left : box.right - width}px`, top: `${(side[0] === "b" ? box.top : box.bottom - height) - scrolled()}px` });
     };
@@ -362,7 +366,9 @@ export function arrange(root, { isEditing, glide, haptic, item, moved, resized, 
     let time = performance.now();
     const edgeScroll = (now) => {
       const speed = edgeSpeed(last.clientY);
-      if (speed) { scroller.scrollTop += speed * Math.min(0.05, (now - time) / 1000); apply(); }
+      if (speed) scroller.scrollTop += speed * Math.min(0.05, (now - time) / 1000);
+      // A card made smaller can leave the page too short for where it was scrolled to: the outline goes with it then too.
+      if (speed || scrolled() !== drawnAt) apply();
       time = now;
       raf = requestAnimationFrame(edgeScroll);
     };

@@ -536,7 +536,7 @@ label.btn:has(input[type="file"]):focus-within { outline: 2px solid var(--accent
 /* A section with a row or two fills that height with them, rather than leaving a strip of nothing underneath. */
 .dash-item:not([data-rows]) .widget-panel > .list { flex: 1; display: flex; flex-direction: column; }
 .dash-item:not([data-rows]) .widget-panel > .list > .list-item { flex: 1 0 auto; }
-.dash-item:not([data-rows]) .widget-panel > .widget-none:only-child { margin: auto 0; }
+.dash-item:not([data-rows]) .widget-panel > :is(.widget-none, .widget-line):only-child { margin: auto 0; }
 /* Given a number of rows, a section is exactly that tall: what doesn't fit scrolls inside its panel, under its name. */
 .dash-item[data-rows] .dash-inner > :first-child { height: calc(var(--rows) * var(--dash-row) + (var(--rows) - 1) * 16px); }
 .dash-item[data-rows] .widget-panel { min-height: 0; overflow-y: auto; }
@@ -647,6 +647,8 @@ label.btn:has(input[type="file"]):focus-within { outline: 2px solid var(--accent
 .widget-panel a.list-item { color: inherit; text-decoration: none; }
 .widget-panel :is(.title, .meta) { display: block; }
 .widget-panel .title { font-weight: 550; line-height: 1.35; }
+/* A lab's own name for a test can be a sentence long. The record has all of it. */
+.widget-panel .list-item .title:not(.truncate) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .widget-panel .meta { margin-top: 1px; font-size: 13px; color: var(--text-3); }
 .widget-panel .meta.facts { display: flex; gap: 0 14px; }
 .widget-panel .list-item > svg { width: 15px; height: 15px; flex: none; color: var(--text-4); }

@@ -86,7 +86,7 @@ export async function render({ el, state }) {
   const identity = conflict.length ? {} : r.identities[0] || {};   // never print one person's details over mixed records
   const dob = r.profile.birth_date || identity.birth_date;
   const years = ageText(dob);
-  const sources = [...new Set(r.identities.map((i) => i.source_name))];
+  const sources = [...new Set(r.identities.map((i) => sourceName(i.source_name)))];
   const currentTeams = r.care_team.filter((t) => !["inactive", "suspended"].includes(String(t.status).toLowerCase()));
   const today = Date.now() / 86400000;
   const measured = r.biometrics.map((m) => ({ m, age: today - new Date(`${m.latest.day}T00:00:00`).getTime() / 86400000 }));
@@ -156,7 +156,7 @@ export async function render({ el, state }) {
         r.latest_vitals.map((v) => [html`${v.title}${saidOf(v)}`, recordValue(v), dated(fmtDate(v.effective_at), v)]))}${more(r.vitals_more)}`)}
 
       ${r.home_readings?.length ? section("home", "Home readings", table(["Measure", "Last 7 days", "Last 30 days", "Last reading and source"],
-        r.home_readings.map((m) => [m.label, homeCell(m, m.d7), homeCell(m, m.d30), html`${fmtDate(m.last_at)}<div class="small muted">${m.sources.join(", ") || "—"}</div>`]))) : ""}
+        r.home_readings.map((m) => [m.label, homeCell(m, m.d7), homeCell(m, m.d30), html`${fmtDate(m.last_at)}<div class="small muted">${m.sources.map(sourceName).join(", ") || "—"}</div>`]))) : ""}
 
       ${current.length || oldMeasures.length ? section("wearables", "Wearable and app measures (30 days)", html`${table(["Measure", "Latest", "7-day average", "30-day average", "Days", "As of and source"],
         current.map((m) => [m.label, `${metricValue(m, m.latest.value)} ${metricUnit(m)}`, metricValue(m, m.avg_7d), metricValue(m, m.avg_30d), String(m.spark.length),
@@ -184,14 +184,14 @@ export async function render({ el, state }) {
         ${r.upcoming_encounters?.length ? html`<h3>Upcoming</h3>${table(["Date", "Visit", "Clinician", "Where"], r.upcoming_encounters.map(visitRow))}` : ""}`)}
 
       ${currentTeams.length ? section("care_team", "Care team", table(["Name", "Role", "Source"],
-        currentTeams.flatMap((t) => (t.details?.members || []).map((m) => [html`${m.name}${saidOf(t)}`, m.role, t.source_name])))) : ""}
+        currentTeams.flatMap((t) => (t.details?.members || []).map((m) => [html`${m.name}${saidOf(t)}`, m.role, sourceName(t.source_name)])))) : ""}
 
       ${r.coverage.length ? section("insurance", "Insurance", table(["Plan", "Member ID", "Status"],
         r.coverage.map((c) => [html`${c.title}${saidOf(c)}`, c.details?.subscriber_id || "—", capitalize(c.status) || "—"]))) : ""}
 
       ${r.source_status?.length ? section("sources", "Sources and how old they are", html`${table(["Source", "Last updated", "Newest record"],
-        r.source_status.map((s) => [s.name, s.last_sync_at ? `${s.one_time ? "Imported " : ""}${fmtDate(s.last_sync_at)}` : "—", s.newest_record_at ? fmtDate(s.newest_record_at) : "—"]))}
-        ${r.source_status.filter((s) => s.not_fetched?.length).map((s) => html`<p class="small muted" style="margin-top:6px">${s.name}: ${s.not_fetched.join(" ")}</p>`)}`) : ""}
+        r.source_status.map((s) => [sourceName(s.name), s.last_sync_at ? `${s.one_time ? "Imported " : ""}${fmtDate(s.last_sync_at)}` : "—", s.newest_record_at ? fmtDate(s.newest_record_at) : "—"]))}
+        ${r.source_status.filter((s) => s.not_fetched?.length).map((s) => html`<p class="small muted" style="margin-top:6px">${sourceName(s.name)}: ${s.not_fetched.join(" ")}</p>`)}`) : ""}
 
       <p class="disclaimer">Compiled by Syntropy Health from ${sources.length ? sources.join(", ") : "connected sources"}.
         Patient-assembled record for informational purposes; verify against the original source records. Not a medical device and not medical advice.</p>
