@@ -208,3 +208,13 @@ def test_below_half_of_maximum_is_not_training():
     assert training.zone_minutes({"duration_s": 600, "avg_hr": 90}, 190) == [0, 0, 0, 0, 0]
     assert training.zone_minutes({"duration_s": 600, "avg_hr": 95}, 190) == [10, 0, 0, 0, 0]
     assert training.zone_minutes({"duration_s": 600, "avg_hr": 171}, 190) == [0, 0, 0, 0, 10]
+
+
+def test_the_summary_says_since_when_there_are_workouts(client):
+    """The weekly average on the Workouts page counts from here, the weeks without a workout too."""
+    pid = _prof()
+    assert client.get("/api/biometrics/training").json()["since"] is None
+    activity.insert_workouts(pid, None, [_w(1, 30), _w(2, 10), _w(3, 12, name="Yoga")])
+    for kind, days_ago in (({}, 30), ({"type": "Yoga"}, 12)):
+        since = date.fromisoformat(client.get("/api/biometrics/training", params=kind).json()["since"])
+        assert abs((since - (date.today() - timedelta(days=days_ago))).days) <= 1       # the person's own day, which may be the next or the last here

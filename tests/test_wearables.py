@@ -33,6 +33,10 @@ def test_simulated_wearables_populate_daily_metrics(client):
     latest = {m["metric"]: m for m in client.get("/api/biometrics/metrics", params={"latest": True}).json()["metrics"]}
     assert latest["sleep_duration"]["latest_value"] == series["points"][-1]["value"]
     assert all(m["latest_value"] is not None for m in latest.values())
+    assert all("spark" not in m for m in latest.values())
+    lines = {m["metric"]: m for m in client.get("/api/biometrics/metrics", params={"latest": True, "spark": True}).json()["metrics"]}
+    assert lines["sleep_duration"]["spark"] == [[p["day"], p["value"]] for p in series["points"]]
+    assert {k: m["latest_value"] for k, m in lines.items()} == {k: m["latest_value"] for k, m in latest.items()}
     assert all(4 < p["value"] < 10 for p in series["points"])
     overview = client.get("/api/biometrics/overview").json()
     assert any(h["metric"] == "recovery_score" for h in overview["headline"])
