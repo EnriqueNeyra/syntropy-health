@@ -263,7 +263,12 @@ def test_a_slow_load_says_so(chart, server, monkeypatch):
     s.load_s = 0.4
     connect(chart, s)
     events = ask(chart)
-    assert events[:2] == [{"type": "retry", "text": f"Loading {s.model}…"}, {"type": "reset"}] and answer(events) == "It says 5.1."
+    # Asking where the model runs comes first, and on a slow computer that alone takes long enough here to be said as well.
+    waits = [e for e in events if e["type"] in ("retry", "reset")]
+    where = [{"type": "retry", "text": f"Waiting for Ollama to say where {s.model} runs…"}, {"type": "reset"}]
+    loading = [{"type": "retry", "text": f"Loading {s.model}…"}, {"type": "reset"}]
+    assert waits in (loading, where + loading) and events[:len(waits)] == waits
+    assert answer(events) == "It says 5.1."
 
 
 def test_a_snapshot_is_sized_to_the_room_there_is(chart, server):
