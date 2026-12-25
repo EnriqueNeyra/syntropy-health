@@ -9,7 +9,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 - **Models on your own computer answer from more of your record.** Ollama gives a model room for very little on most computers and
   drops what doesn't fit without saying so, the start of your conversation first. Ask now has it make room for four times as much
-  when there's the memory for it. A length you chose yourself stays.
+  when there's the memory for it. A length you chose yourself stays, and so does what another app loaded the model with.
 - **A model with little room can still look things up,** with shorter instructions and fewer lookups. When something doesn't fit,
   Ask says so and what to do about it.
 - **oMLX is found by itself,** and so is llama.cpp on the port it uses now.

@@ -319,22 +319,31 @@ async def make_room(base_url: str, model: str, key: Optional[str] = None) -> dic
 
     Ollama gives every model 4,096 tokens on a computer with under 24 GB for them, whatever the model can take, which is
     less than the instructions and one lookup. Left at that, it's loaded with more, and "num_ctx" says what each request
-    has to ask for. A length the person chose, on the model or for Ollama, is theirs and stays."""
+    has to ask for. A length the person chose, on the model or for Ollama, is theirs and stays.
+
+    The length that counts is the request's, not the one it's loaded with: when another app loaded it with 8,192, a request
+    that doesn't ask for the same has it loaded again with Ollama's own, and is cut to that. So what it has is asked for."""
     info = await context_info(base_url, model, key)
     if info["tokens"] is None:
         return info
     known = info["server"] == "ollama" and base_url in _little_room       # so it isn't loaded twice, once to find that out
+    by_itself = False           # loaded just now with what Ollama gives it, which a request that asks for nothing gets too
     if not info["measured"] and not known and info["server"] in ("ollama", "lmstudio") and await _load(info["server"], base_url, model, key):
-        info = await context_info(base_url, model, key)
-    if info["server"] != "ollama" or not (info["measured"] or known) or info["tokens"] not in (OLLAMA_DEFAULT_CONTEXT, OLLAMA_ROOM):
+        info, by_itself = await context_info(base_url, model, key), True
+    if info["server"] != "ollama" or not (info["measured"] or known):
         return info
-    chosen, most = await _ollama_limits(base_url, model, key)
+    limits = await _ollama_limits(base_url, model, key)
+    if limits is None:
+        return info
+    chosen, most = limits
+    if info["measured"] and info["tokens"] != chosen and not by_itself and (chosen or info["tokens"] > OLLAMA_DEFAULT_CONTEXT):
+        return {**info, "num_ctx": info["tokens"]}
     room = min(OLLAMA_ROOM, most or OLLAMA_ROOM)
-    if chosen or room <= OLLAMA_DEFAULT_CONTEXT:
+    if chosen or room <= info["tokens"]:
         return info
     if info["tokens"] == OLLAMA_DEFAULT_CONTEXT:
         _little_room.add(base_url)
-    if info["tokens"] != room and not await _load("ollama", base_url, model, key, room):
+    if not await _load("ollama", base_url, model, key, room):
         # Not enough memory for it, say: as it was.
         if not info["measured"] and await _load("ollama", base_url, model, key):
             info = await context_info(base_url, model, key)
@@ -376,16 +385,17 @@ async def _ollama_context(client: httpx.AsyncClient, headers: dict[str, str], ro
             or _room(OLLAMA_DEFAULT_CONTEXT, "ollama", False))
 
 
-async def _ollama_limits(base_url: str, model: str, key: Optional[str]) -> tuple[bool, Optional[int]]:
-    """(whether someone chose this model's context length, the most the model can take)."""
+async def _ollama_limits(base_url: str, model: str, key: Optional[str]) -> Optional[tuple[Optional[int], Optional[int]]]:
+    """(the context length someone chose for this model, the most it can take). None when Ollama doesn't say: nothing is
+    changed on a guess."""
     try:
         async with httpx.AsyncClient(timeout=ASK_TIMEOUT) as client:
             resp = await client.post(f"{root_url(base_url)}/api/show", json={"model": model}, headers=_headers(key))
         if resp.status_code != 200:
-            return True, None       # nothing is changed on a guess
+            return None
         shown = resp.json()
         most = next((v for k, v in (shown.get("model_info") or {}).items() if k.endswith(".context_length") and isinstance(v, int)), None)
-        return bool(shown.get("serving_context_length") or _num_ctx(shown)), most
+        return shown.get("serving_context_length") or _num_ctx(shown), most
     except (httpx.HTTPError, ValueError, AttributeError, TypeError):
         return True, None
 

@@ -123,6 +123,23 @@ def test_a_computer_that_gives_more_already_is_left_alone(chart, server):
     assert s.loads == [32768] and {path for path, _ in s.asked} == {"/v1/chat/completions"}
 
 
+@pytest.mark.parametrize("loaded, chosen, default", [(8192, None, 4096), (24000, None, 4096), (16384, 8192, 4096), (32768, None, 32768)])
+def test_a_model_another_app_loaded_is_asked_for_the_room_it_has(chart, server, loaded, chosen, default):
+    """A request that doesn't say how much it needs has Ollama load the model again with its own length, and cut the prompt to it."""
+    s = server(answer=looks_up, default_context=default)
+    s.loaded, s.set_on_model = loaded, chosen
+    connect(chart, s)
+    assert answer(ask(chart)) == "It says 5.1."
+    assert s.loads == [] and s.cut == 0 and {b["options"]["num_ctx"] for _, b in s.asked} == {loaded}
+
+
+def test_a_model_another_app_loaded_with_next_to_nothing_is_given_room(chart, server):
+    s = server(answer=looks_up)
+    s.loaded = 2048
+    connect(chart, s)
+    assert answer(ask(chart)) == "It says 5.1." and s.loads == [ai_local.OLLAMA_ROOM] and s.cut == 0
+
+
 def test_without_the_memory_for_more_it_still_answers_from_what_fits(chart, server):
     s = server(answer=looks_up)
     s.memory = 4096
