@@ -326,3 +326,52 @@ def test_the_timeline_reads_down_one_column_of_names(sized):
         fold.click()
         expected = page.locator(".timeline-day", has_text="Office visit").first
         assert expected.locator(".ev", has_text="Ferritin").locator(".out-of-range").inner_text() == "Low"
+
+
+# ------------------------------------------------------------------ a phone's text size, which its app applies to the text alone
+# Words of letters alone that were drawn on two lines, and whether the page scrolls sideways.
+SQUEEZED = r"""() => {
+  const cut = [], walk = document.createTreeWalker(document.querySelector('#view').parentElement, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) {
+    if (!n.parentElement.checkVisibility?.({ visibilityProperty: true }) || n.parentElement.closest('svg, select, option, .sr-only, pre')) continue;
+    for (const m of n.data.matchAll(/\p{L}+/gu)) {
+      const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+      if (new Set([...r.getClientRects()].filter((b) => b.width > 0).map((b) => Math.round(b.top))).size > 1) cut.push(m[0]);
+    }
+  }
+  return { cut, sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+}"""
+
+
+@pytest.mark.parametrize("percent", [100, 135, 200])
+def test_no_word_is_cut_in_two_at_a_phones_larger_text(browser, fresh_server, percent):
+    if browser.browser_type.name != "chromium":
+        pytest.skip("Only Chrome's engine and an iPhone's follow a text size here")
+    c = seed(fresh_server)
+    bring_in(c, CHART)
+    c.post("/api/profiles/sample").raise_for_status()
+    sample = next(p["id"] for p in c.get("/api/profiles").json()["profiles"] if p["relationship"] == "sample")
+    s = Session(browser, fresh_server, width="phone", user_agent=UA, is_mobile=True, has_touch=True)
+    s.ctx.add_init_script(STAND_IN)
+    s.ctx.add_init_script(f"new MutationObserver(() => {{ if (document.documentElement) document.documentElement.style.webkitTextSizeAdjust = '{percent}%'; }}).observe(document, {{ childList: true }})")
+    record = next(r["id"] for r in c.get("/api/records", params={"category": "labs"}).json()["items"] if r["title"] == "Sodium")
+    page = s.open("#/overview")
+    assert page.evaluate("document.documentElement.hasAttribute('data-large-text')") == (percent == 200)
+    for address in ("#/overview", "#/records", f"#/_record/{record}", "#/timeline"):
+        s.open(address)
+        assert page.evaluate(SQUEEZED) == {"cut": [], "sideways": 0}, address
+    # The note over the sample person's pages, with its button; what's below it stands clear of it.
+    page.evaluate("(id) => localStorage.setItem('syntropy-profile', id)", sample)
+    page.reload()
+    for address in ("#/overview", "#/records", "#/timeline", "#/trends", "#/journal", "#/sources"):
+        s.open(address)
+        note = page.locator("#view-only")
+        assert "made-up person" in note.inner_text(), address
+        squeezed = page.evaluate(SQUEEZED)
+        assert squeezed["sideways"] == 0 and (address == "#/sources" or squeezed["cut"] == []), f"{address}: {squeezed}"
+        room = page.evaluate("""() => { const end = document.querySelector('#view-only').getBoundingClientRect().bottom;
+          return Math.min(...[...document.querySelectorAll('#view *')].filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().height && !e.children.length).map((e) => e.getBoundingClientRect().top).filter((t) => t > end - 60)) - end; }""")
+        assert 8 <= room <= 48, f"{address}: {room}"
+    assert s.errors == []
+    s.close()
+    c.close()
