@@ -215,9 +215,9 @@ async function drawHistory(el, r) {
     const only = f.pts.find((p) => p.record_id === r.id) || f.pts[0];
     if (f.pts.length > 1) {
       draw = () => lineChart(box, [{ name: all.title, points: f.pts.map((p) => ({ t: p.t, v: p.v, flag: isFlagged(p.interpretation), bound: Boolean(p.comparator), prefix: f.bound(p), ref: p.ref, label: sourceName(p.source_name) })) }],
-        { unit: f.unit, num: f.body ? undefined : f.refNum, places: !f.wide && !f.body ? Math.max(f.places || 0, ...[f.ref_low, f.ref_high].filter((v) => v != null).map(decimals)) : f.places, label: all.title, height, noTable: true });
+        { ...f.chart, places: !f.wide && !f.body ? Math.max(f.places || 0, ...[f.ref_low, f.ref_high].filter((v) => v != null).map(decimals)) : f.places, label: all.title, height, noTable: true });
     } else if (r.category === "labs" && only.ref) {
-      draw = () => rangeStrip(box, { t: only.t, v: only.v, flag: isFlagged(only.interpretation), bound: Boolean(only.comparator), prefix: f.bound(only) }, { label: all.title, num: f.refNum, unit: f.unit, band: only.ref });
+      draw = () => rangeStrip(box, { t: only.t, v: only.v, flag: isFlagged(only.interpretation), bound: Boolean(only.comparator), prefix: f.bound(only) }, { label: all.title, ...f.chart, band: only.ref });
     }
   }
   if (!draw || !box.isConnected) { box.remove(); return null; }

@@ -1247,7 +1247,7 @@ def observation_catalog(profile_id: str, category: str = "labs", spark: bool = F
         rows = _load(conn.execute(
             f"""SELECT {LIST_COLUMNS} FROM clinical_records
                 WHERE profile_id = ? AND category = ? AND (value_num IS NOT NULL OR details_json LIKE '%components%')
-                ORDER BY effective_at DESC""",
+                ORDER BY effective_at DESC, updated_at DESC, rowid""",
             (profile_id, category),
         ).fetchall())
     catalog: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
@@ -1309,7 +1309,7 @@ def _test_rows(conn, profile_id: str, code: Optional[str], title: Optional[str],
         clauses.append(f"((code IS NULL OR code_system IS NULL OR code_system != '{lab_catalog.LOINC}') AND title IN ({','.join('?' * len(titles))}))")
         params += titles
     rows = _load(conn.execute(
-        f"SELECT {SERIES_COLUMNS} FROM clinical_records WHERE profile_id = ? {in_category} AND ({' OR '.join(clauses)}) ORDER BY effective_at",
+        f"SELECT {SERIES_COLUMNS} FROM clinical_records WHERE profile_id = ? {in_category} AND ({' OR '.join(clauses)}) ORDER BY effective_at, updated_at, rowid DESC",
         (profile_id, *extra, *params)).fetchall())
     # A title can be shared by a test it doesn't belong to: two local codes called "Glucose" are two tests.
     return [r for r in rows if _row_key(r) == wanted or (code and r.get("code") == code)]

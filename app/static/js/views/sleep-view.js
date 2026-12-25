@@ -4,7 +4,7 @@
 
 import { get } from "../api.js";
 import { barChart, hypnogram, rangeChart, responsive } from "../charts.js";
-import { bucket, bucketWord, chartHeight, clock, clockFromText, fact, follow, goalText, hoursText, markerList, meets, periodShown, trendHead, trendSection } from "./trend-tools.js";
+import { amount, bucket, bucketWord, chartHeight, clock, clockFromText, count, fact, follow, goalText, hoursText, markerList, meets, periodShown, trendHead, trendSection } from "./trend-tools.js";
 import { fmtDate, fmtNum, html, info, mount, plural } from "../ui.js";
 
 // Bottom to top in each bar: deep, core, REM, then sleep a device didn't break into stages, then time awake.
@@ -60,8 +60,8 @@ export async function drawSleep(detail, ctx, seq, current) {
         ${fact("Average asleep", st.asleep_h != null ? hoursText(st.asleep_h) : "—")}
         ${fact("Average in bed", st.in_bed_h != null ? hoursText(st.in_bed_h) : "—")}
         ${fact(html`Efficiency${info("The share of time in bed spent asleep.", "efficiency")}`, st.efficiency != null ? `${Math.round(st.efficiency * 100)}%` : "—")}
-        ${ctx.goal ? fact("Goal met", `${fmtNum(met, 0)} of ${plural(nights.length, "night")}`, goalText(ctx.goal, { key: "sleep_duration", unit: "h" }))
-          : fact("Under 6 hours", plural(st.short_nights, "night"))}
+        ${ctx.goal ? fact("Goal met", amount(fmtNum(met, 0), `of ${plural(nights.length, "night")}`), goalText(ctx.goal, { key: "sleep_duration", unit: "h" }))
+          : fact("Under 6 hours", count(st.short_nights, "night"))}
       </div>` : ""}
       ${ctx.actions(inRange.length)}
       ${markerList(marks)}

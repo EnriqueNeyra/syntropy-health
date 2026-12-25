@@ -8,15 +8,15 @@ import { barChart, lineChart, listLine, rangeStrip, responsive } from "../charts
 import { metricUnit, metricValue } from "./overview.js";
 import { drawSleep } from "./sleep-view.js";
 import {
-  amount, bucket, bucketWord, chartHeight, chartNotes, compareCard, fact, flagWord, follow, goalText, isFlagged, loadGoals, loadMarkers, markerList, markerToggle, markersOn,
-  decimals, meets, openGoal, orderedParts as ordered, periodShown, pressureName, resultFormat, ALL_DAYS, rangeButtons, saveDays, savedDays, setMarkersOn, splitUnit, trendHead, trendNotes, trendSection,
+  amount, bucket, bucketWord, chartHeight, chartNotes, compareCard, count, fact, flagWord, follow, goalText, hoursTick, isFlagged, loadGoals, loadMarkers, markerList, markerToggle, markersOn,
+  decimals, meets, openGoal, orderedParts as ordered, periodShown, pressureName, resultFormat, ALL_DAYS, rangeButtons, saveDays, savedDays, setMarkersOn, signed, splitUnit, trendHead, trendNotes, trendSection,
 } from "./trend-tools.js";
-import { convert, displayUnit, recordValue } from "../units.js";
+import { convert, displayUnit, feet, recordValue } from "../units.js";
 import { openRecord } from "./record-detail.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import {
   scrollToTop,
-  $, $$, confirmDialog, emptyState, facts, fmtDate, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, prefersStill, raw, resultStatus, sourceName, toast,
+  $, $$, confirmDialog, emptyState, facts, fmtDate, fmtNum, fromTo, html, icon, info, loading, modal, mount, onAction, plural, prefersStill, raw, resultStatus, sourceName, toast,
 } from "../ui.js";
 
 const LEFT_OUT_REASON = { range: "Outside what's possible", unit: "In a unit Syntropy Health doesn't know", date: "The date can't be right" };
@@ -366,7 +366,7 @@ export async function render({ el, parts, params, state, navigate }) {
     const shownSet = unitSets[Math.min(unitChoice, Math.max(0, unitSets.length - 1))] || unitSets[0] || { unit: all.unit, ref_low: null, ref_high: null, points: [] };
     const s = { ...all, ...shownSet };
     const hasComponents = s.components.length > 0 && !s.points.length;
-    const { body, unit, places, finest, wide, num, text, refNum, rangeWords, bound, shownValue, pts, ref_low, ref_high } = resultFormat(s, it.category);
+    const { body, chart, apart, unit, places, finest, wide, num, text, refNum, rangeWords, bound, shownValue, pts, ref_low, ref_high } = resultFormat(s, it.category);
     Object.assign(s, { ref_low, ref_high });
     const latest = pts[pts.length - 1];
     const inPeriod = (p) => !clinicalDays || new Date(p.t).getTime() >= Date.now() - clinicalDays * 86400000;
@@ -397,14 +397,13 @@ export async function render({ el, parts, params, state, navigate }) {
     const lowest = measured.reduce((a, p) => (!a || p.v < a.v ? p : a), null), highest = measured.reduce((a, p) => (!a || p.v > a.v ? p : a), null);
     const facts = hasComponents
       ? shownComponents.slice(0, 2).filter((c) => c.points.length).map((c) => { const v = c.points.map((p) => p.v).sort((a, b) => a - b);
-          return fact(`${pressureName(c.name)}, lowest to highest`, amount(`${fmtNum(v[0])}–${fmtNum(v[v.length - 1])}`, c.unit)); })
+          return fact(`${pressureName(c.name)}, lowest to highest`, amount(fromTo(fmtNum(v[0]), fmtNum(v[v.length - 1])), c.unit)); })
       : [
         // The lab's words when they aren't numbers a chart can draw, and plain words when no range came at all.
         it.category !== "labs" ? "" : ref ? fact("Reference range", ref, earlier)
           : s.ref_text ? fact(s.ref_text.startsWith("Several ranges") ? "Reference range" : "Range as the lab wrote it", s.ref_text,
             s.ref_text_at && s.ref_text_at !== pts.at(-1)?.t ? `With the result of ${fmtDate(s.ref_text_at)}` : "") : fact("Reference range", "None given"),
-        change !== null ? fact(`Since ${fmtDate(measured[0].t)}`, Math.abs(change) < 1e-9 ? "No change"
-          : amount(`${change > 0 ? "+" : "−"}${body ? fmtNum(Math.abs(change), 1) : num(Math.abs(change))}`, unit)) : "",
+        change !== null ? fact(`Since ${fmtDate(measured[0].t)}`, apart(change) || "No change") : "",
         measured.length > 2 ? fact("Lowest", shownValue(lowest)) : "",
         measured.length > 2 ? fact("Highest", shownValue(highest)) : ""];
     const strip = pts.length === 1 && it.category === "labs" && ref;
@@ -429,7 +428,7 @@ export async function render({ el, parts, params, state, navigate }) {
       </div>
       ${trendSection("All results", html`<div class="table-wrap"><table class="table results-table"><thead><tr><th>Date</th><th style="text-align:right">Value</th><th><span class="sr-only">Flag</span></th><th>Source</th></tr></thead>
         <tbody>${rows.slice().reverse().map((r) => html`<tr class="clickable" data-action="open" data-id="${r.record_id}">
-          <td>${fmtDate(r.t)}</td><td class="num">${r.text}${r.standard ? html`<div class="small muted">${r.standard}</div>` : ""}</td><td>${isFlagged(r.interpretation) ? html`<span class="out-of-range">${flagWord(r.interpretation)}</span>` : ""} ${resultStatus(r.status)}</td><td class="muted">${r.source || ""}</td></tr>`)}</tbody></table></div>`, { beside: html`<span class="widget-note">${rows.length}</span>` })}`);
+          <td>${fmtDate(r.t)}</td><td class="num ${/^[<>≤≥]?\s*[-−+]?[\d.]/.test(r.text) ? "" : "words"}">${signed(r.text)}${r.standard ? html`<div class="small muted">${r.standard}</div>` : ""}</td><td>${isFlagged(r.interpretation) ? html`<span class="out-of-range">${flagWord(r.interpretation)}</span>` : ""} ${resultStatus(r.status)}</td><td class="muted">${r.source || ""}</td></tr>`)}</tbody></table></div>`, { beside: html`<span class="widget-note">${rows.length}</span>` })}`);
     wireDetail(detail);
     if (!drawn) return;
     const chartEl = $("#tr-chart", detail);
@@ -456,11 +455,11 @@ export async function render({ el, parts, params, state, navigate }) {
           { unit: s.components[0].unit, label: s.title, height: chartHeight(chartEl), markers: events, range: period, read, onEvent });
       } else if (strip) {
         rangeStrip(chartEl, { t: latest.t, v: latest.v, flag: isFlagged(latest.interpretation), bound: Boolean(latest.comparator), prefix: bound(latest) },
-          { label: s.title, num: refNum, unit, band: { low: s.ref_low, high: s.ref_high } });
+          { label: s.title, ...chart, band: { low: s.ref_low, high: s.ref_high } });
       } else {
         lineChart(chartEl, [{ name: s.title, points: shownPts.map((p) => ({ t: p.t, v: p.v, flag: isFlagged(p.interpretation), bound: Boolean(p.comparator),
             prefix: bound(p), ref: p.ref, notes: p.ref && ranges.length > 1 ? [`Range ${rangeWords(p.ref)}`] : [], label: sourceName(p.source_name), of: p })) }],
-          { unit, num: body ? undefined : refNum, places: ref && !wide ? Math.max(places || 0, ...[s.ref_low, s.ref_high].map(decimals)) : places, label: s.title, height: chartHeight(chartEl), markers: events, range: period,
+          { ...chart, places: ref && !wide ? Math.max(places || 0, ...[s.ref_low, s.ref_high].map(decimals)) : places, label: s.title, height: chartHeight(chartEl), markers: events, range: period,
             read, onEvent, onPointClick: (p) => openRecord(p.of.record_id) });
       }
     };
@@ -549,9 +548,9 @@ export async function render({ el, parts, params, state, navigate }) {
         ${latestElsewhere || !last ? "" : html`<div class="stat-row">
           ${fact(`Average of ${plural(s.stats.count, "day")}`, figure(s.stats.mean))}${fact("Lowest day", figure(s.stats.min))}${fact("Highest day", figure(s.stats.max))}
           ${usual?.enough ? fact(html`Your usual range${info(`From the ${usual.window_days} days before the last week${usual.source ? `, by ${deviceName(usual.source)}` : ""}.`, "your usual range")}`,
-              amount(`${shownAs(usual.low)}${usual.low < 0 ? " to " : "–"}${shownAs(usual.high)}`, factUnit), outside ? "The latest day is outside it" : "")
+              amount(fromTo(shownAs(usual.low), shownAs(usual.high)), factUnit), outside ? "The latest day is outside it" : "")
             : usual && s.points.length ? fact(html`Your usual range${info("Shown after two weeks of readings from one device.", "your usual range")}`, "Not yet") : ""}
-          ${goal ? fact("Goal met", `${fmtNum(met, 0)} of ${plural(complete.length, "day")}`, goalText(goal, { key: it.metric, unit: s.unit })) : ""}
+          ${goal ? fact("Goal met", amount(fmtNum(met, 0), `of ${plural(complete.length, "day")}`), goalText(goal, { key: it.metric, unit: s.unit })) : ""}
         </div>`}
         ${trendNotes([...chartNotes(switches),
           s.left_out ? html`<p>${plural(s.left_out, "reading")} left out because ${s.left_out === 1 ? "it can't" : "they can't"} be right.
@@ -565,10 +564,10 @@ export async function render({ el, parts, params, state, navigate }) {
     if (!chartEl) return;
     const target = goal ? cv(goal.target) : null;
     // Written on the chart as they are everywhere else (metricValue), from values already in the chosen units.
-    const hours = s.unit === "h", tick = hours ? (v) => (v ? `${fmtNum(v, 1)}h` : "0") : undefined;
+    const hours = s.unit === "h", tick = hoursTick(s), tall = convert(1, s.unit, it.metric).height;
     const digits = it.metric === "step_count" || s.unit === "kcal" || s.unit === "score" ? 0 : convert(1, s.unit, it.metric).digits;
-    const chartNum = hours ? (v) => metricValue(m, v) : (v) => fmtNum(v, digits);
-    const labelUnit = hours || s.unit === "score" ? "" : chartUnit;
+    const chartNum = hours ? (v) => metricValue(m, v) : tall ? feet : (v) => fmtNum(v, digits);
+    const labelUnit = hours || tall || s.unit === "score" ? "" : chartUnit;
     const readAt = (day, when, v, p) => ({ value: amount(chartNum(v), unit), when: [when, p.count ? `Average of ${plural(p.count, "day")}` : p.source] });
     const heading = headed && follow(detail, headed, (f) => { const p = f.point || f.points[0].p.of; return readAt(f.day, f.when, p.value, p); });
     const read = (f) => { heading?.(f); if (size === "day") compared?.show(f?.day); };

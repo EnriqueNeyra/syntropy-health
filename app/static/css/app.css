@@ -1444,11 +1444,13 @@ label.set-row, summary.set-row { cursor: pointer; }
 .split-list .list-item { min-height: 44px; padding: 7px 14px; gap: 12px; border-bottom: 0; border-radius: 9px; margin: 0 6px; }
 .split-list .title { font-size: 14px; font-weight: 550; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .split-list .meta { display: flex; align-items: center; gap: 6px; margin-top: 1px; }
-.split-list .value { flex: none; min-width: 92px; font-size: 14px; line-height: 1.35; }
+/* One width for them all, so the lines stand in a column. A long unit goes under its number. */
+.split-list .value { flex: none; width: 92px; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
 .split-list .value small, .trend-value small, .stat-row b small { font-weight: 500; color: var(--text-3); }
-.split-list .value small { display: inline-block; font-size: .85em; white-space: nowrap; }
+.split-list .value small { display: inline-block; max-width: 100%; font-size: .85em; }
 .split-list .list-item.selected { background: color-mix(in srgb, var(--surface-3) 72%, var(--surface)); }
 .split-list .list-item:focus-visible { outline-offset: -2px; }
+@media (max-width: 350px) { .split-list .list-line { display: none; } }      /* the room is for the names */
 .out-of-range { color: var(--bad); font-weight: 600; }
 .split-list .out-of-range { display: block; font-size: 12px; }
 .list-line { flex: none; overflow: visible; }
@@ -1467,8 +1469,9 @@ label.set-row, summary.set-row { cursor: pointer; }
 /* What a chart is of, its value (the latest, or the one being pointed at) and the period. The value's rows keep their height,
    so nothing under them moves while a finger goes along the chart. */
 .split-detail > .card, .split-detail > .widget > .widget-panel { container-type: inline-size; }
+.split-detail .card-pad { padding: 16px; }
 .trend-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 24px; }
-.trend-head h2 { flex: 0 0 100%; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+.trend-head h2 { flex: 0 0 100%; font-family: var(--font-body); font-size: 15px; font-weight: 650; line-height: 1.35; letter-spacing: -.005em; overflow-wrap: anywhere; }
 .trend-head > div:not(.seg) { flex: 0 0 100%; min-width: 0; }
 .trend-head > .seg { flex: 1 1 100%; margin-top: 12px; }
 .trend-head > .seg > button { flex: 1 1 0; }
@@ -1478,8 +1481,8 @@ label.set-row, summary.set-row { cursor: pointer; }
   .trend-head > .seg > button { flex: none; }
   .trend-head > div:not(.seg) { order: 2; }
 }
-.trend-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-height: 40px; margin-top: 2px; font-family: var(--font-brand); font-size: 32px; font-weight: 700; line-height: 40px; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
-.trend-value small { margin-left: -4px; font-size: 15px; line-height: 1; letter-spacing: 0; }
+.trend-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-height: 34px; margin-top: 2px; font-family: var(--font-brand); font-size: 28px; font-weight: 700; line-height: 34px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.trend-value small { margin-left: -4px; font-family: var(--font-body); font-size: 14px; line-height: 1; letter-spacing: 0; }
 .trend-value .out-of-range { font: 600 13.5px var(--font-body); letter-spacing: 0; }
 .trend-value.words { font-size: 24px; overflow-wrap: anywhere; }
 .trend-when { display: flex; gap: 0 14px; min-height: 20px; white-space: nowrap; font-size: 13px; line-height: 20px; color: var(--text-3); font-variant-numeric: tabular-nums; }
@@ -1487,18 +1490,29 @@ label.set-row, summary.set-row { cursor: pointer; }
 .trend-when b { flex: none; font-weight: 500; color: var(--text-2); }
 .trend-when span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* What the numbers were: figures side by side with a line between them, as on the Overview, from one edge of the panel to the other. */
-.stat-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: hidden; margin: 14px -18px 0; border-block: 1px solid var(--border); }
+.stat-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: hidden; margin: 14px -16px 0; border-block: 1px solid var(--border); }
 .stat-row > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 @container (min-width: 580px) {
-  .stat-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 134px), 1fr)); }
-  .stat-row > div:last-child:nth-child(odd) { grid-column: auto; }
+  .stat-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stat-row:has(> :last-child:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat-row > div:last-child:nth-child(3n) { grid-column: auto; }
+  .stat-row > div:last-child:nth-child(3n + 2) { grid-column: span 2; }
 }
-.stat-row > div { min-width: 0; padding: 12px 18px 13px; box-shadow: 1px 1px 0 var(--border); }
+@container (min-width: 620px) {
+  .stat-row:has(> :last-child:nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container (min-width: 820px) {
+  .stat-row:has(> :last-child:nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .stat-row > div:last-child:nth-child(5) { grid-column: auto; }
+}
+.stat-row > div { min-width: 0; padding: 12px 16px 13px; box-shadow: 1px 1px 0 var(--border); }
 .stat-row span { display: flex; align-items: center; font-size: 13px; line-height: 18px; color: var(--text-3); }
-.stat-row b { display: block; margin-top: 2px; font-family: var(--font-brand); font-size: 17px; font-weight: 700; line-height: 24px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stat-row b { display: block; margin-top: 2px; font-family: var(--font-brand); font-size: 19px; font-weight: 700; line-height: 26px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .stat-row b small { font-family: var(--font-body); font-size: 12.5px; }
 .stat-row em { display: block; font-size: 12px; font-style: normal; line-height: 17px; color: var(--text-3); }
-.stat-row:last-child { margin-bottom: -18px; border-bottom: 0; border-radius: 0 0 var(--radius) var(--radius); }
+/* A name that takes two lines puts the figures beside it down too, so a row of them stays level. */
+@supports (grid-template-rows: subgrid) { .stat-row > div { display: grid; grid-row: span 3; grid-template-rows: subgrid; } }
+.stat-row:last-child { margin-bottom: -16px; border-bottom: 0; border-radius: 0 0 var(--radius) var(--radius); }
 .trend-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 16px; }
 .trend-actions select { width: auto; max-width: 220px; }
 .trend-actions .check { font-size: 12.5px; padding: 5px 2px; }
@@ -1508,8 +1522,11 @@ label.set-row, summary.set-row { cursor: pointer; }
 /* Each result, newest first: a quiet table, since the chart above is the point. */
 .results-table th { text-transform: none; letter-spacing: 0; font-size: 12px; background: none; }
 .results-table .out-of-range { font-size: 12.5px; }
-.widget-panel > .table-wrap > .results-table :is(th, td):first-child { padding-left: 18px; }
-.widget-panel > .table-wrap > .results-table :is(th, td):last-child { padding-right: 18px; }
+.widget-panel > .table-wrap > .results-table :is(th, td):first-child { padding-left: 16px; }
+.widget-panel > .table-wrap > .results-table :is(th, td):last-child { padding-right: 16px; }
+.results-table td { font-size: 14px; }
+/* A result in words has room for a few to a line. */
+.results-table td.num.words { min-width: 16ch; white-space: normal; overflow-wrap: anywhere; }
 .card-head.flush { padding: 0 0 10px; border: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .card-head.flush h3 { display: flex; align-items: center; gap: 7px; }
 .card-head.flush h3 svg { width: 16px; height: 16px; color: var(--text-3); vertical-align: -2px; }
@@ -1532,6 +1549,9 @@ label.set-row, summary.set-row { cursor: pointer; }
 .stage-table td:not(:first-child), .stage-table th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
 .stage-table td:not(:first-child) { white-space: nowrap; }
 .stage-table small { display: inline-block; min-width: 38px; margin-left: 6px; font-size: 12px; color: var(--text-3); }
+.compare-with { display: flex; flex-wrap: wrap; gap: 8px; }
+.compare-with select { width: auto; max-width: 240px; }
+.compare-with + div > .compare-summary { margin-top: 14px; }
 .compare-summary { margin: 0 0 18px; font-size: 14px; line-height: 1.5; color: var(--text-2); }
 .compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 28px; }
 .compare-label { margin-bottom: 6px; font-size: 13px; font-weight: 600; }

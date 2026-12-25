@@ -176,8 +176,12 @@ export function fmtNum(v, digits) {
   if (v === null || v === undefined || isNaN(v)) return "—";
   const n = Number(v);
   const d = digits ?? (Math.abs(n) >= 100 ? 0 : Math.abs(n) >= 10 ? 1 : 2);
-  return n.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: 0 });
+  return minus(n.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: 0 }), n.toFixed(d));
 }
+/** A number's text with a real minus sign, and none on a zero: −0.04 to one place is 0. `rounded` is the number as it's shown. */
+export const minus = (text, rounded) => text.replace("-", Number(rounded) === 0 ? "" : "−");
+/** "70–99", and "−8 to −4" where a dash would read as another minus. */
+export const fromTo = (low, high) => (/^−/.test(low) || /^−/.test(high) ? `${low} to ${high}` : `${low}–${high}`);
 export function age(birthDate) {
   const d = parseDate(birthDate);
   if (!d) return null;

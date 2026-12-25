@@ -75,14 +75,16 @@ function fmtLitres(mL) {
   return (mL / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
 
+/** 70 inches as 5′ 10″. */
+export function feet(inches) { const total = Math.round(inches); return `${Math.floor(total / 12)}′ ${total % 12}″`; }
+
 /** A converted value as text, e.g. "154.3 lb" or 5′ 9″ for heights in US units. */
 export function fmtMeasure(value, unit, metric = "", { withUnit = true, digits } = {}) {
   if (value === null || value === undefined || value === "" || isNaN(value)) return "—";
   const c = convert(value, unit, metric);
   if (withUnit && unit === "mL" && c.unit === "mL" && value >= 1000 && digits === undefined) return `${fmtLitres(value)} L`;
   if (c.height && unitSystem() === "us") {
-    const total = Math.round(c.value);
-    return `${Math.floor(total / 12)}′ ${total % 12}″`;
+    return feet(c.value);
   }
   const n = fmtNum(c.value, digits ?? c.digits);
   return withUnit && c.unit ? `${n} ${c.unit}` : n;
