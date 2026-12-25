@@ -270,6 +270,7 @@ svg.ic { width: 16px; height: 16px; flex: none; vertical-align: -3px; }
 }
 @media (hover: hover) { .menu-item:hover { background: var(--surface-2); text-decoration: none; } }
 .menu-item.active { background: var(--surface-2); }
+.menu-item:disabled { opacity: .55; cursor: default; }
 .menu-item > svg { width: 16px; height: 16px; color: var(--text-3); }
 .menu-item.active > svg:last-child { color: var(--accent); }
 .menu-item.danger, .menu-item.danger > svg { color: var(--bad); }
@@ -801,6 +802,19 @@ table.table { width: 100%; border-collapse: collapse; font-size: 13px; }
 /* Its buttons go underneath when there's no room, rather than squeezing the words into a thin column. */
 .banner { flex-wrap: wrap; }
 .banner > .grow { flex-basis: min(100%, 240px); }
+
+/* Send feedback (feedback.js) */
+.fb-along { margin: 0; }
+.fb-copy { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 13px; }
+.fb-copy code { flex: 1; min-width: 0; user-select: all; }
+.fb-wrong { color: var(--bad); }
+.fb-wrong:empty, #fb-problem:empty { display: none; }
+#fb-problem .banner { margin: 0; }
+.fb-github { margin: 0 auto 0 -10px; }
+@media (max-width: 480px) {
+  .modal-foot:has(.fb-github) .btn { flex: 1; min-height: 44px; }
+  .modal-foot .btn.fb-github { order: 1; flex: 1 0 100%; margin: 0; }
+}
 
 /* ---------- Modal / drawer / toast ---------- */
 .overlay { position: fixed; inset: 0; background: rgba(8, 8, 12, .55); z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; animation: fade .15s ease; }

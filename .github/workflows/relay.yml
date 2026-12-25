@@ -5,6 +5,9 @@ name: Relay
 #   curl https://syntropy-auth-relay.syntropylabs.workers.dev/health
 # Needs CLOUDFLARE_API_TOKEN (an "Edit Cloudflare Workers" token) and CLOUDFLARE_ACCOUNT_ID in the `relay` environment,
 # which only main can use. The Oura and WHOOP client secrets stay in Cloudflare; a deploy keeps them.
+#
+# The APP_FEEDBACK repository variable is whether the relay takes feedback from the app, read at each deploy. After changing it:
+#   gh workflow run relay.yml
 on:
   push:
     branches: [main]
@@ -28,6 +31,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"      # as in ci.yml: the tests need its SQLite
+          package-manager-cache: false      # nothing another run left behind goes near what's deployed
       - run: npm test
         working-directory: cloudflare-worker
       - name: Not deployed
@@ -40,7 +47,7 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: cloudflare-worker
-          command: deploy --var COMMIT:${{ github.sha }}
+          command: deploy --var COMMIT:${{ github.sha }} --var FEEDBACK:${{ vars.APP_FEEDBACK == 'on' && 'on' || 'off' }}
       - name: The relay answers with this commit
         if: env.HAS_TOKEN == 'true'
         run: |

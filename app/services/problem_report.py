@@ -1,5 +1,5 @@
-"""What "Report a problem" (Settings → About) fills in for someone on a public GitHub issue: the version, how it's installed and
-the system. Nothing else goes there. Where the log is stays on the page, for whoever runs the server, and is never sent."""
+"""What goes with feedback (Settings → About → Send feedback), or is filled in on a public GitHub issue instead: the version,
+how it's installed and the system. Where the log is stays on the page, for whoever runs the server, and is never sent."""
 
 from __future__ import annotations
 

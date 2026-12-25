@@ -203,6 +203,8 @@ jobs:
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
           & $iscc "/DAppVersion=$version" desktop\installer.iss
+          # The name Windows shows in Task Manager and its firewall's question.
+          Get-Item "desktop\dist\Syntropy Health\*.exe" | ForEach-Object { if ($_.VersionInfo.FileDescription -ne "Syntropy Health" -or $_.VersionInfo.ProductVersion -ne $version) { throw "$($_.Name) says it's $($_.VersionInfo.FileDescription) $($_.VersionInfo.ProductVersion)" } }
       # Uninstalling removes a `service install` made from the app (its sign-in task or Run value) and stops what runs
       # from its folder, but leaves a server installed from elsewhere (install.ps1 -Server) alone.
       - name: Uninstaller
@@ -278,9 +280,10 @@ jobs:
               try { $up = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8031/health -TimeoutSec 2).StatusCode -eq 200 } catch {}
             }
             if (-not $up) { throw "The app didn't start before updating" }
-            python -c "import sys; sys.path[:0] = ['desktop', '.']; import updater; open(sys.argv[1], 'w', encoding='utf-8-sig').write(updater.WINDOWS_SCRIPT)" "$folder\apply-update.ps1"
-            Start-Process powershell -WindowStyle Hidden -ArgumentList @("-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "`"$folder\apply-update.ps1`"",
-              "-AppPid", "$($app.Id)", "-Setup", "`"$script`"", "-AppDir", "`"$dir`"", "-Relaunch", "window", "-Folder", "`"$folder`"", "-WatchSeconds", "180", "-GoneSeconds", "20")
+            # The app's own way of starting its script, which has to be running before the app quits. This step had one of its own, and
+            # so never saw that the app's didn't start anything on Windows 11.
+            python -c "import os, pathlib, sys; sys.path[:0] = ['desktop', '.']; import updater; sys.executable = sys.argv[1]; os.getpid = lambda: int(sys.argv[2]); updater.WATCH_SECONDS = 180; updater.Updater(pathlib.Path(sys.argv[3]), None, None, None)._start_windows(pathlib.Path(sys.argv[4]), False)" "$dir\Syntropy Health.exe" $app.Id "$folder" "$script"
+            if ($LASTEXITCODE -ne 0) { throw "The update script didn't start" }
             Stop-Process -Id $app.Id -Force
           }
           function Wait-Answer {

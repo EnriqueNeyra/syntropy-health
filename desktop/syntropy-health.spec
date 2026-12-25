@@ -32,13 +32,27 @@ a = Analysis([str(DESKTOP / "syntropy_desktop.py")], pathex=[str(ROOT), str(DESK
              hiddenimports=hidden, excludes=["tkinter", "pytest", "IPython", *(["pi_heif", "pillow_heif"] if sys.platform == "darwin" else [])], noarchive=False)
 pyz = PYZ(a.pure)
 
+version = None
+if sys.platform == "win32":
+    # What Windows calls the app in its own messages (notifications, the firewall's question, Task Manager), and the file's
+    # Properties. Without it they show the file's name.
+    from PyInstaller.utils.win32.versioninfo import (FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo,
+                                                     VarStruct, VSVersionInfo)
+    numbers = tuple(int(n) for n in (*APP_VERSION.split("."), "0", "0")[:4])
+    version = VSVersionInfo(ffi=FixedFileInfo(filevers=numbers, prodvers=numbers), kids=[
+        StringFileInfo([StringTable("040904B0", [
+            StringStruct("FileDescription", "Syntropy Health"), StringStruct("ProductName", "Syntropy Health"),
+            StringStruct("CompanyName", "Syntropy Labs"), StringStruct("LegalCopyright", "© 2026 Syntropy Labs"),
+            StringStruct("FileVersion", APP_VERSION), StringStruct("ProductVersion", APP_VERSION)])]),
+        VarFileInfo([VarStruct("Translation", [0x0409, 1200])])])
+
 app_exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Syntropy Health", console=False,
-              icon=str(DESKTOP / "icons" / ("icon.ico" if sys.platform == "win32" else "icon.icns")),
+              version=version, icon=str(DESKTOP / "icons" / ("icon.ico" if sys.platform == "win32" else "icon.icns")),
               codesign_identity=None, entitlements_file=None)
 programs = [app_exe]
 if sys.platform == "win32":
     programs.append(EXE(pyz, a.scripts, [], exclude_binaries=True, name="syntropy-health", console=True,
-                        icon=str(DESKTOP / "icons" / "icon.ico")))
+                        version=version, icon=str(DESKTOP / "icons" / "icon.ico")))
 
 coll = COLLECT(*programs, a.binaries, a.datas, name="Syntropy Health")
 

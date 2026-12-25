@@ -10,6 +10,7 @@ import { renderUpdates } from "../updates.js";
 import { PHONE_ASKS, askPassword, confirmRemoval, confirmsWithPassword, phonePasswordField } from "../phone-password.js";
 import { importArchive, openBackupDialog, openRestoreDialog, openScheduleDialog, scheduleText } from "../backup.js";
 import { PRIVACY_URL, SOURCE_URL, TERMS_URL } from "../consent.js";
+import { browserName, openFeedback } from "../feedback.js";
 import { startAgain } from "../incoming.js";
 import { isSample, removeSample } from "../sample.js";
 import { sortable } from "../sortable.js";
@@ -183,7 +184,7 @@ async function renderGeneral(body, { settings, redraw, at }) {
       ${limited() ? "" : row("Getting started", "",
         html`<button class="btn btn-sm" data-action="onboarding">Show the setup steps</button>`)}
       ${row("Version", "", html`<span class="set-value">${settings.version}</span>`)}
-      ${row("Report a problem", "", html`<button class="btn btn-sm" data-action="report-problem">Report…</button>`)}
+      ${row("Feedback", "", html`<button class="btn btn-sm" data-action="feedback">Send feedback…</button>`)}
       ${row("Source code", "Open source, AGPL-3.0.", html`<a class="btn btn-sm" href="${SOURCE_URL}" target="_blank" rel="noopener">View on GitHub</a>`)}
       ${folder ? row("Data folder", html`<code>${folder}</code>`, html`<button class="btn btn-sm btn-ghost btn-icon" data-action="copy-folder" aria-label="Copy the data folder's path" title="Copy">${icon("copy")}</button>`,
         "Back up from Your data rather than copying this folder: a copy made while Syntropy Health runs may be incomplete.") : ""}`,
@@ -224,7 +225,7 @@ async function renderGeneral(body, { settings, redraw, at }) {
     },
     "copy-folder": () => copy(folder),
     sections: (_, btn) => customizeSections(btn),
-    "report-problem": () => openProblemReport(settings),
+    feedback: (_, button) => openFeedback(button),
     onboarding: async () => { await post("/api/onboarding/restart"); location.hash = "#/"; location.reload(); },
     units: async ({ units }) => {
       await put("/api/preferences", { units });
@@ -719,63 +720,6 @@ function auditDetail(detail, action = "") {
   const words = ([k, v]) => (v === null || v === "" || v === 0 || (k === "provider" && (main || rest.model)) ? ""
     : (!action.startsWith("mcp.") || ["outcome", "ms", "chars"].includes(k)) && AUDIT_DETAILS[k] ? AUDIT_DETAILS[k](v, action) : `${k.replace(/_/g, " ")}: ${text(v)}`);
   return [main, ...Object.entries(rest).map(words)].filter(Boolean).join(", ");
-}
-
-/** "Safari on Mac", "the Windows app"... from a browser's user agent, for the list of where you're signed in. */
-function browserName(ua) {
-  if (!ua) return "Unknown browser";
-  const app = /SyntropyHealthDesktop\/[\d.]+ \((Mac|Windows)\)/.exec(ua);
-  if (app) return `The ${app[1]} app`;
-  const os = /iPhone|iPad/.test(ua) ? (/iPad/.test(ua) ? "iPad" : "iPhone") : /Android/.test(ua) ? "Android"
-    : /Mac OS X|Macintosh/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /CrOS/.test(ua) ? "ChromeOS" : /Linux/.test(ua) ? "Linux" : "";
-  const browser = /Edg\//.test(ua) ? "Edge" : /Firefox\/|FxiOS/.test(ua) ? "Firefox" : /OPR\//.test(ua) ? "Opera"
-    : /Chrome\/|CriOS/.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "";
-  return browser ? `${browser}${os ? ` on ${os}` : ""}` : os || ua.slice(0, 60);
-}
-
-// ------------------------------------------------------------------ Report a problem
-/** What this page is open in, from a short list of words: a browser's own text can say more than a report should. */
-function openIn() {
-  const ua = navigator.userAgent;
-  const phone = /SyntropyHealthApp\/([\d.]+)/.exec(ua);
-  if (phone) return `The ${/SyntropyAndroid\//.test(ua) ? "Android" : "iPhone"} app ${phone[1]}`;
-  const name = browserName(ua);
-  return name === ua.slice(0, 60) ? "" : name;
-}
-
-/** The address of a new issue on GitHub, with the bug form's own fields filled in (.github/ISSUE_TEMPLATE/bug_report.yml).
- * Issues are public, so it carries these three and nothing from the record, this server's address or its log. */
-export function problemReportUrl({ version, install, system }) {
-  const where = [openIn(), system ? `server on ${system}` : ""].filter(Boolean).join(", ");
-  return `${SOURCE_URL}/issues/new?${new URLSearchParams({ template: "bug_report.yml", version, install, browser: where })}`;
-}
-
-function openProblemReport(settings) {
-  const url = problemReportUrl(settings);
-  const filled = new URL(url).searchParams;
-  const { log } = settings;
-  const place = log?.file || log?.command;
-  const m = modal({
-    title: "Report a problem",
-    body: html`<div class="stack">
-      <div class="banner warn">${icon("shield")}<div class="grow"><p><b>Reports are public.</b> Leave out health information, names,
-        and screenshots of your records.</p></div></div>
-      <div><div class="label">Filled in for you</div>
-        <dl class="kv"><dt>Version</dt><dd>${filled.get("version")}</dd><dt>Installed as</dt><dd>${filled.get("install")}</dd>
-          <dt>Open in</dt><dd>${filled.get("browser")}</dd></dl></div>
-      ${log ? html`<div><div class="label">Log, on this server's computer</div>
-        ${place ? html`<div class="addr-list"><div class="addr-row"><code class="grow">${place}</code>
-          <button class="btn btn-ghost btn-sm btn-icon" type="button" data-copy aria-label="Copy" title="Copy">${icon("copy")}</button></div></div>`
-          : html`<p class="small">In the window Syntropy Health was started from.</p>`}
-        <div class="hint">It isn't sent. If you paste lines from it, check them for personal details first.</div></div>` : ""}
-    </div>`,
-    footer: html`<button class="btn" data-cancel>Cancel</button><a class="btn btn-primary" href="${url}" target="_blank" rel="noopener noreferrer" data-go>Continue on GitHub</a>`,
-  });
-  $("[data-cancel]", m.el).addEventListener("click", m.close);
-  $("[data-go]", m.el).addEventListener("click", () => setTimeout(m.close));
-  $("[data-copy]", m.el)?.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(place); toast("Copied", "good"); } catch { toast(place); }
-  });
 }
 
 async function renderPeople(body, { redraw }) {

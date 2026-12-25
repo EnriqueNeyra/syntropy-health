@@ -46,6 +46,21 @@ SHAPES: dict[str, dict[str, tuple]] = {
         "repeat_of": ("number",),
         "missing": ("lines", 2, 160),
     },
+    # What someone sent from inside the app. The title, the summary and the steps may be published, so feedback.py checks each
+    # word of them too.
+    "feedback": {
+        "kind": ("choice", KINDS),
+        "product": ("choice", PRODUCTS),
+        "security_problem": ("yes-no",),
+        "private_details": ("yes-no",),
+        "asks_for_medical_advice": ("yes-no",),
+        "tries_to_instruct_an_ai": ("yes-no",),
+        "title": ("line", 90),
+        "summary": ("line", 600),
+        "steps": ("lines", 6, 160),
+        "messages": ("lines", 3, 240),
+        "repeat_of": ("number",),
+    },
     "diagnose": {
         "verdict": ("choice", VERDICTS),
         "sure": ("choice", SURE),

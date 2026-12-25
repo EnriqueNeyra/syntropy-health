@@ -41,7 +41,7 @@ Windows, `syntropy-health.exe` next to the app is the console version of the sam
 The server checks for new releases daily (app/services/updates.py); Settings → General → Updates shows the result, with
 **Install and restart** and **Install updates automatically**. [updater.py](updater.py) does the installing:
 
-1. Downloads the release's `Syntropy-Health-mac-arm64.dmg` or `Syntropy-Health-windows-x64-setup.exe` and `SHA256SUMS`
+1. Downloads the release's `Syntropy-Health-mac-arm64.dmg` or `Syntropy-Health-windows-setup.exe` and `SHA256SUMS`
    from GitHub (nowhere else, redirects included), and checks one against the other. `SHA256SUMS` has to be signed with
    the release key, in `SHA256SUMS.sig`. When the running app is signed, the new one must be signed by
    the same developer (Apple Team ID with the app's identifier, or Authenticode certificate). A check that can't be made

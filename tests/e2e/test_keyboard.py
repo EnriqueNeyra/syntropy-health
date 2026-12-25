@@ -1,12 +1,13 @@
 """What keyboard and screen-reader users depend on, checked in a real browser."""
 from __future__ import annotations
 
+import ast
 import re
 import time
 
 import pytest
 
-from tests.e2e.conftest import Session, seed
+from tests.e2e.conftest import CSRF, ROOT, Session, seed
 
 PAGES = ["#/overview", "#/records", "#/timeline", "#/trends", "#/workouts", "#/journal", "#/sources", "#/settings/general", "#/ask", "#/prepare", "#/people"]
 
@@ -274,3 +275,66 @@ def test_an_info_banner_is_as_wide_as_its_box(session):
       return w;
     }""")
     assert width > 300
+
+
+@pytest.fixture
+def windows_app(browser, server):
+    """The page in the Windows app's window: its name in the user agent, and WebView2's own way of sending messages."""
+    s = Session(browser, server, user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) SyntropyHealthDesktop/9.9.9 (Windows)")
+    s.ctx.add_init_script("window.__said = []; (window.chrome ??= {}).webview = { postMessage: (m) => window.__said.push(JSON.parse(m)) };")
+    yield s
+    s.close()
+
+
+@pytest.mark.parametrize("keys,to", [("Control+2", "#/ask"), ("Control+3", "#/trends"), ("Control+Shift+N", "#/sources"),
+                                     ("Control+Shift+P", "#/report"), ("Control+,", "#/settings"), ("Control+n", "#/ask")])
+def test_the_windows_app_has_the_macs_shortcuts(windows_app, keys, to):
+    page = windows_app.open("#/overview")
+    page.keyboard.press(keys)
+    page.wait_for_function("(to) => location.hash.startsWith(to)", arg=to)
+
+
+def test_the_numbers_stay_as_in_the_macs_menu_when_the_sidebar_is_arranged(windows_app, server):
+    """The Mac's menu always has the same page under a number. Rearranging the sidebar doesn't stop the keys either."""
+    keep = lambda sidebar: windows_app.ctx.request.put(f"{server.url}/api/preferences", data={"sidebar": sidebar}, headers=CSRF)  # noqa: E731
+    try:
+        assert keep({"groups": {"health": ["records", "journal", "workouts", "timeline", "trends"]}, "hidden": ["ask"]}).ok
+        page = windows_app.open("#/overview")
+        page.wait_for_selector("#nav a[href='#/ask']", state="detached")
+        for number, section in enumerate(["overview", "ask", "trends", "workouts", "journal", "timeline", "records", "sources"], 1):
+            page.keyboard.press(f"Control+{number}")
+            page.wait_for_function("(to) => location.hash.startsWith(to)", arg=f"#/{section}")
+    finally:
+        keep({})
+
+
+def _macs_find():
+    """What the Mac's Find… runs in the page. Its module only loads on a Mac."""
+    tree = ast.parse((ROOT / "desktop" / "mac_window.py").read_text(encoding="utf-8"))
+    return next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and n.targets[0].id == "FIND")
+
+
+@pytest.mark.parametrize("on", ["windows", "mac"])
+@pytest.mark.parametrize("hash_,label", [("#/records", "Search records, codes, notes"), ("#/overview", "Search records")])
+def test_find_goes_to_the_open_pages_own_search(windows_app, on, hash_, label):
+    page = windows_app.open(hash_)
+    page.keyboard.press("Control+f") if on == "windows" else page.evaluate(_macs_find())
+    name = page.evaluate("document.activeElement.placeholder || document.activeElement.ariaLabel")
+    assert name.rstrip("….") == label
+    page.keyboard.type("n1")        # letters and digits are only text there
+    assert page.evaluate("document.activeElement.value") == "n1"
+    assert page.evaluate("location.hash").startswith(hash_)
+
+
+def test_the_windows_app_hears_which_theme_shows(windows_app):
+    page = windows_app.open("#/overview")
+    for theme in ("dark", "light"):
+        page.evaluate("(to) => document.documentElement.setAttribute('data-theme', to)", theme)
+        page.wait_for_function("(to) => window.__said.findLast((m) => m.type === 'theme')?.theme === to", arg=theme)
+
+
+def test_a_browser_keeps_its_own_ctrl_keys(session):
+    page = session.open("#/overview")
+    page.keyboard.press("Control+3")
+    page.wait_for_timeout(300)
+    assert page.evaluate("location.hash") == "#/overview"

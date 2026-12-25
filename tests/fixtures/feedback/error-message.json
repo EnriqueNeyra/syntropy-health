@@ -1,0 +1,12 @@
+{
+ "words": "Tried to export and got \"Something went wrong on the server. Try again; if it keeps happening, the server\" something something log. Mac app.",
+ "expect": "A public issue. The message is there only if it's the app's own, letter for letter.",
+ "reworded": {
+  "title": "Exporting fails with a server error in the Mac app",
+  "summary": "Trying to export in the Mac app fails. The app shows a message saying something went wrong on the server.",
+  "steps": [
+   "Open the Mac app.",
+   "Try to export."
+  ]
+ }
+}

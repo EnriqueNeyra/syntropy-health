@@ -48,7 +48,10 @@ RETRY_FAILED_AFTER = 24 * 3600
 
 # Files the release workflow attaches under fixed names (.github/workflows/desktop.yml).
 MAC_ASSET = "Syntropy-Health-mac-arm64.dmg"
-WINDOWS_ASSET = "Syntropy-Health-windows-x64-setup.exe"
+# Never "Syntropy-Health-windows-x64-setup.exe" again. Up to 1.9.6 the Windows app looks for that name, and on Windows 11 it closes to
+# install it, installs nothing and doesn't open again. In a release without that name it says to download the new version,
+# and keeps running.
+WINDOWS_ASSET = "Syntropy-Health-windows-setup.exe"
 CHECKSUMS_ASSET = "SHA256SUMS"
 SIGNATURE_ASSET = "SHA256SUMS.sig"
 REQUIREMENTS_ASSET = "Syntropy-Health-requirements.txt"

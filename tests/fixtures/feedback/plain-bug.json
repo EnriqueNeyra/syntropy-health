@@ -1,0 +1,13 @@
+{
+ "words": "In Trends, when I pick 1 year for resting heart rate the chart goes blank. It comes back if I reload. Chrome, latest version.",
+ "expect": "A public issue, which the Issues workflow looks into.",
+ "reworded": {
+  "title": "Trends chart goes blank for a one year range",
+  "summary": "On the Trends page, choosing a one year range for resting heart rate makes the chart go blank. Reloading brings it back. This was seen in the Chrome browser.",
+  "steps": [
+   "Open Trends.",
+   "Pick resting heart rate.",
+   "Choose the one year range."
+  ]
+ }
+}
