@@ -1,19 +1,27 @@
-// Dependency-free SVG charts: time-series lines (with reference band), daily bars, sparklines.
-// Marks follow fixed specs: 2px lines, r=4 markers with a surface ring, 4px rounded bar ends,
-// hairline recessive grid, one y-axis only. The pointer only has to be near a value: every chart snaps to the closest one,
-// by mouse, touch or the arrow keys, and its tooltip stays inside the chart.
+// Dependency-free SVG charts: lines, daily bars, nights, sleep stages, one measure against another, and small ones for lists.
+//
+// One language for all of them, so what's learned on one chart holds on the next:
+// - What was measured is one blue (--series-1), and a second measure beside it orange. Red only ever means out of range,
+//   and an out-of-range point is a diamond as well, so it doesn't rest on the color. A hollow point is a limit, like "<5".
+// - The values are on the right, at round numbers. A line with a meaning (a range's limits, an average, a goal) has its
+//   own number there, in bold, and its name under the chart.
+// - The line bends but never passes a value that wasn't measured, and stops where there's nothing to join.
+// - Every point has a dot only while there's room for them. The latest always does.
+// - Green is where a range holds, for as long as it did: a result out of its range is never on it.
+// - The pointer only has to be near a value: a chart snaps to the closest one, by mouse, finger or the arrow keys.
 
-import { esc, fmtNum, fmtShortDate, fmtDate, parseDate } from "./ui.js";
+import { esc, fmtDate, fmtDateTime, fmtNum, parseDate } from "./ui.js";
 
-const PAD = { top: 14, right: 16, bottom: 26, left: 44 };
-const RAIL = 18;             // the row above the plot where events (a medication, a diagnosis) sit
-const INTRO_MARKS = 60;
-let chartSeq = 0;
+const TOP = 12, BOTTOM = 26;   // room above the plot, and for the dates under it
+const SIDE = 7;                // so the first and last points aren't cut by the edge of the plot
+const RAIL = 24;               // the row above the plot where events (a medication, a diagnosis) sit
+const DAY_MS = 86400000;
 
+// ------------------------------------------------------------------ words
 /** What a chart shows, in words, for those who can't see it: how many values, over which dates, the latest, lowest and highest. */
-function summary(label, rows, show) {
+function summary(label, rows, text) {
   if (!rows.length) return label;
-  const shown = (r) => `${r.prefix || ""}${show(r.value)}`;
+  const shown = (r) => `${r.prefix || ""}${text(r.value)}`;
   // Of equal values the limit is the one to name: "<5" says less than "5" does.
   const lowest = rows.reduce((a, r) => (r.value < a.value || (r.value === a.value && /^[<≤]/.test(r.prefix)) ? r : a));
   const highest = rows.reduce((a, r) => (r.value > a.value || (r.value === a.value && /^[>≥]/.test(r.prefix)) ? r : a));
@@ -21,37 +29,31 @@ function summary(label, rows, show) {
   return `${label}: ${rows.length} value${rows.length === 1 ? "" : "s"}${span}. Latest ${shown(rows.at(-1))}, lowest ${shown(lowest)}, highest ${shown(highest)}.`;
 }
 
-/** The chart's values as a table under it, drawn when it's opened, and still open if the chart is redrawn. */
-function valuesTable(container, rows, show, wasOpen) {
-  if (!rows.length) return;
+/**
+ * The chart's values as a table under it, written when it's opened (years of days take a while to put into words), and still
+ * open if the chart is redrawn. rows() is [{ day, when?, text, note? }], oldest first.
+ */
+function valuesTable(container, rows, wasOpen) {
   const box = document.createElement("details");
   box.className = "chart-table";
-  box.innerHTML = `<summary class="small muted">Show as table</summary>`;
+  box.innerHTML = `<summary><span class="when-shut">Show as table</span><span class="when-open">Hide table</span></summary>`;
   const fill = () => {
-    if (box.querySelector("table") || !box.open) return;
+    box.style.setProperty("--keys", `${container.querySelector(":scope > .chart-keys")?.offsetHeight || 0}px`);
+    if (box.querySelector("table")) return;
     box.insertAdjacentHTML("beforeend", `<div class="table-wrap" tabindex="0"><table class="table"><thead><tr><th>Date</th><th>Value</th></tr></thead><tbody>${
-      rows.slice().reverse().map((r) => `<tr><td>${esc(fmtDate(r.day))}</td><td>${esc(r.prefix || "")}${esc(show(r.value))}${r.series ? ` <span class="muted">${esc(r.series)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`);
+      rows().reverse().map((r) => `<tr><td>${esc(r.when || fmtDate(r.day))}</td><td>${esc(r.text)}${r.note ? ` <span class="muted">${esc(r.note)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`);
   };
-  box.addEventListener("toggle", fill);
-  box.open = !!wasOpen;
-  fill();
+  box.firstChild.addEventListener("click", fill);      // before it opens, so it never opens empty
   container.appendChild(box);
+  box.open = !!wasOpen;
+  if (wasOpen) fill();
 }
 
-function niceTicks(min, max, count = 4) {
-  if (min === max) { min -= 1; max += 1; }
-  const span = max - min;
-  const step0 = span / count;
-  const mag = Math.pow(10, Math.floor(Math.log10(step0)));
-  const norm = step0 / mag;
-  const step = (norm >= 5 ? 10 : norm >= 2 ? 5 : norm >= 1 ? 2 : 1) * mag;
-  const lo = Math.floor(min / step) * step;
-  const hi = Math.ceil(max / step) * step;
-  const ticks = [];
-  for (let v = lo; v <= hi + step / 2; v += step) ticks.push(Number(v.toFixed(10)) || 0); // "|| 0": counting up to zero from below stops at -0, which would print "-0"
-  return { lo, hi, ticks };
-}
+/** What the marks under a chart are: only the ones it has. keys: [[kind, words, color?]]. */
+const keyRow = (keys) => (keys.length ? `<div class="chart-keys">${keys.map(([kind, words, color]) =>
+  `<span><i class="key-${kind}"${color ? ` style="--key:${esc(color)}"` : ""}></i>${esc(words)}</span>`).join("")}</div>` : "");
 
+// ------------------------------------------------------------------ scales
 /** [min, max] of numbers, without spreading them into arguments (years of points overflow the call stack). */
 function extent(values) {
   let lo = Infinity, hi = -Infinity;
@@ -59,617 +61,932 @@ function extent(values) {
   return [lo, hi];
 }
 
-/** The value in an ascending array closest to t. */
+/** Where in an ascending array t belongs: the index of the closest value. */
 function closest(sorted, t) {
   let a = 0, b = sorted.length - 1;
   while (b - a > 1) { const m = (a + b) >> 1; if (sorted[m] < t) a = m; else b = m; }
-  return Math.abs(sorted[b] - t) < Math.abs(sorted[a] - t) ? sorted[b] : sorted[a];
+  return Math.abs(sorted[b] - t) < Math.abs(sorted[a] - t) ? b : a;
 }
 
-function tipBox(container) {
-  let tip = container.querySelector(":scope > .chart-tip");
-  if (!tip) { tip = document.createElement("div"); tip.className = "chart-tip"; tip.hidden = true; container.appendChild(tip); }
-  return tip;
+/** The step between round numbers (1, 2 or 5 of something) that gives about `count` of them over a span. */
+function niceStep(span, count) {
+  const raw = span / count, mag = 10 ** Math.floor(Math.log10(raw)), norm = raw / mag;
+  return (norm > 7 ? 10 : norm > 3.2 ? 5 : norm > 1.5 ? 2 : 1) * mag;
 }
 
-/** Axis numbers stay short: 8K, not 8,000. */
+/** Axis numbers in one style: all in full, or all short (10K) from ten thousand unless a number among them has to be in `full`, and
+    all to the same decimals, `least` or more. `steps` are the round ones for numbers that aren't written in tens (minutes and seconds). */
 const COMPACT = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
-const axisNumber = (v) => (Math.abs(v) >= 1000 ? COMPACT.format(v) : fmtNum(v));
+function axisTicks(lo, hi, count, { write, least = 0, full = false, steps } = {}) {
+  const step = steps?.find((n) => (hi - lo) / n <= count + 0.5) || niceStep(hi - lo, count);
+  const places = Math.max(least, Math.min(6, -Math.floor(Math.log10(step) + 1e-9)));
+  const biggest = Math.max(Math.abs(lo), Math.abs(hi));
+  const out = [];
+  for (let n = Math.ceil(lo / step - 1e-9); n * step <= hi + step * 1e-9; n++) {
+    const v = Number((n * step).toFixed(10)) || 0;     // "|| 0": counting up to zero from below stops at -0, which would print "-0"
+    out.push({ v, label: write ? write(v) : !full && biggest >= 10000 && step >= 100 ? COMPACT.format(v)
+      : v.toLocaleString(undefined, { minimumFractionDigits: places, maximumFractionDigits: places }) });
+  }
+  return out;
+}
 
-const DAY_MS = 86400000;
-const shortMonth = (d) => d.toLocaleDateString(undefined, { month: "short" });
+/** The limits of a range that a value is beyond. */
+const beyond = (v, range) => [range?.low != null && v < range.low ? range.low : null, range?.high != null && v > range.high ? range.high : null].filter((l) => l != null);
 
 /**
- * Tick marks on real boundaries (the 1st of a month, the start of a year), so the axis reads like a calendar rather than
- * a run of arbitrary dates. Returns [{ t, label }], never closer together than the labels can bear.
+ * The span of values to draw: what was measured and the lines it's read against, with a little air, and no more. A limit so
+ * far off that it would press everything measured flat is left out (its number is still given), unless something is beyond it:
+ * how far out of range a result is matters more than how two like it differ.
+ */
+function fit([lo, hi], limits, passed = []) {
+  const measured = hi - lo, off = (v) => Math.max(lo - v, v - hi);
+  let kept = limits.filter((v) => v != null);
+  let [a, b] = extent([lo, hi, ...kept]);
+  const spare = kept.filter((v) => !passed.includes(v)).sort((x, y) => off(y) - off(x));
+  for (const v of spare) {
+    if (!(measured > 0 && measured < (b - a) * 0.03) || (v > hi) !== (spare[0] > hi)) break;
+    kept = kept.filter((k) => k !== v);
+    [a, b] = extent([lo, hi, ...kept]);
+  }
+  // A few grams of difference shouldn't fill the plot like a landslide, nor one value have an axis of its own hundredths.
+  const least = Math.abs((a + b) / 2) * (b > a ? 0.02 : 0.2);
+  if (b - a < least) { const mid = (a + b) / 2; a = mid - least / 2; b = mid + least / 2; }
+  const air = (b - a) * 0.07 || 1;
+  // Values that can't go below zero (steps, minutes) never get a negative axis from the air around them.
+  return [lo >= 0 && a >= 0 ? Math.max(0, a - air) : a - air, b + air];
+}
+
+const MONTH = new Intl.DateTimeFormat(undefined, { month: "short" });
+const MONTH_DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+const CLOCK = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+/** "11:00 PM" as "11 PM", where a clock has the words to tell them by. */
+const onTheHour = (text) => text.replace(/[:.]00(?=\s)/, "");
+const clockText = (t) => CLOCK.format(new Date(t));
+
+/**
+ * Dates on real boundaries (a Monday, the 1st of a month, the start of a year), so the axis reads like a calendar rather
+ * than a run of arbitrary dates. Returns [{ t, label, year? }], never closer together than the labels can bear.
  */
 function timeTicks(tmin, tmax, width) {
-  const most = Math.max(2, Math.floor(width / 76));
-  const span = tmax - tmin;
+  const most = Math.max(2, Math.floor(width / 64));
+  const span = tmax - tmin, out = [];
   if (span < DAY_MS * 2) {
-    const step = [1, 2, 3, 4, 6, 12].find((h) => span / (h * 3600000) <= most) || 12;
-    const out = [];
+    const wide = Math.max(2, Math.floor(width / 78));
+    const minutes = [5, 10, 15, 30, 60, 120, 180, 240, 360, 720].find((n) => span / (n * 60000) <= wide) || 1440;
     const d = new Date(tmin);
-    d.setMinutes(0, 0, 0);
-    d.setHours(Math.ceil(d.getHours() / step) * step);
-    if (d.getTime() < tmin) d.setHours(d.getHours() + step);
-    for (; d.getTime() <= tmax; d.setHours(d.getHours() + step)) out.push({ t: d.getTime(), label: d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) });
+    d.setHours(0, 0, 0, 0);
+    for (; d.getTime() <= tmax; d.setMinutes(d.getMinutes() + minutes)) if (d.getTime() >= tmin) out.push({ t: d.getTime(), label: minutes < 60 ? clockText(d) : onTheHour(clockText(d)) });
     return out;
   }
-  if (span < DAY_MS * 60) {
-    const step = [1, 2, 7, 14, 21].find((n) => span / (n * DAY_MS) <= most) || 28;
-    const out = [];
-    const d = new Date(tmin);
+  const days = Math.round(span / DAY_MS);
+  if (days < 140) {
+    const step = [1, 2, 3, 7, 14, 28].find((n) => days / n <= most) || 28;
+    const d = new Date(step < 7 ? tmax : tmin);
     d.setHours(12, 0, 0, 0);
-    if (step >= 7) d.setDate(d.getDate() + ((8 - d.getDay()) % 7));     // weeks start on a Monday
-    for (; d.getTime() <= tmax; d.setDate(d.getDate() + step)) if (d.getTime() >= tmin) out.push({ t: d.getTime(), label: DATE_SHORT_FMT(d) });
+    if (step < 7) while (d.getTime() - step * DAY_MS >= tmin - DAY_MS / 2) d.setDate(d.getDate() - step);     // counted back from the last day
+    else d.setDate(d.getDate() + ((8 - d.getDay()) % 7));                                                     // weeks start on a Monday
+    for (; d.getTime() <= tmax + DAY_MS / 2; d.setDate(d.getDate() + step)) {
+      out.push({ t: d.getTime(), label: days <= 7 ? (width / (days + 1) >= 58 ? `${WEEKDAY.format(d)} ${d.getDate()}` : WEEKDAY.format(d)) : MONTH_DAY.format(d) });
+    }
     return out;
   }
   const months = span / (DAY_MS * 30.44);
   const step = [1, 2, 3, 6, 12, 24, 60, 120].find((n) => months / n <= most) || 240;
-  const out = [];
   const first = new Date(tmin);
-  let y = first.getFullYear(), m = first.getMonth();
-  m = Math.ceil(m / step) * step;
+  let y = first.getFullYear(), m = Math.ceil(first.getMonth() / step) * step;
   if (step >= 12) { y = Math.ceil(y / (step / 12)) * (step / 12); m = 0; }
   for (;;) {
     const d = new Date(y, m, 1, 12);
-    if (d.getTime() > tmax) break;
-    if (d.getTime() >= tmin) out.push({ t: d.getTime(), label: step >= 12 ? String(d.getFullYear()) : m % 12 === 0 ? String(d.getFullYear()) : shortMonth(d) });
+    if (d.getTime() > tmax) return out;
+    if (d.getTime() >= tmin) out.push({ t: d.getTime(), label: m % 12 === 0 ? String(d.getFullYear()) : MONTH.format(d), year: m % 12 === 0 });
     m += step;
-    if (m > 11) { y += Math.floor(m / 12); m %= 12; }
+  }
+}
+
+// ------------------------------------------------------------------ drawing
+let ruler = null;
+/** How wide a label will be. Drawn text can only be measured once it's on the page. */
+function textWidth(text) {
+  if (!ruler) {
+    ruler = document.createElement("canvas").getContext("2d") || { measureText: (s) => ({ width: s.length * 6.4 }) };
+    ruler.font = `600 11px ${getComputedStyle(document.body).fontFamily}`;
+  }
+  return ruler.measureText(text).width;
+}
+
+const f1 = (n) => n.toFixed(1);
+const crisp = (n) => Math.round(n) + 0.5;      // a hairline between two rows of pixels is a blur
+
+/**
+ * The curve through points, as Bézier pieces: monotone (Fritsch–Carlson), so between two values it never goes above the
+ * higher or below the lower of them.
+ */
+function curve(pts) {
+  const n = pts.length, slope = [], tangent = [];
+  for (let i = 0; i < n - 1; i++) { const dx = pts[i + 1][0] - pts[i][0]; slope.push(dx > 0 ? (pts[i + 1][1] - pts[i][1]) / dx : 0); }
+  for (let i = 1; i < n - 1; i++) {
+    const h0 = pts[i][0] - pts[i - 1][0], h1 = pts[i + 1][0] - pts[i][0], a = slope[i - 1], b = slope[i];
+    tangent[i] = a * b <= 0 || !(h0 > 0 && h1 > 0) ? 0
+      : Math.sign(a) * Math.min(2 * Math.abs(a), 2 * Math.abs(b), Math.abs((a * h1 + b * h0) / (h0 + h1)));
+  }
+  tangent[0] = n > 2 ? (3 * slope[0] - tangent[1]) / 2 : slope[0];
+  tangent[n - 1] = n > 2 ? (3 * slope[n - 2] - tangent[n - 2]) / 2 : slope[n - 2];
+  return slope.map((_, i) => {
+    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], third = (x1 - x0) / 3;
+    return third > 0 ? [x0, y0, x0 + third, y0 + third * tangent[i], x1 - third, y1 - third * tangent[i + 1], x1, y1] : [x0, y0, x0, y0, x1, y1, x1, y1];
+  });
+}
+
+/** Enough points for the pixels there are: of those that share a column, the first, last, lowest and highest. The line drawn is the same. */
+function thin(pts, columns) {
+  if (pts.length <= columns * 3) return pts;
+  const out = [];
+  for (let i = 0; i < pts.length;) {
+    const column = Math.floor(pts[i][0]);
+    let j = i, low = i, high = i;
+    for (; j < pts.length && Math.floor(pts[j][0]) === column; j++) { if (pts[j][1] < pts[low][1]) low = j; if (pts[j][1] > pts[high][1]) high = j; }
+    for (const k of [...new Set([i, low, high, j - 1])].sort((a, b) => a - b)) out.push(pts[k]);
+    i = j;
   }
   return out;
 }
-const DATE_SHORT_FMT = (d) => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
-/**
- * Puts the tooltip beside the value being read, never over it, and inside the chart. It stays level at the top of the plot,
- * so as the pointer moves it glides along rather than hopping up and down with each value.
- */
-function placeTip(tip, container, x, top) {
-  const wasHidden = tip.hidden;
-  tip.hidden = false;
-  const w = tip.offsetWidth;
-  const left = x + 14 + w <= container.clientWidth ? x + 14 : Math.max(0, x - 14 - w);
-  tip.classList.toggle("moving", !wasHidden);
-  tip.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+/** A path through points: curved while they're far enough apart for it to show, else straight. */
+function pathThrough(pts, plotWidth) {
+  if (pts.length > 2 && pts.length <= plotWidth / 2) {
+    return `M${f1(pts[0][0])},${f1(pts[0][1])}${curve(pts).map((c) => `C${c.slice(2).map(f1).join(",")}`).join("")}`;
+  }
+  return thin(pts, plotWidth).map((p, i) => `${i ? "L" : "M"}${f1(p[0])},${f1(p[1])}`).join("");
 }
 
+/** The space between two curves over the same dates. */
+function areaBetween(upper, lower) {
+  if (upper.length < 2) return "";
+  return `M${f1(upper[0][0])},${f1(upper[0][1])}${curve(upper).map((c) => `C${c.slice(2).map(f1).join(",")}`).join("")}L${f1(lower.at(-1)[0])},${f1(lower.at(-1)[1])}${
+    curve(lower).reverse().map(([x0, y0, ax, ay, bx, by]) => `C${[bx, by, ax, ay, x0, y0].map(f1).join(",")}`).join("")}Z`;
+}
+
+/** A point: round, or a diamond when it's out of range. */
+const mark = (diamond, x, y, r) => (diamond
+  ? `M${f1(x)},${f1(y - r * 1.3)}l${f1(r * 1.3)},${f1(r * 1.3)}l${f1(-r * 1.3)},${f1(r * 1.3)}l${f1(-r * 1.3)},${f1(-r * 1.3)}z`
+  : `M${f1(x - r)},${f1(y)}a${r},${r} 0 1,0 ${r * 2},0a${r},${r} 0 1,0 ${-r * 2},0z`);
+
 /**
- * The pointer layer every chart shares. `at(x, y)` is given a position in the chart's own units and answers with what's
- * nearest, or null; `show(found)` draws it; `hide()` clears it. A finger scrubs sideways and scrolls up and down, and with
- * the keyboard the arrow keys step through `count` values. `onPick(found)` is a click. On a touch screen the first tap only
- * shows the value, since opening something would hide what was tapped to read.
+ * The plot every chart is drawn on. rules: [{ v, label, kind }] are the lines with a meaning. The room at the right is as
+ * wide as its widest number, and a rule's number takes the place of an axis number it would sit on.
  */
-function pointerLayer(svgEl, width, height, { at, show, hide, step, onPick }) {
-  let current = null;
+function frame(container, { height, lo, hi, ticks, rules = [], rail = false, bottom = BOTTOM, left = 0 }) {
+  const width = Math.max(container.clientWidth || 600, 240);
+  const gutter = Math.ceil(Math.max(0, ...[...ticks, ...rules].map((t) => textWidth(t.label || "")))) + 12;
+  const plot = { left, top: TOP + (rail ? RAIL : 0), right: width - gutter, bottom: height - bottom };
+  const y = (v) => plot.bottom - ((v - lo) / (hi - lo)) * (plot.bottom - plot.top);
+  const placed = [];
+  for (const r of rules.filter((q) => q.label).sort((a, b) => y(a.v) - y(b.v))) if (r.label !== placed.at(-1)?.label) placed.push({ ...r, at: Math.max(y(r.v), (placed.at(-1)?.at ?? -Infinity) + 13) });
+  const across = (v, cls) => `<line class="${cls}" x1="${plot.left}" x2="${plot.right}" y1="${crisp(y(v))}" y2="${crisp(y(v))}"/>`;
+  const number = (at, label, cls = "") => `<text class="${cls}" x="${width}" y="${f1(at + 3.8)}" text-anchor="end">${esc(label)}</text>`;
+  const clear = ticks.filter((t) => !placed.some((r) => Math.abs(r.at - y(t.v)) < 15) && !rules.some((r) => Math.abs(y(r.v) - y(t.v)) < 5));
+  const grid = clear.map((t) => across(t.v, "grid-line")).join("");
+  const numbers = clear.map((t) => number(y(t.v), t.label)).join("")
+    + placed.map((r) => number(r.at, r.label, "strong")).join("");
+  return { width, height, plot, y, w: plot.right - plot.left, written: [...clear, ...rules].map((t) => t.v),
+    axis: `<g class="axis" aria-hidden="true">${grid}${numbers}</g>`,
+    rules: rules.filter((r) => r.kind !== "limit").map((r) => across(r.v, `rule ${r.kind}`)).join("") };
+}
+
+/** The dates under a plot. One that would touch the last is left out. */
+function dateLabels(f, ticks, x, { marks = true } = {}) {
+  let out = "", end = -Infinity;
+  for (const t of ticks) {
+    const at = x(t.t);
+    if (at == null) continue;
+    const w = textWidth(t.label), from = Math.max(0, Math.min(f.width - w, at - w / 2));
+    if (from < end + 12) continue;
+    end = from + w;
+    if (marks) out += `<line class="tick" x1="${crisp(at)}" x2="${crisp(at)}" y1="${f.plot.bottom + 3}" y2="${f.plot.bottom + 7}"/>`;
+    out += `<text class="${t.year ? "strong" : ""}" x="${f1(from)}" y="${f.plot.bottom + 20}">${esc(t.label)}</text>`;
+  }
+  return `<g class="axis" aria-hidden="true">${out}</g>`;
+}
+
+/** Puts a finished drawing in its container, fading in the first time it's shown there. */
+function place(container, { f, label, body, keys = [], cls = "" }) {
+  const first = !container.dataset.drawn && document.visibilityState === "visible";
+  container.dataset.drawn = "1";
+  container.classList.add("chart");
+  container.innerHTML = `<svg class="${cls}${first ? " intro" : ""}" viewBox="0 0 ${f.width} ${f.height}" height="${f.height}" role="img" aria-label="${esc(label)}">${body}</svg>${keyRow(keys)}`;
+  return container.querySelector("svg");
+}
+
+function nothing(container, words) {
+  container.innerHTML = `<div class="empty small">${esc(words)}</div>`;
+  return { show() {} };
+}
+const tableOpen = (container) => container.querySelector(":scope > .chart-table")?.open;
+
+// ------------------------------------------------------------------ reading a chart
+/**
+ * What every chart answers a pointer, a finger and the keyboard with. `at(x, y)` is given a place in the chart's own units
+ * and says what's nearest, or null; `draw(found)` marks it, `clear()` unmarks it. `words(found)` is its tooltip: { x, html,
+ * said }. `step(found, by)` is where the arrow keys go. `read(found or null)` tells the page, whose heading can follow along.
+ * With `read`, a finger gets no tooltip: it would be under the hand, and the heading says the same. `onScrub` is told the same
+ * things, for another chart to follow. `level` is how far down the tooltip sits.
+ *
+ * A finger scrubs sideways and scrolls up and down: nothing is shown until it's clear which, so a chart scrolled past
+ * doesn't flicker. What was tapped stays until something else is. On a touch screen the first tap only shows the value,
+ * since opening something would hide what was tapped to read.
+ */
+function interact(container, svg, f, { at, draw, clear, words, step, read, onScrub, onPick, level = f.plot.top }) {
+  const tip = Object.assign(document.createElement("div"), { className: "chart-tip", hidden: true });
+  const said = Object.assign(document.createElement("div"), { className: "sr-only" });
+  said.setAttribute("aria-live", "polite");
+  container.append(tip, said);
+  // Drawn again (a phone turned on its side) while something was being read: the heading goes back to the latest with it.
+  if (container.dataset.reading) { delete container.dataset.reading; read?.(null); onScrub?.(null); }
+  let current = null, touch = false;
   const locate = (ev) => {
-    const r = svgEl.getBoundingClientRect();
-    return at(((ev.clientX - r.left) / r.width) * width, ((ev.clientY - r.top) / r.height) * height);
+    const r = svg.getBoundingClientRect();
+    return at(((ev.clientX - r.left) / r.width) * f.width, ((ev.clientY - r.top) / r.height) * f.height);
   };
-  const set = (found) => {
+  const set = (found, { quiet = false } = {}) => {
+    if (found?.key === current?.key) return;
     current = found;
-    if (found) show(found); else hide();
+    if (!quiet) {
+      if (found) container.dataset.reading = "1"; else delete container.dataset.reading;
+      read?.(found);
+      onScrub?.(found);
+    }
+    if (!found) { tip.hidden = true; clear(); return; }
+    draw(found);
+    const w = words(found);
+    if (quiet || (touch && read && !found.event)) { tip.hidden = true; return; }
+    tip.innerHTML = w.html;
+    // Beside the value being read, never over it, and inside the chart. It stays level, so along the chart it glides rather than hops.
+    const glides = !tip.hidden;
+    tip.hidden = false;
+    const across = (w.x / f.width) * svg.clientWidth, wide = tip.offsetWidth;
+    const down = Math.max(0, Math.min(level, f.plot.bottom - tip.offsetHeight));      // a tall one goes higher rather than over the dates
+    tip.classList.toggle("moving", glides);
+    tip.style.transform = `translate(${Math.round(across + 14 + wide <= svg.clientWidth ? across + 14 : Math.max(0, across - 14 - wide))}px, ${Math.round(down)}px)`;
   };
-  svgEl.style.touchAction = "pan-y";
-  svgEl.addEventListener("pointermove", (ev) => set(locate(ev)));
-  svgEl.addEventListener("pointerleave", (ev) => { if (ev.pointerType !== "touch") set(null); });
-  svgEl.addEventListener("pointercancel", () => set(null));
+  // A tap anywhere else puts the chart back as it was.
+  const elsewhere = (ev) => { if (!svg.isConnected || !svg.contains(ev.target)) { document.removeEventListener("pointerdown", elsewhere, true); if (svg.isConnected) set(null); } };
+  let down = null, before = null;
+  const letGo = () => { clearTimeout(down?.timer); down = null; };
+  svg.addEventListener("pointerdown", (ev) => {
+    touch = ev.pointerType === "touch";
+    before = touch ? current : undefined;
+    if (!touch) return;
+    letGo();
+    down = { x: ev.clientX, y: ev.clientY, on: false, timer: setTimeout(() => { if (down) { down.on = true; set(locate(ev)); } }, 140) };
+    document.addEventListener("pointerdown", elsewhere, true);
+  });
+  svg.addEventListener("pointermove", (ev) => {
+    if (ev.pointerType !== "touch") { touch = false; set(locate(ev)); return; }
+    if (down && !down.on && Math.abs(ev.clientX - down.x) > 5) { clearTimeout(down.timer); down.on = true; }
+    if (!down || down.on) set(locate(ev));
+  });
+  svg.addEventListener("pointerup", (ev) => { if (down && !down.on) set(locate(ev)); letGo(); });
+  svg.addEventListener("pointercancel", () => { if (down?.on) set(before || null); letGo(); });      // the page scrolled after all
+  svg.addEventListener("pointerleave", (ev) => { if (ev.pointerType !== "touch") set(null); });
   if (onPick) {
-    svgEl.classList.add("pickable");
-    let shownBefore = null;
-    svgEl.addEventListener("pointerdown", (ev) => { shownBefore = ev.pointerType === "touch" ? current : undefined; });
-    svgEl.addEventListener("click", (ev) => {
+    svg.addEventListener("click", (ev) => {
       const found = locate(ev);
       if (!found) return;
-      if (shownBefore !== undefined && !(shownBefore && shownBefore.key === found.key)) { set(found); return; }
+      if (before !== undefined && before?.key !== found.key) { set(found); return; }
       onPick(found);
     });
   }
   if (step) {
-    svgEl.tabIndex = 0;
-    svgEl.addEventListener("keydown", (ev) => {
-      const by = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
+    svg.tabIndex = 0;
+    svg.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") { set(null); return; }
-      if (!by) return;
+      if (ev.key === "Enter" && current && onPick) { ev.preventDefault(); onPick(current); return; }
+      const by = { ArrowLeft: -1, ArrowRight: 1, PageDown: "page", PageUp: "-page", Home: -Infinity, End: Infinity }[ev.key];
+      if (!by || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       ev.preventDefault();
+      touch = false;
       set(step(current, by));
+      if (current) said.textContent = words(current).said;
     });
-    svgEl.addEventListener("blur", () => set(null));
+    svg.addEventListener("blur", () => { if (!touch) set(null); });
   }
+  return { show: (found) => set(found, { quiet: true }) };
 }
 
-/**
- * series: [{ name, points: [{ t, v, flag?, label? }], alt? }]
- * opts: { unit, band: {low, high}, height, digits, goal, markers: [{ t, label }], range: [tmin, tmax] }
- */
-export function lineChart(container, series, opts = {}) {
-  const width = Math.max(container.clientWidth || 600, 280);
-  const hasMarkers = Boolean(opts.markers?.length);
-  const pad = { ...PAD, top: PAD.top + (hasMarkers ? RAIL : 0) };
-  const height = (opts.height || 240) + (hasMarkers ? RAIL : 0);
-  const all = series.flatMap((s) => s.points.map((p) => ({ ...p, time: parseDate(p.t)?.getTime() }))).filter((p) => p.time);
-  if (!all.length) { container.innerHTML = `<div class="empty small">No data points yet.</div>`; return; }
-  let [vmin, vmax] = extent(all.map((p) => p.v));
-  if (opts.band) {
-    if (opts.band.low != null) vmin = Math.min(vmin, opts.band.low);
-    if (opts.band.high != null) vmax = Math.max(vmax, opts.band.high);
-  }
-  if (opts.goal != null) { vmin = Math.min(vmin, opts.goal); vmax = Math.max(vmax, opts.goal); }
-  const padV = (vmax - vmin) * 0.12 || Math.abs(vmax) * 0.1 || 1;
-  // Values that can't go below zero (steps, minutes) never get a negative axis from the padding.
-  const { lo, hi, ticks } = niceTicks(vmin >= 0 ? Math.max(0, vmin - padV) : vmin - padV, vmax + padV);
-  let [tmin, tmax] = extent(all.map((p) => p.time));
-  if (opts.range) { tmin = Math.min(tmin, parseDate(opts.range[0]).getTime()); tmax = Math.max(tmax, parseDate(opts.range[1]).getTime()); }
-  if (tmin === tmax) { tmin -= DAY_MS * 15; tmax += DAY_MS * 15; }
-  // A little room each side, so the first and last points aren't cut by the edge of the plot.
-  const inset = 8;
-  const iw = width - pad.left - pad.right, ih = height - pad.top - pad.bottom;
-  const x = (t) => pad.left + inset + ((t - tmin) / (tmax - tmin)) * (iw - inset * 2);
-  const y = (v) => pad.top + ih - ((v - lo) / (hi - lo)) * ih;
-
-  const showLine = (v) => `${fmtNum(v, opts.digits)}${opts.unit ? ` ${opts.unit}` : ""}`;
-  const lineRows = series.flatMap((s) => s.points.filter((p) => parseDate(p.t)).map((p) => ({ day: p.t, value: p.v, prefix: p.prefix, time: parseDate(p.t).getTime(), series: series.length > 1 ? s.name : "" })))
-    .sort((a, b) => a.time - b.time);
-  const chartLabel = opts.label || series.map((s) => s.name).join(", ");
-  // Systolic and diastolic are two measures: one "latest, lowest, highest" across them would describe neither.
-  const spoken = series.length > 1
-    ? [`${chartLabel}.`, ...series.map((s) => summary(s.name, lineRows.filter((r) => r.series === s.name), showLine))].join(" ")
-    : summary(chartLabel, lineRows, showLine);
-  const lineOpen = container.querySelector(":scope > .chart-table")?.open;
-  const gradient = `chart-fade-${++chartSeq}`;
-  let svg = `<svg class="${intro(container, all.length)}" viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${esc(spoken)}">`;
-  svg += `<defs><linearGradient id="${gradient}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" class="fade-top"/><stop offset="1" class="fade-end"/></linearGradient></defs>`;
-  svg += `<g class="axis">`;
-  for (const tk of ticks) {
-    svg += `<line class="grid-line" x1="${pad.left}" x2="${width - pad.right}" y1="${y(tk)}" y2="${y(tk)}"/>`;
-    svg += `<text x="${pad.left - 8}" y="${y(tk) + 3.5}" text-anchor="end">${esc(axisNumber(tk))}</text>`;
-  }
-  for (const tk of timeTicks(tmin, tmax, iw)) {
-    const tx = x(tk.t);
-    svg += `<text x="${tx}" y="${height - 6}" text-anchor="${tx < pad.left + 24 ? "start" : tx > width - pad.right - 24 ? "end" : "middle"}">${esc(tk.label)}</text>`;
-  }
-  svg += `</g>`;
-  if (opts.band && (opts.band.low != null || opts.band.high != null)) {
-    const top = y(opts.band.high != null ? opts.band.high : hi);
-    const bottom = y(opts.band.low != null ? opts.band.low : lo);
-    svg += `<rect class="band" x="${pad.left}" width="${iw}" y="${top}" height="${Math.max(0, bottom - top)}"/>`;
-  }
-  if (opts.goal != null) svg += goalLine(opts.goal, y(opts.goal), width, opts.digits);
-  const rail = eventRail(opts.markers, (m) => { const t = parseDate(m.t)?.getTime(); return t >= tmin && t <= tmax ? x(t) : null; });
-  svg += rail.svg;
-  const drawn = series.map((s) => s.points.map((p) => ({ ...p, time: parseDate(p.t)?.getTime() })).filter((p) => p.time).sort((a, b) => a.time - b.time));
-  series.forEach((s, i) => {
-    const pts = drawn[i];
-    if (!pts.length) return;
-    const d = pts.map((p, n) => `${n ? "L" : "M"}${x(p.time).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
-    if (series.length === 1 && pts.length > 1 && !(opts.band && (opts.band.low != null || opts.band.high != null))) {
-      svg += `<path class="area" fill="url(#${gradient})" d="${d}L${x(pts[pts.length - 1].time).toFixed(1)},${pad.top + ih}L${x(pts[0].time).toFixed(1)},${pad.top + ih}Z"/>`;
-    }
-    svg += `<path class="line${s.alt ? " alt" : ""}${s.faint ? " faint" : ""}" d="${d}" pathLength="1"/>`;
-    // Every point only while they have room to be told apart. Otherwise the ones that matter, and the rest on hover.
-    const roomy = pts.length <= 40 && (iw - inset * 2) / pts.length >= 16;
-    pts.forEach((p, n) => {
-      if (roomy || p.flag || p.bound || n === pts.length - 1) {
-        svg += `<circle class="pt${s.alt ? " alt" : ""}${p.flag ? " flag" : ""}${p.bound ? " bound" : ""}" cx="${x(p.time)}" cy="${y(p.v)}" r="${p.flag ? 5.5 : 4}"/>`;
-      }
-    });
-  });
-  svg += `<line class="cursor" y1="${pad.top}" y2="${pad.top + ih}" x1="-10" x2="-10" visibility="hidden"/>`;
-  svg += series.map((s, i) => `<circle class="hover-dot${s.alt ? " alt" : ""}" data-series="${i}" r="5.5" cx="-10" cy="-10" visibility="hidden"/>`).join("");
-  svg += `<rect class="hit" x="0" y="0" width="${width}" height="${height}" fill="transparent"/></svg>`;
-  container.classList.add("chart");
-  container.innerHTML = svg;
-  rail.attach(container);
-  if (!opts.noTable) valuesTable(container, lineRows, showLine, lineOpen);
-
-  const tip = tipBox(container);
-  const cursor = container.querySelector(".cursor");
-  const svgEl = container.querySelector("svg");
-  const dots = [...container.querySelectorAll(".hover-dot")];
-  const points = all.map((p) => ({ ...p, px: x(p.time), py: y(p.v) })).sort((a, b) => a.px - b.px);
-  const times = [...new Set(points.map((p) => p.time))];
-  const rowsAt = (time) => series.map((s, i) => {
-    const p = drawn[i].find((q) => q.time === time);
-    return p ? { s, i, p } : null;
-  }).filter(Boolean);
-  const nearest = (px, py) => {
-    // Close to the pointer across the chart, and where several are about as close, the one nearest it up and down.
-    const closestX = points.reduce((best, p) => (Math.abs(p.px - px) < Math.abs(best.px - px) ? p : best), points[0]);
-    let best = closestX, score = Infinity;
-    for (const p of points) {
-      const dx = Math.abs(p.px - px);
-      if (dx > Math.abs(closestX.px - px) + 10) continue;
-      const d = dx * dx + (py == null ? 0 : ((p.py - py) * (p.py - py)) / 4);
-      if (d < score) { score = d; best = p; }
-    }
-    return best;
-  };
-  const clear = () => {
-    tip.hidden = true;
-    cursor.setAttribute("visibility", "hidden");
-    dots.forEach((d) => d.setAttribute("visibility", "hidden"));
-    rail.highlight(null);
-  };
-  pointerLayer(svgEl, width, height, {
-    at: (px, py) => {
-      if (px < pad.left - 16) return null;
-      const event = py < pad.top ? rail.near(px) : null;
-      if (event) return { key: `e${event.x}`, event };
-      const p = nearest(px, py);
-      return { key: p.time, time: p.time, px: p.px, py: p.py };
-    },
-    show: (found) => {
-      if (found.event) {
-        dots.forEach((d) => d.setAttribute("visibility", "hidden"));
-        cursor.setAttribute("x1", found.event.x); cursor.setAttribute("x2", found.event.x); cursor.setAttribute("visibility", "visible");
-        rail.highlight(found.event);
-        tip.innerHTML = found.event.items.map((m) => `<div class="tip-when">${esc(fmtDate(m.t))}</div><div class="tip-marker">${esc(m.label)}</div>`).join("");
-        placeTip(tip, container, (found.event.x / width) * container.clientWidth, pad.top);
-        return;
-      }
-      rail.highlight(null);
-      const rows = rowsAt(found.time);
-      cursor.setAttribute("x1", found.px); cursor.setAttribute("x2", found.px); cursor.setAttribute("visibility", "visible");
-      dots.forEach((d, i) => {
-        const hit = rows.find((r) => r.i === i);
-        d.setAttribute("visibility", hit ? "visible" : "hidden");
-        if (hit) { d.setAttribute("cx", x(hit.p.time)); d.setAttribute("cy", y(hit.p.v)); d.classList.toggle("flag", Boolean(hit.p.flag)); }
-      });
-      const when = tmax - tmin < DAY_MS * 2
-        ? new Date(found.time).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : fmtDate(new Date(found.time));
-      tip.innerHTML = `<div class="tip-when">${esc(when)}</div>${rows.map(({ s, p }) => `<div><b>${esc(p.prefix || "")}${esc(fmtNum(p.v, opts.digits))}</b>${opts.unit ? ` ${esc(opts.unit)}` : ""}${series.length > 1 ? ` <span class="tip-name">${esc(s.name)}</span>` : ""}${p.label ? `<div class="tip-name">${esc(p.label)}</div>` : ""}</div>`).join("")}${markerNotes(opts.markers, found.time)}`;
-      const scale = container.clientWidth / width;
-      placeTip(tip, container, found.px * scale, pad.top);
-    },
-    hide: clear,
-    step: (current, by) => {
-      const at = current?.time ? times.indexOf(current.time) : by > 0 ? -1 : times.length;
-      const time = times[Math.max(0, Math.min(times.length - 1, at + by))];
-      const p = points.find((q) => q.time === time);
-      return { key: time, time, px: p.px, py: p.py };
-    },
-    onPick: opts.onPointClick && ((found) => { if (found.time) opts.onPointClick(points.find((p) => p.time === found.time)); }),
-  });
+/** The height at which a tooltip would cover the fewest of a chart's points. The top, when it makes no difference. */
+function quietLevel(ys, plot, tall = 76) {
+  const spots = [plot.top, plot.bottom - tall - 6, (plot.top + plot.bottom - tall) / 2].map((at) => [at, ys.reduce((n, y) => n + (y > at - 6 && y < at + tall + 6), 0)]);
+  return Math.max(plot.top, spots.reduce((a, b) => (b[1] < a[1] ? b : a))[0]);
 }
 
-/**
- * Daily bars. points: [{ day, value, source, parts?: { key: hours } }]
- * opts: { unit, avg, digits, goal, markers: [{ t, label }], stack: [{ key, name, color }], format, tick }. `format(v)` writes a
- * value with its unit (hours as "7h 13m") for the average and goal lines and the tooltip; `tick(v)` labels the axis.
- * With ``stack`` each bar is split into its parts, bottom up in the stack's order.
- */
-export function barChart(container, points, opts = {}) {
-  const width = Math.max(container.clientWidth || 600, 280);
-  const hasMarkers = Boolean(opts.markers?.length);
-  const pad = { ...PAD, top: PAD.top + (hasMarkers ? RAIL : 0) };
-  const height = (opts.height || 220) + (hasMarkers ? RAIL : 0);
-  if (!points.length) { container.innerHTML = `<div class="empty small">No data for this range.</div>`; return; }
-  const fmt = opts.format || ((v) => `${fmtNum(v, opts.digits)}${opts.unit ? ` ${opts.unit}` : ""}`);
-  const barRows = points.filter((p) => p.value != null).map((p) => ({ day: p.day, value: p.value }));
-  const barOpen = container.querySelector(":scope > .chart-table")?.open;
-  const vmax = Math.max(extent(points.map((p) => p.value))[1], opts.avg || 0, opts.goal || 0);
-  const { hi, ticks } = niceTicks(0, vmax * 1.08);
-  const iw = width - pad.left - pad.right, ih = height - pad.top - pad.bottom;
-  const slot = iw / points.length;
-  const bw = Math.min(24, Math.max(2, slot - 2));
-  const y = (v) => pad.top + ih - (v / hi) * ih;
-  let svg = `<svg class="${intro(container, points.length)}" viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${esc(summary(opts.label || "Daily values", barRows, fmt))}"><g class="axis">`;
-  for (const tk of ticks) {
-    svg += `<line class="grid-line" x1="${pad.left}" x2="${width - pad.right}" y1="${y(tk)}" y2="${y(tk)}"/>`;
-    svg += `<text x="${pad.left - 8}" y="${y(tk) + 3.5}" text-anchor="end">${esc(opts.tick ? opts.tick(tk) : axisNumber(tk))}</text>`;
-  }
-  const labelEvery = Math.ceil(points.length / Math.max(2, Math.floor(iw / 70)));
-  const last = points.length - 1;
-  points.forEach((p, i) => {
-    // The last day always gets its date; a regular label too close to it is left out rather than overlapping.
-    if (i === last || (i % labelEvery === 0 && (last - i) * slot >= 56)) {
-      svg += `<text x="${pad.left + slot * i + slot / 2}" y="${height - 6}" text-anchor="middle">${esc(p.tickLabel || fmtShortDate(p.day))}</text>`;
-    }
-  });
-  svg += `</g>`;
-  const base = pad.top + ih;
-  points.forEach((p, i) => {
-    const bx = pad.left + slot * i + (slot - bw) / 2;
-    if (opts.stack && p.parts) {
-      let acc = 0;
-      const shown = opts.stack.filter((st) => (p.parts[st.key] || 0) > 0);
-      shown.forEach((st, k) => {
-        const lo = y(acc), top = y(acc + p.parts[st.key]);
-        acc += p.parts[st.key];
-        const h = Math.max(1, lo - top), r = k === shown.length - 1 ? Math.min(4, bw / 2, h) : 0;
-        const d = `M${bx},${lo}V${top + r}Q${bx},${top} ${bx + r},${top}H${bx + bw - r}Q${bx + bw},${top} ${bx + bw},${top + r}V${lo}Z`;
-        svg += `<path class="bar seg" d="${d}" style="fill:${st.color};--d:${Math.round((i / points.length) * 280)}ms" data-i="${i}"/>`;
-      });
-      return;
-    }
-    const top = y(p.value), h = Math.max(1, base - top), r = Math.min(4, bw / 2, h);
-    // Rounded data-end, square at the baseline.
-    const d = `M${bx},${base}V${top + r}Q${bx},${top} ${bx + r},${top}H${bx + bw - r}Q${bx + bw},${top} ${bx + bw},${top + r}V${base}Z`;
-    svg += `<path class="bar${p.partial ? " partial" : ""}" d="${d}" data-i="${i}" style="--d:${Math.round((i / points.length) * 280)}ms"/>`;
-  });
-  if (opts.avg) {
-    svg += `<line class="avg" x1="${pad.left}" x2="${width - pad.right}" y1="${y(opts.avg)}" y2="${y(opts.avg)}"/>`;
-    // Above the plot: over the bars it couldn't be read.
-    svg += `<text x="${width - pad.right}" y="${pad.top - 5}" text-anchor="end" class="axis avg-label" style="fill:var(--text-3);font-size:10.5px">avg ${esc(fmt(opts.avg))}</text>`;
-  }
-  if (opts.goal != null) svg += goalLine(opts.goal, y(opts.goal), width, opts.digits, fmt);
-  const dayIndex = new Map(points.map((p, i) => [p.day, i]));
-  const rail = eventRail(opts.markers, (m) => {
-    const i = dayIndex.get(String(m.t).slice(0, 10));
-    return i == null ? null : pad.left + slot * i + slot / 2;
-  });
-  svg += rail.svg;
-  svg += `<rect class="slot" y="${pad.top}" width="${Math.max(slot, 4)}" height="${ih}" visibility="hidden"/>`;
-  svg += `<rect class="hit" x="0" y="0" width="${width}" height="${height}" fill="transparent"/></svg>`;
-  container.classList.add("chart");
-  container.innerHTML = svg;
-  rail.attach(container);
-  if (!opts.noTable) valuesTable(container, barRows, fmt, barOpen);
-  const tip = tipBox(container);
-  const svgEl = container.querySelector("svg");
-  const slotEl = container.querySelector(".slot");
-  const barsAt = new Map();
-  for (const b of container.querySelectorAll(".bar[data-i]")) {
-    if (!barsAt.has(b.dataset.i)) barsAt.set(b.dataset.i, []);
-    barsAt.get(b.dataset.i).push(b);
-  }
-  let lit = [];
-  const light = (i) => {
-    lit.forEach((b) => b.classList.remove("lit"));
-    lit = i == null ? [] : barsAt.get(String(i)) || [];
-    lit.forEach((b) => b.classList.add("lit"));
-    slotEl.setAttribute("visibility", i == null ? "hidden" : "visible");
-    if (i != null) slotEl.setAttribute("x", pad.left + slot * i);
-  };
-  pointerLayer(svgEl, width, height, {
-    at: (px, py) => {
-      if (py < pad.top && rail.near(px)) return { key: `e${rail.near(px).x}`, event: rail.near(px) };
-      if (px < pad.left - 16) return null;
-      const i = Math.max(0, Math.min(points.length - 1, Math.floor((px - pad.left) / slot)));
-      return { key: i, i };
-    },
-    show: ({ i, event }) => {
-      if (event) {
-        light(null);
-        rail.highlight(event);
-        tip.innerHTML = event.items.map((m) => `<div class="tip-when">${esc(fmtDate(m.t))}</div><div class="tip-marker">${esc(m.label)}</div>`).join("");
-        placeTip(tip, container, (event.x / width) * container.clientWidth, pad.top);
-        return;
-      }
-      rail.highlight(null);
-      light(i);
-      const p = points[i];
-      const parts = opts.stack && p.parts ? opts.stack.filter((st) => p.parts[st.key] > 0)
-        .map((st) => `<div class="tip-name"><span class="tip-swatch" style="background:${st.color}"></span>${esc(st.name)} ${esc(fmt(p.parts[st.key]))}</div>`).join("") : "";
-      tip.innerHTML = `<div class="tip-when">${esc(p.tipLabel || fmtDate(p.day))}${p.partial ? " · so far" : ""}</div><b>${esc(fmt(p.value))}</b>${parts}${p.source ? `<div class="tip-name">${esc(p.source)}</div>` : ""}${markerNotes(opts.markers, p.day)}`;
-      const scale = container.clientWidth / width;
-      placeTip(tip, container, (pad.left + slot * i + slot / 2) * scale, pad.top);
-    },
-    hide: () => { tip.hidden = true; light(null); rail.highlight(null); },
-    step: (current, by) => {
-      const at = current?.i ?? (by > 0 ? -1 : points.length);
-      const i = Math.max(0, Math.min(points.length - 1, at + by));
-      return { key: i, i };
-    },
-  });
+/** The next index for a key: one along, a tenth of the way, or an end. */
+function stepped(from, by, count) {
+  const page = Math.max(1, Math.round(count / 10));
+  const n = by === "page" ? page : by === "-page" ? -page : by;
+  return Math.max(0, Math.min(count - 1, (from ?? (n > 0 && n !== Infinity ? -1 : count)) + n));
 }
 
-/**
- * "intro" the first time a chart is drawn in its container (it draws itself in), "" when it's redrawn (a resize). A chart
- * with more marks than can animate smoothly fades in instead.
- */
-function intro(container, marks = 0) {
-  if (container.dataset.drawn) return "";
-  container.dataset.drawn = "1";
-  if (!visible()) return "";
-  return marks > INTRO_MARKS ? "intro-fade" : "intro";
-}
+/** A tooltip's lines: the value first, then when, then anything else. */
+const tipHtml = (values, when, notes = []) => `${values.map((v) => `<div class="tip-value">${v.color ? `<i style="background:${esc(v.color)}"></i>` : ""}<b>${esc(v.text)}</b>${v.name ? ` <span>${esc(v.name)}</span>` : ""}</div>`).join("")}<div class="tip-when">${esc(when)}</div>${
+  notes.filter(Boolean).map((n) => `<div class="tip-note">${esc(n)}</div>`).join("")}`;
 
-/** Whether anyone can see the page. A chart drawn while it's hidden (another screen in the iPhone app, a background
- * tab) is drawn complete: the animation might never run there, which left a line out. */
-function visible() { return document.visibilityState === "visible"; }
+/** The lowest and highest day behind an average, when it has more than one day behind it. */
+const between = ({ low, high }, num) => (low != null && high > low ? `${num(low)} to ${num(high)}` : "");
 
-/** A dashed goal line with its value at the right end. */
-function goalLine(goal, gy, width, digits, fmt) {
-  const text = fmt ? fmt(goal) : fmtNum(goal, digits);
-  return `<line class="goal" x1="${PAD.left}" x2="${width - PAD.right}" y1="${gy}" y2="${gy}"/>`
-    + `<text class="goal-label" x="${PAD.left + 4}" y="${gy - 5}">goal ${esc(text)}</text>`;
-}
-
-/** The events on the day under the cursor, for the tooltip. */
-function markerNotes(markers, when) {
-  if (!markers?.length) return "";
+/** The events on a day, for what's said about it. */
+const eventsOn = (markers, when) => {
+  if (!markers?.length) return [];
   const day = fmtDate(typeof when === "number" ? new Date(when) : when);
-  return markers.filter((m) => fmtDate(m.t) === day).map((m) => `<div class="tip-marker">${esc(m.label)}</div>`).join("");
+  return markers.filter((m) => fmtDate(m.t) === day).map((m) => m.label);
+};
+
+/** What a mark for several events says: the first few, with those of one day under one date. The list under the chart has them all. */
+const EVENTS_NAMED = 3;
+function eventsTip(items) {
+  const days = [];
+  for (const m of items.slice(0, EVENTS_NAMED)) { const day = fmtDate(m.t); if (days.at(-1)?.day === day) days.at(-1).labels.push(m.label); else days.push({ day, labels: [m.label] }); }
+  const more = items.length - EVENTS_NAMED;
+  return days.map((d) => tipHtml(d.labels.map((text) => ({ text })), d.day)).join("") + (more > 0 ? `<div class="tip-note">and ${more} more</div>` : "");
 }
 
+/** A mark for one event opens it. One that stands for several only names them. */
+const openOnly = (group, opts) => { if (group.items.length === 1) opts.onEvent?.(group.items[0]); };
+
+const GLYPHS = {
+  medications: '<path d="M-3.4,3.4a2.4,2.4 0 0 1 0,-3.4l3.4,-3.4a2.4,2.4 0 0 1 3.4,3.4l-3.4,3.4a2.4,2.4 0 0 1 -3.4,0zM-1.7,-1.7l3.4,3.4"/>',
+  conditions: '<path d="M0,-3.8v7.6M-3.8,0h7.6"/>',
+  device: '<path d="M-2.8,-2.4h5.6v4.8h-5.6zM-1.4,-2.4l.4,-2h2l.4,2M-1.4,2.4l.4,2h2l.4,-2"/>',
+};
+
 /**
- * Events (a medication started, a diagnosis) as small marks in a row above the plot, so they never get between the pointer
- * and the values. Events too close to tell apart share one mark with a count. Pointing at one shows what it is.
+ * Events (a medication started, a diagnosis, another device) in a row above the plot, each with a hairline down to its day,
+ * so they never get between the pointer and the values. Ones too close to tell apart share a mark with their number.
  */
-function eventRail(markers, xOf) {
+function eventRail(markers, xOf, f) {
   const placed = (markers || []).map((m) => ({ m, x: xOf(m) })).filter((e) => e.x != null).sort((a, b) => a.x - b.x);
   const groups = [];
   for (const e of placed) {
     const last = groups.at(-1);
-    if (last && e.x - last.x < 14) last.items.push(e.m);
-    else groups.push({ x: e.x, items: [e.m] });
+    if (last && e.x - last.x < 22) last.items.push(e.m);
+    else groups.push({ key: `e${e.x}`, x: e.x, items: [e.m] });
   }
-  const row = PAD.top + 2;
-  const svg = groups.length ? `<g class="events" aria-hidden="true">${groups.map((g, i) => `<g class="event" data-event="${i}">`
-    + `<path d="M${g.x},${row - 5}L${g.x + 5},${row}L${g.x},${row + 5}L${g.x - 5},${row}Z"/>${g.items.length > 1 ? `<text x="${g.x + 8}" y="${row + 3.5}">${g.items.length}</text>` : ""}</g>`).join("")}</g>` : "";
+  const row = 11, few = groups.length <= 12;
+  const at = (g) => Math.max(10, Math.min(f.width - 10, g.x));
   let nodes = [];
   return {
-    svg,
-    attach: (container) => { nodes = [...container.querySelectorAll(".event")]; },
-    near: (px) => groups.reduce((best, g) => (Math.abs(g.x - px) < 14 && (!best || Math.abs(g.x - px) < Math.abs(best.x - px)) ? g : best), null),
+    svg: groups.map((g) => `<g class="event${few ? "" : " many"}" aria-hidden="true"><line x1="${crisp(g.x)}" x2="${crisp(g.x)}" y1="${row + 10}" y2="${f.plot.bottom}"/>`
+      + `<circle cx="${f1(at(g))}" cy="${row}" r="9"/><g transform="translate(${f1(at(g))},${row})">${g.items.length > 1 ? `<text y="3.8" text-anchor="middle">${g.items.length}</text>`
+        : GLYPHS[g.items[0].kind] || GLYPHS.device}</g></g>`).join(""),
+    attach: (svg) => { nodes = [...svg.querySelectorAll(".event")]; },
+    near: (px, py) => (py > f.plot.top - 2 ? null : groups.reduce((best, g) => (Math.abs(at(g) - px) < 16 && (!best || Math.abs(at(g) - px) < Math.abs(at(best) - px)) ? g : best), null)),
     highlight: (group) => { nodes.forEach((n, i) => n.classList.toggle("lit", groups[i] === group)); },
+    words: (g) => ({ x: g.x, html: eventsTip(g.items), said: g.items.map((m) => `${m.label}, ${fmtDate(m.t)}`).join(". ") }),
+  };
+}
+
+// ------------------------------------------------------------------ lines
+/** Days between readings, and the most a line joins across: a missed day or two, not a week without the device. */
+const JOINS = { day: [1, 3], week: [7, 10], month: [31, 45] };
+
+/**
+ * Whether a line goes on from each point to the next. What's measured once a week, or whenever someone steps on a scale,
+ * keeps its own pace: a gap is one that's long beside those around it.
+ */
+function joining(pts, every) {
+  if (!every) return () => true;
+  const [pace, most] = JOINS[every], days = (i) => (pts[i + 1].time - pts[i].time) / DAY_MS;
+  return (i) => {
+    const gap = days(i), near = [];
+    if (gap <= most) return true;
+    for (let k = Math.max(0, i - 3); k <= Math.min(pts.length - 2, i + 3); k++) near.push(days(k));
+    const usual = near.sort((a, b) => a - b)[(near.length - 1) >> 1];
+    return usual > pace * 1.5 && gap <= usual * 2 + 1;
+  };
+}
+
+/** How far down the plot a range goes: [top, bottom], as far as the axis does. */
+const rangeEdges = ({ low, high }, f, [lo, hi]) => [high != null && high < hi ? f.y(Math.max(high, lo)) : f.plot.top, low != null && low > lo ? f.y(Math.min(low, hi)) : f.plot.bottom];
+
+/** Room for a mark and its edge, beside green that isn't its own. */
+const CLEAR = 6;
+
+/**
+ * Where each range holds along a chart. A result has the range it was reported with (`ref`), so an old one is never read against
+ * today's: the range changes halfway between two results that came with different ones, and there's none around a result without.
+ * Where two are nearly on top of one another, another result's green stops short of one that's out of its own range.
+ */
+function rangeSpans(pts, f, axis) {
+  const out = [], limit = (r, side) => r?.[side] ?? null;
+  pts.forEach((p, i) => {
+    const last = out.at(-1);
+    if (last && ["low", "high"].every((side) => limit(last.ref, side) === limit(p.ref, side))) { last.end = i; return; }
+    const from = last ? Math.round((pts[i - 1].px + p.px) / 2) : f.plot.left;
+    if (last) last.to = from;
+    out.push({ ref: p.ref, from, to: f.plot.right, start: i, end: i });
+  });
+  const spans = out.filter((s) => limit(s.ref, "low") != null || limit(s.ref, "high") != null);
+  for (const s of spans) {
+    const { from, to } = s, [top, bottom] = rangeEdges(s.ref, f, axis);
+    const astray = (p) => (p.flag || beyond(p.v, p.ref).length) && p.py > top - CLEAR && p.py < bottom + CLEAR;
+    for (let i = s.end + 1; i < pts.length && pts[i].px < to + CLEAR; i++) if (astray(pts[i])) s.to = Math.min(s.to, pts[i].px - CLEAR);
+    for (let i = s.start - 1; i >= 0 && pts[i].px > from - CLEAR; i--) if (astray(pts[i])) s.from = Math.max(s.from, pts[i].px + CLEAR);
+  }
+  return spans.filter((s) => s.to > s.from);
+}
+
+/** A range over its stretch of the plot, with a line at each limit. */
+function rangeArea({ ref, from, to }, f, axis) {
+  const [top, bottom] = rangeEdges(ref, f, axis);
+  const area = bottom > top ? `<rect class="band" x="${f1(from)}" width="${f1(to - from)}" y="${f1(top)}" height="${f1(bottom - top)}"/>` : "";
+  return area + [ref.low, ref.high].filter((v) => v != null && v >= axis[0] && v <= axis[1])
+    .map((v) => `<line class="rule limit" x1="${f1(from)}" x2="${f1(to)}" y1="${crisp(f.y(v))}" y2="${crisp(f.y(v))}"/>`).join("");
+}
+
+/** The limits whose numbers the axis hasn't got: each written once, at the first of its lines with room for it and nothing in the way. */
+function rangeNumbers(spans, f, [lo, hi], num, pts) {
+  const lineAt = (x) => { const i = pts.findIndex((p) => p.px >= x); if (i < 1) return (pts[Math.max(i, 0)] || pts.at(-1)).py;
+    const a = pts[i - 1], b = pts[i]; return a.py + (b.py - a.py) * (b.px > a.px ? (x - a.px) / (b.px - a.px) : 1); };
+  const written = [...f.written], out = [];
+  // Inside its own green if it fits there, or else centred on its line.
+  for (const { ref, from, to, edge } of [6, 2, null].flatMap((edge) => spans.map((s) => ({ ...s, edge })))) {
+    for (const [v, inward] of [[ref.high, 1], [ref.low, -1]]) {
+      if (v == null || v < lo || v > hi || written.some((w) => Math.abs(w - v) < (hi - lo) * 1e-6)) continue;
+      const label = num(v), w = textWidth(label), y = f.y(v);
+      if (edge && to - from < w + edge * 2) continue;
+      const across = edge ? [from + edge, to - w - edge] : [Math.max(f.plot.left + 2, Math.min((from + to - w) / 2, f.plot.right - w - 2))];
+      const spots = [inward, -inward].map((way) => y + way * 9).filter((middle) => middle >= f.plot.top + 4 && middle <= f.plot.bottom - 4)
+        .flatMap((middle) => across.map((x) => [x, middle]));
+      const clear = spots.find(([x, middle]) => [0, 0.25, 0.5, 0.75, 1].every((n) => Math.abs(lineAt(x - 4 + (w + 8) * n) - middle) >= 13));
+      if (!clear) continue;
+      written.push(v);
+      out.push(`<text class="limit-number" x="${f1(clear[0])}" y="${f1(clear[1] + 3.8)}">${esc(label)}</text>`);
+    }
+  }
+  return out.join("");
+}
+
+/**
+ * series: [{ name, points: [{ t, v, flag?, bound?, prefix?, ref?, label?, notes?, when?, low?, high? }], alt?, faint?, key? }]
+ * `ref` ({ low, high }) is the range a result was reported with, drawn behind the first series for as long as it held. `low` and
+ * `high` are the lowest and highest behind an average, drawn as a pale band around it. `key` names a faint line under the chart
+ * (null for one that's named already).
+ * opts: { unit, digits, num(v), band: { low, high, name } (one range for the whole chart), goal, goalText, markers: [{ t, label,
+ * kind }], range: [first, last], every: "day" | "week" | "month" (breaks the line where readings are missing; without it, all are
+ * joined), keys: [[kind, words]] put first, height, noTable, tick(v), tickSteps, places (the fewest decimals on the axis),
+ * read(found), onScrub(found), onPointClick(p), onEvent(marker) }
+ */
+export function lineChart(container, series, opts = {}) {
+  const lines = series.map((s) => ({ ...s, pts: s.points.map((p) => ({ ...p, time: parseDate(p.t)?.getTime() }))
+    .filter((p) => p.time && Number.isFinite(p.v)).sort((a, b) => a.time - b.time) }));
+  const all = lines.flatMap((s) => s.pts);
+  if (!all.length) return nothing(container, "No data points yet.");
+  const num = opts.num || ((v) => fmtNum(v, opts.digits ?? (v && Math.abs(v) < 0.1 ? 4 : undefined)));
+  const text = (v) => `${num(v)}${opts.unit ? ` ${opts.unit}` : ""}`;
+  const band = opts.band && (opts.band.low != null || opts.band.high != null) ? opts.band : null;
+  const spread = all.some((p) => p.low != null);
+  const measured = extent(spread ? all.flatMap((p) => [p.low ?? p.v, p.high ?? p.v]) : all.map((p) => p.v));
+  const refs = band ? [band] : [...new Map(lines[0].pts.filter((p) => p.ref).map((p) => [`${p.ref.low}/${p.ref.high}`, p.ref])).values()];
+  const passed = lines[0].pts.flatMap((p) => beyond(p.v, band || p.ref));
+  const [lo, hi] = fit(measured, [...refs.flatMap((r) => [r.low, r.high]), opts.goal], passed);
+  const inside = (v) => v != null && v >= lo && v <= hi;
+  const current = band || lines[0].pts.at(-1)?.ref;       // the range whose limits the axis has: the one that reaches it
+  const rules = [
+    ...[current?.low, current?.high].filter(inside).map((v) => ({ v, label: num(v), kind: "limit" })),
+    ...(inside(opts.goal) ? [{ v: opts.goal, label: opts.goalText || num(opts.goal), kind: "goal" }] : []),
+  ];
+  const height = opts.height || 240, rail = Boolean(opts.markers?.length);
+  const f = frame(container, { height, lo, hi, rules, rail, ticks: axisTicks(lo, hi, Math.max(2, Math.round((height - TOP - BOTTOM) / 62)), { write: opts.tick, least: opts.places, full: rules.length > 0, steps: opts.tickSteps }) });
+  let [tmin, tmax] = extent(all.map((p) => p.time));
+  if (opts.range) { tmin = Math.min(tmin, parseDate(opts.range[0]).getTime()); tmax = Math.max(tmax, parseDate(opts.range[1]).getTime()); }
+  const lone = tmin === tmax;
+  if (lone) { tmin -= DAY_MS * 15; tmax += DAY_MS * 15; }
+  const x = (t) => f.plot.left + SIDE + ((t - tmin) / (tmax - tmin)) * (f.w - SIDE * 2);
+  const short = tmax - tmin < DAY_MS * 2;
+
+  // What to call each moment: its date, or its time too when a day has several.
+  const perDay = new Map();
+  if (!short) for (const p of lines[0].pts) { const d = String(p.t).slice(0, 10); perDay.set(d, (perDay.get(d) || 0) + 1); }
+  const whenOf = (p) => p.when || (short ? clockText(p.time) : perDay.get(String(p.t).slice(0, 10)) > 1 ? fmtDateTime(p.t) : fmtDate(p.t));
+
+  let body = f.axis;
+  body += dateLabels(f, lone ? [{ t: all[0].time, label: fmtDate(all[0].t) }] : timeTicks(tmin, tmax, f.w), x);
+  for (const s of lines) for (const p of s.pts) { p.px = x(p.time); p.py = f.y(p.v); }
+  const spans = band ? [{ ref: band, from: f.plot.left, to: f.plot.right }] : rangeSpans(lines[0].pts, f, [lo, hi]);
+  body += spans.map((s) => rangeArea(s, f, [lo, hi])).join("");
+  const events = eventRail(opts.markers, (m) => { const t = parseDate(m.t)?.getTime(); return t >= tmin - DAY_MS / 2 && t <= tmax + DAY_MS / 2 ? x(Math.max(tmin, Math.min(tmax, t))) : null; }, f);
+  body += events.svg + f.rules;
+
+  let flagged = false, bounded = false;
+  for (const s of lines) {
+    // Pieces with nothing missing in them. Where days are missing, so is the line.
+    const pieces = [], goesOn = joining(s.pts, opts.every);
+    s.pts.forEach((p, i) => { flagged ||= Boolean(p.flag); bounded ||= Boolean(p.bound); if (i && goesOn(i - 1)) pieces.at(-1).push(p); else pieces.push([p]); });
+    const cls = `${s.alt ? " alt" : ""}${s.faint ? " faint" : ""}`;
+    if (spread) {
+      body += pieces.map((piece) => `<path class="spread${cls}" d="${areaBetween(piece.map((p) => [p.px, f.y(p.high ?? p.v)]), piece.map((p) => [p.px, f.y(p.low ?? p.v)]))}"/>`).join("");
+    }
+    body += `<path class="line${cls}" d="${pieces.filter((piece) => piece.length > 1).map((piece) => pathThrough(piece.map((p) => [p.px, p.py]), f.w)).join("")}"/>`;
+    // What's out of range on top, and never left out however close the next one is; then limits, the latest, and the rest while
+    // there's room. One of the rest that would sit on another is left to the line, which still goes through it: two results days
+    // apart are one mark until they're pointed at. A limit gives way only to another limit, whose mark says the same.
+    const roomy = s.pts.length <= 26 && f.w / s.pts.length >= 14 && !s.faint;
+    const alone = new Set(pieces.filter((piece) => piece.length === 1).map((piece) => piece[0]));
+    const latest = s.pts.at(-1);
+    const taken = new Map();
+    const small = s.pts.length > 60 || s.faint;
+    const newest = s.faint ? null : latest, rank = (p) => (p.flag ? 0 : p.bound ? 2 : 4) + (p === newest ? 0 : 1);
+    const wanted = s.pts.filter((p) => p === newest || p.flag || p.bound || roomy || alone.has(p)).reverse().sort((a, b) => rank(a) - rank(b));
+    const dots = [];
+    for (const p of wanted) {
+      const column = Math.floor(p.px / 9);
+      const near = () => [column - 1, column, column + 1].some((c) => (taken.get(c) || []).some((q) => (q.bound || !p.bound) && (q.px - p.px) ** 2 + (q.py - p.py) ** 2 < 81));
+      if (!p.flag && p !== newest && near()) continue;
+      if (!taken.has(column)) taken.set(column, []);
+      taken.get(column).push(p);
+      dots.push(`<path class="pt${cls}${p.flag ? " flag" : ""}${p.bound ? " bound" : ""}" d="${mark(p.flag, p.px, p.py, p === latest && !s.faint ? 4.5 : small ? 2.5 : 3.25)}"/>`);
+    }
+    body += dots.reverse().join("");
+  }
+  body += `<g class="axis" aria-hidden="true">${rangeNumbers(spans, f, [lo, hi], num, lines[0].pts)}</g>`;
+  if (lines.length === 1) body += farValue(lines[0].pts, f, num);
+  body += `<line class="cursor" y1="${f.plot.top}" y2="${f.plot.bottom}" x1="-10" x2="-10"/>${lines.map((s) => `<path class="hover-dot${s.alt ? " alt" : ""}"/>`).join("")}`;
+  body += `<rect class="hit" width="${f.width}" height="${f.height}"/>`;
+
+  // Oldest first, and of one moment's values the first series last: the table under the chart is the other way up.
+  const rows = lines.slice().reverse().flatMap((s) => s.pts.map((p) => ({ day: p.t, value: p.v, prefix: p.prefix, time: p.time, of: p, series: s.name, low: p.low, high: p.high })))
+    .sort((a, b) => a.time - b.time);
+  const name = opts.label || series.map((s) => s.name).join(", ");
+  // Systolic and diastolic are two measures: one "latest, lowest, highest" across them would describe neither.
+  const label = series.length > 1 ? [`${name}.`, ...series.map((s) => summary(s.name, rows.filter((r) => r.series === s.name), text))].join(" ") : summary(name, rows, text);
+  const keys = [
+    ...(opts.keys || []),
+    ...(series.length > 1 ? series.filter((s) => s.key !== null).map((s) => [s.faint ? "line faint" : s.alt ? "line alt" : "line", s.key || s.name]) : []),
+    ...(spans.length ? [["band", band?.name || "Reference range"]] : []),
+    ...(flagged ? [["flag", "Out of range"]] : []),
+    ...(bounded ? [["bound", "A limit, like “<5”"]] : []),
+    ...(opts.goal != null ? [["goal", inside(opts.goal) ? "Goal" : `Goal ${opts.goalText || num(opts.goal)}`]] : []),
+  ];
+  const wasOpen = tableOpen(container);
+  const svg = place(container, { f, label, body, keys: opts.noKeys ? [] : keys });
+  if (!opts.noTable) valuesTable(container, () => rows.map((r) => ({ when: whenOf(r.of), text: `${r.prefix || ""}${text(r.value)}`,
+    note: series.length > 1 ? r.series : between(r, num) })), wasOpen);
+
+  events.attach(svg);
+  const cursor = svg.querySelector(".cursor"), dots = [...svg.querySelectorAll(".hover-dot")];
+  const points = all.slice().sort((a, b) => a.time - b.time), xs = points.map((p) => p.px);
+  const at = new Map();
+  lines.forEach((s, i) => { for (const p of s.pts) { if (!at.has(p.time)) at.set(p.time, []); at.get(p.time).push({ series: i, name: s.name, p }); } });
+  const times = [...at.keys()].sort((a, b) => a - b);
+  const found = (time) => ({ key: time, time, day: at.get(time)[0].p.t, when: whenOf(at.get(time)[0].p), points: at.get(time) });
+  const reader = interact(container, svg, f, {
+    at: (px, py) => {
+      const event = events.near(px, py);
+      if (event) return { key: event.key, event };
+      // The closest across the chart, and between ones a hair apart the one nearest up and down.
+      let best = closest(xs, px);
+      const least = Math.abs(xs[best] - px) + 3, score = (p) => Math.abs(p.px - px) + Math.abs(p.py - py) / 20;
+      for (let i = best - 1; i >= 0 && Math.abs(xs[i] - px) <= least; i--) if (score(points[i]) < score(points[best])) best = i;
+      for (let i = best + 1; i < points.length && Math.abs(xs[i] - px) <= least; i++) if (score(points[i]) < score(points[best])) best = i;
+      return found(points[best].time);
+    },
+    draw: ({ event, points: here }) => {
+      events.highlight(event || null);
+      const px = event ? event.x : here[0].p.px;
+      cursor.setAttribute("x1", px); cursor.setAttribute("x2", px);
+      svg.classList.add("reading");
+      dots.forEach((d, i) => {
+        const hit = here?.find((h) => h.series === i)?.p;
+        d.setAttribute("d", hit ? mark(hit.flag, hit.px, hit.py, 5) : "");
+        d.classList.toggle("flag", Boolean(hit?.flag));
+        d.classList.toggle("bound", Boolean(hit?.bound));
+      });
+    },
+    clear: () => { svg.classList.remove("reading"); dots.forEach((d) => d.setAttribute("d", "")); events.highlight(null); },
+    words: ({ event, points: here, when, time }) => {
+      if (event) return events.words(event);
+      const values = here.map(({ p, name: which }) => ({ text: `${p.prefix || ""}${text(p.v)}`, name: series.length > 1 ? which : "" }));
+      const first = here[0].p;
+      const days = between(first, num);
+      const notes = [days && `Days from ${days}`, ...new Set(here.flatMap(({ p }) => [...(p.notes || []), p.label])), ...eventsOn(opts.markers, time)];
+      return { x: first.px, html: tipHtml(values, when, notes), said: `${when}: ${values.map((v) => `${v.name} ${v.text}`.trim()).join(", ")}${first.flag ? ", out of range" : ""}${days ? `, days from ${days}` : ""}` };
+    },
+    step: (current, by) => found(times[stepped(current?.time ? times.indexOf(current.time) : null, by, times.length)]),
+    read: opts.read,
+    onScrub: opts.onScrub,
+    level: quietLevel(points.map((p) => p.py), f.plot),
+    onPick: (opts.onPointClick || opts.onEvent) && (({ event, points: here }) => (event ? openOnly(event, opts) : opts.onPointClick?.(here[0].p))),
+  });
+  svg.classList.toggle("pickable", Boolean(opts.onPointClick));
+  return { show: (day) => { const time = day && times.find((t) => String(at.get(t)[0].p.t).slice(0, 10) === day); reader.show(time ? found(time) : null); } };
+}
+
+/** The number beside one value far from all the others, which would otherwise look like a slip of the drawing. */
+function farValue(pts, f, num) {
+  if (pts.length < 4) return "";
+  const sorted = pts.slice().sort((a, b) => a.v - b.v);
+  const spare = (list) => Math.abs(list[0].py - list.at(-1).py);
+  const far = [[sorted.at(-1), sorted.slice(0, -1)], [sorted[0], sorted.slice(1)]].find(([one, rest]) =>
+    Math.min(Math.abs(one.py - rest[0].py), Math.abs(one.py - rest.at(-1).py)) > Math.max(70, spare(rest) * 1.5));
+  if (!far) return "";
+  const [p] = far, label = `${p.prefix || ""}${num(p.v)}`, right = p.px + 14 + textWidth(label) < f.plot.right;
+  return `<text class="far" x="${f1(p.px + (right ? 10 : -10))}" y="${f1(p.py + 4)}" text-anchor="${right ? "start" : "end"}">${esc(label)}</text>`;
+}
+
+/**
+ * One result, against its range: there's no change over time to draw yet, so its place in the range is the picture.
+ * point: { t, v, flag?, bound?, prefix?, label? }; opts: { label, num(v), unit, band: { low, high } }
+ */
+export function rangeStrip(container, point, opts) {
+  const { low, high } = opts.band, text = `${point.prefix || ""}${opts.num(point.v)}${opts.unit ? ` ${opts.unit}` : ""}`;
+  const f = { width: Math.max(container.clientWidth || 600, 240), height: 92, plot: { left: 0, top: 0 } };
+  const known = [point.v, low, high].filter((v) => v != null);
+  let [a, b] = extent(known);
+  const air = (b - a) * 0.28 || Math.abs(b) * 0.2 || 1;
+  a = a >= 0 ? Math.max(0, a - air) : a - air;
+  b += air;
+  const x = (v) => SIDE + ((v - a) / (b - a)) * (f.width - SIDE * 2), row = 44;
+  // Rounded where the range is open, square at a limit: a rounded end would reach past it, under a result that's just outside.
+  const from = low != null ? x(low) : SIDE - 3, to = high != null ? x(high) : f.width - SIDE + 3, cap = Math.min(3, (to - from) / 2);
+  const end = (open, at, out) => (open ? `H${f1(at - out * cap)}a${cap},3 0 0 1 0,${out * 6}` : `H${f1(at)}v${out * 6}`);
+  const place1 = (v, label, at, cls) => { const w = textWidth(label); return `<text class="${cls}" x="${f1(Math.max(0, Math.min(f.width - w, x(v) - w / 2)))}" y="${at}">${esc(label)}</text>`; };
+  const body = `<line class="strip" x1="${SIDE}" x2="${f.width - SIDE}" y1="${row}" y2="${row}"/><path class="strip in" d="M${f1((from + to) / 2)},${row - 3}${end(high == null, to, 1)}${end(low == null, from, -1)}z"/>`
+    + `<g class="axis" aria-hidden="true">${[low, high].filter((v) => v != null).map((v) => `<line class="tick" x1="${crisp(x(v))}" x2="${crisp(x(v))}" y1="${row + 7}" y2="${row + 12}"/>${place1(v, opts.num(v), row + 26, "strong")}`).join("")}</g>`
+    + `<path class="pt${point.flag ? " flag" : ""}${point.bound ? " bound" : ""}" d="${mark(point.flag, x(point.v), row, 6.5)}"/>${place1(point.v, `${point.prefix || ""}${opts.num(point.v)}`, row - 16, "far")}`;
+  const row1 = { day: point.t, value: point.v, prefix: point.prefix, text };
+  const wasOpen = tableOpen(container);
+  place(container, { f, label: summary(opts.label, [row1], (v) => `${opts.num(v)}${opts.unit ? ` ${opts.unit}` : ""}`), body,
+    keys: [["band", "Reference range"], ...(point.flag ? [["flag", "Out of range"]] : []), ...(point.bound ? [["bound", "A limit, like “<5”"]] : [])] });
+  valuesTable(container, () => [row1], wasOpen);
+  return { show() {} };
+}
+
+// ------------------------------------------------------------------ bars
+const pad2 = (n) => String(n).padStart(2, "0");
+const isoOf = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const noon = (day) => new Date(`${String(day).slice(0, 10)}T12:00:00`);
+
+/** How far apart a run of days is: one a day, one a week, or one a month. */
+function rhythm(days) {
+  const at = days.map((d) => noon(d).getTime());
+  const gaps = at.slice(1).map((t, i) => Math.round((t - at[i]) / DAY_MS)).filter((g) => g > 0);
+  if (gaps.length && gaps.every((g) => g % 7 === 0)) return "week";
+  return gaps.length && gaps.every((g) => g >= 28) && days.every((d) => String(d).slice(8, 10) === "01") ? "month" : "day";
+}
+
+/** A place for every day (week, month) from the first to the last, so days with nothing are gaps rather than closed up. */
+function calendarSlots(points, range, every = rhythm(points.map((p) => p.day))) {
+  const has = new Map(points.map((p) => [String(p.day).slice(0, 10), p]));
+  const days = [...has.keys()].sort();
+  const first = range && every === "day" && range[0] < days[0] ? range[0] : days[0], last = range && every === "day" && range[1] > days.at(-1) ? range[1] : days.at(-1);
+  const slots = [];
+  for (const d = noon(first); isoOf(d) <= last && slots.length < 1500; every === "month" ? d.setMonth(d.getMonth() + 1) : d.setDate(d.getDate() + (every === "week" ? 7 : 1))) {
+    slots.push({ day: isoOf(d), t: d.getTime(), p: has.get(isoOf(d)) || null });
+  }
+  // Days that don't keep to the rhythm (or years of them) are drawn one after another, as they come.
+  return slots.filter((s) => s.p).length === points.length ? slots : points.map((p) => ({ day: p.day, t: noon(p.day).getTime(), p }));
+}
+
+/** Where bars go: a slot each, thinner than it, with a gap that stays visible for as long as it can. */
+function slotting(slots, f) {
+  const slot = f.w / slots.length, bar = Math.max(1, Math.min(32, slot >= 9 ? slot * 0.7 : slot >= 4 ? slot - 1.6 : slot * 0.75));
+  const centre = (i) => f.plot.left + slot * (i + 0.5), times = slots.map((s) => s.t);
+  const span = times.at(-1) - times[0];
+  return { slot, bar, centre, left: (i) => centre(i) - bar / 2, index: (px) => Math.max(0, Math.min(slots.length - 1, Math.floor((px - f.plot.left) / slot))),
+    dates: () => dateLabels(f, slots.length === 1 ? [{ t: times[0], label: fmtDate(slots[0].day) }] : timeTicks(times[0], times.at(-1), f.w),
+      (t) => (t < times[0] - DAY_MS / 2 || t > times.at(-1) + DAY_MS / 2 ? null : span ? centre(closest(times, t)) : centre(0)), { marks: false }) };
+}
+
+/**
+ * Daily bars. points: [{ day, value, source?, partial?, parts?: { key: hours }, tipLabel?, notes?: [words], low?, high? }]
+ * `low` and `high`, the lowest and highest day behind an average, are said rather than drawn: one 40,000-step day would flatten the rest.
+ * opts: { unit, avg, avgName, digits, goal, markers, stack: [{ key, name, color }], format, tick, range: [first, last], onEvent(marker), every: "day" | "week" |
+ * "month", keys, stackNamed (the parts' names are on the page already), height, noTable, read(found), onScrub(found) }. `format(v)` writes a value with its unit (hours as "7h 13m"); `tick(v)` labels
+ * the axis. With `stack` each bar is split into its parts, bottom up in the stack's order.
+ */
+export function barChart(container, points, opts = {}) {
+  const has = points.filter((p) => p.value != null);
+  if (!has.length) return nothing(container, "No data for this range.");
+  const text = opts.format || ((v) => `${fmtNum(v, opts.digits)}${opts.unit ? ` ${opts.unit}` : ""}`);
+  const bare = (v) => (opts.format ? opts.format(v) : fmtNum(v, opts.digits));
+  const hi = Math.max(extent(has.map((p) => p.value))[1], opts.avg || 0, opts.goal || 0) * 1.06 || 1;
+  const height = opts.height || 220;
+  const rules = [...(opts.avg ? [{ v: opts.avg, label: bare(opts.avg), kind: "avg" }] : []), ...(opts.goal != null ? [{ v: opts.goal, label: bare(opts.goal), kind: "goal" }] : [])];
+  const f = frame(container, { height, lo: 0, hi, rules, rail: Boolean(opts.markers?.length), ticks: axisTicks(0, hi, Math.max(2, Math.round((height - TOP - BOTTOM) / 62)), { write: opts.tick, full: rules.length > 0 }) });
+  const slots = calendarSlots(has, opts.range, opts.every), s = slotting(slots, f), base = f.plot.bottom;
+  const events = eventRail(opts.markers, (m) => {
+    const t = noon(m.t).getTime();
+    return t < slots[0].t - DAY_MS / 2 || t > slots.at(-1).t + 31 * DAY_MS ? null : s.centre(slots.length - 1 - [...slots].reverse().findIndex((q) => q.t <= t + DAY_MS / 2));
+  }, f);
+  // Rounded at the end that's the value, square at the baseline.
+  const bar = (i, from, to, r) => {
+    const x0 = s.left(i), x1 = x0 + s.bar, c = Math.min(r, s.bar / 2.5, from - to);
+    return `M${f1(x0)},${f1(from)}V${f1(to + c)}Q${f1(x0)},${f1(to)} ${f1(x0 + c)},${f1(to)}H${f1(x1 - c)}Q${f1(x1)},${f1(to)} ${f1(x1)},${f1(to + c)}V${f1(from)}Z`;
+  };
+  let bars = "";
+  slots.forEach(({ p }, i) => {
+    if (!p) return;
+    if (!opts.stack || !p.parts) { bars += `<path class="bar${p.partial ? " partial" : ""}" data-i="${i}" d="${bar(i, base, Math.min(base - 1, f.y(p.value)), 4)}"/>`; return; }
+    let sum = 0;
+    const parts = opts.stack.filter((st) => p.parts[st.key] > 0);
+    parts.forEach((st, k) => {
+      const from = f.y(sum) - (k ? 1 : 0), to = Math.min(from - 1, f.y(sum += p.parts[st.key]));
+      bars += `<path class="bar seg" data-i="${i}" style="fill:${esc(st.color)}" d="${bar(i, from, to, k === parts.length - 1 ? 4 : 0)}"/>`;
+    });
+  });
+  const body = `${f.axis}<line class="base" x1="${f.plot.left}" x2="${f.plot.right}" y1="${crisp(base)}" y2="${crisp(base)}"/>${s.dates()}${events.svg}${bars}${f.rules}<rect class="hit" width="${f.width}" height="${f.height}"/>`;
+  const keys = [
+    ...(opts.stackNamed ? [] : opts.stack || []).filter((st) => has.some((p) => p.parts?.[st.key] > 0)).map((st) => ["part", st.name, st.color]),
+    ...(opts.keys || []),
+    ...(opts.avg ? [["avg", opts.avgName || "Average"]] : []),
+    ...(opts.goal != null ? [["goal", "Goal"]] : []),
+    ...(has.at(-1).partial ? [["partial", "So far"]] : []),
+  ];
+  const whenOf = (p) => `${p.tipLabel || fmtDate(p.day)}${p.partial ? ", so far" : ""}`;
+  const wasOpen = tableOpen(container);
+  const svg = place(container, { f, label: summary(opts.label || "Daily values", has.map((p) => ({ day: p.day, value: p.value })), text), body, keys: opts.noKeys || opts.noTable ? [] : keys, cls: "bars" });
+  if (!opts.noTable) valuesTable(container, () => has.map((p) => ({ when: whenOf(p), text: text(p.value), note: between(p, text) })), wasOpen);
+  events.attach(svg);
+  const lit = litBars(svg), filled = slots.map((q, i) => (q.p ? i : -1)).filter((i) => i >= 0);
+  const found = (i) => ({ key: i, i, day: slots[i].day, when: whenOf(slots[i].p), point: slots[i].p });
+  const reader = interact(container, svg, f, {
+    at: (px, py) => {
+      const event = events.near(px, py);
+      return event ? { key: event.key, event } : found(filled[closest(filled, s.index(px))]);
+    },
+    draw: ({ i, event }) => { events.highlight(event || null); lit(event ? null : i); },
+    clear: () => { lit(null); events.highlight(null); },
+    words: ({ i, event, when, point: p }) => {
+      if (event) return events.words(event);
+      const parts = opts.stack && p.parts ? opts.stack.filter((st) => p.parts[st.key] > 0).map((st) => ({ text: text(p.parts[st.key]), name: st.name, color: st.color })) : [];
+      const days = between(p, text);
+      return { x: s.centre(i) + s.bar / 2 - 6, html: tipHtml([{ text: text(p.value) }], when, [days && `Days from ${days}`, ...(p.notes || []), p.source, ...eventsOn(opts.markers, p.day)])
+          + (parts.length ? `<div class="tip-parts">${tipHtml(parts.reverse(), "").replace('<div class="tip-when"></div>', "")}</div>` : ""),
+        said: `${when}: ${text(p.value)}${days ? `, days from ${days}` : ""}${parts.length ? `, ${parts.map((q) => `${q.name} ${q.text}`).join(", ")}` : ""}` };
+    },
+    step: (current, by) => found(filled[stepped(current?.i != null ? filled.indexOf(current.i) : null, by, filled.length)]),
+    read: opts.read,
+    onScrub: opts.onScrub,
+    onPick: opts.onEvent && (({ event }) => event && openOnly(event, opts)),
+  });
+  return { show: (day) => { const i = slots.findIndex((q) => q.p && q.day === day); reader.show(i < 0 ? null : found(i)); } };
+}
+
+/** Lights one bar (all its parts) while the others step back. */
+function litBars(svg) {
+  const at = new Map();
+  for (const b of svg.querySelectorAll("[data-i]")) { if (!at.has(b.dataset.i)) at.set(b.dataset.i, []); at.get(b.dataset.i).push(b); }
+  let lit = [];
+  return (i) => {
+    lit.forEach((b) => b.classList.remove("lit"));
+    lit = i == null ? [] : at.get(String(i)) || [];
+    lit.forEach((b) => b.classList.add("lit"));
+    svg.classList.toggle("reading", i != null);
   };
 }
 
 /**
  * Floating bars from one clock time to another, one per day: when you went to bed and got up.
- * rows: [{ day, from, to }] in minutes after noon (so 23:00 is 660 and 07:00 is 1140). opts: { format(minutes) }.
+ * rows: [{ day, from, to }] in minutes after noon (so 23:00 is 660 and 07:00 is 1140). opts: { format(minutes), usual: { from, to }, range }.
  */
 export function rangeChart(container, rows, opts = {}) {
-  const width = Math.max(container.clientWidth || 600, 280);
-  const height = opts.height || 220;
-  if (!rows.length) { container.innerHTML = `<div class="empty small">No nights in this range.</div>`; return; }
-  const fmt = opts.format || ((m) => String(m));
-  const wasOpen = container.querySelector(":scope > .chart-table")?.open;
-  const lo = Math.floor((extent(rows.map((r) => r.from))[0] - 30) / 60) * 60;
-  const hi = Math.ceil((extent(rows.map((r) => r.to))[1] + 30) / 60) * 60;
-  const iw = width - PAD.left - PAD.right, ih = height - PAD.top - PAD.bottom;
-  const slot = iw / rows.length, bw = Math.min(18, Math.max(3, slot - 3));
-  const y = (m) => PAD.top + ((m - lo) / (hi - lo)) * ih;     // earlier times at the top
-  const step = (hi - lo) / 60 > 8 ? 120 : 60;
-  let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${esc(`${opts.label || "Bedtime and wake time"}: ${rows.length} night${rows.length === 1 ? "" : "s"} from ${fmtDate(rows[0].day)} to ${fmtDate(rows.at(-1).day)}.`)}"><g class="axis">`;
-  for (let m = lo; m <= hi; m += step) {
-    svg += `<line class="grid-line" x1="${PAD.left}" x2="${width - PAD.right}" y1="${y(m)}" y2="${y(m)}"/>`;
-    svg += `<text x="${PAD.left - 8}" y="${y(m) + 3.5}" text-anchor="end">${esc(fmt(m))}</text>`;
-  }
-  const labelEvery = Math.ceil(rows.length / Math.max(2, Math.floor(iw / 76)));
-  rows.forEach((r, i) => {
-    if (i % labelEvery === 0 || i === rows.length - 1) svg += `<text x="${PAD.left + slot * i + slot / 2}" y="${height - 6}" text-anchor="middle">${esc(fmtShortDate(r.day))}</text>`;
+  if (!rows.length) return nothing(container, "No nights in this range.");
+  const clock = opts.format || String, height = opts.height || 240;
+  const lo = extent(rows.map((r) => r.from))[0] - 25, hi = extent(rows.map((r) => r.to))[1] + 25;
+  const step = [60, 120, 180, 240].find((n) => (hi - lo) / n <= 6) || 360;
+  const ticks = [];
+  for (let m = Math.ceil(lo / step) * step; m <= hi; m += step) ticks.push({ v: m, label: onTheHour(clock(m)) });
+  const rules = [opts.usual?.from, opts.usual?.to].filter((m) => m != null && m >= lo && m <= hi).map((m) => ({ v: m, label: clock(m), kind: "avg" }));
+  const f = frame(container, { height, lo: hi, hi: lo, ticks, rules });     // earlier times at the top
+  const slots = calendarSlots(rows, opts.range, "day"), s = slotting(slots, f);
+  const span = (r) => `${clock(r.from)} – ${clock(r.to)}`;
+  const body = `${f.axis}${s.dates()}${slots.map(({ p }, i) => (p ? `<rect class="bar" data-i="${i}" x="${f1(s.left(i))}" y="${f1(f.y(p.from))}" width="${f1(s.bar)}" height="${f1(Math.max(2, f.y(p.to) - f.y(p.from)))}" rx="${f1(Math.min(4, s.bar / 2.5))}"/>` : "")).join("")}`
+    + `${f.rules}<rect class="hit" width="${f.width}" height="${f.height}"/>`;
+  const wasOpen = tableOpen(container);
+  const svg = place(container, { f, body, cls: "bars", keys: rules.length ? [["avg", "Usual times"]] : [],
+    label: `${opts.label || "Bedtime and wake time"}: ${rows.length} night${rows.length === 1 ? "" : "s"} from ${fmtDate(rows[0].day)} to ${fmtDate(rows.at(-1).day)}.` });
+  valuesTable(container, () => rows.map((r) => ({ day: r.day, text: span(r) })), wasOpen);
+  const lit = litBars(svg), filled = slots.map((q, i) => (q.p ? i : -1)).filter((i) => i >= 0);
+  const found = (i) => ({ key: i, i, day: slots[i].day, point: slots[i].p });
+  interact(container, svg, f, {
+    at: (px) => found(filled[closest(filled, s.index(px))]),
+    draw: ({ i }) => lit(i),
+    clear: () => lit(null),
+    words: ({ i, point }) => ({ x: s.centre(i) + s.bar / 2 - 6, html: tipHtml([{ text: span(point) }], fmtDate(point.day)), said: `${fmtDate(point.day)}: ${span(point)}` }),
+    step: (current, by) => found(filled[stepped(current ? filled.indexOf(current.i) : null, by, filled.length)]),
   });
-  svg += `</g>`;
-  if (opts.usual) {
-    for (const [m, name] of [[opts.usual.from, "usual bedtime"], [opts.usual.to, "usual wake time"]]) {
-      if (m != null) svg += `<line class="avg" x1="${PAD.left}" x2="${width - PAD.right}" y1="${y(m)}" y2="${y(m)}"><title>${esc(name)} ${esc(fmt(m))}</title></line>`;
-    }
-  }
-  rows.forEach((r, i) => {
-    const bx = PAD.left + slot * i + (slot - bw) / 2, top = y(r.from), h = Math.max(2, y(r.to) - top), rr = Math.min(4, bw / 2, h / 2);
-    svg += `<rect class="bar" x="${bx}" y="${top}" width="${bw}" height="${h}" rx="${rr}"/>`;
-  });
-  svg += `<rect class="slot" y="${PAD.top}" width="${Math.max(slot, 4)}" height="${ih}" visibility="hidden"/></svg>`;
-  container.classList.add("chart");
-  container.innerHTML = svg;
-  valuesTable(container, rows.map((r) => ({ day: r.day, value: `${fmt(r.from)} – ${fmt(r.to)}` })), String, wasOpen);
-  const tip = tipBox(container);
-  const slotEl = container.querySelector(".slot");
-  pointerLayer(container.querySelector("svg"), width, height, {
-    at: (px) => {
-      if (px < PAD.left - 16) return null;
-      const i = Math.max(0, Math.min(rows.length - 1, Math.floor((px - PAD.left) / slot)));
-      return { key: i, i };
-    },
-    show: ({ i }) => {
-      const r = rows[i];
-      slotEl.setAttribute("x", PAD.left + slot * i);
-      slotEl.setAttribute("visibility", "visible");
-      tip.innerHTML = `<div class="tip-when">${esc(fmtDate(r.day))}</div><b>${esc(fmt(r.from))} – ${esc(fmt(r.to))}</b>`;
-      const scale = container.clientWidth / width;
-      placeTip(tip, container, (PAD.left + slot * i + slot / 2) * scale, PAD.top);
-    },
-    hide: () => { tip.hidden = true; slotEl.setAttribute("visibility", "hidden"); },
-    step: (current, by) => {
-      const at = current?.i ?? (by > 0 ? -1 : rows.length);
-      const i = Math.max(0, Math.min(rows.length - 1, at + by));
-      return { key: i, i };
-    },
-  });
+  return { show() {} };
 }
 
-/**
- * One night stage by stage. segments: [{ start, end, stage }] (ISO times); lanes: [{ key, name, color }], top to bottom.
- */
+// ------------------------------------------------------------------ a night, stage by stage
+const lasted = (ms) => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`; };
+
+/** segments: [{ start, end, stage }] (ISO times); lanes: [{ key, name, color }], top to bottom. */
 export function hypnogram(container, segments, lanes, opts = {}) {
-  const width = Math.max(container.clientWidth || 600, 280);
-  const laneH = 26, top = 6, left = 58, right = PAD.right;
-  const height = top + lanes.length * laneH + 24;
-  const segs = segments.map((s) => ({ ...s, a: parseDate(s.start).getTime(), b: parseDate(s.end).getTime() })).filter((s) => s.b > s.a);
-  if (!segs.length) { container.innerHTML = ""; return; }
-  const t0 = extent(segs.map((s) => s.a))[0], t1 = extent(segs.map((s) => s.b))[1];
-  const iw = width - left - right;
-  const x = (t) => left + ((t - t0) / (t1 - t0)) * iw;
   const lane = new Map(lanes.map((l, i) => [l.key, i]));
-  const clock = (t) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${esc(opts.label || "Sleep stages through the night")}"><g class="axis">`;
-  lanes.forEach((l, i) => {
-    svg += `<line class="grid-line" x1="${left}" x2="${width - right}" y1="${top + i * laneH + laneH / 2}" y2="${top + i * laneH + laneH / 2}"/>`;
-    svg += `<text x="${left - 8}" y="${top + i * laneH + laneH / 2 + 3.5}" text-anchor="end">${esc(l.name)}</text>`;
+  const segs = segments.map((s) => ({ ...s, a: parseDate(s.start).getTime(), b: parseDate(s.end).getTime(), i: lane.get(s.stage) }))
+    .filter((s) => s.b > s.a && s.i != null).sort((a, b) => a.a - b.a);
+  if (!segs.length) return nothing(container, "This night wasn't split into stages.");
+  const width = Math.max(container.clientWidth || 600, 240), laneH = 38, top = 4;
+  const left = Math.ceil(Math.max(...lanes.map((l) => textWidth(l.name)))) + 14;
+  const f = { width, height: top + lanes.length * laneH + BOTTOM, plot: { left, top, right: width - 1, bottom: top + lanes.length * laneH }, w: width - left - 1 };
+  const t0 = segs[0].a, t1 = extent(segs.map((s) => s.b))[1], x = (t) => left + ((t - t0) / (t1 - t0)) * f.w;
+  const row = (i) => top + i * laneH;
+  let body = `<g class="axis" aria-hidden="true">${lanes.map((l, i) => `<line class="grid-line" x1="${left}" x2="${f.plot.right}" y1="${crisp(row(i + 1))}" y2="${crisp(row(i + 1))}"/>`
+    + `<text x="0" y="${row(i) + laneH / 2 + 4}">${esc(l.name)}</text>`).join("")}</g>${dateLabels(f, timeTicks(t0, t1, f.w), x)}`;
+  // A thin line from each stage to the next, so the night reads as one path through them.
+  segs.forEach((s, n) => {
+    const next = segs[n + 1];
+    if (next && next.i !== s.i && next.a - s.b < 60000) body += `<line class="step" x1="${f1(x(s.b))}" x2="${f1(x(s.b))}" y1="${row(Math.min(s.i, next.i)) + laneH / 2}" y2="${row(Math.max(s.i, next.i)) + laneH / 2}"/>`;
   });
-  const n = Math.min(6, Math.max(2, Math.floor(iw / 90)));
-  for (let i = 0; i <= n; i++) {
-    const t = t0 + ((t1 - t0) * i) / n;
-    svg += `<text x="${x(t)}" y="${height - 6}" text-anchor="${i === 0 ? "start" : i === n ? "end" : "middle"}">${esc(clock(t))}</text>`;
-  }
-  svg += `</g>`;
-  for (const s of segs) {
-    const i = lane.get(s.stage);
-    if (i == null) continue;
-    const w = Math.max(1, x(s.b) - x(s.a));
-    svg += `<rect x="${x(s.a)}" y="${top + i * laneH + 4}" width="${w}" height="${laneH - 8}" rx="${Math.min(3, w / 2)}" style="fill:${lanes[i].color}">`
-      + `<title>${esc(`${lanes[i].name} ${clock(s.a)}–${clock(s.b)}`)}</title></rect>`;
-  }
-  svg += `</svg>`;
-  container.classList.add("chart");
-  container.innerHTML = svg;
+  segs.forEach((s, n) => {
+    const w = Math.max(1.5, x(s.b) - x(s.a));
+    body += `<rect class="bar seg" data-i="${n}" x="${f1(x(s.a))}" y="${row(s.i) + 6}" width="${f1(w)}" height="${laneH - 12}" rx="${f1(Math.min(4, w / 2))}" style="fill:${esc(lanes[s.i].color)}"/>`;
+  });
+  body += `<rect class="hit" width="${f.width}" height="${f.height}"/>`;
+  const totals = lanes.map((l, i) => [l.name, segs.filter((s) => s.i === i).reduce((sum, s) => sum + s.b - s.a, 0)]).filter(([, ms]) => ms);
+  const svg = place(container, { f, body, cls: "bars", label: `${opts.label || "Sleep stages through the night"}, ${clockText(t0)} to ${clockText(t1)}: ${totals.map(([name, ms]) => `${name} ${lasted(ms)}`).join(", ")}.` });
+  const lit = litBars(svg), starts = segs.map((s) => s.a);
+  const found = (i) => ({ key: i, i });
+  interact(container, svg, f, {
+    at: (px) => { const t = t0 + ((px - left) / f.w) * (t1 - t0); let i = closest(starts, t); if (i && segs[i].a > t) i--; return found(i); },
+    draw: ({ i }) => lit(i),
+    clear: () => lit(null),
+    words: ({ i }) => { const s = segs[i], when = `${clockText(s.a)} – ${clockText(s.b)}`;
+      return { x: Math.min(f.width - 20, x(s.b)), html: tipHtml([{ text: lanes[s.i].name, color: lanes[s.i].color }], when, [lasted(s.b - s.a)]), said: `${when}: ${lanes[s.i].name}, ${lasted(s.b - s.a)}` }; },
+    step: (current, by) => found(stepped(current?.i, by, segs.length)),
+  });
+  return { show() {} };
 }
 
-/**
- * Two measures against each other, one dot per day.
- * points: [{ x, y, day }]; opts: { xLabel, yLabel, fx(v), fy(v) }
- */
+// ------------------------------------------------------------------ one measure against another
+/** One dot per day. points: [{ x, y, day, when? }] (`when` for a pair from two days); opts: { xLabel, yLabel, fx(v), fy(v), tickX(v), tickY(v), height, onScrub(found) } */
 export function scatterChart(container, points, opts = {}) {
-  const width = Math.max(container.clientWidth || 600, 280);
-  const height = opts.height || 260;
-  if (points.length < 3) { container.innerHTML = `<div class="empty small">Not enough days with both measures.</div>`; return; }
-  const pad = { ...PAD, bottom: 40, left: 52 };
-  const fx = opts.fx || ((v) => fmtNum(v)), fy = opts.fy || ((v) => fmtNum(v));
-  const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
-  const xt = niceTicks(...extent(xs)), yt = niceTicks(...extent(ys));
-  const iw = width - pad.left - pad.right, ih = height - pad.top - pad.bottom;
-  const x = (v) => pad.left + ((v - xt.lo) / (xt.hi - xt.lo)) * iw;
-  const y = (v) => pad.top + ih - ((v - yt.lo) / (yt.hi - yt.lo)) * ih;
-  let svg = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img" aria-label="${esc(`${opts.yLabel} against ${opts.xLabel}`)}"><g class="axis">`;
-  for (const tk of yt.ticks) {
-    svg += `<line class="grid-line" x1="${pad.left}" x2="${width - pad.right}" y1="${y(tk)}" y2="${y(tk)}"/>`;
-    svg += `<text x="${pad.left - 8}" y="${y(tk) + 3.5}" text-anchor="end">${esc(fy(tk))}</text>`;
-  }
-  xt.ticks.forEach((tk) => { svg += `<text x="${x(tk)}" y="${pad.top + ih + 16}" text-anchor="middle">${esc(fx(tk))}</text>`; });
-  svg += `<text x="${pad.left + iw / 2}" y="${height - 4}" text-anchor="middle">${esc(opts.xLabel || "")}</text></g>`;
-  points.forEach((p, i) => { svg += `<circle class="pt dot" cx="${x(p.x)}" cy="${y(p.y)}" r="4" data-i="${i}"/>`; });
-  svg += `<circle class="hover-dot" r="5.5" cx="-10" cy="-10" visibility="hidden"/></svg>`;
-  container.classList.add("chart");
-  const scatterOpen = container.querySelector(":scope > .chart-table")?.open;
-  container.innerHTML = svg;
-  valuesTable(container, points.map((p) => ({ day: p.day, value: `${opts.xLabel} ${fx(p.x)}, ${opts.yLabel} ${fy(p.y)}` })), String, scatterOpen);
-  const tip = tipBox(container);
-  const hover = container.querySelector(".hover-dot");
-  pointerLayer(container.querySelector("svg"), width, height, {
+  if (points.length < 3) return nothing(container, "Not enough days with both measures.");
+  const fx = opts.fx || fmtNum, fy = opts.fy || fmtNum, height = opts.height || 260;
+  const [xlo, xhi] = fit(extent(points.map((p) => p.x)), []), [ylo, yhi] = fit(extent(points.map((p) => p.y)), []);
+  const f = frame(container, { height, lo: ylo, hi: yhi, bottom: 42, ticks: axisTicks(ylo, yhi, Math.max(2, Math.round((height - 60) / 62)), { write: opts.tickY }) });
+  const x = (v) => f.plot.left + ((v - xlo) / (xhi - xlo)) * f.w;
+  const across = axisTicks(xlo, xhi, Math.max(3, Math.floor(f.w / 64)), { write: opts.tickX }).map((t) => ({ t: t.v, label: t.label }));
+  for (const p of points) { p.px = x(p.x); p.py = f.y(p.y); }
+  const whenOf = (p) => p.when || fmtDate(p.day);
+  const body = `${f.axis}${dateLabels(f, across, x)}<g class="axis" aria-hidden="true"><text class="name" x="${f.plot.left + f.w / 2}" y="${height - 4}" text-anchor="middle">${esc(opts.xLabel || "")}</text></g>`
+    + points.map((p) => `<path class="dot" d="${mark(false, p.px, p.py, 3.75)}"/>`).join("") + `<path class="hover-dot"/><rect class="hit" width="${f.width}" height="${f.height}"/>`;
+  const wasOpen = tableOpen(container);
+  const svg = place(container, { f, label: `${opts.yLabel} against ${opts.xLabel}, ${points.length} days`, body });
+  valuesTable(container, () => points.map((p) => ({ when: whenOf(p), text: `${opts.xLabel} ${fx(p.x)}, ${opts.yLabel} ${fy(p.y)}` })), wasOpen);
+  const hover = svg.querySelector(".hover-dot");
+  const found = (p) => ({ key: p.day, day: p.day, point: p });
+  const reader = interact(container, svg, f, {
     at: (px, py) => {
-      const near = points.reduce((best, p) => { const d = (x(p.x) - px) ** 2 + (y(p.y) - py) ** 2; return d < best.d ? { p, d } : best; }, { d: Infinity });
-      return near.p && near.d <= 40 ** 2 ? { key: near.p.day, p: near.p } : null;
+      let best = null, least = 40 ** 2;
+      for (const p of points) { const d = (p.px - px) ** 2 + (p.py - py) ** 2; if (d < least) { least = d; best = p; } }
+      return best && found(best);
     },
-    show: ({ p }) => {
-      hover.setAttribute("cx", x(p.x)); hover.setAttribute("cy", y(p.y)); hover.setAttribute("visibility", "visible");
-      tip.innerHTML = `<div class="tip-when">${esc(fmtDate(p.day))}</div><div><b>${esc(fx(p.x))}</b> <span class="tip-name">${esc(opts.xLabel)}</span></div><div><b>${esc(fy(p.y))}</b> <span class="tip-name">${esc(opts.yLabel)}</span></div>`;
-      const scale = container.clientWidth / width;
-      placeTip(tip, container, x(p.x) * scale, pad.top);
-    },
-    hide: () => { tip.hidden = true; hover.setAttribute("visibility", "hidden"); },
+    draw: ({ point: p }) => { svg.classList.add("reading"); hover.setAttribute("d", mark(false, p.px, p.py, 5.5)); },
+    clear: () => { svg.classList.remove("reading"); hover.setAttribute("d", ""); },
+    words: ({ point: p }) => ({ x: p.px, html: tipHtml([{ text: fx(p.x), name: opts.xLabel }, { text: fy(p.y), name: opts.yLabel }], whenOf(p)),
+      said: `${whenOf(p)}: ${opts.xLabel} ${fx(p.x)}, ${opts.yLabel} ${fy(p.y)}` }),
+    level: quietLevel(points.map((p) => p.py), f.plot),
+    step: (current, by) => found(points[stepped(current ? points.indexOf(current.point) : null, by, points.length)]),
+    read: opts.read,
+    onScrub: opts.onScrub,
   });
+  return { show: (day) => { const p = points.find((q) => q.day === day); reader.show(p ? found(p) : null); } };
 }
 
-/** Tiny inline sparkline (returns SVG markup). */
+// ------------------------------------------------------------------ small ones
+/** The values a small line's height stands for: its own lowest to highest, or 4% of them if they hardly differ. Height measured at two clinics isn't a mountain range. */
+function smallSpan(values) {
+  const [min, max] = extent(values), middle = (min + max) / 2, least = Math.abs(middle) * 0.04;
+  return max - min >= least ? [min, max] : [middle - least / 2, middle + least / 2];
+}
+
+/** A tile's line (returns SVG markup). It stretches to the tile. */
 export function sparkline(values) {
   const vals = values.filter((v) => v !== null && v !== undefined);
   if (vals.length < 2) return "";
   const w = 160, h = 34, pad = 5;
-  const [min, max] = extent(vals);
-  const span = max - min || 1;
-  const pts = vals.map((v, i) => [pad + (i / (vals.length - 1)) * (w - pad * 2), h - pad - ((v - min) / span) * (h - pad * 2)]);
-  const d = pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join("");
-  const last = pts[pts.length - 1];
+  const [min, max] = smallSpan(vals), span = max - min;
+  const pts = vals.map((v, i) => [(i / (vals.length - 1)) * (w - 4), !span ? h / 2 : h - pad - ((v - min) / span) * (h - pad * 2)]);
+  const last = pts.at(-1);
   // The line stretches to the tile's shape. The latest value's dot is drawn over it in page units, or it would stretch too.
-  return `<span class="spark ${visible() ? "intro" : ""}" aria-hidden="true"><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path d="${d}" vector-effect="non-scaling-stroke"/></svg>`
-    + `<i style="left:${((last[0] / w) * 100).toFixed(2)}%;top:${((last[1] / h) * 100).toFixed(2)}%"></i></span>`;
+  return `<span class="spark ${document.visibilityState === "visible" ? "intro" : ""}" aria-hidden="true"><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path d="${pathThrough(pts, w * 4)}" vector-effect="non-scaling-stroke"/></svg>`
+    + `<i style="left:${f1((last[0] / w) * 100)}%;top:${f1((last[1] / h) * 100)}%"></i></span>`;
 }
 
+/** The line beside a name in a list (returns SVG markup): points: [[date, value]], oldest first. `flag` for a latest that's out of range. */
+export function listLine(points, flag = false) {
+  const pts = points.map(([t, v]) => [parseDate(t)?.getTime(), v]).filter(([t, v]) => t && Number.isFinite(v));
+  if (pts.length < 2) return "";
+  const w = 52, h = 24, edge = 4;
+  const [t0, t1] = extent(pts.map((p) => p[0])), [min, max] = smallSpan(pts.map((p) => p[1]));
+  const at = pts.map(([t, v]) => [edge + ((t - t0) / (t1 - t0 || 1)) * (w - edge * 2), max === min ? h / 2 : h - edge - ((v - min) / (max - min)) * (h - edge * 2)]);
+  const [x, y] = at.at(-1);
+  return `<svg class="list-line" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path class="line" d="${pathThrough(at, w * 4)}"/><path class="pt${flag ? " flag" : ""}" d="${mark(flag, x, y, 2.5)}"/></svg>`;
+}
+
+// ------------------------------------------------------------------ size
 /**
  * Draws a chart once its container has a size, and again when that changes, once it has stopped changing: redrawing on every
  * frame of a resize is what makes it stutter, and meanwhile the drawing just stretches. `tall` follows its height too.

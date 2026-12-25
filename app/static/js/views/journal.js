@@ -115,7 +115,7 @@ export async function render({ el, params, state }) {
       <div id="jr-range"></div>
       <div class="search toolbar-search">${icon("search")}<input class="input" id="jr-q" placeholder="Search the journal" aria-label="Search the journal"></div>
     </div>
-    <div class="chips" id="jr-cats" style="margin-bottom:14px"></div>
+    <div class="seg" id="jr-cats" role="group" aria-label="Show" style="margin-bottom:14px"></div>
     <div id="jr-body">${loading(3)}</div>`);
 
   // ------------------------------------------------------------------ today's check-in
@@ -205,10 +205,10 @@ export async function render({ el, params, state }) {
     for (const row of res.summary) cats[row.category] = (cats[row.category] || 0) + row.count;
     $("#jr-cats", el).hidden = !Object.keys(cats).length && !category;
     mount($("#jr-cats", el), html`
-      <button class="chip ${category ? "" : "active"}" data-action="cat" data-cat="">All</button>
-      ${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([c, n]) => html`<button class="chip ${c === category ? "active" : ""}" data-action="cat" data-cat="${c}">
+      <button class="${category ? "" : "active"}" aria-pressed="${!category}" data-action="cat" data-cat="">All</button>
+      ${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([c, n]) => html`<button class="${c === category ? "active" : ""}" aria-pressed="${c === category}" data-action="cat" data-cat="${c}">
         ${CATEGORY_LABELS[c] || c} <span class="n">${fmtNum(n, 0)}</span></button>`)}
-      ${category && !cats[category] ? html`<button class="chip active" data-action="cat" data-cat="${category}">${CATEGORY_LABELS[category]} <span class="n">0</span></button>` : ""}`);
+      ${category && !cats[category] ? html`<button class="active" aria-pressed="true" data-action="cat" data-cat="${category}">${CATEGORY_LABELS[category]} <span class="n">0</span></button>` : ""}`);
 
     const events = res.events;
     const days = [];

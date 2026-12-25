@@ -17,8 +17,8 @@ export function addressList(net) {
   if (!net.on_network) return "";
   return html`<div class="addr-list">${net.addresses.map((a) => html`
     <div class="addr-row"><span class="addr-kind">${a.label}</span><code class="grow">${a.url}</code>
-      <button class="btn btn-ghost btn-sm btn-icon" type="button" data-action="copy-addr" data-url="${a.url}" aria-label="Copy ${a.url}">${icon("copy")}</button></div>`)}
-    ${net.addresses.length ? "" : html`<div class="small muted">No network connection found. Connect this computer to Wi-Fi or Ethernet.</div>`}
+      <button class="btn btn-ghost btn-sm btn-icon" type="button" data-action="copy-addr" data-url="${a.url}" aria-label="Copy ${a.url}" title="Copy">${icon("copy")}</button></div>`)}
+    ${net.addresses.length ? "" : html`<div class="addr-none">No network connection found. Connect this computer to Wi-Fi or Ethernet.</div>`}
   </div>`;
 }
 
@@ -44,11 +44,11 @@ export function renderNetworkPanel(el, net, { onChange, askPassword = askToSwitc
     }, 3000);
   }
   const needsChoice = net.managed && !net.on_network && !net.password_set;
-  mount(el, html`<div class="stack net-panel">
+  mount(el, html`<div class="net-panel">
     ${net.managed ? html`<label class="set-row net-switch"><div class="set-label"><div class="set-title">Let your phone and other devices connect</div>
         <div class="set-hint">${explain(net)}</div></div>
         <div class="set-control"><span class="switch"><input type="checkbox" id="net-on" ${net.on_network ? "checked" : ""}><span></span></span></div></label>`
-      : html`<p class="small muted">${explain(net)}</p>`}
+      : html`<p class="set-none">${explain(net)}</p>`}
     ${needsChoice ? html`<div class="banner warn net-needs-pass" hidden>${icon("shield")}<div class="grow">
         <p><b>Set a password first.</b> Without one, every device you pair opens everything here.</p>
         <form class="net-pass" id="net-pass">

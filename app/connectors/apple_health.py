@@ -19,12 +19,12 @@ import json
 import math
 import re
 import zipfile
-import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
 from app.core import private_files
+from app.core.uploads import UNREADABLE_ZIP
 from xml.etree.ElementTree import iterparse
 from zoneinfo import ZoneInfo
 
@@ -449,8 +449,7 @@ MAX_XML_ELEMENT = 64 * 1024 * 1024            # one Record or Workout, with all 
 MAX_XML_PARTS = 1_000_000                     # the same, in elements: a second-by-second route of 11 days
 MAX_XML_DEPTH = 32                            # real exports go 4 deep
 MAX_RATIO = 200
-# What reading a file inside a zip raises when it's damaged, cut off, locked with a password or packed in a way Python can't read.
-UNREADABLE = (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, OSError, EOFError)
+UNREADABLE = UNREADABLE_ZIP
 INCOMPLETE = "This zip file is incomplete. Copy it again, or export from the Health app again."
 DAMAGED = "This zip file is damaged. Copy it again, or export from the Health app again."
 _RATIO_FROM = 1024 * 1024                     # tiny files can shrink by any amount
@@ -488,6 +487,11 @@ def _implausible(info: zipfile.ZipInfo) -> bool:
 # may start far past what's read here.
 _EXPORT_START = re.compile(rb"<!DOCTYPE\s+HealthData\b|<HealthData[\s/>]")
 MAX_XML_LOOKED_AT = 50
+
+
+def is_export(head: bytes) -> bool:
+    """Whether a file that starts like this is an export.xml by itself."""
+    return bool(_EXPORT_START.search(head))
 
 
 def find_export(archive: zipfile.ZipFile) -> Optional[zipfile.ZipInfo]:

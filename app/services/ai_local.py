@@ -32,8 +32,8 @@ KNOWN_SERVERS: list[tuple[int, str]] = [
 ]
 OWNER_NAMES = {"llamacpp": "llama.cpp", "vllm": "vLLM", "omlx": "oMLX", "localai": "LocalAI", "organization_owner": "LM Studio"}
 # "owned_by" of a model that runs where it's listed. The last two are Jan's, which has "remote" for the ones it passes on. Any
-# other label can be a gateway's: LiteLLM and Open WebUI say "openai" of whatever is behind them.
-RUNS_ITS_OWN = {*OWNER_NAMES, "llama.cpp", "mlx"}
+# other label can be a gateway's: LiteLLM and Open WebUI say "openai" of whatever is behind them. So can LocalAI's.
+RUNS_ITS_OWN = {*OWNER_NAMES, "llama.cpp", "mlx"} - {"localai"}
 # Models a server lists beside the ones that can answer a question.
 NOT_CHAT = re.compile(r"embed|rerank|whisper|(^|[-_/.])(bge|e5|gte|tts|colbert)([-_.]|$)", re.I)
 
@@ -173,6 +173,12 @@ def _label(row: dict[str, Any]) -> str:
     return str(row.get("owned_by") or "").lower()
 
 
+def _is_ollama(rows: Optional[list[dict[str, Any]]]) -> bool:
+    """Ollama labels each model with the namespace in its name. Others answer at Ollama's addresses too, and LocalAI does so for
+    models it passes on, without a word of that: only an Ollama's silence about it means that the model runs there."""
+    return bool(rows) and all(_label(r) in ("library", *str(r["id"]).lower().split("/")[-2:-1]) for r in rows)
+
+
 def _by_label(rows: list[dict[str, Any]], model: str, itself: Optional[str]) -> Optional[str]:
     """Where a model's questions are passed on to, going by how a server labels it: None when it runs there, and ``itself``
     when that can't be told. One that isn't listed is taken for any of them."""
@@ -242,11 +248,13 @@ async def _describe(client: httpx.AsyncClient, base_url: str, models: list[dict[
     listed = None if {_label(r) for r in rows} <= RUNS_ITS_OWN else await _tags(get, base_url)
     for m in models if listed is not None else []:
         if row := next((r for r in listed if _same_model(r, m["id"])), None):
-            where[m["id"]] = _elsewhere(row)
-            if where[m["id"]]:
-                m["cloud"] = True
-            elif row.get("size") and not m.get("cloud"):
-                m["size"] = row["size"]
+            if to := _elsewhere(row):
+                where[m["id"]], m["cloud"] = to, True
+            else:
+                if _is_ollama(rows):
+                    where[m["id"]] = None
+                if row.get("size") and not m.get("cloud"):
+                    m["size"] = row["size"]
     return {m: CLOUD_HOST if not to and itself and runs_in_cloud(m) else to for m, to in where.items()}
 
 
@@ -270,7 +278,7 @@ async def passes_on_to(base_url: str, model: str, key: Optional[str] = None) -> 
         return None
     itself = host_of(base_url) if private else None
     named_cloud = CLOUD_HOST if runs_in_cloud(model) else None
-    quiet = missing = False
+    quiet = missing = here = False
     async with httpx.AsyncClient() as client:
         async def ask(method: str, url: str, **more: Any) -> Optional[httpx.Response]:
             nonlocal quiet
@@ -291,16 +299,23 @@ async def passes_on_to(base_url: str, model: str, key: Optional[str] = None) -> 
             missing = missing or (resp is not None and resp.status_code == 404)
             shown = _body(resp)
             if isinstance(shown, dict) and SHOWN_BY_OLLAMA & shown.keys():
-                return _elsewhere(shown) or named_cloud
-        listed = await _tags(get, base_url)
-        if listed is not None:
-            if row := next((r for r in listed if _same_model(r, model)), None):
-                return _elsewhere(row) or named_cloud
-            return named_cloud if missing else CLOUD_HOST      # one it doesn't have isn't passed on: it says so when asked
+                if to := _elsewhere(shown) or named_cloud:
+                    return to
+                here = True
+                break
+        if not here and (listed := await _tags(get, base_url)) is not None:
+            row = next((r for r in listed if _same_model(r, model)), None)
+            if to := (_elsewhere(row) if row else None if missing else CLOUD_HOST) or named_cloud:
+                return to
+            here = True         # or it doesn't have the model, and says so when asked
+        if here and not private:
+            return None
         resp = await get(f"{base_url}/models")
         if private and resp is not None and resp.status_code == 401:
             resp.raise_for_status()
         rows = _rows(_body(resp))
+        if here and (_is_ollama(rows) or rows == []):
+            return None
         if rows == [] and private and await _is_lmstudio(get, base_url):
             return None
     further = _by_label(rows or [], model, itself)

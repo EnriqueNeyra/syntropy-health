@@ -264,7 +264,12 @@ def test_a_slow_load_says_so(chart, server, monkeypatch):
     s.load_s = 0.4
     connect(chart, s)
     events = ask(chart)
-    assert events[:2] == [{"type": "retry", "text": f"Loading {s.model}…"}, {"type": "reset"}] and answer(events) == "It says 5.1."
+    # Asking where the model runs comes first, and on a slow computer that alone takes long enough here to be said as well.
+    waits = [e for e in events if e["type"] in ("retry", "reset")]
+    where = [{"type": "retry", "text": f"Waiting for Ollama to say where {s.model} runs…"}, {"type": "reset"}]
+    loading = [{"type": "retry", "text": f"Loading {s.model}…"}, {"type": "reset"}]
+    assert waits in (loading, where + loading) and events[:len(waits)] == waits
+    assert answer(events) == "It says 5.1."
 
 
 def test_a_snapshot_is_sized_to_the_room_there_is(chart, server):
@@ -519,7 +524,7 @@ def test_what_a_server_was_before_isnt_taken_for_what_it_is_now(chart, server, m
 
 
 @BOTH
-@pytest.mark.parametrize("labelled", ["openai", "remote", "acme", ""])     # LiteLLM and Open WebUI, Jan, another, and mlx_lm.server
+@pytest.mark.parametrize("labelled", ["openai", "remote", "localai", "acme", ""])     # LiteLLM and Open WebUI, Jan, LocalAI, another, and mlx_lm.server
 def test_a_server_that_can_be_a_gateway_is_asked_about_once_by_its_own_name(chart, server, provider, labelled):
     """It can run the model itself or pass every question on to a company: nobody can tell, so the pages never say that
     nothing leaves the network, and what's asked is true of both."""
@@ -538,6 +543,21 @@ def test_a_server_that_can_be_a_gateway_is_asked_about_once_by_its_own_name(char
     ai._remember_tools(provider, s.model, False)        # a summary goes to it instead: that was agreed to as well
     s.supports_tools, s.answer = False, lambda messages, tools: {"text": "From the summary."}
     assert answer(ask(chart)) == "From the summary." and chart.get("/api/ai/config").json()["summary_ack"]
+
+
+@BOTH
+@pytest.mark.parametrize("hidden", [set(), {"/api/show"}])
+def test_a_gateway_that_answers_as_ollama_does_is_asked_about_too(chart, server, provider, hidden):
+    """LocalAI has Ollama's addresses, and describes a model it passes on to a company there as if it ran on it."""
+    s = server("ollama", answer=looks_up, default_context=32768)
+    s.owner, s.hidden = "", hidden
+    found = chart.post("/api/ai/local/check", json={"base_url": f"{s.url}/v1"}).json()
+    assert found["passed_on"] == {s.model: "127.0.0.1"}
+    assert not use(chart, provider, s)["address"]["private"]
+    asked = ask(chart)[-1]
+    assert (asked["code"], asked["vendor"], asked["vendor_name"]) == ("cloud_ack", "host:127.0.0.1", "Mine (127.0.0.1)") and s.asked == []
+    chart.post("/api/ai/acknowledge", json={"vendor": asked["vendor"], "name": asked["vendor_name"]})
+    assert answer(ask(chart)) == "It says 5.1."
 
 
 @BOTH
@@ -562,6 +582,7 @@ def test_an_empty_list_of_models_isnt_a_cloud(chart, server, provider, kind, ask
 @pytest.mark.parametrize("there, passed_on", [
     ({"/v1/models": {"data": None}, "/api/v0/models": {"data": [{"id": "m", "max_context_length": 4096}]}}, None),      # an older LM Studio
     ({"/v1/models": {"data": []}}, "nas.local"),
+    ({"/v1/models": {"data": None}, "/api/tags": {"models": []}}, None),        # an Ollama with nothing in it, which says so when asked
     ({"/v1/models": {"data": [{"id": "m", "owned_by": "openai"}, {"id": "small:4b", "owned_by": "ollama"}]}}, "nas.local"),     # Open WebUI with both
     ({"/v1/models": {"data": [{"id": "gpt", "owned_by": "openai"}, {"id": "m", "owned_by": "ollama"}]}}, "ollama.com"),
     ({"/v1/models": {"data": [{"id": "gpt", "owned_by": "remote"}, {"id": "m", "owned_by": "llama.cpp"}]}}, None),      # Jan with both

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 from functools import lru_cache
 from typing import Any, Optional
 
@@ -185,24 +186,47 @@ def _fts_query(found: list[str]) -> Optional[str]:
     return " AND ".join(asked)
 
 
+# A result's number as the pages show it. Its text is stored rounded to four digits ("1181 ng/mL"), and so is what the index holds,
+# while the pages show the 1180.75 that was reported (fhir_normalize.in_full). So that number is read from the row, when a search has
+# one: the index stays as it is, with nothing to build again. One with more than three decimals is shown rounded, as it's stored.
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_GROUPED = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?")
+_SHOWN_NUMBER = ("(abs(value_num) >= 1 AND abs(value_num - round(value_num, 3)) < 1e-9 * abs(value_num) "
+                 "AND instr(rtrim(rtrim(printf('%.3f', value_num), '0'), '.'), ?) > 0)")
+
+
+def _holding(found: list[str], profile_id: str) -> tuple[str, list[Any]]:
+    """The records whose text holds every one of these words."""
+    if not found:
+        return "1", []
+    asked = _fts_query(found) if ready() else None
+    if asked == "":
+        return "0", []
+    if asked:
+        return (f"id IN (SELECT i.record_id FROM record_search_ids i WHERE i.n IN "
+                f"(SELECT rowid FROM {_TABLE} WHERE {_TABLE} MATCH ?))", [asked])
+    matches = " AND ".join("t LIKE ? ESCAPE '\\'" for _ in found)
+    return (f"id IN (SELECT id FROM (SELECT r.id, lower(r.title || ' ' || {_text_of('r')}) AS t FROM clinical_records r "
+            f"WHERE r.profile_id = ?) WHERE {matches})", [profile_id, *[_like(w) for w in found]])
+
+
 def where(query: str, profile_id: str) -> tuple[str, list[Any]]:
     """A WHERE condition on clinical_records for "holds every word of this query". The caller still filters by person;
     the index covers everyone, and only says which records match."""
     found = words(query)
     if not found:
         return "0", []
+    either = [_holding(found, profile_id)]
+    # A record has one result, so one of the words can be its number, and its text has to hold the others.
+    for word in found:
+        number = word.replace(",", "") if _GROUPED.fullmatch(word) else word
+        if _NUMBER.fullmatch(number):
+            rest, params = _holding([w for w in found if w != word], profile_id)
+            either.append((f"({_SHOWN_NUMBER} AND {rest})", [number, *params]))
     # Test names and abbreviations ("HbA1c") the source lab may have titled differently.
-    codes = lab_catalog.loinc_codes(query)
-    also, also_params = (f" OR code IN ({','.join('?' * len(codes))})", codes) if codes else ("", [])
-    asked = _fts_query(found) if ready() else None
-    if asked == "":
-        return f"(0{also})", also_params
-    if asked:
-        return (f"(id IN (SELECT i.record_id FROM record_search_ids i WHERE i.n IN "
-                f"(SELECT rowid FROM {_TABLE} WHERE {_TABLE} MATCH ?)){also})", [asked, *also_params])
-    matches = " AND ".join("t LIKE ? ESCAPE '\\'" for _ in found)
-    return (f"(id IN (SELECT id FROM (SELECT r.id, lower(r.title || ' ' || {_text_of('r')}) AS t FROM clinical_records r "
-            f"WHERE r.profile_id = ?) WHERE {matches}){also})", [profile_id, *[_like(w) for w in found], *also_params])
+    if codes := lab_catalog.loinc_codes(query):
+        either.append((f"code IN ({','.join('?' * len(codes))})", codes))
+    return f"({' OR '.join(clause for clause, _ in either)})", [p for _, params in either for p in params]
 
 
 def snippets(query: str, record_ids: list[str]) -> dict[str, str]:

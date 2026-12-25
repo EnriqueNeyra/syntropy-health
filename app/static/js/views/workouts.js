@@ -34,6 +34,9 @@ export const workoutIcon = (name) => KIND_ICONS.find(([re]) => re.test(name || "
 const isRide = (name) => /cycl|bik|spin/i.test(name || "");
 const isSwim = (name) => /swim/i.test(name || "");
 
+/** Seconds as "9:15", rounded before they're split: 599.7 is 10:00, not 9:60. */
+const mmss = (seconds) => { const s = Math.round(seconds); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+
 /** Pace or speed the way each sport talks about it: min/km or min/mi for running and walking, km/h or mph for
  * cycling, per 100 m (or 100 yd) for swimming. */
 export function paceText(name, secPerKm) {
@@ -43,17 +46,17 @@ export function paceText(name, secPerKm) {
     const kmh = 3600 / secPerKm;
     return us ? `${fmtNum(kmh / 1.609344, 1)} mph` : `${fmtNum(kmh, 1)} km/h`;
   }
-  const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
   if (isSwim(name)) return us ? `${mmss(secPerKm / 10 * 0.9144)} /100 yd` : `${mmss(secPerKm / 10)} /100 m`;
   return us ? `${mmss(secPerKm * 1.609344)} /mi` : `${mmss(secPerKm)} /km`;
 }
-/** Pace as a number for charts (minutes per km/mi; km/h or mph for rides; lower is faster except for rides). */
+/** The same as a number to chart: km/h or mph for rides, else seconds over the distance paceText names (lower is faster). */
 function paceValue(name, secPerKm) {
   const us = unitSystem() === "us";
   if (isRide(name)) return us ? 3600 / secPerKm / 1.609344 : 3600 / secPerKm;
-  return (us ? secPerKm * 1.609344 : secPerKm) / 60;
+  if (isSwim(name)) return us ? secPerKm / 10 * 0.9144 : secPerKm / 10;
+  return us ? secPerKm * 1.609344 : secPerKm;
 }
-const paceUnit = (name) => (isRide(name) ? (unitSystem() === "us" ? "mph" : "km/h") : unitSystem() === "us" ? "min/mi" : "min/km");
+const paceUnit = (name) => { const us = unitSystem() === "us"; return isRide(name) ? (us ? "mph" : "km/h") : isSwim(name) ? (us ? "/100 yd" : "/100 m") : us ? "/mi" : "/km"; };
 
 /** A maximum heart rate from a test or a clinician beats anything worked out from workouts or age. */
 function openMaxHeartRate(profile, current, onSaved) {
@@ -225,21 +228,30 @@ export async function render({ el, params, state }) {
           source: [plural(wk.count, "workout"), wk.distance_m ? distance(wk.distance_m) : null, `load ${fmtNum(wk.load, 0)}`].filter(Boolean).join(" · "),
           partial: wk === tr.weeks[tr.weeks.length - 1] };
       });
-      const avg = pts.slice(0, -1).filter((p) => p.value).reduce((a, p, _, arr) => a + p.value / arr.length, 0);
+      // Every full week counts, the ones without a workout too, from the week of the first one on record.
+      const full = pts.slice(0, -1).filter((p, i) => tr.weeks[i + 1].week > (tr.since || ""));
+      const avg = full.reduce((a, p) => a + p.value / full.length, 0);
       stops.push(responsive(weeksEl, () => barChart(weeksEl, pts, { unit: "h", label: "Workout hours each week", format: (v) => duration(v * 3600),
-        tick: (v) => (v ? `${fmtNum(v)}h` : "0"), avg: avg || null, height: 200 })));
+        tick: (v) => (v ? `${fmtNum(v)}h` : "0"), avg: avg || null, avgName: `Average of ${plural(full.length, "full week")}`, height: 200 })));
     }
     const progEl = el.querySelector("[data-chart=progress]");
     if (progEl) {
       const pick = {
         pace: (p) => p.pace_s_per_km && paceValue(type, p.pace_s_per_km),
         distance: (p) => p.distance_m && convert(p.distance_m, "m", "distance_walking_running").value,
-        duration: (p) => p.duration_s / 60,
+        duration: (p) => p.duration_s,
         hr: (p) => p.avg_hr,
       }[progressBy];
-      const unit = { pace: paceUnit(type), distance: displayUnit("m", "distance_walking_running"), duration: "min", hr: "bpm" }[progressBy];
+      // Each value as the list below writes it: 9:15 /mi, 1h 5m, 13.4 mph. Times are marked off in halves and quarters, not tenths.
+      const clock = progressBy === "pace" && !isRide(type), timed = clock || progressBy === "duration";
+      const opts = {
+        unit: { pace: paceUnit(type), distance: displayUnit("m", "distance_walking_running"), duration: "", hr: "bpm" }[progressBy],
+        num: clock ? mmss : progressBy === "duration" ? duration : (v) => fmtNum(v, { pace: 1, distance: 2, hr: 0 }[progressBy]),
+        tick: clock ? mmss : progressBy === "duration" ? duration : undefined,
+        tickSteps: timed ? [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200].filter((n) => clock || n >= 60) : undefined,
+      };
       const pts = progress.map((p) => ({ t: p.t, v: pick(p) })).filter((p) => p.v);
-      stops.push(responsive(progEl, () => lineChart(progEl, [{ name: type, points: pts }], { unit, label: `${type} ${progressBy}`, height: 220, digits: 2 })));
+      stops.push(responsive(progEl, () => lineChart(progEl, [{ name: type, points: pts }], { ...opts, label: `${type} ${progressBy === "hr" ? "heart rate" : progressBy === "duration" ? "time" : progressBy}`, height: 220 })));
     }
   };
 
