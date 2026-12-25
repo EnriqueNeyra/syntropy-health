@@ -136,7 +136,8 @@ function queue(profile, owner) {
     /** Finds an import again that another visit or another window started, or one a restart cut off in the last day. */
     async resume() {
       const { imports = [] } = await get("/api/imports", { profile: profile.id }, { fresh: true }).catch(() => ({}));
-      const [job] = imports;
+      // One brought in from Settings says how it's going there.
+      const job = imports.find((j) => j.kind === "apple_health");
       if (!job || rows.some((r) => r.job === job.id || r.state === "sending")) return;      // one being sent may be this one
       if (["queued", "running"].includes(job.status)) {
         const [row] = add([{ name: job.filename, state: "importing", say: "Importing…", job: job.id }]);

@@ -658,13 +658,13 @@ export async function render({ el, params, state, navigate }) {
 
   // Files on their way in. They're kept apart from the page, which is drawn again while they are and can be left meanwhile.
   const files = filesFor(profile);
+  let said = "";           // to a screen reader: once each, not every time the page is drawn
   const drawFiles = () => {
     const box = $("#imp-status", el);
     if (!box) return;
     const rows = files.rows();
     const heading = rows.length ? filesHeading(rows) : "";
-    const said = $("#imp-said", el);
-    if (said.textContent !== heading) said.textContent = heading;
+    if (heading !== said) $("#imp-said", el).textContent = said = heading;
     // How far one is changes every moment: only its words do, so the bar doesn't start over.
     const shape = JSON.stringify(rows.map((r) => [r.id, r.state, r.notes.length]));
     if (box.dataset.shape === shape) for (const r of rows) box.querySelector(`[data-file="${r.id}"] [data-say]`).textContent = r.say || "Waiting";

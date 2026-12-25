@@ -175,6 +175,32 @@ def test_files_dropped_during_an_import_are_taken_and_go_on_after_leaving(browse
     c.close()
 
 
+def test_an_import_is_found_again_after_a_reload_and_one_cut_off_is_said(browser, fresh_server):
+    c = seed(fresh_server, simulated=False)
+    s = Session(browser, fresh_server)
+    page = s.page
+    held = {"on": True}
+    page.route(re.compile(r".*/api/imports/[^/?]+$"), lambda route: route.fulfill(json={"id": "made-up", "status": "running", "processed": 1500})
+               if route.request.method == "GET" and held["on"] else route.fallback())
+    page = s.open("#/sources")
+    _drop(page, ("export.xml", "text/xml", EXPORT_XML.encode()))
+    page.locator("#imp-status", has_text="1,500 samples processed").wait_for()
+    page.reload()
+    page.locator("#imp-status .src-file", has_text="1,500 samples processed").wait_for()
+    assert page.locator("#imp-status .src-name").all_inner_texts() == ["export.xml"]
+    held["on"] = False
+    page.locator("#imp-status", has_text="new sample").wait_for()
+    job = {"id": "job_made_up", "kind": "apple_health", "filename": "export.zip", "status": "interrupted", "processed": 900, "finished_at": time.time() - 60,
+           "error": "This import stopped when Syntropy Health was closed."}
+    page.route("**/api/imports?*", lambda route: route.fulfill(json={"imports": [job]}))
+    page.reload()
+    page.locator("#imp-status h2", has_text="An import stopped partway").wait_for()
+    assert "export.zip" in page.locator("#imp-status").inner_text() and job["error"] in page.locator("#imp-status").inner_text()
+    assert _broke(s) == []
+    s.close()
+    c.close()
+
+
 def test_closing_one_of_several_documents_goes_on_to_the_next(browser, fresh_server):
     c = seed(fresh_server, simulated=False)
     s = Session(browser, fresh_server)
