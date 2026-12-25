@@ -134,6 +134,17 @@ def network_guard():
     assert not attempts, f"This test tried to use the network: {attempts}"
 
 
+@pytest.fixture
+def only_an_address(monkeypatch):
+    """For a test whose AI server is an address with nobody there: it's taken to have said that its models run on it. Every
+    other test has the server really asked, wherever it is."""
+    from app.services import ai_local
+
+    async def runs_there(base_url, model, key=None):
+        return None
+    monkeypatch.setattr(ai_local, "passes_on_to", runs_there)
+
+
 @pytest.fixture(autouse=True)
 def writes_stay_off_the_event_loop(monkeypatch):
     """Waiting for the write lock on the event loop stops every request, so no test may reach db() from there."""

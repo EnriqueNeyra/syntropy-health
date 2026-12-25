@@ -812,9 +812,12 @@ async def run(agent_id: str, profile_id: Optional[str], system: str, turns: list
             proc.stdin.close()
         except OSError:
             pass
-        for line in proc.stdout:
-            loop.call_soon_threadsafe(lines.put_nowait, line)
-        loop.call_soon_threadsafe(lines.put_nowait, None)
+        try:
+            for line in proc.stdout:
+                loop.call_soon_threadsafe(lines.put_nowait, line)
+            loop.call_soon_threadsafe(lines.put_nowait, None)
+        except RuntimeError:        # the server closed meanwhile: nobody is waiting for this
+            pass
 
     def drain_stderr() -> None:
         for line in proc.stderr:

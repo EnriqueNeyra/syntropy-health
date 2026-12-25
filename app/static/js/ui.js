@@ -359,8 +359,30 @@ export function markdown(text) {
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
     .replace(/(^|[^*\w])\*([^*\s](?:[^*]*[^*\s])?)\*(?![*\w])/g, "$1<i>$2</i>")
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1");
+  const ITEM = /^(\s*)(?:[-*•]|(\d+)[.)])\s+(.*)$/, RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
   const out = [];
   let i = 0;
+  /** The list at line i, with the lists inside its items. Blank lines between items don't end it, and a numbered one that
+   * goes on after something else keeps its numbers. */
+  const list = () => {
+    const [, pad, number] = lines[i].match(ITEM);
+    const items = [];
+    while (i < lines.length) {
+      let next = i;
+      while (next < lines.length && !lines[next].trim()) next++;
+      const m = RULE.test(lines[next] ?? "") ? null : lines[next]?.match(ITEM);
+      if (!m) {       // an indented line right under an item is more of it
+        if (next !== i || !/^\s{2,}[^\s|`]/.test(lines[i])) break;
+        items.push(`${items.pop()}<br>${inline(lines[i++].trim())}`);
+      } else if (items.length && m[1].length > pad.length + 1) {
+        i = next;
+        items.push(items.pop() + list());
+      } else if (m[1].length + 1 < pad.length || !m[2] !== !number) break;
+      else { items.push(inline(m[3])); i = next + 1; }
+    }
+    const tag = number ? "ol" : "ul";
+    return `<${tag} class="md-list"${Number(number) > 1 ? ` start="${Number(number)}"` : ""}>${items.map((it) => `<li>${it}</li>`).join("")}</${tag}>`;
+  };
   while (i < lines.length) {
     const line = lines[i];
     if (/^```/.test(line)) {
@@ -379,16 +401,11 @@ export function markdown(text) {
     }
     const heading = line.match(/^(#{1,4})\s+(.*)$/);
     if (heading) { out.push(`<h4 class="md-h">${inline(heading[2])}</h4>`); i++; continue; }
-    if (/^\s*([-*•]|\d+[.)])\s+/.test(line)) {
-      const ordered = /^\s*\d+[.)]/.test(line);
-      const items = [];
-      for (; i < lines.length && /^\s*([-*•]|\d+[.)])\s+/.test(lines[i]); i++) items.push(inline(lines[i].replace(/^\s*([-*•]|\d+[.)])\s+/, "")));
-      out.push(`<${ordered ? "ol" : "ul"} class="md-list">${items.map((it) => `<li>${it}</li>`).join("")}</${ordered ? "ol" : "ul"}>`);
-      continue;
-    }
+    if (RULE.test(line)) { out.push(`<hr class="md-rule">`); i++; continue; }
+    if (ITEM.test(line)) { out.push(list()); continue; }
     if (!line.trim()) { i++; continue; }
     const para = [];
-    for (; i < lines.length && lines[i].trim() && !/^(#{1,4}\s|```|\s*([-*•]|\d+[.)])\s|\s*\|)/.test(lines[i]); i++) para.push(inline(lines[i]));
+    for (; i < lines.length && lines[i].trim() && !RULE.test(lines[i]) && !/^(#{1,4}\s|```|\s*([-*•]|\d+[.)])\s|\s*\|)/.test(lines[i]); i++) para.push(inline(lines[i]));
     if (!para.length) { para.push(inline(lines[i])); i++; }
     out.push(`<p>${para.join("<br>")}</p>`);
   }

@@ -173,8 +173,8 @@ export async function render({ el, state, params, navigate }) {
   const modelBtn = $("#model-btn", el);
   const drawHeader = () => {
     const c = current;
-    mount($("#ask-privacy", el), c.kind === "agent"
-      ? html`${icon("globe")}<span>Your questions and what it looks up go to ${c.vendor}.</span>`
+    mount($("#ask-privacy", el), c.kind === "agent" || c.cloud_model
+      ? html`${icon("globe")}<span>Your questions and what it looks up go to ${c.vendor || c.vendor_name}.</span>`
       : c.kind === "local"
         ? html`${icon(c.address?.private ? "shieldCheck" : "globe")}<span>${c.address?.private ? "Nothing leaves your network." : `Runs on ${c.label}, a server you chose.`}${c.tools === false ? " It answers from a summary of your data." : ""}</span>`
         : c.tools === false
@@ -302,8 +302,11 @@ export async function render({ el, state, params, navigate }) {
     steps.hidden = !(m.steps || []).length;
     const body = $(".msg-body", node);
     const shown = m.pending ? (m.reveal?.text || "") : m.content;
-    if (m.error) {
-      mount(body, html`<div class="banner bad small"><div class="grow">${m.error}</div>${m === messages.at(-1) && !m.stopped ? html`<button class="btn btn-sm" type="button" data-retry>Try again</button>` : ""}</div>`);
+    if (m.error && m.stopped) {      // they stopped it: nothing went wrong
+      mount(body, html`<p class="small muted">${m.error}</p>`);
+      delete body.dataset.shown;
+    } else if (m.error) {
+      mount(body, html`<div class="banner bad small"><div class="grow">${m.error}</div>${m === messages.at(-1) ? html`<button class="btn btn-sm" type="button" data-retry>Try again</button>` : ""}</div>`);
       delete body.dataset.shown;
     } else {
       // What's rendered, not the raw text: a table's last row is held back while it's being written, and must appear once it's finished.

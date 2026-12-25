@@ -162,7 +162,10 @@ Install options, configuration and remote access are covered step by step at
 Ask answers questions from your own records with read-only lookups that it shows you as it goes and keeps in a log.
 In **Settings → AI**, choose who answers:
 
-- **A model on your own hardware**, like Ollama, LM Studio or vLLM, on this computer or another at home. Nothing leaves your network.
+- **A model on your own hardware**, like Ollama, LM Studio, oMLX or vLLM, on this computer or another at home. Nothing leaves
+  your network. It has to be one that can use tools. Asked 14 questions about a sample record, Qwen 3.5 with 4B parameters got
+  13 fully right, and with 9B, 11. On a graphics card the first took 4 to 18 seconds to answer and the second 8 to 24; without one,
+  more than a minute. Your questions and your computer will give other numbers.
 - **An AI plan you already have**: Claude Code, Codex CLI or Antigravity CLI, signed in on the same computer.
 - **Your own API key** from Anthropic, OpenAI, Google, OpenRouter or any OpenAI-compatible service.
 - **Any app that supports MCP**, like Claude Desktop, Cursor or VS Code, through the built-in
