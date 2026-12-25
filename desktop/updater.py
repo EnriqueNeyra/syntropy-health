@@ -52,6 +52,8 @@ ATTEMPT = "update-attempt.json"            # what's being installed: written jus
 RESULT = "update-result.json"              # written by the script when the update didn't take
 OK_MARK = "update-ok"                      # the new version started: the script can throw away its copy
 BAD_MARK = "update-bad"                    # the new version can't work with this data: the script puts the copy back
+RUNNING_MARK = "update-running"            # Windows: the script is really running, so this app can quit
+SCRIPT_WAIT = 60.0                         # seconds it gets to say so (an antivirus program may look at it first)
 # How long the script waits for the new version, which may be copying and upgrading a database of several GB first.
 WATCH_SECONDS = 1500
 GONE_SECONDS = 20
@@ -232,6 +234,7 @@ $previous = Join-Path $Folder 'previous'
 $ok = Join-Path $Folder 'update-ok'
 $bad = Join-Path $Folder 'update-bad'
 $log = Join-Path $Folder 'setup.log'
+Set-Content -LiteralPath (Join-Path $Folder 'update-running') -Value $PID
 function Note($outcome, $detail) {
   @{ outcome = $outcome; detail = $detail } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Folder 'update-result.json') -Encoding UTF8
 }
@@ -337,10 +340,14 @@ class Updater:
         log.info("Installing Syntropy Health %s (reopening %s)", release["version"],
                  "in the background" if background else "with its window")
         self._note_attempt(release)
-        if sys.platform == "darwin":
-            self._swap_mac(background)
-        else:
-            self._start_windows(file, background)
+        try:
+            if sys.platform == "darwin":
+                self._swap_mac(background)
+            else:
+                self._start_windows(file, background)
+        except Exception:
+            (self.folder / ATTEMPT).unlink(missing_ok=True)     # nothing was tried, and this version carries on
+            raise
         # Give the page a moment to show "Installing…", then quit so the new version can take this one's place.
         threading.Timer(1.0, self.quit_app).start()
 
@@ -537,6 +544,24 @@ exit 1
                 "-AppPid", str(os.getpid()), "-Setup", str(setup), "-AppDir", str(current.parent),
                 "-Relaunch", "background" if background else "window", "-Folder", str(self.folder),
                 "-WatchSeconds", str(WATCH_SECONDS), "-GoneSeconds", str(GONE_SECONDS)]
-        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-        subprocess.Popen(args, creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Not DETACHED_PROCESS: without a console, PowerShell on Windows 11 ends at once, with success and nothing run.
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        running = self.folder / RUNNING_MARK
+        running.unlink(missing_ok=True)
+        try:
+            process = subprocess.Popen(args, creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=windows.powershell_env())
+        except OSError as exc:
+            log.warning("Couldn't start PowerShell: %s", exc)
+            process = None
+        # This app only quits for a script that's there to open it again.
+        deadline = time.monotonic() + SCRIPT_WAIT
+        while process and not running.exists() and process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if running.exists():
+            return
+        if process and process.poll() is None:
+            process.kill()
+        log.error("The update script didn't run (exit code %s)", process.returncode if process else None)
+        raise UpdateError(f"Windows didn't let the installer start, so nothing was changed. Download the new version from {updates.RELEASES_URL} "
+                          "and open it.")

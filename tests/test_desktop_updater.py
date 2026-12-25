@@ -565,14 +565,37 @@ def test_the_windows_build_runs_the_signature_check_on_the_real_app():
     assert "_check_windows" in workflow and "_signature" in workflow
 
 
+class FakeScript:
+    """Popen's answer for the update script: ``runs`` says whether it gets as far as its first line."""
+
+    def __init__(self, folder, runs=True, returncode=None):
+        self.folder, self.runs, self.returncode = folder, runs, returncode
+        self.killed = False
+
+    def __call__(self, args, **kw):
+        self.args, self.kw = args, kw
+        if self.runs:
+            (self.folder / updater.RUNNING_MARK).write_text("1234")
+        return self
+
+    def poll(self):
+        return self.returncode
+
+    def kill(self):
+        self.killed = True
+
+
+def _windows_updater(monkeypatch, tmp_path, script, name=updater.WINDOWS_APP):
+    monkeypatch.setattr(updater.sys, "executable", str(tmp_path / "O'Brien" / name))
+    monkeypatch.setattr(updater.subprocess, "Popen", script)
+    script.folder.mkdir(exist_ok=True)
+    return updater.Updater(script.folder, lambda: True, lambda: None, lambda s, d: None)
+
+
 def test_windows_update_starts_its_script_with_paths_as_parameters(monkeypatch, tmp_path):
-    started = {}
-    monkeypatch.setattr(updater.sys, "executable", str(tmp_path / "O'Brien" / updater.WINDOWS_APP))
-    monkeypatch.setattr(updater.subprocess, "Popen", lambda args, **kw: started.update(args=args, kw=kw))
-    tmp_path.joinpath("updates").mkdir()
-    u = updater.Updater(tmp_path / "updates", lambda: True, lambda: None, lambda s, d: None)
-    u._start_windows(tmp_path / "setup.exe", True)
-    args = started["args"]
+    started = FakeScript(tmp_path / "updates")
+    _windows_updater(monkeypatch, tmp_path, started)._start_windows(tmp_path / "setup.exe", True)
+    args = started.args
     assert args[:2] == ["powershell", "-NoProfile"] and "-File" in args
     assert args[args.index("-Relaunch") + 1] == "background"
     assert args[args.index("-AppPid") + 1] == str(os.getpid())
@@ -580,6 +603,50 @@ def test_windows_update_starts_its_script_with_paths_as_parameters(monkeypatch, 
     script = (tmp_path / "updates" / "apply-update.ps1").read_bytes()
     assert script.startswith(b"\xef\xbb\xbf")                       # PowerShell 5 needs the mark for anything not ASCII
     assert b"O'Brien" not in script
+
+
+def test_windows_update_script_keeps_a_console(monkeypatch, tmp_path):
+    """Without one, PowerShell on Windows 11 ended at once and said it had worked: the app quit for the update and never came back."""
+    monkeypatch.setattr(updater.subprocess, "DETACHED_PROCESS", 0x8, raising=False)
+    monkeypatch.setattr(updater.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    started = FakeScript(tmp_path / "updates")
+    _windows_updater(monkeypatch, tmp_path, started)._start_windows(tmp_path / "setup.exe", True)
+    assert started.kw["creationflags"] & 0x08000000 and not started.kw["creationflags"] & 0x8
+    assert "PSMODULEPATH" not in {k.upper() for k in started.kw["env"]}
+
+
+@pytest.mark.parametrize("returncode", [0, 1, None], ids=["ended, saying it worked", "ended with an error", "never got going"])
+def test_the_app_stays_when_the_windows_script_doesnt_run(monkeypatch, tmp_path, returncode):
+    monkeypatch.setattr(updater, "SCRIPT_WAIT", 0.3)
+    script = FakeScript(tmp_path / "updates", runs=False, returncode=returncode)
+    u = _windows_updater(monkeypatch, tmp_path, script)
+    (u.folder / updater.RUNNING_MARK).write_text("left by the last update")
+    with pytest.raises(updater.UpdateError, match="nothing was changed"):
+        u._start_windows(tmp_path / "setup.exe", False)
+    assert script.killed == (returncode is None)
+
+
+def test_an_update_that_cant_start_leaves_the_app_open_and_says_so(monkeypatch, tmp_path):
+    quit_app = threading.Event()
+    u = _windows_updater(monkeypatch, tmp_path, FakeScript(tmp_path / "updates", runs=False, returncode=0))
+    u.quit_app = quit_app.set
+    monkeypatch.setattr(updater.sys, "platform", "win32")
+    monkeypatch.setattr(updater.Updater, "_check_checksums", lambda self, *a: None)
+    monkeypatch.setattr(updater.Updater, "_check_windows", lambda self, file: None)
+    release = {"version": "9.9.9", "url": "x", "assets": {updates.WINDOWS_ASSET: "x", updates.CHECKSUMS_ASSET: "x"}}
+    with pytest.raises(updater.UpdateError):
+        u(release, False)
+    assert not quit_app.wait(1.3)       # it quits a second after the script has started
+    assert not (u.folder / updater.ATTEMPT).exists()        # so the next start doesn't report an update that never began
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the real PowerShell")
+def test_the_windows_script_really_starts(monkeypatch, tmp_path):
+    monkeypatch.setattr(updater.sys, "executable", str(tmp_path / updater.WINDOWS_APP))
+    first_lines, rest = updater.WINDOWS_SCRIPT.split("function Note(", 1)
+    monkeypatch.setattr(updater, "WINDOWS_SCRIPT", first_lines)      # as far as saying that it runs, and no further
+    updater.Updater(tmp_path, lambda: True, lambda: None, lambda s, d: None)._start_windows(tmp_path / "setup.exe", True)
+    assert (tmp_path / updater.RUNNING_MARK).exists() and "Wait-Process" in rest
 
 
 def test_windows_refuses_to_update_a_copy_setup_didnt_install(monkeypatch, tmp_path):
