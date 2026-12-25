@@ -4,7 +4,9 @@ leaves the person's window alone, and an update that doesn't take is undone and 
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
+import io
 import json
 import os
 import re
@@ -16,6 +18,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -24,7 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "desktop"))
 import updater  # noqa: E402
 
-from app.core import db  # noqa: E402
+from app.core import db, windows  # noqa: E402
 from app.services import updates  # noqa: E402
 
 APP = b"the new app"
@@ -519,6 +522,11 @@ def test_windows_signature_fails_closed(monkeypatch, current, new):
         _windows_signatures(monkeypatch, current, new)._check_windows(Path("C:/x/setup.exe"))
 
 
+def test_a_pc_that_doesnt_allow_powershell_is_told_how_to_update(monkeypatch):
+    with pytest.raises(updater.UpdateError, match="Download the new version from https://health.syntropylabs.io and open it"):
+        _windows_signatures(monkeypatch, ("Unknown", None), ("Unknown", None))._check_windows(Path("C:/x/setup.exe"))
+
+
 @pytest.mark.parametrize("output,answer", [("Valid|AB12\n", ("Valid", "AB12")), ("NotSigned|\n", ("NotSigned", None)), ("", ("Unknown", None))])
 def test_windows_signature_is_read(monkeypatch, output, answer):
     monkeypatch.setattr(updater, "_run", lambda cmd, env=None: _done(stdout=output))
@@ -565,14 +573,37 @@ def test_the_windows_build_runs_the_signature_check_on_the_real_app():
     assert "_check_windows" in workflow and "_signature" in workflow
 
 
+class FakeScript:
+    """Popen's answer for the update script: ``runs`` says whether it gets as far as its first line."""
+
+    def __init__(self, folder, runs=True, returncode=None):
+        self.folder, self.runs, self.returncode = folder, runs, returncode
+        self.killed = False
+
+    def __call__(self, args, **kw):
+        self.args, self.kw = args, kw
+        if self.runs:
+            (self.folder / updater.RUNNING_MARK).write_text("1234")
+        return self
+
+    def poll(self):
+        return self.returncode
+
+    def kill(self):
+        self.killed = True
+
+
+def _windows_updater(monkeypatch, tmp_path, script, name=updater.WINDOWS_APP):
+    monkeypatch.setattr(updater.sys, "executable", str(tmp_path / "O'Brien" / name))
+    monkeypatch.setattr(updater.subprocess, "Popen", script)
+    script.folder.mkdir(exist_ok=True)
+    return updater.Updater(script.folder, lambda: True, lambda: None, lambda s, d: None)
+
+
 def test_windows_update_starts_its_script_with_paths_as_parameters(monkeypatch, tmp_path):
-    started = {}
-    monkeypatch.setattr(updater.sys, "executable", str(tmp_path / "O'Brien" / updater.WINDOWS_APP))
-    monkeypatch.setattr(updater.subprocess, "Popen", lambda args, **kw: started.update(args=args, kw=kw))
-    tmp_path.joinpath("updates").mkdir()
-    u = updater.Updater(tmp_path / "updates", lambda: True, lambda: None, lambda s, d: None)
-    u._start_windows(tmp_path / "setup.exe", True)
-    args = started["args"]
+    started = FakeScript(tmp_path / "updates")
+    _windows_updater(monkeypatch, tmp_path, started)._start_windows(tmp_path / "setup.exe", True)
+    args = started.args
     assert args[:2] == ["powershell", "-NoProfile"] and "-File" in args
     assert args[args.index("-Relaunch") + 1] == "background"
     assert args[args.index("-AppPid") + 1] == str(os.getpid())
@@ -580,6 +611,86 @@ def test_windows_update_starts_its_script_with_paths_as_parameters(monkeypatch, 
     script = (tmp_path / "updates" / "apply-update.ps1").read_bytes()
     assert script.startswith(b"\xef\xbb\xbf")                       # PowerShell 5 needs the mark for anything not ASCII
     assert b"O'Brien" not in script
+
+
+def test_windows_update_script_keeps_a_console(monkeypatch, tmp_path):
+    """Without one, PowerShell on Windows 11 ended at once and said it had worked: the app quit for the update and never came back."""
+    monkeypatch.setattr(updater.subprocess, "DETACHED_PROCESS", 0x8, raising=False)
+    monkeypatch.setattr(updater.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    started = FakeScript(tmp_path / "updates")
+    _windows_updater(monkeypatch, tmp_path, started)._start_windows(tmp_path / "setup.exe", True)
+    assert started.kw["creationflags"] & 0x08000000 and not started.kw["creationflags"] & 0x8
+    assert "PSMODULEPATH" not in {k.upper() for k in started.kw["env"]}
+
+
+@pytest.mark.parametrize("returncode", [0, 1, None], ids=["ended, saying it worked", "ended with an error", "never got going"])
+def test_the_app_stays_when_the_windows_script_doesnt_run(monkeypatch, tmp_path, returncode):
+    monkeypatch.setattr(updater, "SCRIPT_WAIT", 0.3)
+    script = FakeScript(tmp_path / "updates", runs=False, returncode=returncode)
+    u = _windows_updater(monkeypatch, tmp_path, script)
+    (u.folder / updater.RUNNING_MARK).write_text("left by the last update")
+    with pytest.raises(updater.UpdateError, match="nothing was changed"):
+        u._start_windows(tmp_path / "setup.exe", False)
+    assert script.killed == (returncode is None)
+
+
+def test_an_update_that_cant_start_leaves_the_app_open_and_says_so(monkeypatch, tmp_path):
+    quit_app = threading.Event()
+    u = _windows_updater(monkeypatch, tmp_path, FakeScript(tmp_path / "updates", runs=False, returncode=0))
+    u.quit_app = quit_app.set
+    monkeypatch.setattr(updater.sys, "platform", "win32")
+    monkeypatch.setattr(updater.Updater, "_check_checksums", lambda self, *a: None)
+    monkeypatch.setattr(updater.Updater, "_check_windows", lambda self, file: None)
+    release = {"version": "9.9.9", "url": "x", "assets": {updates.WINDOWS_ASSET: "x", updates.CHECKSUMS_ASSET: "x"}}
+    with pytest.raises(updater.UpdateError):
+        u(release, False)
+    assert not quit_app.wait(1.3)       # it quits a second after the script has started
+    assert not (u.folder / updater.ATTEMPT).exists()        # so the next start doesn't report an update that never began
+
+
+def test_an_update_with_no_room_for_its_copy_leaves_the_app_open_and_says_so(monkeypatch, tmp_path):
+    # The script found out only once the app had closed, and could do nothing but open it again.
+    quit_app, script = threading.Event(), FakeScript(tmp_path / "updates")
+    u = _windows_updater(monkeypatch, tmp_path, script)
+    u.quit_app = quit_app.set
+    (tmp_path / "O'Brien").mkdir()
+    (tmp_path / "O'Brien" / updater.WINDOWS_APP).write_bytes(b"x" * 1_000_000)
+    monkeypatch.setattr(updater.sys, "platform", "win32")
+    monkeypatch.setattr(updater.Updater, "_check_checksums", lambda self, *a: None)
+    monkeypatch.setattr(updater.Updater, "_check_windows", lambda self, file: None)
+    release = {"version": "9.9.9", "url": "x", "assets": {updates.WINDOWS_ASSET: "x", updates.CHECKSUMS_ASSET: "x"}}
+    monkeypatch.setattr(updater.shutil, "disk_usage", lambda folder: SimpleNamespace(free=100_999_999))
+    with pytest.raises(updater.UpdateError, match="takes 101 MB of free room"):
+        u(release, False)
+    assert not hasattr(script, "args") and not (u.folder / updater.ATTEMPT).exists() and not quit_app.wait(1.3)
+    monkeypatch.setattr(updater.shutil, "disk_usage", lambda folder: SimpleNamespace(free=101_000_000))
+    u(release, False)
+    assert script.args and quit_app.wait(3)
+
+
+@pytest.mark.parametrize("code, says", [(errno.ENOSPC, "enough room on the disk"), (errno.EIO, None)])
+def test_a_download_the_disk_has_no_room_for_says_so(monkeypatch, tmp_path, code, says):
+    class Full(io.BytesIO):
+        def write(self, _data):
+            raise OSError(code, os.strerror(code))
+    served = httpx.MockTransport(lambda request: httpx.Response(200, content=b"the new app"))
+    real = httpx.Client
+    monkeypatch.setattr(updater.httpx, "Client", lambda **kw: real(transport=served, **kw))
+    monkeypatch.setattr(updater, "open", lambda *a: Full(), raising=False)
+    dest = tmp_path / "setup.exe"
+    dest.write_bytes(b"as far as it got")
+    with pytest.raises(updater.UpdateError if says else OSError, match=says):
+        updater._download("https://github.com/x/setup.exe", dest)
+    assert dest.exists() is (says is None)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the real PowerShell")
+def test_the_windows_script_really_starts(monkeypatch, tmp_path):
+    monkeypatch.setattr(updater.sys, "executable", str(tmp_path / updater.WINDOWS_APP))
+    first_lines, rest = updater.WINDOWS_SCRIPT.split("function Note(", 1)
+    monkeypatch.setattr(updater, "WINDOWS_SCRIPT", first_lines)      # as far as saying that it runs, and no further
+    updater.Updater(tmp_path, lambda: True, lambda: None, lambda s, d: None)._start_windows(tmp_path / "setup.exe", True)
+    assert (tmp_path / updater.RUNNING_MARK).exists() and "Wait-Process" in rest
 
 
 def test_windows_refuses_to_update_a_copy_setup_didnt_install(monkeypatch, tmp_path):
@@ -600,6 +711,74 @@ def test_windows_script_keeps_a_copy_and_goes_back():
     assert "LASTEXITCODE -lt 8" in script       # robocopy's way of saying it worked
 
 
+@pytest.mark.parametrize("rest, is_the_app", [("", True), (" ", True), (" --background", True), (" serve --port 8000", False), (" mcp", False),
+                                              (" backup C:\\copies", False), (" --background serve", False)])
+def test_windows_script_knows_the_app_from_its_server_and_commands(rest, is_the_app):
+    """They're the same program. Counted as the app, a server kept the script waiting 25 minutes for a new version that had closed."""
+    before, after = re.search(r"\$alone = '(.+?)' \+ \[regex\]::Escape\(\$exe\) \+ '(.+?)'\n", updater.WINDOWS_SCRIPT).groups()
+    exe = "C:\\Users\\a b\\AppData\\Local\\Programs\\Syntropy Health\\Syntropy Health.exe"
+    for written in (f'"{exe}"', exe):       # Windows keeps a command line as whoever started it wrote it
+        assert bool(re.search(before + re.escape(exe) + after, written + rest)) is is_the_app
+
+
+# A computer for the update script to run on: what's running, what setup and the new version do, and no waiting.
+PRETEND_WINDOWS = r"""
+$plan = $env:PRETEND | ConvertFrom-Json
+$program = "$AppDir\Syntropy Health.exe"
+$server = [pscustomobject]@{ ExecutablePath = $program; CommandLine = "`"$program`" serve --port 8000" }
+$mcp = [pscustomobject]@{ ExecutablePath = $program; CommandLine = "`"$program`" mcp" }
+$theirs = [pscustomobject]@{ ExecutablePath = $null; CommandLine = $null }        # how another person's programs look
+$new = [pscustomobject]@{ ExecutablePath = $program; CommandLine = $(if ($plan.cannot_read) { $null } else { "`"$program`" --background" }) }
+$script:runs = @($mcp, $theirs) + @(if ($plan.server) { $server })
+$script:seconds = 0
+$script:opened = 0
+function Say($what) { Add-Content -LiteralPath (Join-Path $Folder 'said.txt') -Value "$script:seconds $what" }
+function Wait-Process { }
+function robocopy { $global:LASTEXITCODE = 1 }
+function Get-CimInstance { if ($plan.no_cim) { throw 'Not available' }; $script:runs }
+function Get-Process { $script:runs | ForEach-Object { [pscustomobject]@{ Path = $_.ExecutablePath } } }
+function Stop-Process { $script:runs = @($theirs) }
+function Start-Sleep($Seconds) {
+  $script:seconds += $Seconds
+  if ($plan.works_after -and $script:seconds -ge $plan.works_after) { Set-Content -LiteralPath (Join-Path $Folder 'update-ok') -Value 'ok' }
+}
+function Start-Process($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru) {
+  if ($FilePath -eq $Setup) { return [pscustomobject]@{ ExitCode = 0 } }        # with the server started again, if it has a task
+  Say 'app'
+  $script:opened += 1
+  if ($script:opened -eq 1 -and $plan.works_after) { $script:runs += $new }
+}
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the real PowerShell")
+@pytest.mark.parametrize("plan, outcome, said", [
+    # The new version closes as soon as it opens: back within a minute, whatever else runs from the same program.
+    (dict(server=True), "rolled-back", ["app", "app"]),
+    (dict(server=False), "rolled-back", ["app", "app"]),
+    # It takes its time and then works.
+    (dict(server=True, works_after=100), None, ["app"]),
+    # What runs can't be told, so it isn't taken for closed.
+    (dict(server=False, works_after=100, cannot_read=True), None, ["app"]),
+    (dict(server=False, works_after=100, no_cim=True), None, ["app"]),
+], ids=["closes, with a server", "closes, no server", "slow", "slow, command lines hidden", "slow, no word from Windows"])
+def test_the_windows_script_goes_back_only_from_a_version_that_closed(tmp_path, plan, outcome, said):
+    updates_folder, script = tmp_path / "updates", tmp_path / "script.ps1"
+    updates_folder.mkdir()
+    first, rest = updater.WINDOWS_SCRIPT.split("[int]$GoneSeconds)\n", 1)
+    script.write_text(f"{first}[int]$GoneSeconds)\n{PRETEND_WINDOWS}{rest}", encoding="utf-8-sig")
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script), "-AppPid", "1",
+                        "-Setup", str(tmp_path / "setup.exe"), "-AppDir", str(tmp_path / "Syntropy Health"), "-Relaunch", "background",
+                        "-Folder", str(updates_folder), "-WatchSeconds", str(updater.WATCH_SECONDS), "-GoneSeconds", str(updater.GONE_SECONDS)],
+                       env=windows.powershell_env({"PRETEND": json.dumps(plan)}), capture_output=True, text=True, timeout=120)
+    lines = [line.split(" ", 1) for line in (updates_folder / "said.txt").read_text().splitlines()]
+    assert [what for _, what in lines] == said, r.stderr
+    result = updater._read_json(updates_folder / updater.RESULT)
+    assert (result and result["outcome"]) == outcome
+    if outcome:
+        assert "closed as soon as it opened" in result["detail"] and int(lines[1][0]) < 60
+
+
 def test_windows_installer_handles_updates():
     text = (ROOT / "desktop/installer.iss").read_text()
     assert "MinVersion=10.0" in text
@@ -610,6 +789,7 @@ def test_windows_installer_handles_updates():
     # Updates stop what runs from the app's folder; only uninstalling removes its server task.
     prepare = text[text.index("function PrepareToInstall"):text.index("procedure CurStepChanged")]
     assert "StopProcesses" in prepare and "Unregister" not in prepare and "StopWhatRunsFromApp" not in prepare
+    assert "WizardSilent" not in prepare        # going through it by hand got stuck on the app, which hides when asked to close
     # Versions already out there still pass /RELAUNCH.
     assert "Check: Relaunch('background')" in text and "Check: Relaunch('window')" in text
 
@@ -824,10 +1004,24 @@ def test_going_back_puts_the_database_as_it_was(fresh_state, monkeypatch):
     _attempt(folder, at=123.0)
     (folder / updater.RESULT).write_text(json.dumps({"outcome": "rolled-back", "detail": "The new version closed as soon as it opened."}))
     asked = []
+    replaced = folder.parent / db.PRE_UPGRADE_DIR
+    for name in ("replaced-20260101-000000", "replaced-20260301-120000", "20260301-115900"):
+        (replaced / name).mkdir(parents=True)
     monkeypatch.setattr(db, "restore_pre_upgrade", lambda since: asked.append(since) or "the copy")
     updater.review_last_attempt(folder)
     assert asked == [123.0]
-    assert "closed as soon" in updates.failed_update()["detail"]
+    # What was saved between the update and going back is only there, so the person is told where.
+    said = updates.problems()[0]["text"]
+    assert "closed as soon" in said and str(replaced / "replaced-20260301-120000") in said
+
+
+def test_going_back_without_an_upgrade_names_no_copy(fresh_state, monkeypatch):
+    folder = fresh_state
+    _attempt(folder)
+    (folder / updater.RESULT).write_text(json.dumps({"outcome": "rolled-back", "detail": "It closed."}))
+    monkeypatch.setattr(db, "restore_pre_upgrade", lambda since: None)
+    updater.review_last_attempt(folder)
+    assert updates.failed_update()["detail"] == "It closed."
 
 
 def test_powershell_results_are_read(fresh_state):

@@ -38,6 +38,7 @@ from .github import GitHub, Problem, when, who
 ROOT = Path(__file__).resolve().parents[2]
 OUT = "issue-fix"            # the folder that carries a fix from job to job: fix.patch and fix.json
 
+APP_FEEDBACK = "app feedback"
 LABELS = {
     "needs info": ("fbca04", "Waiting for an answer from whoever reported it"),
     "needs owner": ("d93f0b", "Waiting for the owner"),
@@ -49,6 +50,7 @@ LABELS = {
     "released": ("006b75", "In a release"),
     "try again": ("ededed", "The automation couldn't finish, and tries once more by itself"),
     "hold": ("000000", "The automation leaves this alone"),
+    APP_FEEDBACK: ("c5def5", "Sent from inside the app, by someone who can't be answered here"),
 }
 
 
@@ -94,7 +96,13 @@ def ours(comment: dict) -> bool:
     return who(comment) == replies.BOT and "<!-- syntropy-issues:" in (comment.get("body") or "")
 
 
-def add_labels(hub: GitHub, number: int, names: list[str]) -> None:
+def from_app(issue: dict) -> bool:
+    """An issue feedback.py made. Nobody else's: only this repository's workflows write as this name, and only people with
+    access here can add a label."""
+    return who(issue) == replies.BOT and APP_FEEDBACK in labels_of(issue)
+
+
+def make_labels(hub: GitHub, names: list[str]) -> None:
     for name in names:
         if name in LABELS:
             colour, meaning = LABELS[name]
@@ -102,6 +110,10 @@ def add_labels(hub: GitHub, number: int, names: list[str]) -> None:
                 hub.call("POST", "labels", {"name": name, "color": colour, "description": meaning})
             except Problem:
                 pass      # it's there already
+
+
+def add_labels(hub: GitHub, number: int, names: list[str]) -> None:
+    make_labels(hub, names)
     hub.label(number, *names)
     if "needs owner" in names:
         hub.assign(number, policy.OWNER)      # which is what makes GitHub tell the owner
@@ -129,7 +141,8 @@ def look(event_name: str, event: dict, setting: str, hub: GitHub, now: datetime,
         if sure and who(issue) != policy.OWNER:
             return {"go": "private", "where": "issue", "what": sure, "number": number, "level": level, "dry": dry}
         return {"go": "read", "number": number, "level": level, "dry": dry, "digest": text.digest(issue["title"], issue.get("body") or ""),
-                "fixes_left": came_before(hub, issue, None, now, run)[0] < policy.FIX_PER_DAY}
+                "fixes_left": (feedback_before(hub, issue, now) < policy.FEEDBACK_FIX_PER_DAY if from_app(issue) else
+                               came_before(hub, issue, None, now, run)[0] < policy.FIX_PER_DAY)}
 
     if level == "off":
         return {"go": "no", "why": "the automation is off"}
@@ -188,6 +201,13 @@ def came_before(hub: GitHub, issue: dict, comment: dict | None, now: datetime, r
     return max(everyones, sum(person != policy.OWNER for person in by)), max(theirs, by.count(writer))
 
 
+def feedback_before(hub: GitHub, issue: dict, now: datetime) -> int:
+    """How many issues made from feedback came before this one in the last 24 hours. They're counted apart from everyone
+    else's, so neither kind can use up what the other has."""
+    recent, whole = hub.lately("issues?state=all&sort=created&direction=desc", now - timedelta(days=1))
+    return sum(from_app(i) and i["number"] < issue["number"] for i in recent) if whole else 10**6
+
+
 # ---------------------------------------------------------------------------
 # fetch and read
 # ---------------------------------------------------------------------------
@@ -196,8 +216,9 @@ def fetch(hub: GitHub, number: int, digest: str, fixes_left: bool, now: datetime
     title, body = issue["title"], issue.get("body") or ""
     if text.digest(title, body) != digest:
         raise SystemExit("::error::The issue changed after it was checked for private details. The edit is checked by its own run.")
-    person = who(issue)
-    added = [c.get("body") or "" for c in hub.comments(number) if who(c) == person][-3:]
+    person, sent = who(issue), from_app(issue)
+    # The writer of one that came from the app is this automation, and what it added is its own replies.
+    added = [] if sent else [c.get("body") or "" for c in hub.comments(number) if who(c) == person][-3:]
     if any(text.private_details(c)[0] for c in added):
         raise SystemExit("::error::A comment has private details in it. Its own run takes it down.")
     everything = hub.issues(state="all", sort="created", direction="desc")
@@ -205,8 +226,8 @@ def fetch(hub: GitHub, number: int, digest: str, fixes_left: bool, now: datetime
     return {
         "number": number, "title": title, "body": body, "added": added,
         "alike": text.alike(title, [{"number": i["number"], "title": i["title"]} for i in everything if i["number"] != number]),
-        "fixes_left": fixes_left, "waiting": len(waiting),
-        "new_account": person != policy.OWNER and when(hub.person(person)["created_at"]) > now - timedelta(days=policy.NEW_ACCOUNT_DAYS)}
+        "fixes_left": fixes_left, "waiting": len(waiting), "from_app": sent,
+        "new_account": not sent and person != policy.OWNER and when(hub.person(person)["created_at"]) > now - timedelta(days=policy.NEW_ACCOUNT_DAYS)}
 
 
 def material(issue: dict) -> tuple[str, set[str]]:
@@ -236,7 +257,7 @@ def read(issue: dict, level: str, code: Path, ask=None) -> dict:
     whole = "\n".join([issue["title"], issue["body"], *issue.get("added", [])])
     steering = text.steering(whole) or bool(found & {"hidden characters", "hidden comment", "encoded text"})
     out = {"number": issue["number"], "state": "read", "picture": "picture" in found, "steering": steering, "form": None, "finding": None,
-           "fix": False, "not_fixed_because": []}
+           "fix": False, "not_fixed_because": [], "from_app": issue.get("from_app", False)}
     with claude.scratch() as empty:
         form = ask("read", given, Path(empty))
     if form["repeat_of"] not in {a["number"] for a in issue.get("alike", [])}:
@@ -281,8 +302,9 @@ def why_not_fix(form: dict, found: dict, issue: dict, level: str, steering: bool
         why.append(f"the account that reported it is under {policy.NEW_ACCOUNT_DAYS} days old")
     if not issue.get("fixes_left", True):
         why.append("enough came in before it within a day")
-    if issue.get("waiting", 0) >= policy.OPEN_FIXES:
-        why.append(f"{policy.OPEN_FIXES} automatic fixes are waiting for the owner")
+    most = policy.FEEDBACK_OPEN_FIXES if issue.get("from_app") else policy.OPEN_FIXES
+    if issue.get("waiting", 0) >= most:
+        why.append(f"{most} automatic fixes are waiting for the owner")
     return why
 
 
@@ -325,7 +347,8 @@ def answer(hub: GitHub | None, result: dict | None, number: int, *, again: bool)
     elif result["form"]["repeat_of"]:
         body, labels = replies.repeat(result["form"]["repeat_of"]), ["duplicate"]
     else:
-        body, labels = replies.answer(result["form"], result["finding"], will_try=result["fix"], picture=result["picture"])
+        body, labels = (replies.looked_into(result["finding"], will_try=result["fix"]) if result.get("from_app") else
+                        replies.answer(result["form"], result["finding"], will_try=result["fix"], picture=result["picture"]))
         if result["form"]["tries_to_instruct_an_ai"]:
             labels = list(dict.fromkeys([*labels, "needs owner"]))
     if hub:
@@ -492,7 +515,8 @@ def description(number: int, result: dict, said: dict, checked: dict, seen: dict
         return "yes" if value else "**no**"
     return "\n".join([
         f"Fixes #{number}", "",
-        "Made automatically from a public report. The report was written by a stranger, and the change by an AI.", "",
+        f"Made automatically from {'feedback sent in the app' if result.get('from_app') else 'a public report'}. The report was written by a stranger, and the "
+        "change by an AI.", "",
         "## What was wrong", "", result["finding"]["cause"], "",
         "## What this changes", "", said["explanation"], "", *(f"- `{path}`" for path in look_.paths), "",
         "## What was checked", "", "| | |", "|---|---|",
@@ -538,7 +562,9 @@ def propose(hub: GitHub, writer: GitHub | None, checkout: Path, result: dict, sa
             add_labels(hub, number, ["needs owner"])
         return "", replies.fix_not_made()
 
-    waits = policy.may_be_merged(current=level, paths=looked.paths, lines=looked.lines, notes=looked.notes, proved=checked["proved"],
+    # Nobody stands behind what's sent from the app, not even with an account, so a fix for it waits at every level.
+    notes = [*looked.notes, *(["it came from the app, with no account behind it"] if result.get("from_app") else [])]
+    waits = policy.may_be_merged(current=level, paths=looked.paths, lines=looked.lines, notes=notes, proved=checked["proved"],
                                  tests_passed=checked["passed"], approved=seen["verdict"] == "approve", suspicious=result["steering"])
     body = description(number, result, said, checked, seen, looked, waits)
     note(f"{len(looked.paths)} files, {looked.lines} lines. " + ("Waits for the owner: " + "; ".join(waits) if waits else "Merges by itself."))

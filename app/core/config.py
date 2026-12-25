@@ -21,6 +21,7 @@ APP_VERSION = "1.9.6"
 
 DEFAULT_RELAY_URL = "https://health.syntropylabs.io/callback"
 DEFAULT_WEARABLE_RELAY_URL = "https://syntropy-auth-relay.syntropylabs.workers.dev/callback"
+DEFAULT_FEEDBACK_URL = "https://syntropy-auth-relay.syntropylabs.workers.dev/feedback"
 RELAY_KEY_HEADER = "X-Syntropy-Key"
 
 

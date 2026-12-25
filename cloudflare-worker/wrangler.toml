@@ -17,6 +17,32 @@ name = "RATE_LIMITER"
 namespace_id = "1001"
 simple = { limit = 30, period = 60 }
 
+# 5 pieces of feedback a minute per client. The day's limits are in feedback.js.
+[[ratelimits]]
+name = "FEEDBACK_LIMITER"
+namespace_id = "1002"
+simple = { limit = 5, period = 60 }
+
+# Where feedback waits to be read (feedback.js). A deploy makes it. Once one has, Cloudflare refuses every deploy whose code or
+# settings don't have this class, the sign-in relay's included, and won't roll back to a version from before it. So:
+#   - To be without feedback, turn it off: gh variable set APP_FEEDBACK --body off && gh workflow run relay.yml
+#   - If the sign-ins themselves have to go back to how they were, put back worker.js alone and keep the rest. First
+#       gh variable set APP_FEEDBACK --body off
+#     or the Feedback workflow goes on asking a relay that no longer answers it, and fails. Then, in a commit:
+#       git show COMMIT:cloudflare-worker/worker.js > cloudflare-worker/worker.js      (COMMIT: the last one that was right)
+#       echo 'export { FeedbackBox } from "./feedback.js";' >> cloudflare-worker/worker.js
+#       git rm cloudflare-worker/test/feedback.test.mjs
+#     feedback.js, the binding, the migration and the settings below stay as they are (test/class-stays.test.mjs). Feedback
+#     is then off, since nothing answers for it, and what's held is still deleted in its time.
+#   - Really removing it is a migration of its own (deleted_classes), and deletes what's held.
+[[durable_objects.bindings]]
+name = "FEEDBACK_BOX"
+class_name = "FeedbackBox"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["FeedbackBox"]
+
 [vars]
 ENVIRONMENT = "production"
 WHOOP_CLIENT_ID = "91dbd202-060d-477e-a9b7-3aedd1def98c"
@@ -29,6 +55,13 @@ KEY_HASHES = "2fe6f20bc752317acf19a5652f491f654d6bff9b9fa7276b6c8b9cc55bba5a52"
 # releases from before the key (1.6.0 and earlier). Turn it on once those have had time to update. The callback page
 # (health.syntropylabs.io/callback) has the same switch.
 REQUIRE_KEY = "false"
+# "on" takes feedback from the app. relay.yml sets it at each deploy, from the APP_FEEDBACK repository variable, whatever is
+# here or in Cloudflare's dashboard.
+FEEDBACK = "off"
+# Whose identity tokens may read it: this repository and its owner, by GitHub's numbers for them, and one workflow on main.
+FEEDBACK_REPOSITORY_ID = "1400702286"
+FEEDBACK_OWNER_ID = "94760483"
+FEEDBACK_WORKFLOW = "EnriqueNeyra/syntropy-health/.github/workflows/feedback.yml@refs/heads/main"
 
 # Secrets to set in Cloudflare dashboard or via wrangler secret put:
 # - WHOOP_CLIENT_SECRET

@@ -138,7 +138,8 @@ A laptop works too: nothing is lost while it sleeps.
 The Mac and Windows apps walk you through setup. Otherwise, open <http://localhost:8000> on the server and follow the
 steps. A server with no screen of its own is set up from another computer: `syntropy-health info` on it shows a
 setup code, which pairs the Mac or Windows app there (*Join your household's Syntropy Health*) or a browser at
-the server's `https://…:8443` address.
+the server's `https://…:8443` address. A Linux server's own firewall may keep them out: the
+installer says so, with the command that lets port 8443 through.
 
 No accounts handy? Choose **Look around with sample data** while setting up (or later, from **Settings → General → Show the
 setup steps**): a made-up person, kept apart from your own record and removed with one button. To test connecting itself,
@@ -177,7 +178,8 @@ AI reads their records. Everything else works with no AI at all.
 ## Privacy and security
 
 - **No Syntropy cloud.** Your data lives in one SQLite database on your own hardware. Syntropy Labs never receives it,
-  and this project's website has no analytics or trackers.
+  and this project's website has no analytics or trackers. The one thing you can send us is feedback, when you write some and
+  press Send (Settings → About): it goes with the version and the kind of computer, and nothing from your records.
 - **Encrypted on disk** with SQLCipher. On a Mac or Windows PC the key is kept in the Keychain or Windows' protected
   storage; on Linux and Docker it stays beside the data unless you put it elsewhere. That protects a copy of the files,
   not a running computer, so keep FileVault or BitLocker on as well. Read

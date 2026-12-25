@@ -15,11 +15,15 @@
  *                      own page picks them up. Nothing is stored.
  *   POST /callback   The same, once the person has confirmed an address the worker asked them about.
  *   POST /refresh    { provider, refresh_token } -> fresh tokens (same secret-holding role).
+ *   POST /feedback   what someone wrote under Send feedback in the app. The one thing here that's stored, apart from
+ *                    everything above: feedback.js says where, for how long, who can read it and how to turn it off.
+ *   GET  /feedback   whether that's on.
  *   GET  /health     liveness probe, with the commit this deploy was built from (set by relay.yml), so anyone
  *                    can check the running relay against the code in the repository.
  *
- * Callback and refresh requests are rate-limited per client (the RATE_LIMITER binding in wrangler.toml): an IPv4
- * address, or an IPv6 /64, so nobody can flood Oura or WHOOP through the Syntropy client IDs.
+ * All of these are rate-limited per client (the RATE_LIMITER binding in wrangler.toml): an IPv4
+ * address, or an IPv6 /64, so nobody can flood Oura or WHOOP through the Syntropy client IDs. Feedback
+ * has a limit of its own (FEEDBACK_LIMITER), so that neither uses up the other's.
  *
  * Release builds only: Syntropy Labs' release builds carry a relay key (app/core/config.py, relay_key), which they put
  * in the OAuth state (`k`) and send on /refresh (X-Syntropy-Key). The worker knows only the SHA-256 of each key it
@@ -35,6 +39,10 @@
  * domains. The click is a POST from that page, so no link can stand in for it. The callback page on the website follows
  * the same rules; test/relay-rules.json holds the cases both must pass.
  */
+
+import { handleFeedback } from "./feedback.js";
+
+export { FeedbackBox } from "./feedback.js";      // Cloudflare looks for it here, under the name in wrangler.toml
 
 const PROVIDERS = {
   whoop: { name: "WHOOP", tokenUrl: "https://api.prod.whoop.com/oauth/oauth2/token", idVar: "WHOOP_CLIENT_ID", secretVar: "WHOOP_CLIENT_SECRET", refreshScope: "offline" },
@@ -55,10 +63,14 @@ export default {
       if (path === "/callback" && request.method === "GET") return await handleCallback(url, env);
       if (path === "/callback" && request.method === "POST") return await handleConfirmed(request, url, env);
       if (path === "/refresh" && request.method === "POST") return await handleRefresh(request, env);
+      if (path === "/feedback" || path.startsWith("/feedback/")) {
+        return await handleFeedback(request, path, env, { client: clientOf(request.headers.get("cf-connecting-ip") || "unknown"),
+          keyed: await knownKey(request.headers.get("x-syntropy-key"), env) });
+      }
       if (path === "/") return Response.redirect(SITE, 302);
       return new Response("Not found", { status: 404 });
     } catch (_) {
-      if (path === "/refresh") return json({ error: "relay_error" }, 500);
+      if (path === "/refresh" || path.startsWith("/feedback")) return json({ error: "relay_error" }, 500);
       return page("Something went wrong", "The sign-in relay hit a problem, and nothing was saved. Start the connection again from Syntropy Health.", null, 500);
     }
   },
@@ -81,10 +93,14 @@ async function allowed(request, env) {
   return success;
 }
 
-// Whether to serve a request carrying this relay key: one whose SHA-256 is in KEY_HASHES, or any while REQUIRE_KEY isn't
-// "true".
+// Whether to serve a sign-in or refresh carrying this relay key: one that's known, or any while REQUIRE_KEY isn't "true".
 export async function releaseBuild(key, env) {
-  if (env.REQUIRE_KEY !== "true") return true;
+  return env.REQUIRE_KEY !== "true" || knownKey(key, env);
+}
+
+// Whether a relay key's SHA-256 is in KEY_HASHES. Feedback always needs one that is: it's newer than the key, so no release
+// that sends it lacks one.
+async function knownKey(key, env) {
   if (typeof key !== "string" || !key || key.length > 256) return false;
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)));
   const hex = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");

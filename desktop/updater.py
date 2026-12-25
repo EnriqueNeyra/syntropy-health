@@ -19,6 +19,7 @@ Installing a new release in the Mac and Windows apps (app/services/updates.py de
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import logging
@@ -46,12 +47,15 @@ APP_BUNDLE = "Syntropy Health.app"         # its name in the disk image, whateve
 WINDOWS_APP = "Syntropy Health.exe"
 BUNDLE_ID = "io.syntropyhealth.desktop"
 MAX_DOWNLOAD = 1 << 30
+ROOM_MARGIN = 100_000_000                  # Windows: for setup's own files, and a new version larger than this one
 WAIT_TICK = 30.0
 
 ATTEMPT = "update-attempt.json"            # what's being installed: written just before this app quits
 RESULT = "update-result.json"              # written by the script when the update didn't take
 OK_MARK = "update-ok"                      # the new version started: the script can throw away its copy
 BAD_MARK = "update-bad"                    # the new version can't work with this data: the script puts the copy back
+RUNNING_MARK = "update-running"            # Windows: the script is really running, so this app can quit
+SCRIPT_WAIT = 60.0                         # seconds it gets to say so (an antivirus program may look at it first)
 # How long the script waits for the new version, which may be copying and upgrading a database of several GB first.
 WATCH_SECONDS = 1500
 GONE_SECONDS = 20
@@ -85,6 +89,11 @@ def _download(url: str, dest: Path, limit: int = MAX_DOWNLOAD) -> None:
                     out.write(chunk)
     except httpx.HTTPError as exc:
         raise UpdateError("The new version couldn't be downloaded. Check the internet connection and try again.") from exc
+    except OSError as exc:
+        if exc.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        dest.unlink(missing_ok=True)
+        raise UpdateError("There isn't enough room on the disk to download the new version. Free up some space and try again.") from exc
 
 
 def _expected_sha256(sums: str, name: str) -> Optional[str]:
@@ -176,8 +185,8 @@ def review_last_attempt(folder: Path) -> None:
     detail = str(result.get("detail") or "The new version didn't finish installing.")[:500]
     log.error("The update to %s didn't take: %s", version, detail)
     _log_setup_tail(folder / "setup.log")
-    if result.get("outcome") == "rolled-back":
-        _restore_database(float(attempt.get("at") or 0))
+    if result.get("outcome") == "rolled-back" and (kept := _restore_database(float(attempt.get("at") or 0))):
+        detail += f" The records are as they were before the update. Anything saved after it is kept in {kept}."
     try:
         updates.note_failed_update(version, detail)
     except OSError:
@@ -186,15 +195,20 @@ def review_last_attempt(folder: Path) -> None:
     _clear_leftovers(folder)
 
 
-def _restore_database(since: float) -> None:
-    """The new version may have upgraded the database before it stopped, and this version refuses a newer one."""
-    from app.core import db
+def _restore_database(since: float) -> Optional[Path]:
+    """The new version may have upgraded the database before it stopped, and this version refuses a newer one. Returns where
+    the one it replaced is, with whatever was saved in it since."""
+    from app.core import config, db
     try:
         restored = db.restore_pre_upgrade(since)
         if restored:
             log.warning("Put the database back as it was before the update, from %s", restored)
+            # A folder or, with no room for one, the files themselves. Their names hold the time, so the last is the newest.
+            kept = (config.db_path().parent / db.PRE_UPGRADE_DIR).glob("replaced-*")
+            return max((f for f in kept if not f.name.endswith(("-wal", "-shm"))), default=None)
     except OSError:
         log.exception("Couldn't put the database back as it was before the update")
+    return None
 
 
 def started_fine(folder: Path) -> None:
@@ -232,6 +246,7 @@ $previous = Join-Path $Folder 'previous'
 $ok = Join-Path $Folder 'update-ok'
 $bad = Join-Path $Folder 'update-bad'
 $log = Join-Path $Folder 'setup.log'
+Set-Content -LiteralPath (Join-Path $Folder 'update-running') -Value $PID
 function Note($outcome, $detail) {
   @{ outcome = $outcome; detail = $detail } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Folder 'update-result.json') -Encoding UTF8
 }
@@ -245,6 +260,17 @@ function Copy-Over($from, $to) {
 function Stop-App {
   Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith("$AppDir\", 'OrdinalIgnoreCase') } | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 2
+}
+# How the app itself is started: alone or with --background. The same program is also the server from `service install`, an AI
+# app's MCP server and every command, and with one of those running, a new version that had closed passed for one still starting.
+$alone = '^\s*("[^"]+"|' + [regex]::Escape($exe) + ')(\s+--background)?\s*$'
+function App-Open {
+  # Not told how it was started, or nothing at all, this counts whatever runs: waiting longer is better than going back on a
+  # version that works. (Another person's programs come without a path, and aren't this app.)
+  try {
+    return [bool](Get-CimInstance Win32_Process -OperationTimeoutSec 20 -ErrorAction Stop | Where-Object {
+      $_.ExecutablePath -eq $exe -and (-not $_.CommandLine -or $_.CommandLine -match $alone) })
+  } catch { return [bool](Get-Process | Where-Object { $_.Path -eq $exe }) }
 }
 function Go-Back($detail) {
   Stop-App
@@ -278,7 +304,7 @@ while ($waited -lt $WatchSeconds) {
     exit 0
   }
   if (Test-Path -LiteralPath $bad) { Go-Back ((Get-Content -LiteralPath $bad -Raw) -replace '\s+', ' ') }
-  if (Get-Process | Where-Object { $_.Path -eq $exe }) { $gone = 0 } else { $gone += 2 }
+  if (App-Open) { $gone = 0 } else { $gone += 2 }
   if ($gone -ge $GoneSeconds) { Go-Back 'The new version closed as soon as it opened.' }
   Start-Sleep -Seconds 2
   $waited += 2
@@ -337,10 +363,14 @@ class Updater:
         log.info("Installing Syntropy Health %s (reopening %s)", release["version"],
                  "in the background" if background else "with its window")
         self._note_attempt(release)
-        if sys.platform == "darwin":
-            self._swap_mac(background)
-        else:
-            self._start_windows(file, background)
+        try:
+            if sys.platform == "darwin":
+                self._swap_mac(background)
+            else:
+                self._start_windows(file, background)
+        except Exception:
+            (self.folder / ATTEMPT).unlink(missing_ok=True)     # nothing was tried, and this version carries on
+            raise
         # Give the page a moment to show "Installing…", then quit so the new version can take this one's place.
         threading.Timer(1.0, self.quit_app).start()
 
@@ -521,8 +551,9 @@ exit 1
         status, signer = self._signature(Path(sys.executable).resolve())
         if status == "NotSigned":       # no developer's signature to compare with: the checksum above is the check
             return
-        if status != "Valid":
-            raise UpdateError("This app's own signature couldn't be read, so the new one can't be checked against it.")
+        if status != "Valid":       # or PowerShell, which reads it, isn't allowed to run
+            raise UpdateError("This app's own signature couldn't be read, so the new one can't be checked against it. Download the new "
+                              "version from https://health.syntropylabs.io and open it.")
         new_status, new_signer = self._signature(setup)
         if new_status != "Valid" or new_signer != signer:
             raise UpdateError("The new version isn't signed by the same developer, so it wasn't installed.")
@@ -531,12 +562,35 @@ exit 1
         current = Path(sys.executable).resolve()
         if current.name != WINDOWS_APP:
             raise UpdateError("This copy of Syntropy Health wasn't installed by its setup program, so it can't update itself.")
+        # The script keeps a copy of the program first. Without room for it, it could only open the app again.
+        needed = sum(f.stat().st_size for f in current.parent.rglob("*") if f.is_file()) + ROOM_MARGIN
+        if shutil.disk_usage(self.folder).free < needed:
+            raise UpdateError(f"Installing the new version takes {needed // 1_000_000} MB of free room on the disk, so nothing was changed. "
+                              "Free up some space and try again.")
         script = self.folder / "apply-update.ps1"
         script.write_text(WINDOWS_SCRIPT, encoding="utf-8-sig")     # with the mark, or PowerShell 5 misreads the file
         args = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", str(script),
                 "-AppPid", str(os.getpid()), "-Setup", str(setup), "-AppDir", str(current.parent),
                 "-Relaunch", "background" if background else "window", "-Folder", str(self.folder),
                 "-WatchSeconds", str(WATCH_SECONDS), "-GoneSeconds", str(GONE_SECONDS)]
-        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-        subprocess.Popen(args, creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Not DETACHED_PROCESS: without a console, PowerShell on Windows 11 ends at once, with success and nothing run.
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        running = self.folder / RUNNING_MARK
+        running.unlink(missing_ok=True)
+        try:
+            process = subprocess.Popen(args, creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=windows.powershell_env())
+        except OSError as exc:
+            log.warning("Couldn't start PowerShell: %s", exc)
+            process = None
+        # This app only quits for a script that's there to open it again.
+        deadline = time.monotonic() + SCRIPT_WAIT
+        while process and not running.exists() and process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if running.exists():
+            return
+        if process and process.poll() is None:
+            process.kill()
+        log.error("The update script didn't run (exit code %s)", process.returncode if process else None)
+        raise UpdateError(f"Windows didn't let the installer start, so nothing was changed. Download the new version from {updates.RELEASES_URL} "
+                          "and open it.")

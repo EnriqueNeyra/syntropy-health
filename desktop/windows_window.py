@@ -21,6 +21,11 @@ person stranded on a sign-in page:
   certificate Windows trusts for the address could use it, within its minute, to get that window's cookie for the real
   server. It's the door's cookie only: the person's password is still needed past the sign-in page, and the app's token,
   which the app only ever sends to the pinned key, isn't exposed. A Mac checks every connection before it's used.
+- What pywebview leaves out that a Windows app has: the window opens whole and centered on the screen, and next time where
+  it was left; it comes back from the tray or the taskbar the size it was; Ctrl with + - 0 zooms, and the zoom is kept;
+  the browser's own keys (reload, print, back) work, and a right click offers copy and paste; the title bar follows the
+  app's theme. The page says which theme that is, the one thing it can tell the app (see on_page_message). A file being
+  saved keeps its ending, and the page says when it's there, where Edge's list of downloads would cover the page.
 - A runtime too old to report certificate errors at all can't hold a server to its key: the app then doesn't open a
   joined server (it says WebView2 needs updating), and the window refuses to go there.
 
@@ -31,6 +36,7 @@ from __future__ import annotations
 
 import json
 import logging
+import ntpath
 import threading
 from typing import Any, Callable, Optional
 
@@ -39,20 +45,94 @@ import sites
 log = logging.getLogger("syntropy.desktop")
 
 APP_NAME = "Syntropy Health"
+SIZE = (1280, 860)             # the window's first size and its smallest, at 100% scaling
+SMALLEST = (900, 600)
+ZOOM = (0.5, 2.0)              # how far a kept zoom may go
+MENU_ITEMS = {"undo", "redo", "cut", "copy", "paste", "pasteAndMatchStyle", "selectAll", "copyLinkLocation", "spellCheckSuggestion"}
+Rect = tuple[int, int, int, int]       # x, y, width, height, in the screen's own pixels
 
 
 def _text(value: Any) -> str:
     return str(value) if value is not None else ""
 
 
+def placement(saved: Any, areas: list[Rect], scale: float) -> Rect:
+    """Where the window goes: where it was left, if its title bar can still be reached there, else centered on the main
+    screen. Never larger than the screen. ``areas`` are the screens without their taskbars, the main one first."""
+    if isinstance(saved, dict):
+        values = [saved.get(k) for k in ("x", "y", "width", "height")]
+        if all(isinstance(v, int) and not isinstance(v, bool) for v in values) and values[2] > 0 and values[3] > 0:
+            x, y, width, height = values
+            for area in areas:
+                left, top, wide, high = area
+                seen = min(x + width, left + wide) - max(x, left)
+                if seen < min(width, 160 * scale) or y + 8 * scale < top or y + 32 * scale > top + high:
+                    continue
+                least = smallest(area, scale)
+                fitted = (min(max(width, least[0]), wide), min(max(height, least[1]), high))
+                if fitted == (width, height):
+                    return x, y, width, height
+                # The screen is smaller now, or the scaling larger: whole on the screen again.
+                return max(left, min(x, left + wide - fitted[0])), max(top, min(y, top + high - fitted[1])), *fitted
+    left, top, wide, high = areas[0]
+    width, height = min(int(SIZE[0] * scale), int(wide * 0.94)), min(int(SIZE[1] * scale), int(high * 0.94))
+    return left + (wide - width) // 2, top + (high - height) // 2, width, height
+
+
+def smallest(area: Rect, scale: float) -> tuple[int, int]:
+    """The least the window can be made, on a screen: less than usual where that wouldn't fit."""
+    return min(int(SMALLEST[0] * scale), int(area[2] * 0.94)), min(int(SMALLEST[1] * scale), int(area[3] * 0.94))
+
+
+def follow_each_screen() -> None:
+    """Asks Windows to say when the window's scaling changes, before there's any window. pywebview only reads the main screen's as
+    it starts: on another screen, or once a laptop is docked, Windows then stretched a picture of the window, blurred."""
+    try:
+        import ctypes
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))       # PER_MONITOR_AWARE_V2
+    except Exception:  # noqa: BLE001 - Windows 10 before 1703
+        log.info("This Windows doesn't tell a window about its screen's scaling")
+
+
+def on_scale_change(hwnd: int, changed: Callable[[int, Rect], None]) -> Any:
+    """Calls ``changed`` with the new dots per inch and where Windows would put the window (WM_DPICHANGED), which this
+    WinForms leaves alone. The answer has to be kept for as long as the window."""
+    import ctypes
+    from ctypes import wintypes
+
+    procedure = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t,
+                                   ctypes.c_size_t, ctypes.c_size_t)
+    rest = ctypes.windll.comctl32.DefSubclassProc
+    rest.restype, rest.argtypes = ctypes.c_ssize_t, [wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
+
+    def handle(window: int, message: int, wide: int, long: int, _id: int, _data: int) -> int:
+        if message == 0x02E0:
+            try:
+                at = wintypes.RECT.from_address(long)
+                changed(wide & 0xFFFF, (at.left, at.top, at.right - at.left, at.bottom - at.top))
+                return 0
+            except Exception:  # noqa: BLE001 - never out into Windows
+                log.exception("Couldn't follow the screen's scaling")
+        return int(rest(window, message, wide, long))
+
+    kept = procedure(handle)
+    ctypes.windll.comctl32.SetWindowSubclass(wintypes.HWND(hwnd), kept, ctypes.c_size_t(1), ctypes.c_size_t(0))
+    return kept
+
+
 def guard_edge(edge_class: Any, module: Any, on_source: Callable[[str], None],
                on_own_message: Callable[[dict[str, Any]], None],
                on_view_failed: Optional[Callable[[str], None]] = None,
                pinned: Optional[Callable[[], Optional[sites.PinnedServer]]] = None,
-               keys: Optional["KeyChecks"] = None) -> None:
+               keys: Optional["KeyChecks"] = None,
+               on_page_message: Optional[Callable[[str, dict[str, Any]], None]] = None,
+               on_view_ready: Optional[Callable[[Any], None]] = None,
+               on_download: Optional[Callable[[Any, Any], None]] = None) -> None:
     """Replaces what pywebview subscribes to WebView2's events. It looks each handler up when the view is ready, so this
     has to run before webview.start. ``module`` is webview.platforms.edgechromium. ``pinned`` says which household
-    server this computer joined, and its key; ``keys`` hears whether this runtime can hold it to that key."""
+    server this computer joined, and its key; ``keys`` hears whether this runtime can hold it to that key.
+    ``on_page_message`` gets what any page said, with that page's address, on the window's thread; ``on_view_ready`` the
+    WebView2 control once it has started; ``on_download`` a download about to start, with the window it's in."""
     module.js_bridge_call = sites.drop_bridge_call
     keys = keys if keys is not None else KeyChecks()
     real_ready, real_source, real_notify = edge_class.on_webview_ready, edge_class.on_source_changed, edge_class.on_script_notify
@@ -84,9 +164,13 @@ def guard_edge(edge_class: Any, module: Any, on_source: Callable[[str], None],
                 message = json.loads(body)
             except ValueError:
                 return
-            if isinstance(message, dict) and sites.is_own_page_token(message.pop("token", None)):
+            if not isinstance(message, dict):
+                return
+            if sites.is_own_page_token(message.pop("token", None)):
                 message["_own_page"] = True
                 threading.Thread(target=on_own_message, args=(message,), daemon=True).start()
+            elif on_page_message:
+                on_page_message(_text(args.Source), message)
 
     def on_webview_ready(self: Any, sender: Any, args: Any) -> None:
         try:
@@ -104,6 +188,8 @@ def guard_edge(edge_class: Any, module: Any, on_source: Callable[[str], None],
             if args.IsSuccess:
                 if not _subscribe(sender.CoreWebView2, "LaunchingExternalUriScheme", refuse_external_scheme):
                     log.info("This WebView2 runtime has no external scheme event")      # it asks the person itself
+                if on_view_ready:
+                    on_view_ready(sender)
             elif on_view_failed:
                 threading.Thread(target=on_view_failed, args=(_text(args.InitializationException),), daemon=True).start()
         finally:
@@ -147,6 +233,49 @@ def guard_edge(edge_class: Any, module: Any, on_source: Callable[[str], None],
     edge_class.on_source_changed = on_source_changed
     edge_class.on_script_notify = on_script_notify
     edge_class.on_webview_ready = on_webview_ready
+    if on_download:
+        edge_class.on_download_starting = lambda self, _sender, args: on_download(self.form, args)
+
+
+def allow_keys_and_menus(core: Any) -> None:
+    """The keys of a browser and its menu on text and links, which pywebview turns off outside debugging. The page keeps the
+    menu from opening anywhere else (app.js). Developer tools stay off."""
+    try:
+        core.Settings.AreBrowserAcceleratorKeysEnabled = True
+        # Without the event that trims it, the menu would offer Save as, Print, and an Inspect that does nothing.
+        core.Settings.AreDefaultContextMenusEnabled = _subscribe(core, "ContextMenuRequested", trim_menu)
+    except Exception:  # noqa: BLE001 - the window works without them
+        log.exception("Couldn't turn on the window's keys and menus")
+
+
+def trim_menu(_sender: Any, args: Any) -> None:
+    """Only what edits text or copies it, or a link."""
+    try:
+        items = args.MenuItems
+        for index in reversed(range(items.Count)):
+            item = items[index]
+            last_or_double = index == items.Count - 1 or _is_separator(items[index + 1])
+            if (last_or_double or index == 0) if _is_separator(item) else _text(item.Name) not in MENU_ITEMS:
+                items.RemoveAt(index)
+        while items.Count and _is_separator(items[0]):
+            items.RemoveAt(0)
+        if not items.Count:
+            args.Handled = True
+    except Exception:  # noqa: BLE001 - WebView2's own menu, then
+        log.exception("Couldn't trim the menu")
+
+
+def _is_separator(item: Any) -> bool:
+    return _text(item.Kind).endswith("Separator")
+
+
+def downloads_folder() -> Optional[str]:
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders") as key:
+            return winreg.QueryValueEx(key, "{374DE290-123F-4565-9164-39C4925E467B}")[0]
+    except (ImportError, OSError):
+        return None
 
 
 def refuse_external_scheme(_sender: Any, args: Any) -> None:
@@ -275,8 +404,11 @@ class WindowsWindow:
     def __init__(self, window: Any, location: sites.Location, home_url: Callable[[], str],
                  on_request: Callable[[dict[str, Any]], None], on_away_changed: Callable[[], None],
                  on_view_failed: Optional[Callable[[str], None]] = None,
-                 pinned: Optional[Callable[[], Optional[sites.PinnedServer]]] = None):
+                 pinned: Optional[Callable[[], Optional[sites.PinnedServer]]] = None, prefs: Any = None):
         self.window = window
+        self.prefs = prefs
+        self.dark: Optional[bool] = None        # the page's theme, once it has said
+        self.scaling: Any = None                # what hears of a change in the screen's scaling (on_scale_change)
         self.location = location
         self.home_url = home_url
         self.on_request = on_request
@@ -291,12 +423,166 @@ class WindowsWindow:
         self.lock = threading.Lock()
 
     def guard(self) -> None:
+        follow_each_screen()
         import webview.platforms.winforms  # noqa: F401 - loads what EdgeChrome needs, in pywebview's own order
         from webview.platforms import edgechromium
 
         edgechromium.webbrowser = sites.only_when_clicked(lambda: True)     # on_new_window_request has already asked
         guard_edge(edgechromium.EdgeChrome, edgechromium, self.source_changed, self.on_request, self.on_view_failed,
-                   self.pinned, self.keys)
+                   self.pinned, self.keys, self.page_said, self.view_ready, self.save_download)
+        self.window.events.before_show += self.place
+
+    # ----------------------------------------------------------------- where it is
+    def place(self) -> None:
+        """Before the window first shows, on its own thread. pywebview asks for a centered window too late to get one:
+        Windows put it where it liked, larger than a small screen, with the close button off the edge."""
+        try:
+            import System.Windows.Forms as WinForms
+            from System.Drawing import Point, Size
+
+            form = self.form()
+            screens = sorted(WinForms.Screen.AllScreens, key=lambda s: not s.Primary)
+            areas = [(s.WorkingArea.X, s.WorkingArea.Y, s.WorkingArea.Width, s.WorkingArea.Height) for s in screens]
+            saved = self.prefs.get("window") if self.prefs else None
+            form.StartPosition = WinForms.FormStartPosition.Manual
+            form.MinimumSize = Size(0, 0)
+            for _screen in range(2):        # moving it to a screen scaled differently changes what fits there
+                scale = form._scale
+                x, y, width, height = placement(saved, areas, scale)
+                form.Location = Point(x, y)
+                if form._scale == scale:
+                    break
+            form.Size = Size(width, height)
+            form.MinimumSize = Size(*smallest(self.area_of(form), form._scale))
+            self.scaling = on_scale_change(form.Handle.ToInt64(), lambda dpi, rect: self.rescale(form, dpi / 96, rect))
+            if isinstance(saved, dict) and saved.get("maximized") is True:
+                form.WindowState = WinForms.FormWindowState.Maximized
+            form.ResizeEnd += lambda *_: self.keep_place(form)      # a drag of the window or its edge has ended
+        except Exception:  # noqa: BLE001 - it still opens, where Windows puts it
+            log.exception("Couldn't place the window")
+
+    @staticmethod
+    def area_of(form: Any) -> Rect:
+        import System.Windows.Forms as WinForms
+
+        area = WinForms.Screen.FromControl(form).WorkingArea
+        return area.X, area.Y, area.Width, area.Height
+
+    def rescale(self, form: Any, scale: float, rect: Rect) -> None:
+        """The window went to a screen scaled differently, or this one's scaling was changed: the same size to the eye."""
+        from System.Drawing import Rectangle, Size
+
+        form.MinimumSize = Size(0, 0)
+        form.Bounds = Rectangle(*rect)
+        form.MinimumSize = Size(*smallest(self.area_of(form), scale))
+
+    def remember_place(self) -> None:
+        """As the window closes, or the app quits."""
+        self.on_ui(lambda: self.keep_place(self.form()))
+
+    def keep_place(self, form: Any) -> None:
+        state = _text(form.WindowState)
+        if self.prefs is None or state == "Minimized":      # it was kept when it was last on screen
+            return
+        at = form.Bounds if state == "Normal" else form.RestoreBounds
+        place = {"x": at.X, "y": at.Y, "width": at.Width, "height": at.Height, "maximized": state == "Maximized"}
+        if place != self.prefs.get("window"):
+            self.prefs.set("window", place)
+
+    def bring_back(self) -> None:
+        """Out of the taskbar, as large as it was. pywebview's restore() also undoes a window made to fill the screen."""
+        def run() -> None:
+            form = self.form()
+            if _text(form.WindowState) == "Minimized":
+                import ctypes
+                ctypes.windll.user32.ShowWindow(form.Handle.ToInt32(), 9)      # SW_RESTORE: to the state before
+                form.Activate()
+
+        self.on_ui(run)
+
+    # ----------------------------------------------------------------- the page's zoom and theme
+    def view_ready(self, view: Any) -> None:
+        allow_keys_and_menus(view.CoreWebView2)
+        try:
+            if self.prefs:
+                view.ZoomFactor = self.prefs.number("zoom", 1.0, *ZOOM)
+                view.ZoomFactorChanged += lambda *_: self.keep_zoom(view)
+        except Exception:  # noqa: BLE001
+            log.exception("Couldn't set the window's zoom")
+
+    def keep_zoom(self, view: Any) -> None:
+        zoom = round(float(view.ZoomFactor), 2)
+        if not self.away and zoom != self.prefs.number("zoom", 1.0, *ZOOM) and ZOOM[0] <= zoom <= ZOOM[1]:
+            self.prefs.set("zoom", zoom)
+
+    def page_said(self, source: str, message: dict[str, Any]) -> None:
+        """Only the app's own pages, and only which theme they show: it colours the title bar and what's behind the page."""
+        if message.get("type") != "theme" or message.get("theme") not in ("light", "dark") or self.away:
+            return
+        if sites.origin(source) not in sites.home_origins(self.home_url()):
+            return
+        dark = message["theme"] == "dark"
+        if dark == self.dark:
+            return
+        self.dark = dark
+        try:
+            from System.Drawing import ColorTranslator
+
+            form = self.form()
+            form.is_dark_theme = lambda: self.dark      # pywebview asks this again whenever Windows' own theme changes
+            form.update_title_bar_theme()
+            self.home_colour = ColorTranslator.FromHtml("#0b0b0e" if dark else "#f6f7f9")
+            form.BackColor = self.home_colour
+            form.browser.webview.DefaultBackgroundColor = self.home_colour
+        except Exception:  # noqa: BLE001 - only colours
+            log.exception("Couldn't match the title bar to the page")
+
+    # ----------------------------------------------------------------- saving a file
+    def save_download(self, form: Any, args: Any) -> None:
+        """Asks where, then says how it went, as on a Mac: in the page, or in a message if it didn't work."""
+        home = not self.away
+        args.Handled = home         # Edge's own list, elsewhere: another site's page can't say it
+        chosen = self.ask_where(form, ntpath.basename(_text(args.ResultFilePath)))
+        if not chosen:
+            args.Cancel = True
+            return
+        args.ResultFilePath = chosen
+        name, operation = ntpath.basename(chosen), args.DownloadOperation
+
+        def changed(*_: Any) -> None:
+            state = _text(operation.State)
+            if state == "Completed" and home:
+                form.browser.webview.ExecuteScriptAsync(f"window.dispatchEvent(new CustomEvent('syntropy-download', {{detail: {json.dumps(name)}}}))")
+            elif state == "Interrupted" and home:
+                log.warning("A download failed: %s", _text(operation.InterruptReason))
+                self.say(form, f"{name} wasn't saved", "The download didn't finish. Try again, or save it somewhere else.")
+
+        operation.StateChanged += changed
+
+    def ask_where(self, form: Any, name: str) -> Optional[str]:
+        import System.Windows.Forms as WinForms
+
+        ending = ntpath.splitext(name)[1].lstrip(".").lower()
+        dialog = WinForms.SaveFileDialog()
+        folder = downloads_folder()
+        if folder:
+            dialog.InitialDirectory = folder
+        # With the ending named, one that's typed over is put back: the file would otherwise open in nothing.
+        dialog.Filter = (f"{ending.upper()} file (*.{ending})|*.{ending}|" if ending.isalnum() else "") + "All files (*.*)|*.*"
+        dialog.DefaultExt = ending
+        dialog.RestoreDirectory = True
+        dialog.FileName = name
+        return _text(dialog.FileName) if dialog.ShowDialog(form) == WinForms.DialogResult.OK else None
+
+    def say(self, form: Any, title: str, text: str) -> None:
+        import System.Windows.Forms as WinForms
+
+        WinForms.MessageBox.Show(form, text, title, WinForms.MessageBoxButtons.OK, getattr(WinForms.MessageBoxIcon, "Warning"))
+
+    def form(self) -> Any:
+        from webview.platforms.winforms import BrowserView
+
+        return BrowserView.instances.get(self.window.uid)
 
     def checks_keys(self, timeout: float = 30) -> bool:
         """Whether this window can hold a joined server to its key, once its web view has started."""
@@ -328,9 +614,7 @@ class WindowsWindow:
         self.on_ui(clear)
 
     def on_ui(self, fn: Callable[[], None]) -> None:
-        from webview.platforms.winforms import BrowserView
-
-        form = BrowserView.instances.get(self.window.uid)
+        form = self.form()
         if form is None:
             return
         from System import Func, Type
@@ -363,9 +647,7 @@ class WindowsWindow:
         self.window.load_url(f"{self.home_url().rstrip('/')}/#/sources")
 
     def show_bar(self, name: Optional[str]) -> None:
-        from webview.platforms.winforms import BrowserView
-
-        form = BrowserView.instances.get(self.window.uid)
+        form = self.form()
         if form is None:
             return
 
