@@ -59,21 +59,65 @@ def _text(value: Any) -> str:
 def placement(saved: Any, areas: list[Rect], scale: float) -> Rect:
     """Where the window goes: where it was left, if its title bar can still be reached there, else centered on the main
     screen. Never larger than the screen. ``areas`` are the screens without their taskbars, the main one first."""
-    def inside(rect: Rect, area: Rect) -> Rect:
-        width, height = min(rect[2], area[2]), min(rect[3], area[3])
-        return (max(area[0], min(rect[0], area[0] + area[2] - width)), max(area[1], min(rect[1], area[1] + area[3] - height)), width, height)
-
     if isinstance(saved, dict):
         values = [saved.get(k) for k in ("x", "y", "width", "height")]
         if all(isinstance(v, int) and not isinstance(v, bool) for v in values) and values[2] > 0 and values[3] > 0:
             x, y, width, height = values
             for area in areas:
-                seen = min(x + width, area[0] + area[2]) - max(x, area[0])
-                if seen >= min(width, 160 * scale) and area[1] <= y + 8 * scale and y + 32 * scale <= area[1] + area[3]:
-                    return (x, y, width, height) if width <= area[2] and height <= area[3] else inside(values, area)
+                left, top, wide, high = area
+                seen = min(x + width, left + wide) - max(x, left)
+                if seen < min(width, 160 * scale) or y + 8 * scale < top or y + 32 * scale > top + high:
+                    continue
+                least = smallest(area, scale)
+                fitted = (min(max(width, least[0]), wide), min(max(height, least[1]), high))
+                if fitted == (width, height):
+                    return x, y, width, height
+                # The screen is smaller now, or the scaling larger: whole on the screen again.
+                return max(left, min(x, left + wide - fitted[0])), max(top, min(y, top + high - fitted[1])), *fitted
     left, top, wide, high = areas[0]
     width, height = min(int(SIZE[0] * scale), int(wide * 0.94)), min(int(SIZE[1] * scale), int(high * 0.94))
-    return (left + (wide - width) // 2, top + (high - height) // 2, width, height)
+    return left + (wide - width) // 2, top + (high - height) // 2, width, height
+
+
+def smallest(area: Rect, scale: float) -> tuple[int, int]:
+    """The least the window can be made, on a screen: less than usual where that wouldn't fit."""
+    return min(int(SMALLEST[0] * scale), int(area[2] * 0.94)), min(int(SMALLEST[1] * scale), int(area[3] * 0.94))
+
+
+def follow_each_screen() -> None:
+    """Asks Windows to say when the window's scaling changes, before there's any window. pywebview only reads the main screen's as
+    it starts: on another screen, or once a laptop is docked, Windows then stretched a picture of the window, blurred."""
+    try:
+        import ctypes
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))       # PER_MONITOR_AWARE_V2
+    except Exception:  # noqa: BLE001 - Windows 10 before 1703
+        log.info("This Windows doesn't tell a window about its screen's scaling")
+
+
+def on_scale_change(hwnd: int, changed: Callable[[int, Rect], None]) -> Any:
+    """Calls ``changed`` with the new dots per inch and where Windows would put the window (WM_DPICHANGED), which this
+    WinForms leaves alone. The answer has to be kept for as long as the window."""
+    import ctypes
+    from ctypes import wintypes
+
+    procedure = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t,
+                                   ctypes.c_size_t, ctypes.c_size_t)
+    rest = ctypes.windll.comctl32.DefSubclassProc
+    rest.restype, rest.argtypes = ctypes.c_ssize_t, [wintypes.HWND, wintypes.UINT, ctypes.c_size_t, ctypes.c_ssize_t]
+
+    def handle(window: int, message: int, wide: int, long: int, _id: int, _data: int) -> int:
+        if message == 0x02E0:
+            try:
+                at = wintypes.RECT.from_address(long)
+                changed(wide & 0xFFFF, (at.left, at.top, at.right - at.left, at.bottom - at.top))
+                return 0
+            except Exception:  # noqa: BLE001 - never out into Windows
+                log.exception("Couldn't follow the screen's scaling")
+        return int(rest(window, message, wide, long))
+
+    kept = procedure(handle)
+    ctypes.windll.comctl32.SetWindowSubclass(wintypes.HWND(hwnd), kept, ctypes.c_size_t(1), ctypes.c_size_t(0))
+    return kept
 
 
 def guard_edge(edge_class: Any, module: Any, on_source: Callable[[str], None],
@@ -364,6 +408,7 @@ class WindowsWindow:
         self.window = window
         self.prefs = prefs
         self.dark: Optional[bool] = None        # the page's theme, once it has said
+        self.scaling: Any = None                # what hears of a change in the screen's scaling (on_scale_change)
         self.location = location
         self.home_url = home_url
         self.on_request = on_request
@@ -378,6 +423,7 @@ class WindowsWindow:
         self.lock = threading.Lock()
 
     def guard(self) -> None:
+        follow_each_screen()
         import webview.platforms.winforms  # noqa: F401 - loads what EdgeChrome needs, in pywebview's own order
         from webview.platforms import edgechromium
 
@@ -398,16 +444,37 @@ class WindowsWindow:
             screens = sorted(WinForms.Screen.AllScreens, key=lambda s: not s.Primary)
             areas = [(s.WorkingArea.X, s.WorkingArea.Y, s.WorkingArea.Width, s.WorkingArea.Height) for s in screens]
             saved = self.prefs.get("window") if self.prefs else None
-            x, y, width, height = placement(saved, areas, form._scale)
             form.StartPosition = WinForms.FormStartPosition.Manual
-            form.MinimumSize = Size(min(form.MinimumSize.Width, areas[0][2]), min(form.MinimumSize.Height, areas[0][3]))
-            form.Location = Point(x, y)
+            form.MinimumSize = Size(0, 0)
+            for _screen in range(2):        # moving it to a screen scaled differently changes what fits there
+                scale = form._scale
+                x, y, width, height = placement(saved, areas, scale)
+                form.Location = Point(x, y)
+                if form._scale == scale:
+                    break
             form.Size = Size(width, height)
+            form.MinimumSize = Size(*smallest(self.area_of(form), form._scale))
+            self.scaling = on_scale_change(form.Handle.ToInt64(), lambda dpi, rect: self.rescale(form, dpi / 96, rect))
             if isinstance(saved, dict) and saved.get("maximized") is True:
                 form.WindowState = WinForms.FormWindowState.Maximized
             form.ResizeEnd += lambda *_: self.keep_place(form)      # a drag of the window or its edge has ended
         except Exception:  # noqa: BLE001 - it still opens, where Windows puts it
             log.exception("Couldn't place the window")
+
+    @staticmethod
+    def area_of(form: Any) -> Rect:
+        import System.Windows.Forms as WinForms
+
+        area = WinForms.Screen.FromControl(form).WorkingArea
+        return area.X, area.Y, area.Width, area.Height
+
+    def rescale(self, form: Any, scale: float, rect: Rect) -> None:
+        """The window went to a screen scaled differently, or this one's scaling was changed: the same size to the eye."""
+        from System.Drawing import Rectangle, Size
+
+        form.MinimumSize = Size(0, 0)
+        form.Bounds = Rectangle(*rect)
+        form.MinimumSize = Size(*smallest(self.area_of(form), scale))
 
     def remember_place(self) -> None:
         """As the window closes, or the app quits."""
