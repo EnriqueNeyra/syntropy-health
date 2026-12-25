@@ -10,6 +10,8 @@ to true.
 The person was told that their words stay private and that a summary without personal details may be public. title, summary
 and steps are that summary. Write them for a stranger to read, in new words of your own:
 
+- Never four words in a row the way the person wrote them, and for a message of a line or less never three: say it another
+  way. A summary that copies is thrown away. Putting it into English from another language isn't copying.
 - Plain everyday English, in short full sentences, about the app and never about the person. Translate if you need to.
 - Never a name, a place, an age, a date, a clinic, an insurer, an employer, a family member, a condition, a medicine, a
   test's result or how anyone feels. Say "a lab test", "a medicine" or "a health system" instead.

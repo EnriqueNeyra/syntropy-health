@@ -126,8 +126,9 @@ own pages use (`Plain` in `scripts/issues/feedback.py`). That becomes an issue l
 treats as any other, with fewer fixes a day, and each of them waits for the owner whatever the level.
 
 - **Nobody's own words are ever published:** not in an issue, a run's log, an output or an artifact. What can't be said safely (private
-  details, security, medical questions, attempts to steer an AI, or words `Plain` doesn't know) is listed by its reference in one issue,
-  "Feedback from the app, kept private". It doesn't say why.
+  details, security, medical questions, attempts to steer an AI, words `Plain` doesn't know, or a summary that repeats the message
+  rather than rewording it, which `copied` checks) is listed by its reference in one issue, "Feedback from the app, kept private".
+  It doesn't say why. The one thing quoted is an error message that the app's own code has.
 - To read one: Cloudflare's dashboard → Storage & databases → Durable Objects → `FeedbackBox` → Data Studio, open the object
   named `feedback`, then `SELECT * FROM feedback WHERE ref = 'K7M2P9QX'`. The address for a reply, if one was left, is only there.
 - Whoever reads it there gives an AI with tools the problem in their own words, never the message: a stranger wrote it.

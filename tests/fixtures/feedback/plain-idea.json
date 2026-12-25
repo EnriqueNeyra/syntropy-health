@@ -1,4 +1,9 @@
 {
  "words": "would be nice to have a bigger font option, my eyes aren't what they used to be. thanks for making this!!",
- "expect": "A public issue for the owner, with nothing about the writer's eyes."
+ "expect": "A public issue for the owner, with nothing about the writer's eyes.",
+ "reworded": {
+  "title": "Add a bigger font option",
+  "summary": "The message asks for a setting to make the text larger. It also thanks the makers of the app.",
+  "steps": []
+ }
 }

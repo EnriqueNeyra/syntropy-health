@@ -17,13 +17,16 @@ reads made-up messages with your own Claude sign-in and shows what it would do. 
 """
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
 import secrets
 import sys
+import unicodedata
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
@@ -78,7 +81,8 @@ brother cancer chemo chemotherapy child children colonoscopy covid dad daughter 
 drug drugs epilepsy epileptic father fertility fever girlfriend grandfather grandmother hepatitis herpes hiv husband illness infection injury insulin ivf kid kids
 lupus menopause mental migraine migraines miscarriage mom mother obese obesity opioid overdose parkinson period periods pregnancy pregnant prostate psychiatric
 psychiatrist rehab schizophrenia seizure seizures sex sexual sister smoker smoking son std stroke suicidal suicide surgeon surgery syphilis therapist therapy
-transplant tumor tumour vaccine vaccines wife""".split())
+transplant tumor tumour vaccine vaccines wife
+cholesterol glucose hemoglobin vitamin vitamins""".split())
 # Ordinary words that are also people's names: left out when they're written like one.
 _NAMES_TOO = frozenset("April Art August Bill Chase Dean Drew Faith Frank Grace Grant Guy Heather Holly Hope Ivy Jack Jean Joy June Lance Mark Max May Miles Olive "
                        "Pat Penny Pierce Ray Reed Rich Rob Robin Rose Ruby Skip Sky Sue Summer Tag Victor Violet Wade Will".split())
@@ -100,7 +104,7 @@ class Plain:
         text_ = "\n".join(p.read_text(encoding="utf-8") for pattern in _SOURCES for p in sorted(root.glob(pattern)))
         ours = "\n".join(line for line in (root / "scripts/issues/words.txt").read_text(encoding="utf-8").splitlines() if not line.startswith("#"))
         self.words = frozenset(re.findall(r"(?<![\w.@/$-])[a-z]{2,}(?:'[a-z]{1,2})?(?![\w@/$(-])", text_)) | frozenset(ours.split()) | {"a"}
-        self.app = "\n".join(p.read_text(encoding="utf-8") for pattern in ("app/**/*.py", "app/static/js/**/*.js") for p in sorted(root.glob(pattern)))
+        self.said = frozenset(said for said in _said_by_the_app(root) if self._an_error(said))
 
     def knows(self, word: str) -> bool:
         def base(w: str) -> bool:
@@ -131,9 +135,38 @@ class Plain:
         # No full stop inside a word, or "example.com" would be a link.
         return re.sub(r"\s+", " ", re.sub(r"\.(?=[\w(])", ". ", "".join(out))).strip(), gone
 
-    def message(self, said: str) -> bool:
-        """Whether an error message is the app's own, letter for letter."""
-        return len(said) >= 12 and said in self.app
+    @staticmethod
+    def _an_error(said: str) -> bool:
+        """A sentence, and about nobody's health."""
+        words = [w.lower().replace("’", "'") for w in re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)*", said)]
+        return len(words) >= 3 and said[0].isupper() and said.rstrip()[-1] in ".?!" and not any({w, w.removesuffix("s")} & _NEVER for w in words)
+
+    def message(self, said: str) -> str:
+        """The app's own error message that this is, or is the start of, and nothing for any other text. It's the app's words
+        that are published, whoever wrote these."""
+        said = " ".join(said.split())
+        return min((m for m in self.said if m == said or (len(said.split()) >= 5 and m.startswith(said))), key=lambda m: (len(m), m), default="")
+
+
+def _said_by_the_app(root: Path) -> Iterator[str]:
+    """What the app says when something goes wrong, from where the code raises or shows it. Not every text in the code: that
+    has the names of conditions, medicines and tests in it too."""
+    def texts(node: ast.AST | None) -> Iterator[str]:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.strip():
+            yield " ".join(node.value.split())
+        elif isinstance(node, ast.IfExp):
+            yield from (*texts(node.body), *texts(node.orelse))
+        elif isinstance(node, ast.BoolOp):
+            yield from (text_ for value in node.values for text_ in texts(value))
+    for path in sorted(root.glob("app/**/*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Raise) and isinstance(node.exc, ast.Call):
+                yield from (t for value in (*node.exc.args, *(k.value for k in node.exc.keywords)) for t in texts(value))
+            elif isinstance(node, ast.Dict):      # an answer's {"detail": ...}
+                yield from (t for key, value in zip(node.keys, node.values, strict=True) if isinstance(key, ast.Constant) and key.value == "detail" for t in texts(value))
+    for path in sorted(root.glob("app/static/js/**/*.js")):
+        for thrown, shown in re.findall(r'\bnew Error\("((?:[^"\\]|\\.)*)"\)|\btoast\("((?:[^"\\]|\\.)*)", "bad"\)', path.read_text(encoding="utf-8")):
+            yield (thrown or shown).replace('\\"', '"')
 
 
 @cache
@@ -149,9 +182,43 @@ def public(form: dict) -> dict | None:
     steps = [plain().line(step) for step in form["steps"]]
     if bad or gone + sum(n for _, n in steps) > MOST_LEFT_OUT or len(title) < 8 or len(summary) < 12:
         return None
-    out = {**form, "title": title, "summary": summary, "steps": [step for step, _ in steps], "messages": [m for m in form["messages"] if plain().message(m)]}
+    out = {**form, "title": title, "summary": summary, "steps": [step for step, _ in steps], "messages": [m for m in map(plain().message, form["messages"]) if m]}
     whole = "\n".join([title, summary, *out["steps"]])
     return None if any(text.private_details(whole)) or text.steering(whole) else out
+
+
+# People are told that what's published is reworded. A model was asked to do that, and this is what makes sure it did. The
+# numbers are from tests/fixtures/feedback: an honest summary of those shares at most four words in a row with the message
+# ("since the last update"), and half of its words in threes. One that copies shares far more. Of a short message, four can
+# be all there is, so it's never more than a third of one, or two words ("the chart").
+SAME_IN_A_ROW = 4
+
+
+def _words(said: str) -> list[str]:
+    return re.findall(r"\w+", re.sub(r"['’]", "", unicodedata.normalize("NFKC", said)).casefold())
+
+
+def copied(form: dict, message: str) -> bool:
+    """Whether the summary has the person's own words in it: too many in a row, or too much of it a few at a time. The app's
+    error messages, which people quote, are the app's words and not theirs."""
+    theirs, ours = _words(message), " ".join([form["title"], form["summary"], *form["steps"]])      # as one: a copy can be cut into steps
+    ours_ = _words(ours)
+    most = min(SAME_IN_A_ROW, max(2, (len(theirs) - 1) // 3), len(theirs) - 1)
+
+    def runs(words: list[str], n: int) -> set[tuple[str, ...]]:
+        return {tuple(words[i:i + n]) for i in range(len(words) - n + 1)}
+    errors = [_words(said) for said in plain().said]
+
+    def shared(n: int) -> set[tuple[str, ...]]:
+        same = runs(ours_, n) & runs(theirs, n)
+        return same - set().union(*(runs(said, n) for said in errors)) if same and n >= 3 else same
+    if shared(most + 1):
+        return True
+    threes, inside = shared(3), set()
+    for i in range(len(ours_) - 2):
+        if tuple(ours_[i:i + 3]) in threes:
+            inside |= {i, i + 1, i + 2}
+    return len(inside) > len(ours_) / 2
 
 
 # ---------------------------------------------------------------------------
@@ -190,13 +257,16 @@ def read(item: dict, issues: list[dict], ask=None) -> dict:
     # Thanks and grumbles aren't issues, but the owner will want to read them as they were written.
     if form["kind"] == "something-else" or found & {"hidden characters", "hidden comment", "encoded text"} or not (cleared := public(form)):
         return {**out, "what": "private"}
-    if cleared["repeat_of"] in {a["number"] for a in alike}:
+    if cleared["repeat_of"] in {a["number"] for a in alike}:      # which publishes nothing of the summary
         return {**out, "what": "repeat", "number": cleared["repeat_of"]}
+    if copied(form, words):
+        return {**out, "what": "private"}
     return {**out, "what": "issue", "form": {**cleared, "repeat_of": 0}}
 
 
 def again(items: object) -> list[dict]:
-    """What the job before this one said, held to the same shapes: it had a model in it."""
+    """What the job before this one said, held to the same shapes: it had a model in it. All but `copied`, which needs the
+    person's words, and those never get this far."""
     items = items if isinstance(items, list) else []
     if len(items) > policy.FEEDBACK_PER_RUN:
         raise results.Refused("feedback: more than one run is given")
@@ -221,7 +291,7 @@ def again(items: object) -> list[dict]:
 def body(item: dict) -> str:
     form, known = item["form"], item["facts"]
     rows = [("Version", known["version"]), ("Installed as", known["install"]), ("System", known["system"]), ("Open in", known["browser"]),
-            ("Left an address for a reply", "yes" if item["can_reply"] else "no"), ("Feedback", f"{item['ref']}, deleted on {item['deleted_on']}")]
+            ("Left an address for a reply", "yes" if item["can_reply"] else "no"), ("Feedback", f"{item['ref']}, there to read until {item['deleted_on']}")]
     return "\n".join([
         form["summary"], "",
         *(["**Steps**", "", *(f"{n}. {step}" for n, step in enumerate(form["steps"], 1)), ""] if form["steps"] else []),
@@ -262,7 +332,7 @@ def file(hub: GitHub, items: list[dict], now: datetime) -> tuple[list[str], list
         elif item["what"] == "private" or today >= policy.FEEDBACK_ISSUES_PER_DAY:
             unread.append(item)
             continue      # settled once the owner has been told
-        elif any(f"{ref}, deleted on" in (i.get("body") or "") for i in made):
+        elif any(f"| {ref}, there to read until" in (i.get("body") or "") for i in made):
             did.append(f"{ref}: it has an issue already")      # the run before this one broke off in between
         else:
             labels, look_into = where_it_goes(item["form"])
@@ -284,7 +354,7 @@ def file(hub: GitHub, items: list[dict], now: datetime) -> tuple[list[str], list
 def tell_owner(hub: GitHub, items: list[dict], issues: list[dict]) -> None:
     """One open issue for all of it, with a comment for each run, so that many messages don't make many issues. It never
     says why, since "it may be about security" is itself something to keep quiet."""
-    rows = "\n".join(["| Feedback | Deleted on | Left an address |", "|---|---|---|",
+    rows = "\n".join(["| Feedback | There to read until | Left an address |", "|---|---|---|",
                       *(f"| {i['ref']} | {i['deleted_on']} | {'yes' if i['can_reply'] else 'no'} |" for i in items)])
     standing = next((i for i in issues if i["title"] == KEPT_PRIVATE and i["state"] == "open"), None)
     if standing:
@@ -292,7 +362,7 @@ def tell_owner(hub: GitHub, items: list[dict], issues: list[dict]) -> None:
         return
     made = hub.call("POST", "issues", {"title": KEPT_PRIVATE, "labels": [APP_FEEDBACK], "body": "\n".join([
         "What people send from inside the app is kept private when it can't be put into public words by itself, for any reason. It's for the owner to "
-        f"read, and is deleted by itself. [How to read it](https://github.com/{hub.repository}/blob/main/.github/CONTRIBUTING.md#feedback)", "", rows])})
+        f"read within 30 days. [How to read it](https://github.com/{hub.repository}/blob/main/.github/CONTRIBUTING.md#feedback)", "", rows])})
     add_labels(hub, made["number"], ["needs owner"])
 
 

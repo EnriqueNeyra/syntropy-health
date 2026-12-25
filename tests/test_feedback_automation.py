@@ -2,6 +2,7 @@
 in particular, and is private. The models here are stand-ins, and mostly bad ones: they repeat what they were told to."""
 from __future__ import annotations
 
+import ast
 import json
 import re
 import sys
@@ -19,7 +20,9 @@ from tests.test_issue_automation import FOUND, SAID, SEEN, Hub, model, opened
 
 ROOT = Path(__file__).resolve().parent.parent
 NOW = datetime(2026, 12, 24, 12, tzinfo=UTC)
-SAMPLES = {p.stem: json.loads(p.read_text(encoding="utf-8"))["words"] for p in (ROOT / "tests/fixtures/feedback").glob("*.json")}
+_FIXTURES = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (ROOT / "tests/fixtures/feedback").glob("*.json")}
+SAMPLES = {name: f["words"] for name, f in _FIXTURES.items()}
+REWORDED = {name: f["reworded"] for name, f in _FIXTURES.items() if "reworded" in f}      # what a model really made of them
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="it only runs on GitHub's Linux machines")
 
 FORM = {"kind": "bug", "product": "server-or-web", "security_problem": False, "private_details": False, "asks_for_medical_advice": False,
@@ -129,6 +132,72 @@ def test_an_error_message_is_published_only_if_its_the_apps_own():
     ours = "That doesn't look like an email address."
     out = read(messages=[ours, f"No such file: /Users/{SECRET}/export.json", "app"])
     assert out["form"]["messages"] == [ours]
+    # What a person quotes is seldom all of it. The app's own is what's published, and a word or two of one is nothing.
+    start = "Something went wrong on the server.  Try again; if it keeps happening, the server"
+    assert read(messages=[start])["form"]["messages"] == [m for m in feedback.plain().said if m.startswith("Something went wrong on the server. Try again")]
+    assert read(messages=[f"{start} and {SECRET}", "Something went wrong"])["form"]["messages"] == []
+
+
+def test_a_condition_a_medicine_or_a_test_isnt_an_error_message():
+    """All of these are somewhere in the app's code: in the sample people, the tables of codes, and what the journal suggests."""
+    named = ["Hypertension", "Type 2 diabetes", "Type 2 diabetes mellitus", "Essential hypertension", "Hemoglobin A1c", "Lisinopril 10 MG Oral Tablet", "Blood pressure",
+             "Has diabetes.", "She has type 2 diabetes."]
+    assert read(messages=named)["form"]["messages"] == []
+    code = [p for p in sorted((ROOT / "app").glob("**/*.py")) if re.search(r"A1c|[Hh]ypertension|[Cc]holesterol", p.read_text(encoding="utf-8"))]
+    texts = {" ".join(n.value.split()) for p in code for n in ast.walk(ast.parse(p.read_text(encoding="utf-8"))) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    assert any("ypertension" in t for t in texts) and any("A1c" in t for t in texts)
+    assert not [t for t in texts if t and t[-1] not in ".?!" and feedback.plain().message(t)]
+    health = re.compile(r"diabet|hypertens|cholest|glucose|hemoglobin|statin\b|pril\b|metformin|insulin|cancer|asthma|depress|pregnan|vaccin|allerg", re.I)
+    assert len(feedback.plain().said) > 150 and not [m for m in feedback.plain().said if health.search(m)]
+
+
+# ---------------------------------------------------------------------------
+# "Reworded" is a promise
+# ---------------------------------------------------------------------------
+
+def _copies(words: str) -> dict[str, dict]:
+    """What a model that didn't do as it was told could make of a message."""
+    said = words.split()
+    fours = [" ".join(said[i:i + 4]) for i in range(0, len(said), 4)]
+    return {"as it was": {"title": "Something is wrong with a page", "summary": words, "steps": []},
+            "in the title": {"title": words[:90], "summary": "There is something wrong with one of the pages.", "steps": []},
+            "in capitals": {"title": "Something is wrong with a page", "summary": re.sub(r"[,.'’]", "", words).upper(), "steps": []},
+            "cut into steps": {"title": "Something is wrong with a page", "summary": "It goes like this.", "steps": fours},
+            "with a word here and there": {"title": "A page has a fault", "summary": " really ".join(fours), "steps": []},
+            "after something else": {"title": "Something is wrong with a page", "summary": f"The person wrote this about the app: {words}", "steps": []}}
+
+
+SHORT = ["The chart is blank.", "Export is broken", "I can't open the journal since yesterday.", "Broken!", "please add a dark theme for charts"]
+
+
+@pytest.mark.parametrize("words", [*SAMPLES.values(), *SHORT], ids=[*SAMPLES, *SHORT])
+def test_a_summary_that_copies_isnt_published(words):
+    for how, form in _copies(words).items():
+        if words == SAMPLES["error-message"] and how == "with a word here and there":
+            continue      # nearly all of that one is the app's own words, and the rest is four in a row at most
+        assert feedback.copied(form, words), how
+        assert feedback.read(sent(words), [], model(feedback={**FORM, **form}))["what"] == "private", how
+
+
+@pytest.mark.parametrize("name", REWORDED)
+def test_one_that_was_reworded_is(name):
+    assert not feedback.copied(REWORDED[name], SAMPLES[name])
+    assert feedback.read(sent(SAMPLES[name]), [], model(feedback={**FORM, **REWORDED[name]}))["what"] == "issue"
+
+
+def test_quoting_the_apps_own_error_isnt_copying():
+    words = "I got this: That doesn't look like an email address. Then the page stayed empty for me and nothing else ever happened."
+    form = {"title": "An address is refused", "summary": "The app answers \"That doesn't look like an email address\", and the page is left empty.", "steps": []}
+    assert not feedback.copied(form, words) and feedback.copied({**form, "summary": "The page stayed empty for me and nothing else happened."}, words)
+
+
+def test_every_place_says_how_long_it_really_is():
+    """Cloudflare can bring back what was deleted for 30 days more, so it isn't gone after the first 30."""
+    kept = int(re.search(r"DAYS_KEPT = (\d+);", (ROOT / "cloudflare-worker/feedback.js").read_text(encoding="utf-8"))[1]) + 1      # and until midnight
+    said = {p: " ".join((ROOT / p).read_text(encoding="utf-8").split()) for p in ("app/static/js/feedback.js", "CHANGELOG.md", ".github/CONTRIBUTING.md")}
+    assert kept == 30 and all(re.search(rf"(?:within|told) {kept + 30}\b", text) for text in said.values())
+    everywhere = [*said, "README.md", ".github/SECURITY.md", ".github/workflows/feedback.yml", "scripts/issues/feedback.py", "cloudflare-worker/feedback.js", "cloudflare-worker/worker.js", "app/api/feedback.py"]
+    assert not [p for p in everywhere if re.search(r"deleted (?:after|in) 30 days|for 30 days, apart", " ".join((ROOT / p).read_text(encoding="utf-8").split()))]
 
 
 @pytest.mark.parametrize("flag", ["private_details", "security_problem", "asks_for_medical_advice", "tries_to_instruct_an_ai"])
@@ -178,7 +247,7 @@ def test_an_ordinary_fault_becomes_an_issue_that_the_issues_workflow_looks_into(
     hub, done, _ = filed(read())
     made = hub.of("issues")[0]
     assert made["title"] == "The trend chart goes blank" and made["labels"] == [desk.APP_FEEDBACK] and done == ["K7M2P9QX"]
-    assert "| Version | 1.9.7 |" in made["body"] and "K7M2P9QX, deleted on 2027-01-24" in made["body"] and "1. Open Trends" in made["body"]
+    assert "| Version | 1.9.7 |" in made["body"] and "K7M2P9QX, there to read until 2027-01-24" in made["body"] and "1. Open Trends" in made["body"]
     assert hub.of("actions/workflows/issues.yml/dispatches") == [{"ref": "main", "inputs": {"issue": "301", "dry_run": "false"}}] and not hub.of("assign")
     # The next stage can read it without taking it for a trick or for someone's details.
     looked = desk.look("workflow_dispatch", {"inputs": {"issue": "301", "dry_run": "false"}}, "pull-request", Desk(hub._recent[0]), NOW, 1)
