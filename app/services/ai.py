@@ -1092,6 +1092,8 @@ def _openai_body(cfg: dict[str, Any], system: str, messages: list[dict[str, Any]
     if tools:
         body["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
                                                            "parameters": t["schema"]}} for t in tools]
+    if cfg["provider"] == "openai":
+        body["store"] = False       # an OpenAI account can be set to keep these. Other servers may not know the word.
     if cfg["provider"] == "deepseek":
         # With thinking on, every later request must repeat its reasoning, and a follow-up question can't: the saved
         # conversation doesn't hold it.

@@ -904,6 +904,12 @@ def test_which_openai_models_are_asked_which_way(client, vendor, model, path):
     assert vendor.paths == [f"/v1/{path}"]
 
 
+@pytest.mark.parametrize("provider, stored", [("openai", False), ("openrouter", None), ("custom", None)])
+def test_openai_is_asked_not_to_keep_what_its_older_models_are_sent(client, vendor, provider, stored):
+    body = ai._openai_body({"provider": provider, "model": "gpt-4.1"}, "", [{"role": "user", "content": "Hi"}], None, 100)
+    assert body.get("store") is stored and ("store" in body) is (stored is False)       # another server could refuse a word it doesn't know
+
+
 def test_a_same_named_model_elsewhere_is_asked_the_usual_way(client, vendor):
     _connect(client, "openrouter", "gpt-6.2-sol")
     vendor.script.append(_text("Fine."))
