@@ -78,7 +78,7 @@ export function openBackupDialog(info, onDone) {
 
 // ------------------------------------------------------------------ scheduled backups
 export function scheduleText(s) {
-  if (!s.enabled) return "Off.";
+  if (!s.enabled) return "Off";
   const when = s.every_hours === 24 ? "Every day" : "Every week";
   const last = s.state.last_success_at ? `Last: ${fmtDateTime(s.state.last_success_at)}, ${fmtSize(s.state.last_size_bytes)}.` : "None made yet.";
   return `${when} to ${s.folder}, keeping the last ${s.keep}. ${last}`;

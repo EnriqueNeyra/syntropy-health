@@ -407,7 +407,7 @@ function connectKey({ id, cfg, providers, consent, done }) {
   };
   draw();
   if (p.has_key || (custom && p.base_url)) list();
-  else setTimeout(() => $("#ai-key", form)?.focus(), 30);
+  else setTimeout(() => { if (!form.contains(document.activeElement)) $(custom ? "#custom-label" : "#ai-key", form)?.focus(); }, 30);
   form.addEventListener("click", (e) => { if (e.target.closest("[data-list]")) list(); });
   form.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.id === "ai-key") { e.preventDefault(); list(); } });
   form.addEventListener("input", (e) => { if (e.target.id === "ai-key" && models) { models = null; draw(); $("#ai-key", form).focus(); } });

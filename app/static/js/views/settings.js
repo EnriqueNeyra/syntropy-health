@@ -169,11 +169,11 @@ async function renderGeneral(body, { settings, redraw, at }) {
       ${row("Time zone", "",
         isOwner() ? html`<select class="input" id="g-tz" data-save="timezone" aria-label="Time zone">${options(timezones, settings.timezone, zoneName)}</select>`
           : html`<span class="set-value">${zoneName(settings.timezone)}</span>`, "Wearable data is grouped into days in this time zone.")}`)}
-    ${isOwner() ? section("Background sync", html`
+    ${isOwner() ? section("Checking for new data", html`
       ${row("Check health records every", "",
         html`<div class="input-unit"><input class="input" id="g-ehr" aria-label="Hours between health record checks" data-save="ehr_interval_hours" type="number" min="1" value="${settings.sync.ehr_interval_hours}"><span>hours</span></div>`)}
       ${row("Check wearables every", "",
-        html`<div class="input-unit"><input class="input" id="g-wear" aria-label="Hours between wearable fetches" data-save="wearable_interval_hours" type="number" min="0.5" step="0.5" value="${settings.sync.wearable_interval_hours}"><span>hours</span></div>`,
+        html`<div class="input-unit"><input class="input" id="g-wear" aria-label="Hours between wearable checks" data-save="wearable_interval_hours" type="number" min="0.5" step="0.5" value="${settings.sync.wearable_interval_hours}"><span>hours</span></div>`,
         "Oura, WHOOP, Google Health and Garmin (at most every 8 hours). Phones send their data on their own.")}`,
       { foot: settings.sync.scheduler_enabled ? "" : html`<span class="warn-text">Off where Syntropy Health was started (SYNTROPY_SCHEDULER=false). Update each source by hand in Sources.</span>` }) : ""}
     ${isOwner() ? section("Updates", html`<div id="upd-panel" class="upd-panel"><div class="skeleton" style="height:64px"></div></div>`, { cls: "upd-card" }) : ""}
@@ -267,12 +267,13 @@ function renderWearables(body, { settings, redraw }) {
 
   // The keys can move a row several places in a moment: what they come to is saved once.
   let unsaved = null;
+  let gone = false;       // saved on the way out: this page isn't drawn again over the next
   const save = async () => {
     const change = unsaved;
     unsaved = null;
     if (!change) return;
     try { await put("/api/settings/source-order", change); toast("Saved"); }
-    catch (err) { toast(err.message, "bad"); redraw(); }
+    catch (err) { toast(gone ? `Your device priority wasn't saved. ${err.message}` : err.message, "bad"); if (!gone) redraw(); }
   };
   const soon = debounce(save, 500);
   const wire = () => sortable($(".order-list", body), {
@@ -290,7 +291,7 @@ function renderWearables(body, { settings, redraw }) {
     },
     "own-app": ({ key }) => openOwnApp(key, settings, redraw),
   });
-  return () => { off(); save(); };
+  return () => { gone = true; off(); save(); };
 }
 
 /** Someone's own registration with a wearable's maker: for the few who made one, and for builds from the source. */
@@ -362,7 +363,7 @@ async function renderSecurity(body, { settings, redraw }) {
         ${isOwner() ? "" : html`<li>${ownerName()} runs this server and can reach its files and backups.</li>`}
         <li>Saved sign-ins are encrypted a second time inside the database.</li>
         <li>Each phone and AI app has its own access, which you can revoke.</li>
-        <li>Every sign-in, sync and export is in the <a href="#/settings/log">access log</a>.</li></ul></section>`);
+        <li>Every sign-in, update and export is in the <a href="#/settings/log">access log</a>.</li></ul></section>`);
   networkStatus().then((net) => {
     const panel = $("#net-panel", body);
     if (!panel) return;
@@ -538,7 +539,7 @@ async function renderLog(body) {
   }
   mount(body, html`${[...days].map(([day, list]) => section(names.get(day) || day, list.map((e) => html`<div class="log-row">
       <span class="log-what" title="${e.action}">${auditAction(e.action, e.actor)}</span>
-      <span class="log-detail" title="${e.detail || ""}">${auditDetail(e.detail)}</span>
+      <span class="log-detail" title="${e.detail || ""}">${auditDetail(e.detail, e.action)}</span>
       <span class="log-who">${e.who || e.actor}</span>
       <time>${when(e).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</time></div>`)))}
     ${events.length ? "" : html`<div class="set-list"><p class="set-none">Nothing yet. Sign-ins, updates and exports show here.</p></div>`}
@@ -663,7 +664,7 @@ const AUDIT_ACTIONS = {
   "terms.accepted": "Agreed to the terms", "profile.removed": "Removed someone",
   "access.granted": "Shared access", "access.revoked": "Stopped sharing", "invite.created": "Invitation made",
   "invite.accepted": "Joined by invitation", "connection.created": "Source added", "connection.disconnected": "Source disconnected",
-  "connection.removed": "Source removed with its data", "sync.completed": "Synced", "device.paired": "Phone paired",
+  "connection.removed": "Source removed with its data", "sync.completed": "Source updated", "device.paired": "Phone paired",
   "device.revoked": "Phone unpaired", "labs.entered": "Lab results entered", "labs.report_read": "Lab report read",
   "export.fhir": "Exported a FHIR file", "export.ips": "Exported a patient summary", "export.archive": "Exported everything for one person",
   "export.chat": "Exported a conversation",
@@ -686,18 +687,35 @@ function auditAction(action, actor) {
   return action;
 }
 
+// What an entry's details say, for those whose own names and values are for programs. "" leaves one out.
+const AUDIT_DETAILS = {
+  ip: (v) => `from ${v}`, role: capitalize, level: (v) => LEVEL_TEXT[v] || v, status: (v) => (v === "partial" ? "in part" : v === "success" ? "" : v),
+  version: (v, action) => (action === "updates.install" ? `version ${v}` : ""), encrypted: (v) => (v ? "" : "not encrypted"),
+  results: (v) => plural(v, "result"), browsers: (v) => plural(v, "browser"), changed: (v) => plural(v, "record"), removed: (v) => `${plural(v, "record")} removed`,
+  held: (v) => `${plural(v, "record")} kept that the source no longer sends`, every_hours: (v) => ({ 24: "every day", 168: "every week" }[v] || `every ${plural(v, "hour")}`),
+  keep: (v) => `keeping the last ${v}`, expires_after_days: (v) => `for ${plural(v, "day")}`, enabled: (v) => (v ? "" : "password removed"),
+  check: (v) => (v ? "looks for updates" : "doesn't look for updates"), auto: (v) => (v ? "installs them by itself" : "doesn't install them by itself"),
+  method: (v) => (v === "ai" ? "by your AI" : "on this computer"), kind: (v) => ({ app: "the app", browser: "a browser" }[v] || v), vendor: (v) => String(v).replace(/^host:/, ""),
+  provider: (v) => String(v).replace(/^agent:/, ""), made: (v) => `made ${fmtDate(v)}`, seconds: (v) => plural(Math.round(v), "second"), tools: (v) => (v.length ? plural(v.length, "lookup") : ""), outcome: (v) => (v === "ok" ? "" : "didn't work"),
+  ...Object.fromEntries(["lab", "folder", "file", "model"].map((k) => [k, String])),
+  ...Object.fromEntries(["id", "connection", "account", "profile", "record", "trigger", "password", "summary", "type", "text_read", "read_as", "engine", "key", "mode",
+    "original_kept", "ms", "chars"].map((k) => [k, () => ""])),
+};
+
 /** An access-log entry's details in words, without what goes without saying (that it worked, a count of none). The row's
  * tooltip has them as they were written. */
-function auditDetail(detail) {
+function auditDetail(detail, action = "") {
   if (!detail) return "";
   let value;
   try { value = JSON.parse(detail); } catch { return detail; }
   if (value === null || typeof value !== "object") return String(value);
-  const { name, source, title, person, ip, ...rest } = value;
+  const { name, source, title, person, ...rest } = value;
   const main = String(name || source || title || person || "").replace(/^Imported · /, "");
   const text = (v) => (v === true ? "yes" : v === false ? "no" : typeof v === "object" ? JSON.stringify(v) : String(v));
-  const known = ([k, v]) => v === null || v === "" || v === 0 || k === "id" || k === "trigger" || (k === "status" && v === "success") || (k === "provider" && main);
-  return [main, ip && `from ${ip}`, ...Object.entries(rest).filter((x) => !known(x)).map(([k, v]) => `${k.replace(/_/g, " ")}: ${text(v)}`)].filter(Boolean).join(", ");
+  // What an AI app asked for has names of its own, and is said as it is.
+  const words = ([k, v]) => (v === null || v === "" || v === 0 || (k === "provider" && (main || rest.model)) ? ""
+    : (!action.startsWith("mcp.") || ["outcome", "ms", "chars"].includes(k)) && AUDIT_DETAILS[k] ? AUDIT_DETAILS[k](v, action) : `${k.replace(/_/g, " ")}: ${text(v)}`);
+  return [main, ...Object.entries(rest).map(words)].filter(Boolean).join(", ");
 }
 
 /** "Safari on Mac", "the Windows app"... from a browser's user agent, for the list of where you're signed in. */
