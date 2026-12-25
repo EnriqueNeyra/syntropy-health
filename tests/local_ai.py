@@ -29,7 +29,9 @@ class LocalAI:
         self.owner: Optional[str] = None            # what it says of its models instead of its usual
         self.hidden: set[str] = set()               # paths that a proxy in front of it doesn't let through
         self.stuck: set[str] = set()                # paths that fail
+        self.garbled: set[str] = set()              # paths that a proxy answers with a page of its own
         self.silent: set[str] = set()               # paths that take their time to answer
+        self.key: Optional[str] = None              # the key it wants
         self.load_s = self.pause_s = 0.0
         self.loads: list[int] = []
         self.asked: list[tuple[str, dict[str, Any]]] = []       # (path, body) of every chat request
@@ -65,15 +67,24 @@ class LocalAI:
                     outer.hung_up.set()
                 self.close_connection = True
 
-            def do_GET(self):
+            def turned_away(self) -> bool:
                 outer.wait(self.path)
-                status, body = outer.get(self.path.partition("?")[0])
-                self.send(status, body)
+                if self.path in outer.garbled:
+                    self.send(200, b"<!doctype html><title>Home</title>", "text/html")
+                    return True
+                if outer.key and self.headers.get("authorization") != f"Bearer {outer.key}":
+                    self.send(401, {"error": {"message": "invalid api key"}})
+                    return True
+                return False
+
+            def do_GET(self):
+                if not self.turned_away():
+                    self.send(*outer.get(self.path.partition("?")[0]))
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
-                outer.wait(self.path)
-                outer.post(self, self.path, body)
+                if not self.turned_away():
+                    outer.post(self, self.path, body)
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
@@ -150,6 +161,9 @@ class LocalAI:
         messages, tools = body["messages"], body.get("tools") or []
         if body.get("max_tokens") != 1:         # not the one that only loads it
             self.asked.append((path, body))
+        if any(m["role"] == "user" and before["role"] in ("user", "tool") for before, m in zip(messages, messages[1:])):
+            # As Mistral's own chat templates have it. Most others let it pass.
+            return http.send(500, {"error": {"message": "conversation roles must alternate user and assistant roles except for tool calls and results"}})
         if tools and not self.supports_tools:
             message = f"registry.ollama.ai/library/{self.model} does not support tools"
             return http.send(400, {"error": message} if native else {"error": {"message": message}})

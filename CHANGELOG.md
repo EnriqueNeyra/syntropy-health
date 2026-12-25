@@ -16,7 +16,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 - **Models on your own computer answer from more of your record.** Ollama gives a model room for very little on most computers and
   drops what doesn't fit without saying so, the start of your conversation first. Ask now has it make room for four times as much
-  when there's the memory for it. A length you chose yourself stays, and so does what another app loaded the model with.
+  when there's the memory for it, whichever way you connected Ollama. A length you chose yourself stays, and so does what another
+  app loaded the model with.
 - **A model that runs out of room answers from what it has found,** or says it couldn't find it. It used to go on looking until Ask
   gave up.
 - **A model with little room can still look things up,** with shorter instructions and fewer lookups. When something doesn't fit,
@@ -24,8 +25,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **oMLX is found by itself,** and so is llama.cpp on the port it uses now.
 - **Ollama Cloud's models count as leaving your network,** since your computer only passes your questions on to Ollama. Ask names
   Ollama, and asks you before the first question. Until now it said nothing left your network. It finds out from Ollama itself, so
-  this holds whatever the model is called and whichever way you connected Ollama.
-- While a model is loading, Ask says so. A question you stop before its answer no longer looks like an error.
+  this holds whatever the model is called and whichever way you connected Ollama. When a server at home doesn't say, Ask asks you too.
+- While a model is loading, or a server takes its time to say where it runs, Ask says so. A question you stop before its answer no
+  longer looks like an error.
 - Lists inside lists, and numbered lists with something in between, are shown as they were written.
 - OpenAI's newest models can look things up, and OpenAI is asked not to keep your questions or its answers, whichever model you use.
 - On a phone, a wide table in an answer scrolls instead of breaking its words apart.

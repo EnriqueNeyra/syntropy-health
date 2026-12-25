@@ -18,10 +18,14 @@ def _events(resp):
     return [json.loads(line) for line in resp.text.splitlines() if line]
 
 
-@pytest.fixture
-def server(monkeypatch):
+@pytest.fixture(autouse=True)
+def nothing_known_of_any_server(monkeypatch):
     monkeypatch.setattr(ai_local, "_little_room", set())
     monkeypatch.setattr(ai_local, "_not_ollama", set())
+
+
+@pytest.fixture
+def server():
     made = []
 
     def start(kind="ollama", **kw):
@@ -80,9 +84,13 @@ def test_omlx_is_looked_for_where_people_run_it_and_called_by_its_name():
 
 # ------------------------------------------------------------------ room
 
-def test_an_ollama_model_left_at_its_small_default_is_given_room(chart, server):
+BOTH = pytest.mark.parametrize("provider", ["local", "custom"])       # the two ways to connect a server: they work alike
+
+
+@BOTH
+def test_an_ollama_model_left_at_its_small_default_is_given_room(chart, server, provider):
     s = server(answer=looks_up)
-    connect(chart, s)
+    use(chart, provider, s)
     events = ask(chart)
     assert answer(events) == "It says 5.1." and s.cut == 0
     assert {path for path, _ in s.asked} == {"/api/chat"} and {b["options"]["num_ctx"] for _, b in s.asked} == {ai_local.OLLAMA_ROOM}
@@ -96,6 +104,15 @@ def test_an_ollama_model_left_at_its_small_default_is_given_room(chart, server):
     assert s.loads == [ai_local.OLLAMA_ROOM] and s.cut == 0      # loaded once this time, since its default is known
     s.loaded, s.loads, s.memory = None, [], 4096
     assert answer(ask(chart)) == "It says 5.1." and s.loads == [4096] and s.cut == 0
+
+
+def test_a_gateway_at_home_can_have_a_hosted_model_behind_it_and_isnt_limited(chart, server):
+    s = server("vllm", answer=lambda messages, tools: {"text": f"{len(tools)} lookups"}, default_context=262_144)
+    s.kind, s.owner = "gateway", "acme"         # it says nothing about room
+    use(chart, "custom", s)
+    assert answer(ask(chart)) == f"{len(ai._tools())} lookups"
+    cfg = ai.config(include_key=True)
+    assert asyncio.run(ai._make_room(cfg)) == {"tokens": None, "measured": False} and not ai._own_model(cfg)
 
 
 def test_its_reasoning_and_calls_go_back_the_way_ollama_takes_them(chart, server):
@@ -198,18 +215,21 @@ def keeps_looking(messages, tools):
     return {"text": "I couldn't find a blood type."}
 
 
+@BOTH
 @pytest.mark.parametrize("kind, room", [("ollama", 4096), ("ollama", None), ("lmstudio", 4096), ("llamacpp", 8192), ("vllm", 65536)])
-def test_a_model_that_never_stops_looking_is_asked_for_its_answer(chart, server, kind, room):
+def test_a_model_that_never_stops_looking_is_asked_for_its_answer(chart, server, provider, kind, room):
     s = server(kind, answer=keeps_looking, default_context=room or 4096, most=65536)
     if kind == "ollama":
         s.set_on_model = room
-    connect(chart, s)
+    use(chart, provider, s)
     events = ask(chart, "What's my blood type?")
     assert answer(events) == "I couldn't find a blood type." and s.cut == 0
     assert sum(e["type"] == "tool" for e in events) >= 1
     *looking, last = [body for _, body in s.asked]
     assert all(b["tools"] for b in looking) and not last.get("tools") and len(looking) <= ai.MAX_TOOL_ROUNDS
-    assert last["messages"][-1] == {"role": "user", "content": ai.NO_MORE_LOOKUPS}
+    # With the last result, and not as another message from the person: Mistral's models refuse two of those in a row.
+    assert last["messages"][-1]["role"] == "tool" and last["messages"][-1]["content"].endswith(ai.NO_MORE_LOOKUPS)
+    assert sum(m["role"] == "user" for m in last["messages"]) == 1
 
 
 @pytest.mark.parametrize("said", ["", '{"name": "search_records", "arguments": {"query": "blood"}}'])
@@ -238,12 +258,12 @@ def test_a_question_that_doesnt_fit_says_what_to_do(chart, server):
 
 
 def test_a_slow_load_says_so(chart, server, monkeypatch):
-    monkeypatch.setattr(ai, "LOADING_SHOWN_S", 0.05)
+    monkeypatch.setattr(ai, "WAITING_SHOWN_S", 0.05)
     s = server(answer=looks_up, default_context=32768)
     s.load_s = 0.4
     connect(chart, s)
     events = ask(chart)
-    assert events[0] == {"type": "retry", "text": f"Loading {s.model}…"} and answer(events) == "It says 5.1."
+    assert events[:2] == [{"type": "retry", "text": f"Loading {s.model}…"}, {"type": "reset"}] and answer(events) == "It says 5.1."
 
 
 def test_a_snapshot_is_sized_to_the_room_there_is(chart, server):
@@ -399,13 +419,16 @@ def use(client, provider, server, **more):
     return r.json()
 
 
+def through(monkeypatch, handler):
+    """Every address answers with ``handler``, without a network."""
+    real = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real(**{**kw, "transport": httpx.MockTransport(handler)}))
+
+
 def renamed(server, **kw):
     s = server("ollama", model="my-helper", answer=looks_up, **kw)
     s.remote_host = "https://ollama.com:443"
     return s
-
-
-BOTH = pytest.mark.parametrize("provider", ["local", "custom"])
 
 
 @BOTH
@@ -446,12 +469,14 @@ def test_a_cloud_model_on_any_server_at_home_goes_by_ollamas_name(chart, server)
 
 
 @BOTH
-@pytest.mark.parametrize("how", ["hidden", "stuck", "silent"])
-def test_an_ollama_that_doesnt_say_where_a_model_runs_is_asked_about(chart, server, monkeypatch, provider, how):
-    monkeypatch.setattr(ai_local, "WHERE_TIMEOUT", 0.2)
+@pytest.mark.parametrize("how", ["hidden", "stuck", "silent", "garbled"])
+@pytest.mark.parametrize("labelled", ["library", "ollama", None])       # by Ollama, by Open WebUI in front of it, and not at all
+def test_an_ollama_that_doesnt_say_where_a_model_runs_is_asked_about(chart, server, monkeypatch, provider, how, labelled):
+    monkeypatch.setattr(ai_local, "WHERE_WAIT", (0.2, 0.2))
     s = renamed(server)
+    s.owner = labelled
     use(chart, provider, s)
-    setattr(s, how, {"/api/show", "/api/tags"})
+    setattr(s, how, {"/api/show", "/api/tags", *([] if labelled else ["/v1/models"])})
     asked = ask(chart)[-1]
     assert (asked["code"], asked["vendor"]) == ("cloud_ack", "host:ollama.com") and s.asked == []
     chart.post("/api/ai/acknowledge", json={"vendor": asked["vendor"], "name": asked["vendor_name"]})
@@ -461,12 +486,59 @@ def test_an_ollama_that_doesnt_say_where_a_model_runs_is_asked_about(chart, serv
 @BOTH
 @pytest.mark.parametrize("kind", ["lmstudio", "llamacpp", "vllm"])
 def test_servers_that_arent_ollama_are_never_asked_about(chart, server, monkeypatch, provider, kind):
-    monkeypatch.setattr(ai_local, "WHERE_TIMEOUT", 0.2)
     s = server(kind, answer=looks_up, default_context=32768)
     assert use(chart, provider, s)["address"]["private"]
     assert answer(ask(chart)) == "It says 5.1."
+    monkeypatch.setattr(ai_local, "WHERE_WAIT", (0.2, 0.2))
     s.silent = {"/api/show", "/api/tags", "/v1/models"}         # busy with something else: it's known not to be one by now
     assert answer(ask(chart)) == "It says 5.1."
+
+
+@BOTH
+def test_a_server_that_wants_another_key_says_so(chart, server, provider):
+    """It could be anything, but asking whether Ollama Cloud may see the question wouldn't help."""
+    s = server("lmstudio", answer=looks_up)
+    s.key = "sk-new"
+    use(chart, provider, s, api_key="sk-old")
+    said = ask(chart)[-1]
+    assert "rejected the API key" in said["message"] and "code" not in said and s.asked == []
+    use(chart, provider, s, api_key="sk-new")
+    assert answer(ask(chart)) == "It says 5.1."
+
+
+@BOTH
+def test_a_note_overwritten_at_the_same_moment_doesnt_send_the_question(chart, server, monkeypatch, provider):
+    s = renamed(server)
+    use(chart, provider, s)
+    note = ai.note_passed_on
+
+    def and_another_save(*args):
+        note(*args)
+        settings.set("ai.passed_on", None)
+    monkeypatch.setattr(ai, "note_passed_on", and_another_save)
+    assert ask(chart)[-1]["vendor"] == "host:ollama.com" and s.asked == []
+
+
+@BOTH
+def test_a_server_that_takes_its_time_to_say_is_waited_for_out_loud(chart, server, monkeypatch, provider):
+    monkeypatch.setattr(ai, "WAITING_SHOWN_S", 0.05)
+    s = server(answer=looks_up, default_context=32768)
+    use(chart, provider, s)
+    s.silent = {"/api/show"}
+    events = ask(chart)
+    assert events[:2] == [{"type": "retry", "text": f"Waiting for Mine to say where {s.model} runs…"}, {"type": "reset"}]
+    assert answer(events) == "It says 5.1."
+
+
+@pytest.mark.parametrize("address, most", [("http://localhost:11434/v1", 9), ("http://nas.local/ollama/v1", 13)])
+def test_a_silent_server_isnt_waited_for_long(monkeypatch, address, most):
+    waited = []
+
+    def silent(request):
+        waited.append(request.extensions["timeout"]["read"])
+        raise httpx.ReadTimeout("silent")
+    through(monkeypatch, silent)
+    assert asyncio.run(ai_local.passes_on_to(address, "my-helper")) == ai_local.CLOUD_HOST and sum(waited) <= most
 
 
 @BOTH
@@ -479,6 +551,29 @@ def test_nothing_is_sent_to_a_server_that_couldnt_be_asked(chart, server, monkey
     monkeypatch.setattr(ai_local, "passes_on_to", nobody_there)
     said = [e["message"] for e in ask(chart) if e["type"] == "error"]
     assert len(said) == 1 and "Couldn't reach Mine" in said[0] and s.asked == []
+
+
+@pytest.mark.parametrize("there, vendor", [
+    ({"/v1/models": {"data": [{"id": "my-helper", "owned_by": "acme"}]}}, "host:ai.example"),
+    ({}, "host:ai.example"),                                                # it lists nothing, and is itself all the same
+    ({"/api/show": {"remote_host": "https://ollama.com:443"}}, "host:ollama.com"),     # someone's Ollama, on the internet
+])
+def test_a_service_on_the_internet_is_asked_about_by_name(chart, monkeypatch, there, vendor):
+    monkeypatch.setattr(ai_local, "is_private_host", lambda host: False)
+    sent = []
+
+    def handler(request):
+        assert request.url.host == "ai.example"
+        if request.url.path == "/v1/chat/completions":
+            sent.append(json.loads(request.content))
+            return httpx.Response(200, json={"choices": [{"message": {"content": "Fine."}}]})
+        return httpx.Response(200, json=there[request.url.path]) if request.url.path in there else httpx.Response(404, json={})
+    through(monkeypatch, handler)
+    chart.put("/api/ai/config", json={"provider": "custom", "base_url": "https://ai.example/v1", "model": "my-helper", "label": "Mine"})
+    asked = ask(chart)[-1]
+    assert (asked["code"], asked["vendor"]) == ("cloud_ack", vendor) and sent == []
+    chart.post("/api/ai/acknowledge", json={"vendor": asked["vendor"], "name": asked["vendor_name"]})
+    assert answer(ask(chart)) == "Fine." and len(sent) == 1
 
 
 @BOTH

@@ -134,23 +134,15 @@ def network_guard():
     assert not attempts, f"This test tried to use the network: {attempts}"
 
 
-@pytest.fixture(autouse=True)
-def pretend_ai_servers_run_their_own_models(monkeypatch):
-    """Most tests stand in for an AI server inside the assistant's own client, so nobody is at its address to say where a
-    model runs. The ones that do listen on this computer (tests/local_ai.py) are really asked."""
+@pytest.fixture
+def only_an_address(monkeypatch):
+    """For a test whose AI server is an address with nobody there: it's taken to have said that its models run on it. Every
+    other test has the server really asked, wherever it is."""
     from app.services import ai_local
 
-    def unless_nobody_is_there(ask):
-        async def asked(base_url, *args):
-            if not _is_this_computer(urlparse(base_url).hostname):
-                return None
-            try:
-                return await ask(base_url, *args)
-            except ai_local.httpx.TransportError:
-                return None
-        return asked
-    for name in ("passes_on_to", "models_passed_on"):
-        monkeypatch.setattr(ai_local, name, unless_nobody_is_there(getattr(ai_local, name)))
+    async def runs_there(base_url, model, key=None):
+        return None
+    monkeypatch.setattr(ai_local, "passes_on_to", runs_there)
 
 
 @pytest.fixture(autouse=True)

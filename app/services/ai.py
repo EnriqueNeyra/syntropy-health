@@ -232,14 +232,19 @@ def _vendor(provider: str, agent: Optional[str] = None, base_url: Optional[str] 
         return f"agent:{agent}", spec.get("vendor") or "That AI app"
     if PROVIDERS[provider].get("custom_url"):
         base_url = base_url or settings.get(f"ai.base_url.{provider}") or ""
-        if further := _passed_on_to(base_url, model):
-            return f"host:{further}", _host_name(further)
-        host = urlsplit(base_url).hostname or ""
-        with contextlib.suppress(UnicodeError):
-            host = host.encode("idna").decode()     # bücher.example is xn--bcher-kva.example, as the page's own vendorKey has it
-        label = (label or "").strip()[:60] or _label(provider)
-        return f"host:{host}", f"{label} ({host})" if host else label
+        return _server_vendor(provider, base_url, _passed_on_to(base_url, model), label)
     return provider, _label(provider)
+
+
+def _server_vendor(provider: str, base_url: str, further: Optional[str], label: Optional[str] = None) -> tuple[str, str]:
+    """_vendor for a server at an address someone typed, which passes this model's questions on to ``further``, if anywhere."""
+    if further:
+        return f"host:{further}", _host_name(further)
+    host = urlsplit(base_url).hostname or ""
+    with contextlib.suppress(UnicodeError):
+        host = host.encode("idna").decode()     # bücher.example is xn--bcher-kva.example, as the page's own vendorKey has it
+    label = (label or "").strip()[:60] or _label(provider)
+    return f"host:{host}", f"{label} ({host})" if host else label
 
 
 def _host_name(host: str) -> str:
@@ -267,14 +272,17 @@ def note_passed_on(base_url: str, found: Optional[dict[str, Optional[str]]]) -> 
         settings.set("ai.passed_on", dict([*others, *([(base_url, now)] if now else [])][-20:]) or None)
 
 
-def _destination(provider: str, base_url: str, model: Optional[str]) -> dict[str, Any]:
-    """Where what's asked goes, and whether this person has agreed to that."""
+def _destination(provider: str, base_url: str, further: Optional[str]) -> dict[str, Any]:
+    """Where what's asked goes, and whether this person has agreed to that. ``further`` is who a server at an address someone
+    typed passes it on to, if anyone."""
     out: dict[str, Any] = {}
     if base_url and PROVIDERS[provider].get("custom_url"):
-        out["cloud_model"] = bool(_passed_on_to(base_url, model))
-        out["address"] = {"private": _stays_home(base_url, model)}
+        out["cloud_model"] = bool(further)
+        out["address"] = {"private": not further and ai_local.is_private_host(urlsplit(base_url).hostname or "")}
+        out["vendor_key"], out["vendor_name"] = _server_vendor(provider, base_url, further)
+    else:
+        out["vendor_key"], out["vendor_name"] = _vendor(provider)
     out["sends_elsewhere"] = not out.get("address", {}).get("private")     # a hosted provider, or a server on the internet
-    out["vendor_key"], out["vendor_name"] = _vendor(provider, base_url=base_url, model=model)
     out["cloud_ack"] = cloud_acknowledged(out["vendor_key"])
     out["summary_ack"] = cloud_acknowledged(out["vendor_key"], summary=True)
     return out
@@ -289,11 +297,11 @@ async def _settle(cfg: dict[str, Any]) -> dict[str, Any]:
         further = await ai_local.passes_on_to(cfg["base_url"], cfg["model"], cfg.get("key"))
     except httpx.TransportError as exc:
         raise _unreachable(cfg, exc) from exc
-
-    def note() -> dict[str, Any]:
-        note_passed_on(cfg["base_url"], {cfg["model"]: further})
-        return {**cfg, **_destination(cfg["provider"], cfg["base_url"], cfg["model"])}
-    return await asyncio.to_thread(note)
+    except httpx.HTTPStatusError as exc:
+        _raise_for(exc.response, cfg)
+    # What it just said counts, not the note of it for the pages: that can be overwritten by another at the same moment.
+    await asyncio.to_thread(note_passed_on, cfg["base_url"], {cfg["model"]: further})
+    return {**cfg, **await asyncio.to_thread(_destination, cfg["provider"], cfg["base_url"], further)}
 
 
 def config(include_key: bool = False, chat: bool = False) -> dict[str, Any]:
@@ -325,7 +333,7 @@ def config(include_key: bool = False, chat: bool = False) -> dict[str, Any]:
            "model_name": next((m["name"] for m in cached_models(provider) if m["id"] == cfg["model"]), cfg["model"])}
     if not include_key:                  # what everyone sees: never a password saved in an address
         out["base_url"] = ai_local.shown_address(cfg["base_url"])
-    out.update(_destination(provider, cfg["base_url"], cfg["model"]))
+    out.update(_destination(provider, cfg["base_url"], _passed_on_to(cfg["base_url"], cfg["model"])))
     if include_key:
         out["key"] = key
     return out
@@ -786,17 +794,24 @@ def _client() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=10.0))
 
 
+def _own_model(cfg: dict[str, Any]) -> bool:
+    """A model on the person's own computer or network: it only has the room it was loaded with, and costs nothing to ask."""
+    return cfg["provider"] == "local" or bool((cfg.get("room") or {}).get("server"))
+
+
 def _options(cfg: dict[str, Any]) -> dict[str, Any]:
     """A local model can take minutes to load before its first word."""
-    return {"timeout": httpx.Timeout(600.0, connect=10.0)} if cfg["provider"] == "local" else {}
+    return {"timeout": httpx.Timeout(600.0, connect=10.0)} if _own_model(cfg) else {}
 
 
 async def _make_room(cfg: dict[str, Any]) -> dict[str, Any]:
     """What a local model has room for, once for each question, with the model loaded so that it's known before anything is
-    sent. Hosted models have room."""
+    sent. Hosted models have room. "Any OpenAI-compatible API" at home is taken for what the server says it is: one that
+    doesn't say can be passing questions on to a hosted model."""
     if "room" not in cfg:
-        cfg["room"] = (await ai_local.make_room(cfg["base_url"], cfg["model"], cfg.get("key")) if cfg["provider"] == "local"
-                       else {"tokens": None, "measured": False})
+        at_home = cfg["provider"] == "local" or (cfg.get("address") or {}).get("private")
+        room = await ai_local.make_room(cfg["base_url"], cfg["model"], cfg.get("key")) if at_home else {}
+        cfg["room"] = room if cfg["provider"] == "local" or room.get("server") else {"tokens": None, "measured": False}
     return cfg["room"]
 
 
@@ -871,7 +886,7 @@ def _raise_for(resp: httpx.Response, cfg: dict[str, Any]) -> None:
         raise AIError(f"{cfg['label']} rejected the API key ({detail}).")
     if resp.status_code in (400, 422) and cfg["api"] == "openai" and cfg.get("limit", True) and LIMIT_REFUSED.search(detail):
         raise LimitRefused(f"{cfg['label']} won't take a limit on the answer's length ({detail}).")
-    if resp.status_code < 500 and cfg["provider"] == "local" and OUT_OF_ROOM.search(detail):
+    if resp.status_code < 500 and _own_model(cfg) and OUT_OF_ROOM.search(detail):
         raise AIError(f"This needs more room than {cfg['model']} has. Load it with a larger context length, or ask something narrower.")
     if resp.status_code in (400, 404, 422, 500) and NO_TOOLS.search(detail):
         raise ToolsUnsupported(f"Model '{cfg['model']}' can't use tools ({detail}).")
@@ -1950,7 +1965,7 @@ async def _context_budget(cfg: dict[str, Any], turns: list[dict[str, Any]]) -> i
     history = sum(len(t["content"]) for t in turns) // 3
     free = tokens - (700 if _which_tools(room)[1] else 1500) - 1200 - history      # the instructions, room for the reply, the conversation
     # A model on someone's own computer reads every character of this before its first word, whatever it has room for.
-    return max(2500, min(LOCAL_SNAPSHOT_CHARS if cfg["provider"] == "local" else 80_000, free * 3))
+    return max(2500, min(LOCAL_SNAPSHOT_CHARS if _own_model(cfg) else 80_000, free * 3))
 
 
 def _trim_for_small_context(turns: list[dict[str, Any]], max_chars: int) -> list[dict[str, Any]]:
@@ -1990,7 +2005,7 @@ def _request_chars(system: str, tools: list[dict[str, Any]], messages: list[dict
 async def _window(cfg: dict[str, Any]) -> dict[str, Any]:
     """A local model's context window right now (it can change as models load). Hosted models have room, and one that's asked
     for its own with every request has that."""
-    if cfg["provider"] != "local" or _asks_for_room(cfg):
+    if not _own_model(cfg) or _asks_for_room(cfg):
         return await _make_room(cfg)
     return await ai_local.context_info(cfg["base_url"], cfg["model"], cfg.get("key"))
 
@@ -2007,7 +2022,7 @@ async def _answer_with_tools(client: httpx.AsyncClient, cfg: dict[str, Any], pro
             yield {"type": "note", "text": LEFT_OUT_OF_CONVERSATION}
         turns = kept
     messages: list[dict[str, Any]] = list(turns)
-    hosted, sent = cfg["provider"] != "local", 0        # characters of lookup results sent so far
+    hosted, sent = not _own_model(cfg), 0        # characters of lookup results sent so far
     full, rounds = False, 0
     while rounds < MAX_TOOL_ROUNDS or not hosted:
         # A small model goes on asking for lookups for as long as it's offered them, whatever it's told: once there's no
@@ -2015,8 +2030,8 @@ async def _answer_with_tools(client: httpx.AsyncClient, cfg: dict[str, Any], pro
         # conversation whose tools change partway.)
         last = not hosted and (full or rounds == MAX_TOOL_ROUNDS)
         rounds += 1
-        if last:
-            messages.append({"role": "user", "content": NO_MORE_LOOKUPS})
+        if last:        # said in the last result: some models refuse a message from the person that doesn't follow an answer
+            messages[-1]["results"][-1]["content"] += f"\n\n{NO_MORE_LOOKUPS}"
         reply, shown = None, False
         async for kind, value in _complete_stream(client, cfg, system, messages, None if last else tools, ASK_MAX_TOKENS):
             if kind == "reply":
@@ -2082,19 +2097,20 @@ async def _answer_with_tools(client: httpx.AsyncClient, cfg: dict[str, Any], pro
     yield {"type": "answer", "text": NOT_FOUND}
 
 
-async def _loading(cfg: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
-    """Gets a local model ready, saying so when that takes a while: a large one can take a minute to read from disk."""
-    ready = asyncio.ensure_future(_make_room(cfg))
+async def _waiting_for(work: asyncio.Future, what: str) -> AsyncIterator[dict[str, Any]]:
+    """Waits for something the person's own server does, saying what when it takes a while."""
     try:
-        if not (await asyncio.wait({ready}, timeout=LOADING_SHOWN_S))[0]:
-            yield {"type": "retry", "text": f"Loading {cfg['model']}…"}
-        await ready
+        if not (await asyncio.wait({work}, timeout=WAITING_SHOWN_S))[0]:
+            yield {"type": "retry", "text": what}
+            await work
+            yield {"type": "reset"}         # it isn't waiting for that any more
+        await work
     finally:
-        ready.cancel()
+        work.cancel()
 
 
-LOADING_SHOWN_S = 2.0
-NO_MORE_LOOKUPS = ("Nothing more can be looked up for this question. Answer it now from the results above. If the answer isn't in them, say "
+WAITING_SHOWN_S = 2.0
+NO_MORE_LOOKUPS = ("Nothing more can be looked up for this question. Answer it now from what was found. If the answer isn't in that, say "
                    "that you couldn't find it, not that the record doesn't have it.")
 NOT_FOUND = "I looked up a lot without reaching an answer. Try a narrower question."
 NOT_FOUND_IN_ROOM = "I couldn't find it: this model ran out of room to look further. Try a narrower question, or another model."
@@ -2193,7 +2209,10 @@ async def chat(profile_id: str, history: list[dict[str, Any]],
         return
     shown = cfg["vendor_key"]
     try:
-        cfg = await _settle(cfg)
+        settling = asyncio.ensure_future(_settle(cfg))
+        async for event in _waiting_for(settling, f"Waiting for {cfg['label']} to say where {cfg['model']} runs…"):
+            yield event
+        cfg = settling.result()
     except AIError as exc:
         yield {"type": "error", "message": str(exc)}
         return
@@ -2243,7 +2262,8 @@ async def chat(profile_id: str, history: list[dict[str, Any]],
                 yield event
         else:
             async with _client() as client:
-                async for event in _loading(cfg):
+                # A large model can take a minute to read from disk.
+                async for event in _waiting_for(asyncio.ensure_future(_make_room(cfg)), f"Loading {cfg['model']}…"):
                     yield event
                 if mode == "tools":
                     try:

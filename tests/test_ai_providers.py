@@ -139,7 +139,7 @@ def test_a_caller_that_doesnt_say_what_it_expects_works_as_before(client, vendor
     assert _kinds(_chat(client))[-2:] == ["answer", "done"]
 
 
-def test_a_server_repointed_at_another_address_counts_as_a_change(client, vendor):
+def test_a_server_repointed_at_another_address_counts_as_a_change(client, vendor, only_an_address):
     client.put("/api/ai/config", json={"provider": "local", "base_url": f"{vendor.url}/v1", "model": "m"})
     client.put("/api/ai/config", json={"provider": "local", "base_url": "http://10.0.0.9:11434/v1", "model": "m"})
     events = _chat(client, expect={"provider": "local", "model": "m", "vendor": "host:127.0.0.1"})
@@ -265,7 +265,7 @@ def test_agreeing_is_only_ever_to_the_address_the_page_showed(raw_client, vendor
     assert _kinds(_chat(maria))[-1] == "done"
 
 
-def test_an_address_changed_while_a_choice_is_saved_isnt_agreed_to(raw_client, vendor, monkeypatch):
+def test_an_address_changed_while_a_choice_is_saved_isnt_agreed_to(raw_client, vendor, monkeypatch, only_an_address):
     client, maria, _ = _app_with_people(raw_client)
     _connect(client)
     monkeypatch.setattr(ai_local, "is_private_host", lambda host: False)
@@ -787,9 +787,9 @@ def test_when_nothing_fits_the_model_is_told_to_answer_from_what_it_has(client, 
     monkeypatch.setattr(ai_local, "context_info", info)
     vendor.script += [[LOOKUP, "[DONE]"], _text("Done.")]
     events = _chat(client)
-    *_, result, told = vendor.bodies[1]["messages"]
+    result = vendor.bodies[1]["messages"][-1]
     assert "tool" not in _kinds(events) and result["role"] == "tool" and "no_room" in result["content"]
-    assert told == {"role": "user", "content": ai.NO_MORE_LOOKUPS} and "tools" not in vendor.bodies[1]
+    assert result["content"].endswith(ai.NO_MORE_LOOKUPS) and "tools" not in vendor.bodies[1]
 
 
 def test_a_long_history_is_trimmed_to_a_small_window_keeping_the_question(client, vendor, monkeypatch):
@@ -1326,6 +1326,10 @@ def _reads_reports_with(monkeypatch, answer, **cfg):
         text, ending = answer(messages[0]["content"])
         return ai.Reply(text=text, ending=ending)
     monkeypatch.setattr(ai, "_complete", complete)
+
+    async def runs_there(base_url, model, key=None):
+        assert base_url == "http://x"           # nobody's there to say so
+    monkeypatch.setattr(ai_local, "passes_on_to", runs_there)
     return sent
 
 
@@ -1550,7 +1554,14 @@ def test_no_server_name_is_looked_up_on_the_event_loop(client, monkeypatch):
     client.get("/api/ai/choices")
     client.get("/api/ai/local/context")
     client.post("/api/ai/test")
-    assert _events(client.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "Hi"}]}))[-1]["type"] == "done"
+    question = {"messages": [{"role": "user", "content": "Hi"}]}
+    assert "Couldn't reach" in _events(client.post("/api/ai/chat", json=question))[-1]["message"]
+    client.post("/api/labs/extract", files={"file": ("r.png", b"x", "image/png")}, data={"method": "ai", "profile_id": me})
+
+    async def runs_there(*_):
+        return None
+    monkeypatch.setattr(ai_local, "passes_on_to", runs_there)       # as if it had answered that, for what comes after
+    assert _events(client.post("/api/ai/chat", json=question))[-1]["type"] == "done"
     client.post("/api/labs/extract", files={"file": ("r.png", b"x", "image/png")}, data={"method": "ai", "profile_id": me})
     assert on_loop == []
 

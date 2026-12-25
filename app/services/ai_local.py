@@ -14,7 +14,7 @@ import ipaddress
 import re
 import socket
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Awaitable, Callable, Optional
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
@@ -40,6 +40,7 @@ PRIVATE_SUFFIXES = (".local", ".lan", ".home", ".internal", ".home.arpa", ".ts.n
 # A model in Ollama's list that runs on Ollama's own servers: this computer only passes the question on to them.
 CLOUD_MODEL = re.compile(r":([\w.-]+-)?cloud$", re.I)
 CLOUD_HOST, CLOUD_NAME = "ollama.com", "Ollama Cloud"
+OLLAMA_OWNERS = {"library", "ollama"}       # how its models are labelled, by itself and by Open WebUI in front of it
 SHOWN_BY_OLLAMA = {"model_info", "details", "capabilities", "modelfile", "remote_host", "remote_model"}     # any of them in /api/show's answer
 
 DEFAULT_CONTEXT_TOKENS = 8192
@@ -49,7 +50,7 @@ _little_room: set[str] = set()     # Ollama servers found to use that default: h
 _not_ollama: set[str] = set()      # servers that turned out to be something else, for when one is too busy to say
 ASK_TIMEOUT = httpx.Timeout(5.0)      # for what a server says about itself
 LOAD_TIMEOUT = httpx.Timeout(300.0, connect=5.0)      # a large model read from a slow disk
-WHERE_TIMEOUT = httpx.Timeout(15.0, connect=5.0)      # longer than for the rest, since no answer means asking the person
+WHERE_WAIT = (5.0, 2.0)               # to say where a model runs, and for the next answer once one of them didn't come
 
 
 def in_docker() -> bool:
@@ -166,16 +167,20 @@ def _same_model(listed: dict[str, Any], model: str) -> bool:
     return model.lower().removesuffix(":latest") in {str(listed.get(k) or "").lower().removesuffix(":latest") for k in ("name", "model")}
 
 
-async def _tags(client: httpx.AsyncClient, base_url: str, key: Optional[str] = None) -> Optional[list[dict[str, Any]]]:
+def _body(resp: Optional[httpx.Response]) -> Any:
+    """What a server answered, or None if that can't be read."""
+    try:
+        return resp.json() if resp is not None and resp.status_code == 200 else None
+    except ValueError:
+        return None
+
+
+async def _tags(get: Callable[[str], Awaitable[Optional[httpx.Response]]], base_url: str) -> Optional[list[dict[str, Any]]]:
     """Ollama's own list of its models, which says more than /v1/models does. None from a server that isn't Ollama."""
     for root in _roots(base_url):
-        try:
-            resp = await client.get(f"{root}/api/tags", headers=_headers(key))
-            listed = resp.json().get("models") if resp.status_code == 200 else None
-        except (httpx.HTTPError, ValueError, AttributeError):
-            continue
-        if isinstance(listed, list):
-            return [m for m in listed if isinstance(m, dict)]
+        body = _body(await get(f"{root}/api/tags"))
+        if isinstance(body, dict) and isinstance(body.get("models"), list):
+            return [m for m in body["models"] if isinstance(m, dict)]
     return None
 
 
@@ -183,7 +188,12 @@ async def _describe(client: httpx.AsyncClient, base_url: str, models: list[dict[
                     key: Optional[str] = None) -> Optional[dict[str, Optional[str]]]:
     """Adds to a server's models what Ollama says of them: their size, and which ones it only passes questions on for.
     Returns where it passes each of them on to (None for one that runs there), or None if it doesn't say."""
-    listed = await _tags(client, base_url, key)
+    async def get(url: str) -> Optional[httpx.Response]:
+        try:
+            return await client.get(url, headers=_headers(key))
+        except httpx.HTTPError:
+            return None
+    listed = await _tags(get, base_url)
     if listed is None:
         return None
     where: dict[str, Optional[str]] = {}
@@ -207,50 +217,52 @@ async def passes_on_to(base_url: str, model: str, key: Optional[str] = None) -> 
     """The host this server passes a model's questions on to, or None when the model runs on it, as the server says just now.
 
     Ollama answers for its cloud models as if they ran on this computer, and they can have any name. When it's Ollama (or
-    a server at home that could be) and it doesn't say, the answer is Ollama's cloud: the person is asked once more than
-    needed, rather than having their records leave without knowing. Raises httpx.TransportError when nothing is there."""
+    a server at home that doesn't say what it is) and it doesn't say, the answer is Ollama's cloud: the person is asked once
+    more than needed, rather than having their records leave without knowing. Raises httpx.TransportError when nothing is
+    there, and httpx.HTTPStatusError when the server wants another key."""
     private = await asyncio.to_thread(is_private_host, urlsplit(base_url).hostname or "")
     if private and runs_in_cloud(model):
         return CLOUD_HOST
     if not private and base_url in _not_ollama:       # a hosted service, already agreed to as itself
         return None
     here = CLOUD_HOST if runs_in_cloud(model) else None
-    async with httpx.AsyncClient(timeout=WHERE_TIMEOUT) as client:
-        missing = quiet = False
-        for root in _roots(base_url):
+    quiet = missing = False
+    async with httpx.AsyncClient() as client:
+        async def ask(method: str, url: str, **more: Any) -> Optional[httpx.Response]:
+            nonlocal quiet
             try:
-                resp = await client.post(f"{root}/api/show", json={"model": model}, headers=_headers(key))
-                missing, quiet = missing or resp.status_code == 404, quiet or resp.status_code >= 500
-                shown = resp.json() if resp.status_code == 200 else None
+                resp = await client.request(method, url, headers=_headers(key), timeout=WHERE_WAIT[quiet], **more)
             except (httpx.ConnectError, httpx.ConnectTimeout):
                 raise
             except httpx.HTTPError:
                 quiet = True
-                continue
-            except ValueError:
-                continue
+                return None
+            quiet = quiet or resp.status_code >= 500
+            return resp
+        for root in _roots(base_url):
+            resp = await ask("POST", f"{root}/api/show", json={"model": model})
+            missing = missing or (resp is not None and resp.status_code == 404)
+            shown = _body(resp)
             if isinstance(shown, dict) and SHOWN_BY_OLLAMA & shown.keys():
                 return _elsewhere(shown) or here
-        listed = await _tags(client, base_url, key)
+        listed = await _tags(lambda url: ask("GET", url), base_url)
         if listed is not None:
             if row := next((r for r in listed if _same_model(r, model)), None):
                 return _elsewhere(row) or here
             return here if missing else CLOUD_HOST      # one it doesn't have isn't passed on: it says so when asked
-        try:
-            resp = await client.get(f"{base_url}/models", headers=_headers(key))
-            rows = resp.json().get("data") if resp.status_code == 200 else None
-            quiet = quiet or resp.status_code >= 500
-        except (httpx.ConnectError, httpx.ConnectTimeout):
-            raise
-        except (httpx.HTTPError, ValueError, AttributeError) as exc:
-            rows, quiet = None, quiet or isinstance(exc, httpx.HTTPError)
-    owners = {str(r.get("owned_by") or "").lower() for r in rows if isinstance(r, dict)} if isinstance(rows, list) else set()
-    if "library" in owners:
+        resp = await ask("GET", f"{base_url}/models")
+    if private and resp is not None and resp.status_code == 401:
+        resp.raise_for_status()
+    body = _body(resp)
+    rows = body.get("data") if isinstance(body, dict) else body
+    named = [r for r in rows if isinstance(r, dict) and r.get("id")] if isinstance(rows, list) else []
+    owners = {str(r.get("owned_by") or "").lower() for r in named}
+    if owners & OLLAMA_OWNERS:
         return CLOUD_HOST
-    if quiet and not (owners and owners <= OWNER_NAMES.keys()):
-        return CLOUD_HOST if private and base_url not in _not_ollama else None
-    if isinstance(rows, list):
-        _not_ollama.add(base_url)
+    if not named or (quiet and not owners <= OWNER_NAMES.keys()):
+        # It could be Ollama for all it says. One that's only too busy to say is what it was before.
+        return CLOUD_HOST if private and not (quiet and base_url in _not_ollama) else None
+    _not_ollama.add(base_url)
     return None
 
 
