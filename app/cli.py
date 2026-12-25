@@ -144,7 +144,10 @@ def info(port: Optional[int]) -> None:
     if health.get("setup_code"):
         print(f"Setup:    not finished. From another computer, pair with the setup code {health['setup_code']}: in the Mac or")
         print("          Windows app, Join your household's Syntropy Health; or in a browser at an https address below")
-    if not door or not (home or tailscale) or (home and not _answers(home[0], door) and not network.in_docker()):
+    if door and not (home or tailscale) and network.in_docker():
+        print(f"Pair:     phones and other computers connect over HTTPS at this machine's address, port {door}, which a container")
+        print("          can't see. Set SYNTROPY_NETWORK_ADDRESS to that address, so that pairing can hand it out")
+    elif not door or not (home or tailscale) or (home and not _answers(home[0], door) and not network.in_docker()):
         how = ("In the app, turn on Let Your iPhone and Other Devices Connect" if getattr(sys, "frozen", False)
                else "Start it with --host 0.0.0.0 to change that")
         print(f"          (only from this computer: other devices can't connect. {how})")
