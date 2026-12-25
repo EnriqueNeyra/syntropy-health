@@ -91,13 +91,13 @@ def _forms(words: str) -> frozenset[str]:
 _NEVER = _forms("""
 ache achy acne bleed bloat blister breathless bruise chill clot congestion constipation constipated cough cramp dehydration diarrhea dizziness dizzy
 drowsy exhausted exhaustion fainted fainting fatigue fever feverish headache heartbeat heartburn hives hurt incontinence indigestion inflamed inflammation
-insomnia itch lightheaded lump migraine nausea nauseous nauseated numb numbness pain painful palpitation queasy rash seizure shiver sick sickness sleepless
-sneeze snore sore soreness spasm stiffness swallow sweat swell swelling swollen symptomatic tenderness tingle tinnitus tired tiredness tremor twitch unwell
+insomnia itch lightheaded lump migraine nausea nauseous nauseated numb numbness pain painful pale palpitation queasy rash seizure shiver sick sickness sleepless
+sneeze snore sore soreness spasm spot stiffness swallow sweat swell swelling swollen symptomatic tenderness tingle tinnitus tired tiredness tremor twitch unwell
 vertigo vomit weakness wheeze wound
 
-abdomen abdominal ankle artery belly bladder bone bowel brain breast breath breathe chest ear elbow eyes eyesight groin hearing hip intestine jaw kidney knee
-leg liver lung mouth neck nerve nose ovary pancreas pelvic pelvis penis prostate shoulder sight spine stomach teeth testicle throat toe tongue tonsil tooth
-uterus vagina vein womb
+abdomen abdominal ankle artery belly bladder bone bowel brain breast breath breathe chest ear elbow eyes eyesight feet foot groin hair hearing hip intestine
+jaw kidney knee leg liver lung mouth neck nerve nose ovary pancreas pelvic pelvis penis prostate rhythm shoulder sight spine stomach teeth testicle throat toe
+tongue tonsil tooth uterus vagina vein womb
 
 addiction adhd aids alcohol alcoholic allergic alzheimer anemia anorexia apnea arrhythmia arthritis asthma autism autoimmune blind blindness bulimia
 cancer celiac concussion covid deaf deafness dementia diabetes diabetic disability disease disorder drug eczema epilepsy epileptic fibromyalgia flu fracture

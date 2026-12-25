@@ -44,10 +44,6 @@ export function mount(el, content) {
   for (const h of el.querySelectorAll(".card-head h3")) h.setAttribute("aria-level", "2");
   // A table wider than a phone scrolls in its own box, which the keyboard has to be able to reach.
   for (const t of el.querySelectorAll(".table-wrap")) t.tabIndex = 0;
-  // A source's status says why in a tooltip, which only a mouse can reach.
-  for (const s of el.querySelectorAll(".src-status[title]:not([title=''])")) {
-    s.append(Object.assign(document.createElement("span"), { className: "sr-only", textContent: `. ${s.title}` }));
-  }
   // Keyboard users stay where they were when a control redraws the section it's in.
   if (key) el.querySelector(key)?.focus({ preventScroll: true });
   return el;
@@ -163,6 +159,17 @@ export function fmtAgo(value) {
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   if (s < 86400 * 30) return `${Math.round(s / 86400)} d ago`;
+  return fmtDate(d);
+}
+/** How long ago, in words that read as a sentence: "just now", "2 hours ago", "3 days ago", then the date. */
+export function fmtSince(value) {
+  const d = parseDate(value);
+  if (!d) return "";
+  const s = (Date.now() - d.getTime()) / 1000;
+  if (s < 90) return "just now";
+  if (s < 3600) return `${plural(Math.round(s / 60), "minute")} ago`;
+  if (s < 86400) return `${plural(Math.round(s / 3600), "hour")} ago`;
+  if (s < 86400 * 14) return `${plural(Math.round(s / 86400), "day")} ago`;
   return fmtDate(d);
 }
 export function fmtNum(v, digits) {
@@ -661,6 +668,12 @@ export function emptyState(title, text, action = "") {
  */
 export function info(text, about = "") {
   return html`<button type="button" class="info-tip" aria-label="${about ? `About ${about}` : "More information"}">${icon("info")}<span class="info-text" hidden>${text}</span></button>`;
+}
+
+/** A title with its "i", which goes to the next line with the title's last word rather than alone. */
+export function withInfo(title, text) {
+  const at = title.lastIndexOf(" ") + 1;
+  return html`${title.slice(0, at)}<span class="nowrap">${title.slice(at)}${info(text, title)}</span>`;
 }
 
 let tip = null;   // { button, el, pinned }: pinned by a click or tap, so it stays until something else is pressed

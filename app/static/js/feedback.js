@@ -139,8 +139,7 @@ function writeAnEmail(about) {
     title: "Send feedback",
     body: html`<div class="stack">
       <div><div class="label">Email</div>
-        <div class="addr-list"><div class="addr-row"><code class="grow">${CONTACT}</code>
-          <button class="btn btn-ghost btn-sm btn-icon" type="button" data-copy aria-label="Copy" title="Copy">${icon("copy")}</button></div></div>
+        ${toCopy(CONTACT)}
         <div class="hint">Leave out names and health details.</div></div>
       ${sentWithIt(about)}
     </div>`,
@@ -153,6 +152,9 @@ function writeAnEmail(about) {
   $("[data-copy]", m.el).addEventListener("click", () => copy(CONTACT));
   $("[data-github]", m.el).addEventListener("click", () => { m.close(); reportOnGitHub(about); });
 }
+
+const toCopy = (text) => html`<div class="fb-copy"><code>${text}</code>
+  <button class="btn btn-ghost btn-sm btn-icon" type="button" data-copy aria-label="Copy" title="Copy">${icon("copy")}</button></div>`;
 
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); toast("Copied", "good"); }
@@ -179,9 +181,7 @@ function reportOnGitHub(about) {
         <dl class="kv"><dt>Version</dt><dd>${filled.get("version")}</dd><dt>Installed as</dt><dd>${filled.get("install")}</dd>
           <dt>Open in</dt><dd>${filled.get("browser")}</dd></dl></div>
       ${log ? html`<div><div class="label">Log, on this server's computer</div>
-        ${place ? html`<div class="addr-list"><div class="addr-row"><code class="grow">${place}</code>
-          <button class="btn btn-ghost btn-sm btn-icon" type="button" data-copy aria-label="Copy" title="Copy">${icon("copy")}</button></div></div>`
-          : html`<p class="small">In the window Syntropy Health was started from.</p>`}
+        ${place ? toCopy(place) : html`<p class="small">In the window Syntropy Health was started from.</p>`}
         <div class="hint">It isn't sent. If you paste lines from it, check them for personal details first.</div></div>` : ""}
     </div>`,
     footer: html`<button class="btn" data-cancel>Cancel</button><a class="btn btn-primary" href="${url}" target="_blank" rel="noopener noreferrer" data-go>Continue on GitHub</a>`,

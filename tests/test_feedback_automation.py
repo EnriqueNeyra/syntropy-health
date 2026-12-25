@@ -112,7 +112,7 @@ def _published(**form) -> str:
 @pytest.mark.parametrize("words", [
     "Vomiting, dizziness and nausea", "headaches", "a headache", "fatigue", "a fever", "a rash", "bleeding", "heartburn", "chest pain", "coughing", "chills", "wheezing",
     "anxiety", "depression", "pregnancy", "a surgery", "a colonoscopy", "allergic reactions", "a vaccination", "urine tests", "hormones", "antibiotics",
-    "statins", "pills", "a painful knee", "sore eyes", "trouble swallowing", "their child's records", "a sibling's records", "a parent's records", "their dentist's"])
+    "statins", "pills", "a painful knee", "sore eyes", "thinning hair", "cold feet", "an odd heart rhythm", "red spots", "trouble swallowing", "their child's records", "a sibling's records", "a parent's records", "their dentist's"])
 def test_a_symptom_or_a_condition_isnt_published(words):
     """Many of these are on the app's own pages: the journal, for one, has a list of symptoms to pick from."""
     word = next(w for w in reversed(re.findall(r"[a-z']+", words.lower())) if w not in ("reactions", "tests", "records"))

@@ -13,17 +13,23 @@ const sizeWords = (bytes) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)
 
 /**
  * The dialog. `file` is a document chosen before it opened (dropped on a box in Sources). `onSaved` is given what the
- * server said, which has the new record's id.
+ * server said, which has the new record's id. One of several has its `place` among them, [2, 3], and `onClose` is told whether
+ * the person is leaving the others too.
  */
-export async function openDocumentEntry(profile, onSaved, { file: given = null } = {}) {
+export async function openDocumentEntry(profile, onSaved, { file: given = null, place = null, onClose = null } = {}) {
   let file = null;
   let failure = "";
   let offered = { kinds: [], max_bytes: 32 * 1024 * 1024 };
 
-  const m = modal({ title: "Add a document", body: "", dirty: () => Boolean(file) || fieldsChanged(m.el),
-    footer: html`<button class="btn" data-cancel>Cancel</button><button class="btn btn-primary" data-save>Save document</button>` });
+  let leavingRest = false;
+  const more = place && place[0] < place[1];
+  const m = modal({ title: place ? `Add a document (${place[0]} of ${place[1]})` : "Add a document", body: "",
+    dirty: () => Boolean(file) || fieldsChanged(m.el), onClose: () => onClose?.(leavingRest),
+    footer: html`${more ? html`<button class="btn btn-ghost" data-cancel-all>Cancel all</button><span class="grow"></span>` : ""}
+      <button class="btn" data-cancel>${more ? "Skip" : "Cancel"}</button><button class="btn btn-primary" data-save>Save document</button>` });
   m.el.classList.add("doc-modal");
   m.el.querySelector("[data-cancel]").addEventListener("click", m.close);
+  m.el.querySelector("[data-cancel-all]")?.addEventListener("click", () => { leavingRest = true; m.close(); });
   m.setBody(html`<form class="stack" id="doc-form" novalidate>
     <div id="doc-source"></div>
     <label class="field"><span class="label">Name</span>

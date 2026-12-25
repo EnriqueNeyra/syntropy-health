@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from app.core.db import read
 from app.services import insights, sync
 from app.store import lab_catalog, records
 from tests.conftest import connect_institution
@@ -75,6 +76,15 @@ def test_a_known_conversion_joins_the_series(prof):
     assert records.observation_catalog(prof, "labs")[0]["trend"] == "flat"
 
 
+def test_the_list_can_have_each_tests_history_in_the_unit_of_its_latest_result(prof):
+    load(prof, "A", lab("a", 30, "ng/mL", "2024-01-01"), lab("b", 40, "ng/mL", "2025-01-01"),
+         lab("c", 31, "mg/dL", "2023-01-01", code="2276-4", title="Ferritin"), lab("d", 75, "ng/mL", "2025-06-01", code="2276-4", title="Ferritin"))
+    lines = {i["title"]: [v for _, v in i["spark"]] for i in records.observation_catalog(prof, "labs", spark=True)}
+    assert sorted(lines.values()) == [[30, 40], [75]]       # oldest first, and never two units in one line
+    # Only the app's own list asks for it: what an assistant or an older phone app gets is as it was.
+    assert all("spark" not in i for i in records.observation_catalog(prof, "labs"))
+
+
 def test_the_same_unit_spelled_two_ways_doesnt_split_a_series(prof):
     load(prof, "A", lab("a", 100, "ng/mL", "2024-01-01", code="2276-4", title="Ferritin"),
          lab("b", 120, "ug/L", "2025-01-01", code="2276-4", title="Ferritin"), lab("c", 90, "mcg/L", "2026-01-01", code="2276-4", title="Ferritin"))
@@ -103,6 +113,47 @@ def test_results_in_one_foreign_unit_stay_in_it_with_their_range(prof):
          lab("b", 5.6, "mmol/L", "2025-01-01", code="2345-7", title="Glucose", ranges=[{"low": {"value": 3.9}, "high": {"value": 5.5}}]))
     s = records.observation_series(prof, "2345-7", "labs")
     assert s["unit"] == "mmol/L" and [p["v"] for p in s["points"]] == [5.1, 5.6] and (s["ref_low"], s["ref_high"]) == (3.9, 5.5)
+
+
+def test_each_result_in_a_series_has_the_range_it_was_reported_with(prof):
+    """A lab moved its range from 65-99 to 70-120. 105 was high then, and still is on the day it was measured."""
+    load(prof, "A", lab("a", 105, "mg/dL", "2024-01-01", code="1-1", title="X", ranges=[{"low": {"value": 65}, "high": {"value": 99}}]),
+         lab("b", 107, "mg/dL", "2025-01-01", code="1-1", title="X"),
+         lab("c", 106, "mg/dL", "2026-01-01", code="1-1", title="X", ranges=[{"low": {"value": 70}, "high": {"value": 120}}]))
+    s = records.observation_series(prof, "1-1", "labs")
+    assert [(p.get("ref_low"), p.get("ref_high")) for p in s["points"]] == [(65, 99), (None, None), (70, 120)]
+    assert (s["ref_low"], s["ref_high"]) == (70, 120)       # the latest, as before: phone apps already out read these
+
+
+def test_a_range_in_the_labs_words_says_which_result_it_came_with(prof):
+    load(prof, "A", lab("a", 5, "mg/L", "2024-01-01", code="1-1", title="X", ranges=[{"text": "See the report"}]), lab("b", 6, "mg/L", "2025-01-01", code="1-1", title="X"))
+    s = records.observation_series(prof, "1-1")
+    assert s["ref_text"] == "See the report" and s["ref_text_at"] == s["points"][0]["t"] != s["points"][1]["t"]
+
+
+def test_a_converted_results_range_is_converted_with_it(prof):
+    rng = [{"low": {"value": 50}, "high": {"value": 125}}]
+    load(prof, "A", lab("a", 74.88, "nmol/L", "2024-01-01", ranges=rng), lab("b", 30, "ng/mL", "2025-01-01", ranges=[{"low": {"value": 20}, "high": {"value": 50}}]),
+         lab("c", 31, "ng/mL", "2026-01-01", ranges=[{"low": {"value": 20}, "high": {"value": 50}}]))
+    first = records.observation_series(prof, "1989-3")["points"][0]
+    assert first["v"] == pytest.approx(30, abs=0.01) and first["ref_low"] == pytest.approx(20, abs=0.1) and first["ref_high"] == pytest.approx(50, abs=0.2)
+
+
+def test_every_page_has_a_results_digits_and_the_saved_row_keeps_its_own(prof, client):
+    """1180.75 was listed as 1181. What's saved is untouched: it also tells duplicates apart."""
+    load(prof, "A", lab("a", 1180.75, "ng/mL", "2024-01-01", code="2276-4", title="Ferritin", ranges=[{"high": {"value": 400}}]))
+    with read() as conn:
+        row = dict(conn.execute("SELECT id, value_text FROM clinical_records WHERE title = 'Ferritin'").fetchone())
+    assert row["value_text"] == "1181 ng/mL"
+    full = "1180.75 ng/mL"
+    assert client.get("/api/records", params={"category": "labs"}).json()["items"][0]["value_text"] == full
+    assert client.get(f"/api/records/{row['id']}").json()["value_text"] == full
+    assert records.observation_catalog(prof, "labs")[0]["latest"]["value_text"] == full
+    assert records.observation_series(prof, "2276-4")["points"][0]["text"] == full
+    assert records.labs_on_days(prof, ["2024-01-01"])[0]["value_text"] == full
+    assert records.flagged_labs(prof)[0]["value_text"] == full
+    with read() as conn:
+        assert conn.execute("SELECT value_text FROM clinical_records WHERE id = ?", (row["id"],)).fetchone()[0] == "1181 ng/mL"
 
 
 def test_a_result_with_no_unit_joins_the_only_unit_and_otherwise_stands_apart(prof):

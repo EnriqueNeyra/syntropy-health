@@ -289,6 +289,9 @@ def test_axe_on_sign_in_setup_and_open_panels(browser, server, fresh_server):
     found |= _axe(page, script)
     page.keyboard.press("Escape")
     page = s.open("#/sources")
+    found |= _axe(page, script)
+    # Where the things to add don't fit beside the list, they're a menu.
+    page.set_viewport_size({"width": 390, "height": 800})
     page.locator("[data-action=add]").first.click()
     page.wait_for_selector(".dropdown")
     found |= _axe(page, script)

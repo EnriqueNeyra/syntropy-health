@@ -7,7 +7,7 @@ import { openRecord } from "./record-detail.js";
 import { moodLabel } from "./journal.js";
 import { duration, openWorkout } from "./workouts.js";
 import {
-  $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, flagBadge, fmtAgo, fmtDate, fmtDateTime, fmtNum, html, icon, loading, modal, mount, onAction,
+  $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, flagBadge, fmtAgo, fmtDate, fmtDateTime, fmtNum, fmtSince, html, icon, loading, modal, mount, onAction,
   plural, prefersStill, raw, recordDate, resultStatus, toast,
 } from "../ui.js";
 import { displayUnit, fmtMeasure, recordValue, unitSystem } from "../units.js";
@@ -256,12 +256,12 @@ export const WIDGETS = [
       <div class="list-item clickable" data-action="record" data-id="${i.id}">
         <div class="grow"><div class="title truncate">${i.title}</div><div class="meta">${recordDate(i)}</div></div></div>`,
       "No immunizations on record.", { href: "#/records/immunizations" }) },
-  { id: "sources", title: "Sources", desc: "Each connected source and when it last synced", size: "m", on: false, needs: ["conns"],
+  { id: "sources", title: "Sources", desc: "Each connected source and when it was last updated", size: "m", on: false, needs: ["conns"],
     render: (d) => listCard("Sources", "sources", d.connections, (c) => html`
       <a class="list-item clickable" href="#/sources" style="color:inherit;text-decoration:none">
         <span class="dot ${c.access_ended || c.status === "disconnected" ? "" : c.status === "active" ? "good" : "warn"}"></span>
         <div class="grow"><div class="title truncate">${c.display_name}</div><div class="meta">${c.access_ended ? `Imported ${fmtAgo(c.last_sync_at)}`
-          : c.status === "needs_reauth" ? "Reconnect needed" : c.status === "error" ? "Sync failed" : `Synced ${fmtAgo(c.last_sync_at)}`}</div></div></a>`,
+          : c.status === "needs_reauth" ? "Reconnect needed" : c.status === "error" ? "Update failed" : `Updated ${fmtAgo(c.last_sync_at)}`}</div></div></a>`,
       "No sources yet.", { href: "#/sources", more: "Manage sources" }) },
 ];
 const BY_ID = new Map(WIDGETS.map((w) => [w.id, w]));
@@ -376,11 +376,11 @@ export async function render({ el, state, navigate }) {
     const lastSync = connections.map((c) => c.last_sync_at).filter(Boolean).sort().pop();
     const oldest = connections.filter(isStale).sort((a, b) => a.last_sync_at - b.last_sync_at)[0];
     const partly = connections.filter((c) => !c.access_ended && c.last_sync_status === "partial" && c.status === "active");
-    return html`<a class="sync-pill" href="#/sources"><span class="dot ${syncing ? "info pulse" : issues.length || oldest || partly.length ? "warn" : "good"}"></span>
-      ${syncing ? "Syncing…" : issues.length ? `${plural(issues.length, "source")} need${issues.length === 1 ? "s" : ""} attention`
-        : oldest ? `${oldest.display_name} last synced ${fmtAgo(oldest.last_sync_at)}`
-        : partly.length ? `${partly[0].display_name} synced in part`
-        : `${plural(connections.length, "source")}${lastSync ? ` · synced ${fmtAgo(lastSync)}` : ""}`}</a>`;
+    return html`<a class="sync-note" href="#/sources">${syncing ? html`<span class="spinner"></span>` : issues.length || oldest || partly.length ? html`<span class="dot warn"></span>` : ""}
+      ${syncing ? "Updating…" : issues.length ? `${plural(issues.length, "source")} need${issues.length === 1 ? "s" : ""} attention`
+        : oldest ? `${oldest.display_name} last updated ${fmtSince(oldest.last_sync_at)}`
+        : partly.length ? `${partly[0].display_name} updated in part`
+        : `${plural(connections.length, "source")}${lastSync ? `, updated ${fmtSince(lastSync)}` : ""}`}</a>`;
   };
   const headActions = () => (editing ? html`<button class="btn btn-sm btn-ghost" data-action="reset">Reset</button>
       <button class="btn btn-sm" data-action="add">${icon("plus")} Add</button>
