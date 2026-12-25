@@ -77,6 +77,7 @@ export function appBridge(message) {
 //   scroll    scrolling the screen (appScroll)
 //   haptics   a tap of the phone's haptics (haptic)
 //   menu      a page's menus (the "⋯" on a source) as the phone's own (dropdown in ui.js)
+//   unsent    keeping a page that's been left until the files added in it are sent (incoming.js)
 export const appCan = (capability) => nativeNav && (window.SyntropyApp?.capabilities || []).includes(capability);
 
 let toolbarActions = new Map();       // the page's toolbar items and menu choices → what each does

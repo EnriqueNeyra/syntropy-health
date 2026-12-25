@@ -27,6 +27,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - In Compare, "The next day" and "The day before" give the second measure's own date.
 - **Workouts writes pace and time in its charts as it does in its list,** 9:15 /mi rather than 9.25 min/mi, and swims by 100 yards
   or meters. The weekly average counts the weeks without a workout, and says how many weeks it covers.
+- **In the iPhone app from version 2.3, files added in Sources go on being sent after you leave the page.** Earlier versions of
+  the app still say to stay on it.
+- **Alerts says you're all caught up only once it knows.** While it was still asking, or couldn't, it said so too.
 - **The sidebar is yours to arrange.** Drag its sections into another order and hide the ones you don't use: right-click the
   sidebar, press the button that appears at its bottom, or go to Settings, General. It works from the keyboard too. Hidden
   sections still open from links and searches, and Reset puts everything back. It's kept with your account, so it's the same in
