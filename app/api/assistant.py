@@ -135,7 +135,7 @@ async def detect_local(request: Request) -> dict:
     """AI servers running on this computer's usual ports (Ollama, LM Studio, oMLX, Jan, llama.cpp, vLLM)."""
     servers = await ai_local.detect(skip_port=request.url.port)
     for s in servers:
-        await run_in_threadpool(ai.note_passed_on, s["base_url"], s.get("passed_on"))
+        await run_in_threadpool(ai.note_passed_on, s["base_url"], s.get("passed_on", {}))
     return {"servers": servers, "in_docker": ai_local.in_docker()}
 
 
@@ -150,7 +150,7 @@ async def check_local(req: LocalCheck) -> dict:
     try:
         url = ai.typed_address("local", req.base_url)
         found = await ai_local.check(url, req.api_key or ai.saved_key_for("local", url))
-        await run_in_threadpool(ai.note_passed_on, url, found.get("passed_on"))
+        await run_in_threadpool(ai.note_passed_on, url, found.get("passed_on", {}))
         return found
     except ValueError as exc:
         raise HTTPException(400, str(exc))

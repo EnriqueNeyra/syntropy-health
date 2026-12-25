@@ -46,7 +46,7 @@ class Vendor:
                 self.wfile.write(data)
 
             def do_GET(self):
-                self._send(200, {"data": [{"id": "m"}]})
+                self._send(200, {"data": [{"id": "m", "owned_by": "llamacpp"}]})
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
@@ -1017,8 +1017,12 @@ def test_the_provider_list_says_whether_the_local_server_is_private(client):
     local = next(p for p in client.get("/api/ai/config").json()["providers"] if p["id"] == "local")
     assert local["private"] is False
     client.put("/api/ai/config", json={"provider": "local", "base_url": "http://192.168.1.5:11434/v1", "model": "m"})
+    ai.note_passed_on("http://192.168.1.5:11434/v1", {"m": None})       # it has said that this one runs there
     local = next(p for p in client.get("/api/ai/config").json()["providers"] if p["id"] == "local")
     assert local["private"] is True
+    client.put("/api/ai/config", json={"provider": "local", "model": "another"})
+    local = next(p for p in client.get("/api/ai/config").json()["providers"] if p["id"] == "local")
+    assert local["private"] is False
 
 
 # ------------------------------------------------------------------ F166: how many at once

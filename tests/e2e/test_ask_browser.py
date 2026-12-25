@@ -32,6 +32,7 @@ class Model:
     def __init__(self):
         self.script = []
         self.bodies = []
+        self.owner = "llamacpp"         # what it says of its models, as llama.cpp does
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -47,7 +48,7 @@ class Model:
                 self.wfile.write(data)
 
             def do_GET(self):
-                self._json(200, {"data": [{"id": "m"}, {"id": "n"}]})
+                self._json(200, {"data": [{"id": m, "owned_by": outer.owner} for m in ("m", "n")]})
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
@@ -111,6 +112,7 @@ def app(tmp_path_factory):
                 time.sleep(0.1)
         assert api.post("/api/setup", json={"passphrase": "correct horse battery", "profile_name": "Alex", "accept_terms": True}).status_code == 200
         api.post("/api/onboarding/done")
+        assert api.post("/api/ai/local/check", json={"base_url": model.url}).status_code == 200        # as Settings does first
         assert api.put("/api/ai/config", json={"provider": "local", "base_url": model.url, "model": "m"}).status_code == 200
         yield base, api, model
     finally:

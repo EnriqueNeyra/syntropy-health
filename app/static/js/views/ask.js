@@ -173,14 +173,15 @@ export async function render({ el, state, params, navigate }) {
   const modelBtn = $("#model-btn", el);
   const drawHeader = () => {
     const c = current;
-    mount($("#ask-privacy", el), c.kind === "agent" || c.cloud_model
-      ? html`${icon("globe")}<span>Your questions and what it looks up go to ${c.vendor || c.vendor_name}.</span>`
-      : c.kind === "local"
-        ? html`${icon(c.address?.private ? "shieldCheck" : "globe")}<span>${c.address?.private ? "Nothing leaves your network." : `Runs on ${c.label}, a server you chose.`}${c.tools === false ? " It answers from a summary of your data." : ""}</span>`
+    const home = c.kind === "local" && c.address?.private;      // only when the server has said so
+    mount($("#ask-privacy", el), home
+      ? html`${icon("shieldCheck")}<span>Nothing leaves your network.${c.tools === false ? " It answers from a summary of your data." : ""}</span>`
+      : c.kind === "agent" || c.cloud_model || (c.kind === "local" && c.tools !== false)
+        ? html`${icon("globe")}<span>Your questions and what it looks up go to ${c.vendor || c.vendor_name}.</span>`
         : c.tools === false
-          ? html`${icon("globe")}<span>Your questions and a summary of your data go to ${c.label}.</span>`
+          ? html`${icon("globe")}<span>Your questions and a summary of your data go to ${c.kind === "local" ? c.vendor_name : c.label}.</span>`
           : html`${icon("globe")}<span>Your questions and the data it looks up go to ${c.label}.</span>`);
-    $("#ask-privacy", el).classList.toggle("private", c.kind === "local" && !!c.address?.private);
+    $("#ask-privacy", el).classList.toggle("private", !!home);
     if (!modelBtn) return drawToolbar();
     mount(modelBtn, html`<span class="model-btn-kind">${logo(logoId({ provider: c.provider, agent: c.agent_id, label: c.label }), c.label, "", c.kind === "local" ? "monitor" : "globe")}</span>
       <span class="truncate">${modelName(c)} <span class="muted">${c.label}</span></span>${icon("chevronDown")}`);
@@ -191,7 +192,7 @@ export async function render({ el, state, params, navigate }) {
   // Settings; for anyone else it's only for their own questions.
   const pickModel = async (o, g) => {
     if (busy) return toast("Wait for the current answer first.");
-    if ((g.kind !== "local" || !g.private) && !g.cloud_ack) {
+    if (g.sends_elsewhere !== false && !g.cloud_ack) {
       if (!(await confirmAiProvider(g.vendor_name, g.vendor_key))) return;
       g.cloud_ack = true;
     }
@@ -444,7 +445,7 @@ export async function render({ el, state, params, navigate }) {
     if (!current.sends_elsewhere) return true;
     if (!current.cloud_ack) {
       if (!(await confirmAiProvider(current.vendor_name, current.vendor_key))) return false;
-      current = { ...current, cloud_ack: true };
+      current = { ...current, cloud_ack: true, summary_ack: current.summary_ack || !!current.address?.home };      // it said so too
     }
     if (current.tools === false && !current.summary_ack) {
       if (!(await confirmAiSummary(current.vendor_name, current.vendor_key))) return false;

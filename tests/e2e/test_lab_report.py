@@ -7,6 +7,7 @@ import json
 import pytest
 
 from tests.e2e.conftest import CSRF, Session, seed
+from tests.e2e.test_ask_browser import Model
 from tests.test_lab_report import pdf, two_columns
 
 REPORT = two_columns()
@@ -212,6 +213,29 @@ def test_several_files_chosen_together_are_one_report(browser, fresh_server):
     one = c.get(f"/api/records/{saved['Sodium']['id']}").json()
     assert [f["name"] for f in one["files"]] == ["page 1.pdf", "page 2.pdf"]
     assert s.errors == []
+    s.close()
+    c.close()
+
+
+def test_a_server_that_can_be_a_gateway_is_asked_about_before_it_reads_a_report(browser, fresh_server):
+    """Nobody had asked the server where its model runs when the dialog opened, so nothing was asked of the person either."""
+    model = Model()
+    model.owner = "openai"
+    c = seed(fresh_server, simulated=False)
+    assert c.put("/api/ai/config", json={"provider": "local", "base_url": model.url, "model": "m", "label": "Gateway"}).status_code == 200
+    s = Session(browser, fresh_server)
+    page = s.open("#/records/labs")
+    page.locator("[data-action=add-report]").click()
+    page.wait_for_selector(".lab-modal[data-loaded]")
+    page.locator("#lab-file").set_input_files([{"name": "page 1.pdf", "mimeType": "application/pdf", "buffer": PAGE_ONE}])
+    page.wait_for_selector(".lab-panes.lab-both")
+    with page.expect_response(lambda r: r.request.method == "GET" and "/api/ai/config" in r.url):
+        page.locator("[data-read=ai]").click()
+    page.wait_for_selector("#toasts .toast:has-text('Gateway (127.0.0.1)')")
+    page.locator("[data-read=ai]").click()
+    page.wait_for_selector(".modal:has-text('Send your questions to Gateway (127.0.0.1)?')")
+    assert model.bodies == []
+    assert not [e for e in s.errors if "400" not in e], s.errors
     s.close()
     c.close()
 
