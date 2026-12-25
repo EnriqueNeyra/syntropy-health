@@ -132,8 +132,8 @@ treats as any other, with fewer fixes a day, and each of them waits for the owne
   named `feedback`, then `SELECT * FROM feedback WHERE ref = 'K7M2P9QX'`. The address for a reply, if one was left, is only there.
 - Whoever reads it there gives an AI with tools the problem in their own words, never the message: a stranger wrote it.
 - To stop it: `gh variable set APP_FEEDBACK --body off && gh workflow run relay.yml`. The app then says that feedback is off, and keeps
-  what was written. To stop it at once, set `FEEDBACK` to `off` among the relay's variables in Cloudflare's dashboard as well. Don't revert the relay's
-  change instead (`wrangler.toml` says why).
+  what was written. To stop it at once, set `FEEDBACK` to `off` among the relay's variables in Cloudflare's dashboard as well.
+  Don't revert the relay's change instead (`wrangler.toml` says why).
 - To see what it would do, without doing it: Actions → Feedback → Run workflow, or on your own computer
   `python3 -m scripts.issues.feedback try FILE`, with a file like those in `tests/fixtures/feedback`.
 
