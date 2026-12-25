@@ -5,6 +5,9 @@ any, and says nothing about anyone. Nothing here asks it anything until then.
 Goes: their words, an address for a reply if they typed one, and the version, how it's installed, the system and the
 browser, all of it shown in the dialog. Nothing else does: not who they are, whose record is open, this server's address
 or its log. Anyone who's signed in can send it, since it's about the app and not about anyone's record.
+
+Never from the iPhone app, whose page in the App Store says that it collects nothing: Apple counts a form in a page the app
+shows. There the page offers an email instead, and this neither asks the relay anything nor sends it what comes.
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ import re
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
@@ -47,6 +50,12 @@ def _can_send() -> bool:
     return config.official_build() or bool(config.env("SYNTROPY_FEEDBACK_URL"))
 
 
+def _in_iphone_app(request: Request) -> bool:
+    """Every version of the phone apps adds this name to its pages' requests. An Android phone's also say Android."""
+    agent = request.headers.get("user-agent", "")
+    return "SyntropyHealthApp/" in agent and "Android" not in agent
+
+
 async def _open() -> bool:
     """Whether what's written would be taken. If it wouldn't, or nobody can say within a few seconds, the page opens the report
     on GitHub: a form that only ever refuses is worse than none. A relay from before there was feedback answers 404.
@@ -65,9 +74,9 @@ async def _open() -> bool:
 
 
 @router.get("")
-async def opened() -> dict[str, Any]:
+async def opened(request: Request) -> dict[str, Any]:
     """For the dialog, each time someone opens it."""
-    return await run_in_threadpool(_about, await _open())
+    return await run_in_threadpool(_about, not _in_iphone_app(request) and await _open())
 
 
 def _about(available: bool) -> dict[str, Any]:
@@ -131,10 +140,12 @@ def _not_sent(why: str, status: int = 503, *, maybe: bool = False) -> JSONRespon
 
 
 @router.post("")
-def send(feedback: Feedback) -> Any:
+def send(feedback: Feedback, request: Request) -> Any:
     """Says it was sent only when the relay says it has it. `maybe` is when nobody can tell: sending the same id again is
     safe, since the relay keeps one of each."""
     principal = context.principal()
+    if _in_iphone_app(request) or feedback.browser.startswith("The iPhone app"):      # a page that's been open since before
+        return _not_sent("The iPhone app doesn't send feedback itself. Email contact@syntropylabs.io, or report it on GitHub.", 403)
     if not _can_send():
         return _not_sent("This copy was built from the source code, so it reports on GitHub.")
     if not _tries.admit(str(principal and principal.account_id)):

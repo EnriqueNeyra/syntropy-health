@@ -172,6 +172,33 @@ def test_nobody_signed_out_can_send_anything(client, relay):
     assert client.post("/api/feedback", json={"id": ID, "words": WORDS}, headers={**CSRF, "X-Requested-With": ""}).status_code in (401, 403) and not relay.got
 
 
+@pytest.mark.parametrize("agent", [
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) SyntropyHealthApp/2.2.1 SyntropyNav/1",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) SyntropyHealthApp/2.3.0",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) SyntropyHealthApp/2.2.1 SyntropyNav/1"], ids=["iphone", "sign-in", "ipad"])
+def test_nothing_from_the_iphone_app_reaches_the_relay(client, relay, agent):
+    """Its page in the App Store says that it collects nothing. That has to be true of every version, whatever page it has open."""
+    client.headers["User-Agent"] = agent
+    about = client.get("/api/feedback").json()
+    assert about["available"] is False and about["version"] == config.APP_VERSION and not relay.asked
+    status, said = send(client)
+    assert status == 403 and said["maybe"] is False and "contact@syntropylabs.io" in said["detail"] and not relay.got
+
+
+def test_nor_does_what_says_its_from_there(client, relay):
+    """Behind a proxy that puts another name on what it passes on."""
+    assert send(client, browser="The iPhone app 2.2.1")[0] == 403 and not relay.got
+
+
+@pytest.mark.parametrize("agent, browser", [
+    ("Mozilla/5.0 (Linux; Android 16; Pixel 9; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/143.0 Mobile Safari/537.36 SyntropyHealthApp/1.0.0 SyntropyNav/1 SyntropyAndroid/1", "The Android app 1.0.0"),
+    ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.7 Mobile/15E148 Safari/604.1", "Safari on iPhone")])
+def test_an_android_phone_and_an_iphones_browser_send_it_as_a_computer_does(client, relay, agent, browser):
+    client.headers["User-Agent"] = agent
+    assert client.get("/api/feedback").json()["available"] is True
+    assert send(client, browser=browser) == (200, {"sent": True}) and relay.got[0][1]["browser"] == browser
+
+
 @pytest.mark.parametrize("more", [{"words": ""}, {"words": " \n"}, {"words": "a" * 4001}, {"id": "5"}, {"id": ID.upper()}, {"email": "sam"}, {"email": "a@b.co, c@d.co"},
                                   {"email": f"{'a' * 250}@b.co"}, {"words": None}])
 def test_what_the_relay_wouldnt_take_isnt_sent(client, relay, more):
@@ -184,7 +211,7 @@ def test_a_browsers_own_text_isnt_passed_on(client, relay):
         assert send(client, browser=browser)[0] == 200
     assert [body["browser"] for _, body in relay.got] == [""] * 4
     relay.got.clear()
-    names = ["The iPhone app 2.2.1", "The Windows app", "Safari on iPhone", "Chrome on ChromeOS", "Edge", "Linux"]
+    names = ["The Android app 1.0.0", "The Windows app", "Safari on iPhone", "Chrome on ChromeOS", "Edge", "Linux"]
     assert all(send(client, browser=name)[0] == 200 for name in names) and [body["browser"] for _, body in relay.got] == names
 
 

@@ -122,10 +122,13 @@ What each does, which files a fix may never touch and every other limit is in `s
 
 Settings → About → Send feedback works without a GitHub account. Someone's own server sends what they wrote, with the version, how
 it's installed, the system and the browser, to the relay (`cloudflare-worker/feedback.js`). The relay deletes it within 30 days, and
-Cloudflare can bring it back for 30 more, so people are told 60. Every four hours the Feedback workflow has a model with no tools put
+Cloudflare can bring it back for 30 more, so people are told 60 for that copy. Every four hours the Feedback workflow has a model with no tools put
 it into new words, and code lets through only words that the app's own pages use, without those about anyone's health (`Plain` in
 `scripts/issues/feedback.py`). That becomes an issue labelled `app feedback`, which the Issues workflow treats as any other, with
 fewer fixes a day, and each of them waits for the owner whatever the level.
+
+In the iPhone app, Send feedback offers an email instead, and the server refuses the form's request from there. Its page in the App
+Store says "Data Not Collected", and Apple counts a form in a page the app shows. Keep it so while the page says that.
 
 - **Nobody's own words are ever published:** not in an issue, a run's log, an output or an artifact. What can't be said safely (private
   details, security, medical questions, attempts to steer an AI, words `Plain` doesn't know, or a summary that repeats the message
@@ -133,13 +136,19 @@ fewer fixes a day, and each of them waits for the owner whatever the level.
   It doesn't say why. The one thing quoted is an error message that the app's own code has.
 - To read one: Cloudflare's dashboard → Storage & databases → Durable Objects → `FeedbackBox` → Data Studio, open the object
   named `feedback`, then `SELECT * FROM feedback WHERE ref = 'K7M2P9QX'`. The address for a reply, if one was left, is only there.
+- To delete one before its time, which the privacy page lets people ask for by email: in the same place, find it by the day they
+  sent it, `SELECT ref, datetime(at / 1000, 'unixepoch') AS sent, words, email FROM feedback ORDER BY at`, and then
+  `DELETE FROM feedback WHERE ref = 'K7M2P9QX'`. Never search for their words or address: Cloudflare's audit log keeps each query.
+  Cloudflare can still bring it back for 30 days, and Anthropic's copy goes 30 days after it was read. If there's an issue made
+  from it, `gh issue delete NUMBER` if they want that gone too.
 - Whoever reads it there gives an AI with tools the problem in their own words, never the message: a stranger wrote it.
 - To start it, in this order:
   1. The website's privacy page says what happens to feedback, and is live.
   2. **Model improvement is off** for the Claude account whose token is in the `issue-model` environment (claude.ai → Settings →
      Privacy). The privacy page says so. With it on, Anthropic keeps what people wrote for up to five years and trains on it.
   3. `gh variable set APP_FEEDBACK --body on && gh workflow run relay.yml`
-  4. A dry run: Actions → Feedback → Run workflow.
+  4. A dry run: Actions → Feedback → Run workflow. It reads only what's waiting, and with nothing there it stops after the first
+     job and has tried nothing else. So send one from the released app first.
 - To stop it: `gh variable set APP_FEEDBACK --body off && gh workflow run relay.yml`. Send feedback then opens the report on GitHub
   instead, and what's still waiting isn't read by the workflow any more, only deleted in its time. If GitHub can't deploy, set
   `FEEDBACK` to `off` among the relay's variables in Cloudflare's dashboard too. That alone doesn't last: the next deploy goes by
@@ -148,7 +157,7 @@ fewer fixes a day, and each of them waits for the owner whatever the level.
   Cloudflare refuses any version without it, and the Oura and WHOOP sign-ins with it. To put the sign-ins back to how they were,
   set `APP_FEEDBACK` to `off`, bring back `worker.js` alone and keep the class, its binding and its migration. `wrangler.toml` has the
   commands. Try them with `npx wrangler deploy --dry-run` in `cloudflare-worker/` before merging.
-- To see what it would do, without doing it: Actions → Feedback → Run workflow, or on your own computer
+- To see what it would do with what's waiting, without doing it: Actions → Feedback → Run workflow. Or with a message of your own, on your own computer
   `python3 -m scripts.issues.feedback try FILE`, with a file like those in `tests/fixtures/feedback`.
 
 ## The phone apps and the website

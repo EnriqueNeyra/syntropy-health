@@ -133,6 +133,16 @@ def test_nor_is_one_said_in_the_apps_own_words(summary):
     assert read(summary="It is used after a heart attack.")["what"] == "private"      # "a heart (left out)" says enough
 
 
+def test_the_reader_is_told_what_never_to_name():
+    """The code takes these out whatever it's told. But then a report that needn't have had one is a person's to read."""
+    said = " ".join((ROOT / "scripts/issues/prompts/feedback.md").read_text(encoding="utf-8").split())
+    never, instead = re.search(r"- Never a name, (.*?)\. Say (.*?) instead\.", said).groups()
+    for what in ("a place", "an age", "a date", "a clinic", "an insurer", "a family member", "a condition", "a medicine", "a symptom", "a test's result", "how anyone feels"):
+        assert what in never
+    for what in ("a lab test", "a medicine", "a symptom", "a health system"):
+        assert f'"{what}"' in instead
+
+
 def test_nothing_the_app_calls_a_symptom_a_test_or_a_condition_gets_through():
     """So that a word the app adds to one of its lists, and so to its pages, is noticed here."""
     journal = re.search(r"const SYMPTOMS = \[(.*?)\n\];", (ROOT / "app/static/js/views/journal.js").read_text(encoding="utf-8"), re.S)[1]

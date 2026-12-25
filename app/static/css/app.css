@@ -1171,6 +1171,7 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .addr-kind { grid-column: 1; color: var(--text-3); font-size: 11.5px; }
 .addr-row code { grid-column: 1; overflow-wrap: anywhere; user-select: all; }
 .addr-row .btn { grid-column: 2; grid-row: 1 / span 2; }
+.addr-row code:first-child + .btn { grid-row: 1; }      /* an address on its own, with no kind above it */
 
 /* ---------- Onboarding ---------- */
 .onboard-card { max-width: 540px; }

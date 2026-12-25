@@ -12,10 +12,11 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - On a phone's browser, the bar at the bottom and More follow it, and More has the way to change it.
 - In a short window the sidebar's sections scroll, rather than running into what's below them.
 - **Send feedback from inside the app,** with no GitHub account: Settings → General → About. Your words go to Syntropy Labs with
-  the version, how it's installed, the system and the browser, and nothing from your records. An AI reads them, a reworded
-  summary may be public on GitHub, and what you wrote is deleted within 60 days. If it can't be sent it says so, and what you
-  wrote stays. It replaces "Report a problem". The report on GitHub is still there, and opens by itself while Syntropy Labs
-  isn't taking feedback this way.
+  the version, how it's installed, the system and the browser, and nothing from your records. Claude, Anthropic's AI, and
+  Syntropy Labs read them, Syntropy Labs deletes its copy within 60 days, and a reworded summary may be public on GitHub. If it
+  can't be sent it says so, and what you wrote stays. It replaces "Report a problem". The report on GitHub is still there, and
+  opens by itself while Syntropy Labs isn't taking feedback this way. In the iPhone app, Send feedback offers an email instead,
+  which you write and send in your own mail app.
 
 ## 1.9.6
 

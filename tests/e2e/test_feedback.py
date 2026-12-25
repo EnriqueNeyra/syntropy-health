@@ -65,7 +65,7 @@ def test_what_goes_is_on_the_page_first(browser, server, relay, width):
     for shown in ("version", "install", "system", "browser"):
         assert body[shown] and body[shown] in text
     assert set(body) == {"id", "words", "email", "version", "install", "system", "browser"}
-    for said in ("Read by Claude, Anthropic's AI, and Syntropy Labs, and deleted within 60 days.", "A reworded summary, with the version and system, may be public on GitHub.",
+    for said in ("Read by Claude, Anthropic's AI, and by Syntropy Labs, which deletes its copy within 60 days.", "A reworded summary, with the version and system, may be public on GitHub.",
                  "Leave out names and health details"):
         assert said in text
     # Sent is done: the next one starts empty, as another message.
@@ -251,7 +251,8 @@ def test_github_is_the_other_way_and_gets_none_of_the_words(browser, server, rel
     page.locator("[data-github]").click()
     filled = _report(page)
     assert filled.pop("version") == APP_VERSION and filled.pop("template") == "bug_report.yml" and filled.pop("install") == "From a clone (./run.sh)"
-    assert re.fullmatch(r"Chrome on (Mac|Linux|Windows), server on (macOS [\d.]+|Linux|Windows \w+)", filled.pop("browser")) and filled == {}
+    name = {"chromium": "Chrome", "webkit": "Safari", "firefox": "Firefox"}[browser.browser_type.name]
+    assert re.fullmatch(name + r" on (Mac|Linux|Windows), server on (macOS [\d.]+|Linux|Windows \w+)", filled.pop("browser")) and filled == {}
     text = page.get_by_role("dialog", name="Report on GitHub").inner_text()
     assert "Reports on GitHub are public" in text and "health information" in text and APP_VERSION in text and "In the window" in text
     assert page.locator("[data-copy-words]").is_visible() and not relay.got
@@ -263,7 +264,7 @@ def test_github_is_the_other_way_and_gets_none_of_the_words(browser, server, rel
 
 
 @pytest.mark.parametrize("agent, words", [
-    ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 SyntropyHealthApp/2.2.0 SyntropyNav/1", "The iPhone app 2.2.0"),
+    ("Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/143.0 Mobile Safari/537.36 SyntropyHealthApp/1.0.0 SyntropyNav/1 SyntropyAndroid/1", "The Android app 1.0.0"),
     ("Something nobody has heard of, belonging to Alex", ""),
 ])
 def test_only_words_it_knows_describe_the_browser(browser, server, relay, agent, words):
@@ -278,6 +279,36 @@ def test_only_words_it_knows_describe_the_browser(browser, server, relay, agent,
     page.locator("[data-github]").click()
     where = _report(page)["browser"]
     assert where.startswith(f"{words}, server on " if words else "server on ") and "Alex" not in where
+    s.close()
+
+
+IPHONE_APP = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) SyntropyHealthApp/2.2.1 SyntropyNav/1"
+
+
+def test_the_iphone_app_offers_an_email_and_has_no_form(browser, server, relay):
+    """In the App Store it says that it collects nothing, and Apple counts a form in a page it shows."""
+    s = Session(browser, server, width="phone", user_agent=IPHONE_APP)
+    page = s.open("#/settings/general")
+    page.locator('[data-action="feedback"]').click()
+    mail = page.get_by_role("link", name="Write an email")
+    mail.wait_for()
+    assert not page.locator(".modal input, .modal textarea, [data-send]").count()
+    url = urlsplit(mail.get_attribute("href"))
+    assert (url.scheme, url.path) == ("mailto", "contact@syntropylabs.io") and "+" not in url.query      # a mail app shows a plus as a plus
+    written = {k: v[0] for k, v in parse_qs(url.query, strict_parsing=True).items()}
+    text = page.locator(".modal").inner_text()
+    assert set(written) == {"subject", "body"} and written["body"].startswith("\r\n\r\n")
+    version, installed, where = written["body"].split()[1], *(line.split(": ", 1)[1] for line in written["body"].splitlines()[-2:])
+    assert version == APP_VERSION and installed and where.startswith("The iPhone app 2.2.1, server on ")
+    for shown in ("contact@syntropylabs.io", "Leave out names and health details.", version, installed, where):
+        assert shown in text
+    # The tap is the link's own: the app opens the mail app for that and for nothing a page does by itself.
+    page.evaluate("document.addEventListener('click', (e) => { window.prevented = e.defaultPrevented; e.preventDefault(); })")
+    mail.click()
+    assert page.evaluate("window.prevented") is False and mail.is_visible()
+    page.locator("[data-github]").click()
+    assert _report(page)["browser"] == where
+    assert not relay.asked and not relay.got and s.errors == []
     s.close()
 
 
