@@ -134,7 +134,9 @@ def test_a_charts_tooltip_and_table_show_markup_as_it_was_written(session):
         said = set()
         for part in range(1, 20):
             page.mouse.move(box["x"] + box["width"] * part / 20, box["y"] + box["height"] / 2)
-            said.add(page.locator("#tr-chart .chart-tip").inner_text() if page.locator("#tr-chart .chart-tip").is_visible() else "")
+            # What a reading is from is said in the heading; the chart itself says its value and date.
+            said.add(page.locator(".trend-head").inner_text())
+            assert page.locator("#tr-chart .chart-tip").is_visible()
             assert page.evaluate(DRAWN) == []
         assert any(MARKUP in text for text in said), said
         page.locator("#tr-chart .chart-table summary").click()
