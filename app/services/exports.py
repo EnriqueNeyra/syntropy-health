@@ -26,7 +26,6 @@ import tempfile
 import time
 import uuid
 import zipfile
-import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator, Optional
@@ -34,6 +33,7 @@ from typing import Any, Iterator, Optional
 from app.connectors import note_text
 from app.core import config, db, private_files
 from app.core.db import read
+from app.core.uploads import UNREADABLE_ZIP
 from app.services.sync import SOURCE_TAG, SOURCE_URN
 from app.store import activity, biometrics, chats, connections, goals, record_files, record_overrides, records
 
@@ -601,8 +601,7 @@ def _whole_member(z: zipfile.ZipFile, name: str) -> bytes:
     return z.read(name)
 
 
-# What reading a part of a damaged zip raises.
-_DAMAGED = (zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError, OSError, EOFError)
+_DAMAGED = UNREADABLE_ZIP
 _KINDS = {"records": ("health record", "health records"), "samples": ("sample", "samples"), "workouts": ("workout", "workouts"),
           "journal": ("journal entry", "journal entries"), "goals": ("goal", "goals"), "chats": ("conversation", "conversations"),
           "documents": ("document", "documents"), "corrections": ("correction", "corrections")}

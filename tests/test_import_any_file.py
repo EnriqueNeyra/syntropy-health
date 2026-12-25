@@ -10,6 +10,7 @@ import pytest
 
 from app.services import backup_file
 from tests.test_ccda_import import CCD
+from tests.test_damaged_imports import damaged
 from tests.test_data import CLINICAL, EXPORT_XML, _wait
 from tests.test_limits import _uploads_when_gone
 
@@ -66,3 +67,13 @@ def test_a_file_that_isnt_for_here_says_so_and_is_deleted(client, raw, says):
     r = _bring(client, raw)
     assert r.status_code == 400 and says in r.json()["detail"], r.text
     assert client.get("/api/connections").json()["connections"] == []
+
+
+@pytest.mark.parametrize("packed", [zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA], ids=["deflate", "bzip2", "lzma"])
+@pytest.mark.parametrize("name", ["manifest.json", "DOC0001.XML"], ids=["looked at first", "read as a summary"])
+def test_a_damaged_zip_says_so_however_it_was_packed(client, packed, name):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", packed) as z:
+        z.writestr(name, CCD)
+    r = _bring(client, damaged(out.getvalue(), name, at=0.2), "summary.zip")
+    assert r.status_code == 400 and "again" in r.json()["detail"], r.text
