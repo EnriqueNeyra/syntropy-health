@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "desktop"))
 import updater  # noqa: E402
 
-from app.core import db  # noqa: E402
+from app.core import db, windows  # noqa: E402
 from app.services import updates  # noqa: E402
 
 APP = b"the new app"
@@ -667,6 +667,86 @@ def test_windows_script_keeps_a_copy_and_goes_back():
     assert "LASTEXITCODE -lt 8" in script       # robocopy's way of saying it worked
 
 
+@pytest.mark.parametrize("rest, is_the_app", [("", True), (" ", True), (" --background", True), (" serve --port 8000", False), (" mcp", False),
+                                              (" backup C:\\copies", False), (" --background serve", False), (" service start", False)])
+def test_windows_script_knows_the_app_from_its_server_and_commands(rest, is_the_app):
+    """They're the same program. Counted as the app, a server kept the script waiting 25 minutes for a new version that had closed."""
+    before, after = re.search(r"\$alone = '(.+?)' \+ \[regex\]::Escape\(\$exe\) \+ '(.+?)'\n", updater.WINDOWS_SCRIPT).groups()
+    exe = "C:\\Users\\a b\\AppData\\Local\\Programs\\Syntropy Health\\Syntropy Health.exe"
+    for written in (f'"{exe}"', exe):       # Windows keeps a command line as whoever started it wrote it
+        assert bool(re.search(before + re.escape(exe) + after, written + rest)) is is_the_app
+
+
+# A computer for the update script to run on: what's running, what setup and the new version do, and no waiting.
+PRETEND_WINDOWS = r"""
+$plan = $env:PRETEND | ConvertFrom-Json
+$program = "$AppDir\Syntropy Health.exe"
+$server = [pscustomobject]@{ ExecutablePath = $program; CommandLine = "`"$program`" serve --port 8000" }
+$mcp = [pscustomobject]@{ ExecutablePath = $program; CommandLine = "`"$program`" mcp" }
+$theirs = [pscustomobject]@{ ExecutablePath = $null; CommandLine = $null }        # how another person's programs look
+$new = [pscustomobject]@{ ExecutablePath = $program; CommandLine = $(if ($plan.cannot_read) { $null } else { "`"$program`" --background" }) }
+$script:runs = @($mcp, $theirs) + @(if ($plan.server) { $server })
+$script:seconds = 0
+$script:opened = 0
+function Say($what) { Add-Content -LiteralPath (Join-Path $Folder 'said.txt') -Value "$script:seconds $what" }
+function Wait-Process { }
+function robocopy { $global:LASTEXITCODE = 1 }
+function Get-CimInstance { if ($plan.no_cim) { throw 'Not available' }; $script:runs }
+function Get-Process { $script:runs | ForEach-Object { [pscustomobject]@{ Path = $_.ExecutablePath } } }
+function Stop-Process { $script:runs = @($theirs) }
+function Start-Sleep($Seconds) {
+  $script:seconds += $Seconds
+  if ($plan.works_after -and $script:seconds -ge $plan.works_after) { Set-Content -LiteralPath (Join-Path $Folder 'update-ok') -Value 'ok' }
+  if ($script:opened -eq 2 -and $script:seconds -ge $script:reviewed) { Remove-Item (Join-Path $Folder 'update-attempt.json') -ErrorAction SilentlyContinue }
+}
+function Start-Process($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru, [switch]$NoNewWindow) {
+  if ($FilePath -eq $Setup) {
+    $script:runs = @($mcp, $theirs) + @(if ($plan.server -and $plan.task) { $server })
+    return [pscustomobject]@{ ExitCode = 0 }
+  }
+  if ($ArgumentList -contains 'service') {
+    Say "$ArgumentList$(if (Test-Path (Join-Path $Folder 'update-attempt.json')) { ' too early' })"
+    return
+  }
+  Say 'app'
+  $script:opened += 1
+  $script:reviewed = $script:seconds + 5
+  if ($script:opened -eq 1 -and $plan.works_after) { $script:runs += $new }
+}
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the real PowerShell")
+@pytest.mark.parametrize("plan, outcome, said", [
+    # The new version closes as soon as it opens: back within a minute, whatever else runs from the same program.
+    (dict(server=True, task=True), "rolled-back", ["app", "app", "service start"]),
+    (dict(server=True, task=False), "rolled-back", ["app", "app", "service start"]),
+    (dict(server=False), "rolled-back", ["app", "app"]),
+    # It takes its time and then works. Setup starts a server that has a task, and no other.
+    (dict(server=True, task=True, works_after=100), None, ["app"]),
+    (dict(server=True, task=False, works_after=100), None, ["app", "service start"]),
+    # What runs can't be told, so it isn't taken for closed.
+    (dict(server=False, works_after=100, cannot_read=True), None, ["app"]),
+    (dict(server=False, works_after=100, no_cim=True), None, ["app"]),
+], ids=["closes, server with a task", "closes, server without one", "closes, no server", "slow, server with a task",
+        "slow, server without one", "slow, command lines hidden", "slow, no word from Windows"])
+def test_the_windows_script_goes_back_only_from_a_version_that_closed(tmp_path, plan, outcome, said):
+    updates_folder, script = tmp_path / "updates", tmp_path / "script.ps1"
+    _attempt(updates_folder)
+    first, rest = updater.WINDOWS_SCRIPT.split("[int]$GoneSeconds)\n", 1)
+    script.write_text(f"{first}[int]$GoneSeconds)\n{PRETEND_WINDOWS}{rest}", encoding="utf-8-sig")
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script), "-AppPid", "1",
+                        "-Setup", str(tmp_path / "setup.exe"), "-AppDir", str(tmp_path / "Syntropy Health"), "-Relaunch", "background",
+                        "-Folder", str(updates_folder), "-WatchSeconds", str(updater.WATCH_SECONDS), "-GoneSeconds", str(updater.GONE_SECONDS)],
+                       env=windows.powershell_env({"PRETEND": json.dumps(plan)}), capture_output=True, text=True, timeout=120)
+    lines = [line.split(" ", 1) for line in (updates_folder / "said.txt").read_text().splitlines()]
+    assert [what for _, what in lines] == said, r.stderr
+    result = updater._read_json(updates_folder / updater.RESULT)
+    assert (result and result["outcome"]) == outcome
+    if outcome:
+        assert "closed as soon as it opened" in result["detail"] and int(lines[1][0]) < 60
+
+
 def test_windows_installer_handles_updates():
     text = (ROOT / "desktop/installer.iss").read_text()
     assert "MinVersion=10.0" in text
@@ -892,10 +972,24 @@ def test_going_back_puts_the_database_as_it_was(fresh_state, monkeypatch):
     _attempt(folder, at=123.0)
     (folder / updater.RESULT).write_text(json.dumps({"outcome": "rolled-back", "detail": "The new version closed as soon as it opened."}))
     asked = []
+    replaced = folder.parent / db.PRE_UPGRADE_DIR
+    for name in ("replaced-20260101-000000", "replaced-20260301-120000", "20260301-115900"):
+        (replaced / name).mkdir(parents=True)
     monkeypatch.setattr(db, "restore_pre_upgrade", lambda since: asked.append(since) or "the copy")
     updater.review_last_attempt(folder)
     assert asked == [123.0]
-    assert "closed as soon" in updates.failed_update()["detail"]
+    # What was saved between the update and going back is only there, so the person is told where.
+    said = updates.problems()[0]["text"]
+    assert "closed as soon" in said and str(replaced / "replaced-20260301-120000") in said
+
+
+def test_going_back_without_an_upgrade_names_no_copy(fresh_state, monkeypatch):
+    folder = fresh_state
+    _attempt(folder)
+    (folder / updater.RESULT).write_text(json.dumps({"outcome": "rolled-back", "detail": "It closed."}))
+    monkeypatch.setattr(db, "restore_pre_upgrade", lambda since: None)
+    updater.review_last_attempt(folder)
+    assert updates.failed_update()["detail"] == "It closed."
 
 
 def test_powershell_results_are_read(fresh_state):

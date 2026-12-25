@@ -178,8 +178,8 @@ def review_last_attempt(folder: Path) -> None:
     detail = str(result.get("detail") or "The new version didn't finish installing.")[:500]
     log.error("The update to %s didn't take: %s", version, detail)
     _log_setup_tail(folder / "setup.log")
-    if result.get("outcome") == "rolled-back":
-        _restore_database(float(attempt.get("at") or 0))
+    if result.get("outcome") == "rolled-back" and (kept := _restore_database(float(attempt.get("at") or 0))):
+        detail += f" The records are as they were before the update. Anything saved after it is kept in {kept}."
     try:
         updates.note_failed_update(version, detail)
     except OSError:
@@ -188,15 +188,20 @@ def review_last_attempt(folder: Path) -> None:
     _clear_leftovers(folder)
 
 
-def _restore_database(since: float) -> None:
-    """The new version may have upgraded the database before it stopped, and this version refuses a newer one."""
-    from app.core import db
+def _restore_database(since: float) -> Optional[Path]:
+    """The new version may have upgraded the database before it stopped, and this version refuses a newer one. Returns where
+    the one it replaced is, with whatever was saved in it since."""
+    from app.core import config, db
     try:
         restored = db.restore_pre_upgrade(since)
         if restored:
             log.warning("Put the database back as it was before the update, from %s", restored)
+            # A folder or, with no room for one, the files themselves. Their names hold the time, so the last is the newest.
+            kept = (config.db_path().parent / db.PRE_UPGRADE_DIR).glob("replaced-*")
+            return max((f for f in kept if not f.name.endswith(("-wal", "-shm"))), default=None)
     except OSError:
         log.exception("Couldn't put the database back as it was before the update")
+    return None
 
 
 def started_fine(folder: Path) -> None:
@@ -234,6 +239,7 @@ $previous = Join-Path $Folder 'previous'
 $ok = Join-Path $Folder 'update-ok'
 $bad = Join-Path $Folder 'update-bad'
 $log = Join-Path $Folder 'setup.log'
+$attempt = Join-Path $Folder 'update-attempt.json'
 Set-Content -LiteralPath (Join-Path $Folder 'update-running') -Value $PID
 function Note($outcome, $detail) {
   @{ outcome = $outcome; detail = $detail } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Folder 'update-result.json') -Encoding UTF8
@@ -249,6 +255,26 @@ function Stop-App {
   Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith("$AppDir\", 'OrdinalIgnoreCase') } | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 2
 }
+# How the app itself is started: alone or with --background. The same program is also the server from `service install`, an AI
+# app's MCP server and every command, and with one of those running, a new version that had closed passed for one still starting.
+$alone = '^\s*("[^"]+"|' + [regex]::Escape($exe) + ')(\s+--background)?\s*$'
+function Find-Running($where) {
+  Get-CimInstance Win32_Process -OperationTimeoutSec 20 -ErrorAction Stop | Where-Object { $_.ExecutablePath } | Where-Object $where
+}
+function App-Open {
+  # Not told how it was started, or nothing at all, this counts whatever runs: waiting longer is better than going back on a
+  # version that works. (Another person's programs come without a path, and aren't this app.)
+  try { return [bool](Find-Running { $_.ExecutablePath -eq $exe -and (-not $_.CommandLine -or $_.CommandLine -match $alone) }) }
+  catch { return [bool](Get-Process | Where-Object { $_.Path -eq $exe }) }
+}
+function Server-Runs {
+  try { return [bool](Find-Running { $_.ExecutablePath.StartsWith("$AppDir\", 'OrdinalIgnoreCase') -and $_.CommandLine -match '\.exe"?\s+serve(\s|$)' }) }
+  catch { return $false }
+}
+function Start-Server {
+  # Its sign-in task, or what Windows starts instead of one. (With this script's console, or a window would flash.)
+  Start-Process -NoNewWindow -FilePath (Join-Path $AppDir 'syntropy-health.exe') -ArgumentList 'service', 'start'
+}
 function Go-Back($detail) {
   Stop-App
   if (Copy-Over $previous $AppDir) {
@@ -258,10 +284,16 @@ function Go-Back($detail) {
     Note 'stuck' "$detail The earlier version couldn't be put back either: install it again from the releases page. A copy is in $previous."
   }
   Open-App
+  if ($served) {
+    # Only once the app has put the database back as it was (review_last_attempt), which it can't while a server has it open.
+    for ($i = 0; $i -lt 300 -and (Test-Path -LiteralPath $attempt); $i++) { Start-Sleep -Seconds 1 }
+    Start-Server
+  }
   exit 1
 }
 
 Wait-Process -Id $AppPid -ErrorAction SilentlyContinue
+$served = Server-Runs       # setup stops it
 if (-not (Copy-Over $AppDir $previous)) {
   Note 'not-started' "Couldn't keep a copy of the program in $previous first, so nothing was changed. Check that the disk has room."
   Open-App
@@ -278,10 +310,11 @@ while ($waited -lt $WatchSeconds) {
   if (Test-Path -LiteralPath $ok) {
     Remove-Item -LiteralPath $ok -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $previous -Recurse -Force -ErrorAction SilentlyContinue
+    if ($served -and -not (Server-Runs)) { Start-Server }       # setup starts its task again, and nothing where there's no task
     exit 0
   }
   if (Test-Path -LiteralPath $bad) { Go-Back ((Get-Content -LiteralPath $bad -Raw) -replace '\s+', ' ') }
-  if (Get-Process | Where-Object { $_.Path -eq $exe }) { $gone = 0 } else { $gone += 2 }
+  if (App-Open) { $gone = 0 } else { $gone += 2 }
   if ($gone -ge $GoneSeconds) { Go-Back 'The new version closed as soon as it opened.' }
   Start-Sleep -Seconds 2
   $waited += 2
