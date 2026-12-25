@@ -155,7 +155,8 @@ jobs:
           mkdir release
           cp artifacts/wheel/* release/
           cp artifacts/mac/*.dmg release/Syntropy-Health-mac-arm64.dmg
-          cp artifacts/windows/*-setup.exe release/Syntropy-Health-windows-x64-setup.exe
+          # Not windows-x64-setup.exe, the name that apps up to 1.9.6 close for and never open again (app/services/updates.py).
+          cp artifacts/windows/*-setup.exe release/Syntropy-Health-windows-setup.exe
           cd release && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
       - name: Sign SHA256SUMS
         env:

@@ -441,6 +441,18 @@ def test_a_release_publishes_its_own_dependency_list_sboms_and_installers():
     assert "cp artifacts/wheel/* release/" in release
 
 
+def test_the_windows_setup_program_has_one_name_and_never_its_old_one():
+    """Windows apps up to 1.9.6 close to install a file with the old name, and on Windows 11 nothing opens again. A release without
+    it leaves them running. The rest goes by how the name ends: the trial's download, its line in SHA256SUMS, and the counter."""
+    from app.services import updates
+    from scripts import downloads
+    release, installer = _read(".github/workflows/desktop.yml"), _read("scripts/install.ps1")
+    assert f"cp artifacts/windows/*-setup.exe release/{updates.WINDOWS_ASSET}\n" in release
+    assert f'$SetupAsset = "{updates.WINDOWS_ASSET}"' in installer
+    assert release.count("artifacts/windows/") == 1 and "Syntropy-Health-windows-x64-setup.exe" not in release + installer + updates.WINDOWS_ASSET
+    assert "--pattern '*-setup.exe'" in _read(".github/workflows/rollout.yml") and updates.WINDOWS_ASSET.endswith(downloads.SYSTEMS["windows"])
+
+
 # ---------------------------------------------------------------------------
 # Docker
 # ---------------------------------------------------------------------------

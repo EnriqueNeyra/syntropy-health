@@ -35,7 +35,7 @@ jobs:
       - name: uv.lock matches pyproject.toml
         run: uv lock --check || { echo "::error::uv.lock is out of date. Run uv lock and commit the result."; exit 1; }
       - run: uv run --frozen --only-group dev ruff check app tests desktop scripts   # version and settings in pyproject.toml
-      - run: shellcheck -s sh scripts/install.sh scripts/docker-entrypoint.sh scripts/docker-syntropy-health.sh scripts/docker_smoke.sh scripts/install_release.sh
+      - run: shellcheck -s sh scripts/install.sh scripts/docker-entrypoint.sh scripts/docker-syntropy-health.sh scripts/docker_smoke.sh scripts/install_release.sh scripts/try_linux.sh
       # People see warnings from the weekly sign-in check: this says when it's old, and a release (desktop.yml) refuses to go out.
       - name: The sign-in check is recent
         run: uv run --frozen --only-group dev python scripts/refresh_directory.py --check-fresh 21 --warn-only

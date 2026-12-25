@@ -5,6 +5,33 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **On Windows 11, updates install.** Puts right v1.9.6: Install and restart closed the app and nothing opened again, since
+  Windows ended the installing part before it began. Every version so far did this, so **on Windows, install this one by hand once:**
+  [download it](https://health.syntropylabs.io/) and run it over the one you have, which keeps your records. The app you have now
+  shows this version, but says it "has no app for this computer yet" instead of closing. After this one, updates work by
+  themselves. If Windows ever stops one from starting, the app stays open and says so.
+- **On Windows, a new version that closes as soon as it opens is undone within a minute,** also with the server from
+  `syntropy-health service install` running. That counted as the app being open, so going back took 25 minutes.
+- **When an update is undone, Alerts says where anything saved in between is kept.**
+- **An update the disk has no room for says so.** On Windows the app stays open, where it closed and opened again unchanged.
+- **Running the Windows setup program while the app is open works.** It stopped at "Setup was unable to automatically close all
+  applications".
+- **The Windows app's window fits the screen and opens where you left it,** maximized or not. It opened partly off a small
+  laptop's screen, and at the usual size each time. It stays sharp on a second screen with another scaling, and when you change it.
+- **Windows asks about its firewall when you let other devices connect,** and no longer on the first page, before you've set
+  anything up. If the firewall keeps your phone out, Alerts says so and how to let it in. The app never changes the firewall itself.
+- **The Windows app has the Mac app's shortcuts,** with Ctrl: 1 to 9 for the pages, N for a new chat, F to search and comma for
+  Settings. Zoom is remembered, the title bar follows the app's light or dark theme, and a right-click in a text field has Cut,
+  Copy and Paste.
+- **Find in the Mac app (⌘F) goes to the open page's own search,** on Records and Timeline for one. It always went to the search
+  at the top.
+- **Saving a file from the Windows app asks where, then says it's saved,** without the browser's list of downloads over the page.
+  A file you rename keeps its ending.
+- **On a Linux server, the installer says when a firewall keeps your other devices out,** with the command that lets them in.
+- **On a Linux server, `syntropy-health` without `sudo` says to use it.** `accounts`, `pair`, `key` and `backup` ended in a
+  page of errors.
+- **In Docker, `syntropy-health info` says which setting is missing** when it doesn't know the machine's address. It said other
+  devices couldn't connect.
 - **Trends has new charts.** Point at one, drag a finger along it or use the arrow keys, and the value and date at the top of
   the card follow. Dragging up or down on a phone still scrolls the page.
   - The line is smooth but never goes above or below what was measured, and it breaks where there are no readings. What's
