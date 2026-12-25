@@ -248,7 +248,7 @@ def public(form: dict) -> dict | None:
     return None if any(text.private_details(whole)) or text.steering(whole) or _THEIR_HEALTH.search(whole) else out
 
 
-# People are told that what's published is reworded. A model was asked to do that, and this is what makes sure it did. The
+# The privacy page says that what's published is in other words. A model was asked to do that, and this is what makes sure it did. The
 # numbers are from tests/fixtures/feedback: an honest summary of those shares at most four words in a row with the message
 # ("since the last update"), and half of its words in threes. One that copies shares far more. Of a short message, four can
 # be all there is, so it's never more than a third of one, or two words ("the chart").

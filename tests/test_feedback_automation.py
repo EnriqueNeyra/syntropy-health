@@ -254,9 +254,10 @@ def test_quoting_the_apps_own_error_isnt_copying():
 def test_every_place_says_how_long_it_really_is():
     """Cloudflare can bring back what was deleted for 30 days more, so it isn't gone after the first 30."""
     kept = int(re.search(r"DAYS_KEPT = (\d+);", (ROOT / "cloudflare-worker/feedback.js").read_text(encoding="utf-8"))[1]) + 1      # and until midnight
-    said = {p: " ".join((ROOT / p).read_text(encoding="utf-8").split()) for p in ("app/static/js/feedback.js", "CHANGELOG.md", ".github/CONTRIBUTING.md")}
-    assert kept == 30 and all(re.search(rf"(?:within|told) {kept + 30}\b", text) for text in said.values())
-    everywhere = [*said, "README.md", ".github/SECURITY.md", ".github/workflows/feedback.yml", "scripts/issues/feedback.py", "cloudflare-worker/feedback.js", "cloudflare-worker/worker.js", "app/api/feedback.py"]
+    # The privacy page is where people read it, and says 60. These two say what it says.
+    assert kept == 30 and f"the privacy page says {kept + 30} for that copy" in " ".join((ROOT / ".github/CONTRIBUTING.md").read_text(encoding="utf-8").split())
+    assert f"so it's {kept + 30} days until nobody can get at it" in (ROOT / "cloudflare-worker/feedback.js").read_text(encoding="utf-8")
+    everywhere = ["app/static/js/feedback.js", "CHANGELOG.md", ".github/CONTRIBUTING.md", "README.md", ".github/SECURITY.md", ".github/workflows/feedback.yml", "scripts/issues/feedback.py", "cloudflare-worker/feedback.js", "cloudflare-worker/worker.js", "app/api/feedback.py"]
     assert not [p for p in everywhere if re.search(r"deleted (?:after|in) 30 days|for 30 days, apart", " ".join((ROOT / p).read_text(encoding="utf-8").split()))]
 
 

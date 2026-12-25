@@ -120,12 +120,13 @@ What each does, which files a fix may never touch and every other limit is in `s
 
 ### Feedback
 
-Settings → About → Send feedback works without a GitHub account. Someone's own server sends what they wrote, with the version, how
-it's installed, the system and the browser, to the relay (`cloudflare-worker/feedback.js`). The relay deletes it within 30 days, and
-Cloudflare can bring it back for 30 more, so people are told 60 for that copy. Every four hours the Feedback workflow has a model with no tools put
-it into new words, and code lets through only words that the app's own pages use, without those about anyone's health (`Plain` in
-`scripts/issues/feedback.py`). That becomes an issue labelled `app feedback`, which the Issues workflow treats as any other, with
-fewer fixes a day, and each of them waits for the owner whatever the level.
+Settings → About → Send feedback works without a GitHub account. Someone's own server sends what they wrote, with the
+version, how it's installed, the system and the browser, to the relay (`cloudflare-worker/feedback.js`). The relay deletes it
+within 30 days, and Cloudflare can bring it back for 30 more, so the privacy page says 60 for that copy. The form says what
+goes along and links to that page, which says the rest. Every four hours the Feedback workflow has a model with no tools put
+it into new words, and code lets through only words that the app's own pages use, without those about anyone's health
+(`Plain` in `scripts/issues/feedback.py`). That becomes an issue labelled `app feedback`, which the Issues workflow treats as
+any other, with fewer fixes a day, and each of them waits for the owner whatever the level.
 
 In the iPhone app, Send feedback offers an email instead, and the server refuses the form's request from there. Its page in the App
 Store says "Data Not Collected", and Apple counts a form in a page the app shows. Keep it so while the page says that.

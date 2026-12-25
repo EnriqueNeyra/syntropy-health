@@ -19,7 +19,7 @@
  *
  * How long: a message is deleted within 30 days of being sent. Cloudflare can put a database like this one back to how it was
  * at any time in the 30 days before, which can't be turned off, so it's 60 days until nobody can get at it, and that's what
- * people are told. The senders' counts can come back the same way for 30 days.
+ * the privacy page says. The senders' counts can come back the same way for 30 days.
  *
  * Off unless FEEDBACK is "on", which relay.yml takes from the APP_FEEDBACK repository variable at each deploy. To stop it, set
  * that to "off" and deploy. Cloudflare's dashboard has FEEDBACK too (Workers, syntropy-auth-relay, Settings, Variables), but

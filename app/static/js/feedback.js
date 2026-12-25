@@ -61,7 +61,6 @@ export async function openFeedback(button, ready) {
 
 function writeHere(about) {
   const kept = currentDraft(), browser = openIn();
-  const goes = [`Syntropy Health ${about.version}`, about.install, about.system, browser].filter(Boolean).join(", ");
   const m = modal({
     title: "Send feedback",
     body: html`<form id="fb-form" class="stack" novalidate>
@@ -72,9 +71,7 @@ function writeHere(about) {
       <div><label class="label" for="fb-email">Email, in case we reply (optional)</label>
         <input class="input" id="fb-email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254" value="${kept.email}" aria-describedby="fb-email-wrong">
         <div class="hint fb-wrong" id="fb-email-wrong" role="alert"></div></div>
-      <div class="fb-terms"><p>Sent with it: ${goes}.</p>
-        <p>Read by Claude, Anthropic's AI, and by Syntropy Labs, which deletes its copy within 60 days. A reworded summary, with the version
-          and system, may be public on GitHub. <a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a></p></div>
+      ${sentWithIt(about)}
       <div id="fb-problem" role="alert"></div>
     </form>`,
     footer: html`<button class="btn btn-ghost fb-github" type="button" data-github>Report on GitHub instead</button>
@@ -131,10 +128,13 @@ function writeHere(about) {
   });
 }
 
+/** What goes along with what someone typed: all of it, and nothing else does. What happens to it is on the privacy page. */
+const along = ({ version, install, system }) => [`Syntropy Health ${version}`, install, system, openIn()].filter(Boolean).join(", ");
+const sentWithIt = (about) => html`<p class="hint fb-along">Sent with it: ${along(about)}. <a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a></p>`;
+
 /** In the iPhone app: the person writes it in their own mail app, and sends it from there or doesn't. */
 function writeAnEmail(about) {
-  const filled = filledIn(about);
-  const body = ["", "", "", ...filled.map(([name, value]) => `${name}: ${value}`)].join("\r\n");
+  const body = `\r\n\r\n\r\n${along(about)}`;
   const m = modal({
     title: "Send feedback",
     body: html`<div class="stack">
@@ -142,7 +142,7 @@ function writeAnEmail(about) {
         <div class="addr-list"><div class="addr-row"><code class="grow">${CONTACT}</code>
           <button class="btn btn-ghost btn-sm btn-icon" type="button" data-copy aria-label="Copy" title="Copy">${icon("copy")}</button></div></div>
         <div class="hint">Leave out names and health details.</div></div>
-      ${filledInForYou(filled)}
+      ${sentWithIt(about)}
     </div>`,
     // The dialog stays after it's tapped, with the address to copy, for a phone that has no mail app.
     footer: html`<button class="btn btn-ghost fb-github" type="button" data-github>Report on GitHub instead</button>
@@ -154,14 +154,6 @@ function writeAnEmail(about) {
   $("[data-github]", m.el).addEventListener("click", () => { m.close(); reportOnGitHub(about); });
 }
 
-/** What a report says about this copy, in the person's words for each. Nothing from the record or about this server's address. */
-function filledIn({ version, install, system }) {
-  return [["Version", version], ["Installed as", install], ["Open in", [openIn(), system ? `server on ${system}` : ""].filter(Boolean).join(", ")]];
-}
-
-const filledInForYou = (filled) => html`<div><div class="label">Filled in for you</div>
-  <dl class="kv">${filled.map(([name, value]) => html`<dt>${name}</dt><dd>${value}</dd>`)}</dl></div>`;
-
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); toast("Copied", "good"); }
   catch { toast("This browser didn't allow copying. Select the text instead.", "bad"); }
@@ -169,13 +161,13 @@ async function copy(text) {
 
 /** The address of a new issue on GitHub, with the bug form's own fields filled in (.github/ISSUE_TEMPLATE/bug_report.yml).
  * Issues are public, so it carries these three and nothing from the record, this server's address, its log or the draft. */
-function problemReportUrl(filled) {
-  const [version, install, browser] = filled.map(([, value]) => value);
-  return `${SOURCE_URL}/issues/new?${new URLSearchParams({ template: "bug_report.yml", version, install, browser })}`;
+function problemReportUrl({ version, install, system }) {
+  const where = [openIn(), system ? `server on ${system}` : ""].filter(Boolean).join(", ");
+  return `${SOURCE_URL}/issues/new?${new URLSearchParams({ template: "bug_report.yml", version, install, browser: where })}`;
 }
 
 function reportOnGitHub(about) {
-  const filled = filledIn(about);
+  const url = problemReportUrl(about), filled = new URL(url).searchParams;
   const { log } = about, place = log?.file || log?.command, { words } = currentDraft();
   const m = modal({
     title: "Report on GitHub",
@@ -183,14 +175,16 @@ function reportOnGitHub(about) {
       <div class="banner warn">${icon("shield")}<div class="grow"><p><b>Reports on GitHub are public.</b> Leave out health information, names,
         and screenshots of your records. You need a GitHub account.</p></div></div>
       ${words.trim() ? html`<div><button class="btn btn-sm" type="button" data-copy-words>${icon("copy")}<span>Copy what you wrote</span></button></div>` : ""}
-      ${filledInForYou(filled)}
+      <div><div class="label">Filled in for you</div>
+        <dl class="kv"><dt>Version</dt><dd>${filled.get("version")}</dd><dt>Installed as</dt><dd>${filled.get("install")}</dd>
+          <dt>Open in</dt><dd>${filled.get("browser")}</dd></dl></div>
       ${log ? html`<div><div class="label">Log, on this server's computer</div>
         ${place ? html`<div class="addr-list"><div class="addr-row"><code class="grow">${place}</code>
           <button class="btn btn-ghost btn-sm btn-icon" type="button" data-copy aria-label="Copy" title="Copy">${icon("copy")}</button></div></div>`
           : html`<p class="small">In the window Syntropy Health was started from.</p>`}
         <div class="hint">It isn't sent. If you paste lines from it, check them for personal details first.</div></div>` : ""}
     </div>`,
-    footer: html`<button class="btn" data-cancel>Cancel</button><a class="btn btn-primary" href="${problemReportUrl(filled)}" target="_blank" rel="noopener noreferrer" data-go>Continue on GitHub</a>`,
+    footer: html`<button class="btn" data-cancel>Cancel</button><a class="btn btn-primary" href="${url}" target="_blank" rel="noopener noreferrer" data-go>Continue on GitHub</a>`,
   });
   $("[data-cancel]", m.el).addEventListener("click", m.close);
   $("[data-go]", m.el).addEventListener("click", () => setTimeout(m.close));

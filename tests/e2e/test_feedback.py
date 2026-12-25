@@ -14,6 +14,7 @@ from tests.e2e.conftest import Server, Session, seed
 from tests.test_feedback import Relay
 
 WORDS = "The trend chart is upside down.\nIt comes back after a reload."
+PRIVACY = "https://health.syntropylabs.io/privacy/"
 
 
 @pytest.fixture(scope="module")
@@ -53,7 +54,8 @@ def test_what_goes_is_on_the_page_first(browser, server, relay, width):
     page = s.open("#/settings/general")
     assert not relay.asked      # nor does Syntropy Labs hear anything before it's opened
     _open(page)
-    text = page.locator(".modal").inner_text()
+    text, small = page.locator(".modal").inner_text(), page.locator(".fb-along").inner_text()
+    privacy = page.locator(".modal").get_by_role("link").get_attribute("href")
     assert page.locator("[data-send]").is_disabled()
     page.fill("#fb-words", WORDS)
     page.fill("#fb-email", "sam@example.com")
@@ -65,9 +67,9 @@ def test_what_goes_is_on_the_page_first(browser, server, relay, width):
     for shown in ("version", "install", "system", "browser"):
         assert body[shown] and body[shown] in text
     assert set(body) == {"id", "words", "email", "version", "install", "system", "browser"}
-    for said in ("Read by Claude, Anthropic's AI, and by Syntropy Labs, which deletes its copy within 60 days.", "A reworded summary, with the version and system, may be public on GitHub.",
-                 "Leave out names and health details"):
-        assert said in text
+    assert "Leave out names and health details." in text
+    # One line of small print, with the way to the rest of it.
+    assert small == f"Sent with it: Syntropy Health {body['version']}, {body['install']}, {body['system']}, {body['browser']}. Privacy" and privacy == PRIVACY
     # Sent is done: the next one starts empty, as another message.
     _open(page)
     assert page.input_value("#fb-words") == "" and page.input_value("#fb-email") == ""
@@ -129,7 +131,7 @@ def test_a_slow_answer_shows_that_something_is_happening(browser, server, relay,
     assert page.locator(".modal").count() == 1 and len(relay.asked) == 1
     page.keyboard.press("Escape")
     page.wait_for_selector(".modal", state="detached")
-    page.wait_for_function("(sel) => document.activeElement?.matches(sel)", arg=opener or item)      # the keyboard is back where it was
+    page.wait_for_selector(f"{opener or item}:focus")      # the keyboard is back where it was
     assert s.errors == []
     s.close()
 
@@ -228,7 +230,7 @@ def test_its_in_the_menu_too(browser, server, width, opener):
     page.locator(".popover [data-feedback]").click()
     page.wait_for_selector("#fb-words")
     assert not page.locator(".popover:not(.closing)").count()
-    page.wait_for_function("document.activeElement.id === 'fb-words'")
+    page.wait_for_selector("#fb-words:focus")
     assert s.errors == []
     s.close()
 
@@ -298,16 +300,17 @@ def test_the_iphone_app_offers_an_email_and_has_no_form(browser, server, relay):
     written = {k: v[0] for k, v in parse_qs(url.query, strict_parsing=True).items()}
     text = page.locator(".modal").inner_text()
     assert set(written) == {"subject", "body"} and written["body"].startswith("\r\n\r\n")
-    version, installed, where = written["body"].split()[1], *(line.split(": ", 1)[1] for line in written["body"].splitlines()[-2:])
-    assert version == APP_VERSION and installed and where.startswith("The iPhone app 2.2.1, server on ")
-    for shown in ("contact@syntropylabs.io", "Leave out names and health details.", version, installed, where):
+    along = written["body"].strip()
+    assert along.startswith(f"Syntropy Health {APP_VERSION}, ") and along.endswith(", The iPhone app 2.2.1") and len(along.split(", ")) == 4
+    for shown in ("contact@syntropylabs.io", "Leave out names and health details.", f"Sent with it: {along}. Privacy"):
         assert shown in text
+    assert page.locator(".modal").get_by_role("link", name="Privacy").get_attribute("href") == PRIVACY
     # The tap is the link's own: the app opens the mail app for that and for nothing a page does by itself.
     page.evaluate("document.addEventListener('click', (e) => { window.prevented = e.defaultPrevented; e.preventDefault(); })")
     mail.click()
     assert page.evaluate("window.prevented") is False and mail.is_visible()
     page.locator("[data-github]").click()
-    assert _report(page)["browser"] == where
+    assert _report(page)["browser"].startswith("The iPhone app 2.2.1, server on ")
     assert not relay.asked and not relay.got and s.errors == []
     s.close()
 
