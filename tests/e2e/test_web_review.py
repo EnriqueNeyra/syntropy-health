@@ -155,6 +155,7 @@ def test_an_apple_health_imports_progress_shows_while_the_list_is_drawn_again(br
     page.wait_for_function("() => /processed/.test(document.querySelector('#imp-status')?.textContent)")
     page.wait_for_function("() => /[3-6]00 samples processed/.test(document.querySelector('#imp-status')?.textContent)")
     page.wait_for_function("() => /Imported/.test(document.querySelector('#imp-status')?.textContent)", timeout=20000)
+    page.unroute_all(behavior="wait")       # the list may be on its way again: closing under it fails whichever test is next
     s.close()
 
 

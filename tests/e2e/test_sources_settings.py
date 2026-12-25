@@ -180,9 +180,18 @@ def test_an_import_is_found_again_after_a_reload_and_one_cut_off_is_said(browser
     s = Session(browser, fresh_server)
     page = s.page
     held = {"on": True}
-    page.route(re.compile(r".*/api/imports/[^/?]+$"), lambda route: route.fulfill(json={"id": "made-up", "status": "running", "processed": 1500})
-               if route.request.method == "GET" and held["on"] else route.fallback())
+
+    def running(route):
+        """Still under way, as far as this page knows: asked about by itself, and in the list a page starts from."""
+        if route.request.method != "GET" or not held["on"]:
+            return route.fallback()
+        job = {"kind": "apple_health", "filename": "export.xml", "status": "running", "processed": 1500, "finished_at": None}
+        if "?" in route.request.url:
+            return route.fulfill(json={"imports": [{"id": held["id"], **job}]})
+        held["id"] = route.request.url.rsplit("/", 1)[-1]
+        return route.fulfill(json={"id": held["id"], **job})
     page = s.open("#/sources")
+    page.route(re.compile(r".*/api/imports(/[^/?]+$|\?)"), running)
     _drop(page, ("export.xml", "text/xml", EXPORT_XML.encode()))
     page.locator("#imp-status", has_text="1,500 samples processed").wait_for()
     page.reload()
@@ -207,7 +216,8 @@ def test_closing_one_of_several_documents_goes_on_to_the_next(browser, fresh_ser
     page = s.open("#/sources")
 
     def add_letters() -> None:
-        _drop(page, *[(f"letter {i}.pdf", "application/pdf", REPORT) for i in (1, 2, 3)])
+        # Not the same inside: a file that's already there is updated, whatever it's called now.
+        _drop(page, *[(f"letter {i}.pdf", "application/pdf", REPORT + b"\n%% letter %d\n" % i) for i in (1, 2, 3)])
         page.click(".modal [data-kind=document]")
 
     def dialog(i: int):
