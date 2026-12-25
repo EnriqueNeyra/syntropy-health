@@ -1366,8 +1366,19 @@ def main(argv: Optional[list[str]] = None) -> None:
         sys.exit(str(exc))
     except keystore.Unreachable as exc:
         sys.exit(security.locked_text(exc))
+    except PermissionError as exc:
+        sys.exit(_needs_sudo(argv) or f"Syntropy Health isn't allowed to use {exc.filename or config.data_dir()}: {exc.strerror}")
     except sqlite3.Error as exc:
-        sys.exit(f"Syntropy Health couldn't use its database in {config.data_dir()}: {exc}")
+        sys.exit(_needs_sudo(argv) or f"Syntropy Health couldn't use its database in {config.data_dir()}: {exc}")
+
+
+def _needs_sudo(argv: Optional[list[str]] = None) -> Optional[str]:
+    """What to type instead, where the data belongs to the server's own account (install.sh's way), or None."""
+    data = config.data_dir()
+    if sys.platform == "win32" or os.geteuid() == 0 or not data.exists() or os.access(data, os.R_OK | os.W_OK | os.X_OK):
+        return None
+    command = shlex.join(["syntropy-health", *(sys.argv[1:] if argv is None else argv)])
+    return f"The records in {data} belong to the server's own account. Run it as root:\n  sudo {command}"
 
 
 def _command(argv: Optional[list[str]] = None) -> None:
