@@ -258,7 +258,18 @@ def test_every_test_that_needs_playwright_runs_in_the_browser_job():
     assert outside == []
     runs = [s.get("run", "") for s in yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]["browser"]["steps"]]
     checked = next(i for i, run in enumerate(runs) if 'python -c "import playwright.sync_api"' in run)
-    assert checked < next(i for i, run in enumerate(runs) if "-q tests/e2e" in run)
+    assert checked < next(i for i, run in enumerate(runs) if "scripts/ci_tests.py -q" in run)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the job runs on Linux")
+def test_the_browser_jobs_parts_leave_no_test_out():
+    job = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]["browser"]
+    step = next(s for s in job["steps"] if "scripts/ci_tests.py -q" in s.get("run", ""))
+    assert step["env"]["PART"] == "${{ matrix.part }}" and step["run"].rstrip().endswith('ci_tests.py -q "${files[@]}"')
+    chooses = re.search(r"mapfile -t files < <\((.+)\)$", step["run"], re.M)[1]
+    parts = [subprocess.run(["bash", "-c", chooses], cwd=ROOT, env={**os.environ, "PART": str(part)}, capture_output=True, text=True,
+                            check=True).stdout.split() for part in job["strategy"]["matrix"]["part"]]
+    assert all(parts) and sorted(sum(parts, [])) == sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "tests" / "e2e").rglob("test_*.py"))
 
 
 def test_contributing_lists_every_workflow_that_runs_by_itself():
