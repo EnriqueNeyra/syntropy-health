@@ -48,12 +48,19 @@ export function follow(card, latest, of) {
   };
 }
 
+/** A part of the page under the chart: its name, what goes beside that, and a panel, as on the Overview. */
+export const trendSection = (title, body, { beside = "", padded = false } = {}) => html`<section class="widget">
+  <div class="widget-head"><h2>${title}</h2>${beside}</div><div class="widget-panel ${padded ? "card-pad" : ""}">${body}</div></section>`;
+
 /** A value with its unit beside it, lighter. */
-export const amount = (value, unit) => (unit ? html`${value}${unit.startsWith("/") ? "" : " "}<small>${unit}</small>` : value);
+export const amount = (value, unit) => {
+  const shown = typeof value === "string" ? value.replace(/^-(?=[\d.])/, "−") : value;
+  return unit ? html`${shown}${unit.startsWith("/") ? "" : " "}<small>${unit}</small>` : shown;
+};
 /** The same from text: "6.1 %", "14/min". A length in feet and inches, or hours and minutes, stays as it is. */
 export function splitUnit(text) {
-  const m = String(text ?? "").match(/^([<>≤≥]?\s*[\d.,]+(?:\s*\/\s*[\d.,]+)?)\s*((?!.*\s\d)[^\d\s'’].*)$/);
-  return m ? amount(m[1], m[2]) : text;
+  const m = String(text ?? "").match(/^([<>≤≥]?\s*[-−+]?[\d.,]+(?:\s*\/\s*[\d.,]+)?)\s*((?!.*\s\d)[^\d\s'’].*)$/);
+  return m && !/^\d+m$/.test(text) ? amount(m[1], m[2]) : text;
 }
 
 /** The words for a result outside its range. */
@@ -309,9 +316,8 @@ export async function compareCard(host, profile, a, days, state, onChange) {
   const draw = async () => {
     stop();
     const mine = gen;
-    mount(host, html`<div class="card card-pad compare-card">
-      <div class="row wrap between" style="gap:10px">
-        <h3>Compare</h3>
+    mount(host, html`<section class="widget compare-card">
+      <div class="widget-head"><h2>Compare</h2>
         <div class="row wrap" style="gap:8px">
           <select class="input input-sm" data-compare aria-label="Compare with" style="width:auto;max-width:240px">
             <option value="">Compare with…</option>
@@ -324,13 +330,14 @@ export async function compareCard(host, profile, a, days, state, onChange) {
             <option value="1" ${state.lag === 1 ? "selected" : ""}>The next day</option></select>
             <button class="btn btn-ghost btn-sm btn-icon" data-clear aria-label="Stop comparing">${icon("x")}</button>` : ""}
         </div></div>
-      <div data-compare-body></div></div>`);
+      <div data-compare-body></div></section>`);
     // The menu lets go first: on a phone, one drawn away while it's still open stays on screen.
     host.querySelector("[data-compare]").addEventListener("change", (e) => { e.target.blur(); state.b = e.target.value || null; onChange(state); draw(); });
     host.querySelector("[data-lag]")?.addEventListener("change", (e) => { state.lag = Number(e.target.value); onChange(state); draw(); });
     host.querySelector("[data-clear]")?.addEventListener("click", () => { state.b = null; state.lag = 0; onChange(state); draw(); });
     if (!state.b) return;
     const body = host.querySelector("[data-compare-body]");
+    body.className = "widget-panel card-pad";
     mount(body, html`<div class="empty small">Comparing…</div>`);
     let res;
     try {

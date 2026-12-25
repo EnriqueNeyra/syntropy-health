@@ -14,7 +14,10 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   - For a year or longer, daily values are drawn as weekly or monthly averages, and the chart says so. The lowest and highest
     days are drawn behind a line. For bars, such as steps and sleep, they're given when you point at one and in the table.
   - A single lab result is shown as its place in the reference range.
-- **The list in Trends draws how each test or measure has gone,** and puts High or Low beside a result that's out of range.
+  - Your own usual range is gray. Green is only for a lab's reference range.
+- **Trends looks like the Overview.** The numbers under a chart line up in columns, what's below it has the same headings and
+  panels, and the period is beside the title.
+- **The list in Trends draws which way each test or measure has gone,** and puts High or Low beside a result that's out of range.
 - **Sleep in Trends has your nights, bedtimes and stages in one style,** and the stages follow the night you point at.
 - **In Compare, the day you point at in one chart is marked in the others.**
 - **In a narrow window the list and the chart in Trends take turns,** as on a phone, rather than squeezing in side by side.

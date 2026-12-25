@@ -22,7 +22,7 @@ function greeting() {
 /** Hours as "7h 5m" (rounded to the minute first, so 7.999 h is "8h 0m", not "7h 60m"). */
 export function hoursText(value) {
   const total = Math.round(value * 60);
-  return `${Math.floor(total / 60)}h ${total % 60}m`;
+  return total < 60 ? `${total}m` : `${Math.floor(total / 60)}h ${total % 60}m`;
 }
 
 /** A wearable metric's value as text, in the chosen units (no unit symbol: see metricUnit). */

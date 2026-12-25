@@ -24,7 +24,7 @@ charts.js: innerHTML = `<summary><span class="when-shut">Show as table</span><sp
 charts.js: insertAdjacentHTML("beforeend", `<div class="table-wrap" tabindex="0"><table class="table"
 charts.js: innerHTML = `<svg class="${cls}${first ? " intro" : ""}" viewBox="0 0 ${f.width} ${f.heigh
 charts.js: innerHTML = `<div class="empty small">${esc(words)}</div>`;
-charts.js: innerHTML = w.html;
+charts.js: innerHTML = brief ? w.brief : w.html;
 model-picker.js: innerHTML = `<div class="model-menu-loading">Finding your models…</div>`;
 ui.js: raw(out);
 ui.js: innerHTML = render(content);

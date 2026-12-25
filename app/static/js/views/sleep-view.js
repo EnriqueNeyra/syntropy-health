@@ -4,7 +4,7 @@
 
 import { get } from "../api.js";
 import { barChart, hypnogram, rangeChart, responsive } from "../charts.js";
-import { bucket, bucketWord, chartHeight, clock, clockFromText, fact, follow, goalText, hoursText, markerList, meets, periodShown, trendHead } from "./trend-tools.js";
+import { bucket, bucketWord, chartHeight, clock, clockFromText, fact, follow, goalText, hoursText, markerList, meets, periodShown, trendHead, trendSection } from "./trend-tools.js";
 import { fmtDate, fmtNum, html, info, mount, plural } from "../ui.js";
 
 // Bottom to top in each bar: deep, core, REM, then sleep a device didn't break into stages, then time awake.
@@ -67,20 +67,15 @@ export async function drawSleep(detail, ctx, seq, current) {
       ${markerList(marks)}
     </div>
 
-    ${nights.length ? html`<div class="card card-pad">
-      <div class="card-head flush"><h3>Bedtime and wake time</h3></div>
-      <div data-chart="schedule"></div>
+    ${nights.length ? trendSection("Bedtime and wake time", html`<div data-chart="schedule"></div>
       <div class="stat-row">
         ${fact("Usual bedtime", clock(usual.from), varies(st.bedtime_spread_min))}
         ${fact("Usual wake time", clock(usual.to), varies(st.wake_spread_min))}
-      </div>
-    </div>` : ""}
+      </div>`, { padded: true }) : ""}
 
-    ${staged && st.stages.deep != null ? html`<div class="card card-pad">
-      <div class="card-head flush"><h3>Stages${info("Stages are your wearable's estimate. Typical shares are for adults.", "sleep stages")}</h3></div>
-      ${last.segments?.length ? html`<div data-chart="hypnogram" style="margin-bottom:10px"></div>` : ""}
-      ${stageTable(last, st, nights.filter(isStaged).length)}
-    </div>` : ""}`);
+    ${staged && st.stages.deep != null ? trendSection(html`Stages${info("Stages are your wearable's estimate. Typical shares are for adults.", "sleep stages")}`, html`
+      ${last.segments?.length ? html`<div class="card-pad"><div data-chart="hypnogram"></div></div>` : ""}
+      ${stageTable(last, st, nights.filter(isStaged).length)}`) : ""}`);
 
   const stops = [];
   const nightsEl = detail.querySelector("[data-chart=nights]"), stagesEl = detail.querySelector("[data-stages]");

@@ -108,7 +108,7 @@ def test_what_a_chart_says_never_covers_its_dates(board):
       const mark = document.querySelector('#chart .event circle').getBoundingClientRect(), svg = document.querySelector('#chart svg');
       svg.dispatchEvent(new PointerEvent('pointermove', { clientX: mark.x + 8, clientY: mark.y + 8, pointerType: 'mouse', bubbles: true }));
       await new Promise((r) => setTimeout(r, 300));
-      const tip = document.querySelector('#chart .chart-tip'), dates = [...document.querySelectorAll('#chart .tick')].map((n) => n.getBoundingClientRect().top);
+      const tip = document.querySelector('#chart .chart-tip'), dates = [...document.querySelectorAll('#chart text.date')].map((n) => n.getBoundingClientRect().top);
       return { words: tip.innerText, bottom: tip.getBoundingClientRect().bottom, dates: Math.min(...dates) };
     }""")
     assert tip["bottom"] <= tip["dates"] + 1
@@ -390,6 +390,64 @@ def test_a_finger_reads_a_chart_sideways_and_scrolls_past_it(browser, server):
         assert s.errors == []
     finally:
         s.close()
+
+
+def test_the_line_in_the_list_is_a_direction_and_not_a_scribble(board):
+    """A month of days in the width of a word went up and down thirty times."""
+    turns, few, last = board.evaluate("""() => {
+      const box = document.querySelector('#chart'), ys = (d) => { const p = Object.assign(document.createElementNS('http://www.w3.org/2000/svg', 'path')); p.setAttribute('d', d);
+        const l = p.getTotalLength(); return [...Array(300)].map((_, i) => p.getPointAtLength(l * i / 299).y); };
+      const drawn = (points) => { box.innerHTML = C.listLine(points); return ys(box.querySelector('path:not(.pt)').getAttribute('d')); };
+      const turned = (list) => list.slice(1).map((y, i) => y - list[i]).filter((step) => Math.abs(step) > .001).filter((step, i, all) => i && Math.sign(step) !== Math.sign(all[i - 1])).length;
+      const month = [...Array(30)].map((_, i) => [day(30 - i), 50 + (i % 2 ? 9 : 0) + i / 3]);
+      const many = turned(drawn(month)), dot = box.querySelector('.pt').getBBox(), high = drawn(month).at(-1);
+      return [many, turned(drawn([[day(9), 5], [day(6), 9], [day(3), 5], [day(0), 9]])), Math.abs(dot.y + dot.height / 2 - high)];
+    }""")
+    assert turns <= 6 and few == 2       # what there's room for is drawn as it was
+    assert last < 0.6                    # and it ends at the latest value itself, not at an average
+
+
+def test_a_date_that_a_whole_section_shares_is_said_once(browser, fresh_server):
+    c = fresh_server.client()
+    assert c.post("/api/setup", json={"password": PASSWORD, "profile_name": "Alex", "accept_terms": True}).status_code == 200
+    assert c.post("/api/onboarding/done").status_code == 200
+    def add(when, **tests):
+        assert c.post("/api/labs", json={"collected": when, "results": [{"test": t.replace("_", " "), "value": v, "unit": "ng/mL"} for t, v in tests.items()]}).status_code == 200
+    add("2026-01-10", Ferritin=80, Vitamin_B12=512)
+    s = Session(browser, fresh_server)
+    try:
+        page = s.open("#/trends/labs")
+        page.wait_for_selector("#tr-list .list-item")
+        assert page.locator("#tr-list").inner_text().count("Jan 10, 2026") == 1
+        assert "Jan 10, 2026" in page.locator(".split-section").first.inner_text()
+        # One that's from another day has its own date beside it, and so do the others.
+        add("2026-02-20", Ferritin=85)
+        page.reload()
+        page.wait_for_selector("#tr-list .list-item")
+        assert "Feb 20, 2026" in page.locator("#tr-list .list-item", has_text="Ferritin").inner_text()
+        assert "Jan 10, 2026" in page.locator("#tr-list .list-item", has_text="Vitamin B12").inner_text()
+        assert "20" not in page.locator(".split-section").first.inner_text()
+        assert s.errors == []
+    finally:
+        s.close()
+
+
+def test_a_reading_is_never_said_to_be_outside_the_range_it_is_shown_in(session):
+    """The latest was 52 and the usual range 52 to 58, from 52.04: "outside it" was true of numbers nobody could see."""
+    page = session.open("#/trends?metric=resting_heart_rate")
+    said = []
+    def answer(route):
+        body = route.fetch().json()
+        body.update(enough=True, low=said[0], high=said[0] + 6)
+        route.fulfill(json=body)
+    page.wait_for_selector(".stat-row")
+    latest = float(heading(page)[0].split()[0])
+    page.route("**/api/insights/baseline**", answer)
+    for low, outside in ((latest + 0.04, False), (latest + 2, True)):
+        said[:] = [low]
+        page.reload()
+        page.wait_for_selector(".stat-row")
+        assert ("outside it" in page.locator(".stat-row").inner_text()) is outside
 
 
 def test_the_list_shows_how_each_test_has_gone(browser, fresh_server):

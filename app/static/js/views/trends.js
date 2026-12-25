@@ -9,7 +9,7 @@ import { metricUnit, metricValue } from "./overview.js";
 import { drawSleep } from "./sleep-view.js";
 import {
   amount, bucket, bucketWord, chartHeight, chartNotes, compareCard, fact, flagWord, follow, goalText, isFlagged, loadGoals, loadMarkers, markerList, markerToggle, markersOn,
-  decimals, meets, openGoal, orderedParts as ordered, periodShown, pressureName, resultFormat, ALL_DAYS, rangeButtons, saveDays, savedDays, setMarkersOn, splitUnit, trendHead, trendNotes,
+  decimals, meets, openGoal, orderedParts as ordered, periodShown, pressureName, resultFormat, ALL_DAYS, rangeButtons, saveDays, savedDays, setMarkersOn, splitUnit, trendHead, trendNotes, trendSection,
 } from "./trend-tools.js";
 import { convert, displayUnit, recordValue } from "../units.js";
 import { openRecord } from "./record-detail.js";
@@ -131,7 +131,7 @@ export function componentRows(components) {
   const unit = parts[0]?.unit || "";
   return [...byResult.values()].sort((a, b) => String(a.t).localeCompare(String(b.t))).map((r) => ({
     t: r.t, record_id: r.record_id, source: r.source,
-    text: `${parts.map((_, i) => (r.values[i] != null ? fmtNum(r.values[i]) : "—")).join(" / ")} ${unit}`.trim(),
+    text: `${parts.map((_, i) => (r.values[i] != null ? fmtNum(r.values[i]) : "—")).join("/")} ${unit}`.trim(),
   }));
 }
 
@@ -326,12 +326,15 @@ export async function render({ el, parts, params, state, navigate }) {
       if (!sections.has(it.section)) sections.set(it.section, []);
       sections.get(it.section).push(it);
     }
-    mount($("#tr-list", el), shown.length ? [...sections.entries()].map(([name, list]) => html`
-      <div class="split-section">${name}</div>
+    // A date that everything under a heading shares is said once, there.
+    const shared = (list) => (new Set(list.map((it) => it.meta)).size === 1 ? list[0].meta : "");
+    const small = (it, date) => { const parts = [date ? "" : it.meta, resultStatus(it.status)].filter(Boolean); return parts.length ? html`<div class="meta">${parts}</div>` : ""; };
+    mount($("#tr-list", el), shown.length ? [...sections.entries()].map(([name, list, date = shared(list)]) => html`
+      <div class="split-section"><span>${name}</span>${date ? html`<span>${date}</span>` : ""}</div>
       <div class="list">${list.map((it) => html`
         <div class="list-item clickable ${it.key === selected?.key ? "selected" : ""}" data-action="pick" data-key="${it.key}" tabindex="0" role="button"
           aria-current="${it.key === selected?.key}">
-          <div class="grow" style="min-width:0"><div class="title">${it.title}</div><div class="meta">${it.meta} ${resultStatus(it.status)}</div></div>
+          <div class="grow" style="min-width:0"><div class="title">${it.title}</div>${small(it, date)}</div>
           ${raw(listLine(it.spark || [], isFlagged(it.interpretation)))}
           <div class="value">${splitUnit(it.value)}${isFlagged(it.interpretation) ? html`<span class="out-of-range">${flagWord(it.interpretation)}</span>` : ""}${
             TREND_WORDS[it.trend] ? html`<span class="sr-only">, ${TREND_WORDS[it.trend]}</span>` : ""}</div>
@@ -424,10 +427,9 @@ export async function render({ el, parts, params, state, navigate }) {
         ${marksHere.length || code ? html`<div class="trend-actions">${markerToggle(marksHere.length, showMarkers)}${code ? html`<span class="trend-code">${code}</span>` : ""}</div>` : ""}
         ${markerList(showMarkers ? marksHere : [])}
       </div>
-      <div class="card"><div class="card-head"><h3>All results</h3><span class="small muted">${rows.length}</span></div>
-        <div class="table-wrap"><table class="table results-table"><thead><tr><th>Date</th><th style="text-align:right">Value</th><th><span class="sr-only">Flag</span></th><th>Source</th></tr></thead>
+      ${trendSection("All results", html`<div class="table-wrap"><table class="table results-table"><thead><tr><th>Date</th><th style="text-align:right">Value</th><th><span class="sr-only">Flag</span></th><th>Source</th></tr></thead>
         <tbody>${rows.slice().reverse().map((r) => html`<tr class="clickable" data-action="open" data-id="${r.record_id}">
-          <td>${fmtDate(r.t)}</td><td class="num">${r.text}${r.standard ? html`<div class="small muted">${r.standard}</div>` : ""}</td><td>${isFlagged(r.interpretation) ? html`<span class="out-of-range">${flagWord(r.interpretation)}</span>` : ""} ${resultStatus(r.status)}</td><td class="muted">${r.source || ""}</td></tr>`)}</tbody></table></div></div>`);
+          <td>${fmtDate(r.t)}</td><td class="num">${r.text}${r.standard ? html`<div class="small muted">${r.standard}</div>` : ""}</td><td>${isFlagged(r.interpretation) ? html`<span class="out-of-range">${flagWord(r.interpretation)}</span>` : ""} ${resultStatus(r.status)}</td><td class="muted">${r.source || ""}</td></tr>`)}</tbody></table></div>`, { beside: html`<span class="widget-note">${rows.length}</span>` })}`);
     wireDetail(detail);
     if (!drawn) return;
     const chartEl = $("#tr-chart", detail);
@@ -444,7 +446,7 @@ export async function render({ el, parts, params, state, navigate }) {
         const at = (list) => [0, 1].map((i) => points.find((h) => list(h) === i)?.p);
         const clinic = at((h) => h.series), [sys, dia] = clinic.some(Boolean) ? clinic : at((h) => h.series - shownComponents.slice(0, 2).length);
         const from = rows.find((r) => r.t === day)?.source;
-        return { value: amount([sys, dia].map((p) => (p ? fmtNum(p.v) : "—")).join(" / "), s.components[0].unit), when: [when, clinic.some(Boolean) ? from : "At home"] };
+        return { value: amount([sys, dia].map((p) => (p ? fmtNum(p.v) : "—")).join("/"), s.components[0].unit), when: [when, clinic.some(Boolean) ? from : "At home"] };
       }
       : ({ when, points: [{ p }] }) => ({ value: shownValue(p.of), flag: flagWord(p.of.interpretation), when: [when, sourceName(p.of.source_name), resultStatus(p.of.status)] });
     const read = follow(detail, headed, reading);
@@ -527,10 +529,15 @@ export async function render({ el, parts, params, state, navigate }) {
     const latestElsewhere = !last && !source ? it.latest_day : null;
     // The usual range is about single days, so it isn't drawn behind averages of weeks or months.
     const usualBand = usual?.enough && size === "day" ? { low: cv(usual.low), high: cv(usual.high) } : null;
-    const outside = usual?.enough && last && !last.partial && (last.value < usual.low || last.value > usual.high);
+    // Outside as it's shown: 52 isn't said to be outside 52 to 58 for a fraction nobody sees.
+    const shownAs = (v) => metricValue(m, v);
+    const outside = usual?.enough && last && !last.partial && (last.value < usual.low || last.value > usual.high)
+      && ![usual.low, usual.high].some((v) => shownAs(v) === shownAs(last.value));
     const switches = (usual?.device_changes || []).filter((c) => c.day >= firstDay && c.day <= s.end)
       .map((c) => ({ t: c.day, label: `Device changed from ${deviceName(c.from)} to ${deviceName(c.to)}: earlier numbers aren't comparable` }));
     const value = (v) => amount(metricValue(m, v), unit);
+    // Under "Steps", what the numbers count goes without saying.
+    const factUnit = unit.toLowerCase() === s.label.toLowerCase() ? "" : unit, figure = (v) => amount(shownAs(v), factUnit);
     const headed = last ? { value: value(last.value), when: [`${fmtDate(last.day)}${last.partial ? ", so far" : ""}`, last.source] }
       : latestElsewhere ? { value: value(it.latest_value), when: [fmtDate(latestElsewhere)] } : null;
     mount(detail, html`
@@ -540,9 +547,9 @@ export async function render({ el, parts, params, state, navigate }) {
         ${latestElsewhere ? html`<div class="empty small" id="tr-nothing"><p>Nothing in this period. The latest reading is from ${fmtDate(latestElsewhere)}.</p>
           <button class="btn btn-sm" data-action="range" data-days="${ALL_DAYS}">Show all</button></div>` : html`<div id="tr-chart"></div>`}
         ${latestElsewhere || !last ? "" : html`<div class="stat-row">
-          ${fact(`Average of ${plural(s.stats.count, "day")}`, value(s.stats.mean))}${fact("Lowest day", value(s.stats.min))}${fact("Highest day", value(s.stats.max))}
+          ${fact(`Average of ${plural(s.stats.count, "day")}`, figure(s.stats.mean))}${fact("Lowest day", figure(s.stats.min))}${fact("Highest day", figure(s.stats.max))}
           ${usual?.enough ? fact(html`Your usual range${info(`From the ${usual.window_days} days before the last week${usual.source ? `, by ${deviceName(usual.source)}` : ""}.`, "your usual range")}`,
-              amount(`${metricValue(m, usual.low)}–${metricValue(m, usual.high)}`, unit), outside ? "The latest day is outside it" : "")
+              amount(`${shownAs(usual.low)}${usual.low < 0 ? " to " : "–"}${shownAs(usual.high)}`, factUnit), outside ? "The latest day is outside it" : "")
             : usual && s.points.length ? fact(html`Your usual range${info("Shown after two weeks of readings from one device.", "your usual range")}`, "Not yet") : ""}
           ${goal ? fact("Goal met", `${fmtNum(met, 0)} of ${plural(complete.length, "day")}`, goalText(goal, { key: it.metric, unit: s.unit })) : ""}
         </div>`}
@@ -575,7 +582,7 @@ export async function render({ el, parts, params, state, navigate }) {
       } else {
         lineChart(chartEl, [{ name: s.label, points: points.map((p) => ({ t: p.day, v: p.value, when: p.tipLabel, low: p.low, high: p.high,
             label: p.count ? `Average of ${plural(p.count, "day")}` : p.source, of: p })) }],
-          { ...shared, height: chartHeight(chartEl), unit: labelUnit, num: chartNum, digits, band: usualBand && { ...usualBand, name: "Your usual range" }, every: size,
+          { ...shared, height: chartHeight(chartEl), unit: labelUnit, num: chartNum, digits, band: usualBand && { ...usualBand, name: "Your usual range", usual: true }, every: size,
             keys: word ? [["line", word], ["spread", "Lowest to highest day"]] : [] });
       }
     };
@@ -599,10 +606,9 @@ export async function render({ el, parts, params, state, navigate }) {
         <p class="small muted" style="margin:0">${it.eventType === "ecg"
           ? "Taken on your watch. The classification is the watch's own, not a diagnosis."
           : "Sent by your watch or iPhone. Not a diagnosis."}</p></div>
-      <div class="card"><div class="card-head"><h3>History</h3></div>
-        <div class="table-wrap"><table class="table results-table"><thead><tr><th>When</th><th>Details</th><th>Source</th></tr></thead>
+      ${trendSection("History", html`<div class="table-wrap"><table class="table results-table"><thead><tr><th>When</th><th>Details</th><th>Source</th></tr></thead>
         <tbody>${events.map((e) => html`<tr><td>${new Date(e.start_date).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</td>
-          <td>${detailText(e) || "—"}</td><td class="small muted">${sourceName(e.source_name)}</td></tr>`)}</tbody></table></div></div>`);
+          <td>${detailText(e) || "—"}</td><td class="small muted">${sourceName(e.source_name)}</td></tr>`)}</tbody></table></div>`)}`);
   };
 
   const drawDetail = async () => {
