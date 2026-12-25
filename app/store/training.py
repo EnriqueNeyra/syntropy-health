@@ -166,10 +166,17 @@ def _week_start(d: date) -> date:
     return d - timedelta(days=d.weekday())
 
 
-def _days_of_history(profile_id: str, today: date, tz: Any) -> int:
+def first_day(profile_id: str, name: Optional[str] = None, tz: Any = None) -> Optional[date]:
+    """The day of the first workout on record, or of the first of one kind."""
+    kind, extra = (" AND name = ?", (name,)) if name else ("", ())
     with read() as conn:
-        first = conn.execute("SELECT MIN(start_date) FROM workouts WHERE profile_id = ?", (profile_id,)).fetchone()[0]
-    return (today - datetime.fromtimestamp(parse_ts(first).timestamp(), tz).date()).days if first else 0
+        first = conn.execute(f"SELECT MIN(start_date) FROM workouts WHERE profile_id = ?{kind}", (profile_id, *extra)).fetchone()[0]
+    return datetime.fromtimestamp(parse_ts(first).timestamp(), tz or _tz(profile_id)).date() if first else None
+
+
+def _days_of_history(profile_id: str, today: date, tz: Any) -> int:
+    first = first_day(profile_id, tz=tz)
+    return (today - first).days if first else 0
 
 
 def summary(profile_id: str, weeks: int = 12, name: Optional[str] = None) -> dict[str, Any]:

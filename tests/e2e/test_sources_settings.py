@@ -465,6 +465,15 @@ def test_a_phone_app_says_to_stay_while_files_are_on_their_way(browser, fresh_se
     c.close()
 
 
+def test_the_first_screens_keep_the_ticks_in_their_lists(browser, fresh_server):
+    s = Session(browser, fresh_server, sign_in=False)
+    page = s.open("#/")
+    page.wait_for_selector("#s-name")
+    ticks = page.locator(".check-list li").evaluate_all("(rows) => rows.map((r) => [getComputedStyle(r, '::before').content, getComputedStyle(r).listStyleType])")
+    assert ticks == [['""', "none"]] * 3
+    s.close()
+
+
 # ---------------------------------------------------------------- Settings
 def test_the_spreadsheet_is_the_one_chosen(session):
     page = session.open("#/settings/data")

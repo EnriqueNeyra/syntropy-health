@@ -35,11 +35,11 @@ def overview(profile: Optional[str] = None, brief: bool = False, tiles: Optional
 
 
 @router.get("/api/biometrics/metrics", dependencies=[user])
-def metrics(profile: Optional[str] = None, latest: bool = False) -> dict:
-    """``latest`` adds each metric's most recent daily value (the Trends list)."""
+def metrics(profile: Optional[str] = None, latest: bool = False, spark: bool = False) -> dict:
+    """``latest`` adds each metric's most recent daily value (the Trends list), and ``spark`` the 30 days up to it."""
     prof = resolve_profile(profile)
     found = biometrics.available_metrics(prof["id"])
-    return {"metrics": biometrics.with_latest_values(prof["id"], found) if latest else found, "left_out": biometrics.left_out(prof["id"])}
+    return {"metrics": biometrics.with_latest_values(prof["id"], found, spark=spark) if latest or spark else found, "left_out": biometrics.left_out(prof["id"])}
 
 
 @router.get("/api/biometrics/daily", dependencies=[user])
@@ -360,7 +360,8 @@ def training_summary(profile: Optional[str] = None, weeks: int = Query(12, ge=1,
     """Weekly volume and load, this week's load against the four before, heart-rate zones, and for one kind of workout
     its progress and best efforts."""
     prof = resolve_profile(profile)
-    return training.summary(prof["id"], weeks, type)
+    since = training.first_day(prof["id"], type)
+    return {**training.summary(prof["id"], weeks, type), "since": since.isoformat() if since else None}
 
 
 @router.get("/api/biometrics/events", dependencies=[user])

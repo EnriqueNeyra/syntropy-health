@@ -20,24 +20,11 @@ brands.js: raw(`<svg viewBox="0 0 24 24" fill="currentColor">${PATHS[brand]}</sv
 ai-logos.js: raw(`<span class="ai-logo ai-logo-letter ${cls}" aria-hidden="true">${esc((label || id ||
 app.js: innerHTML = "";
 ask-panel.js: raw(text.split(new RegExp(`(${pattern})`, "gi")).map((part, i) => (i % 2 ? `<mark>${esc(pa
-charts.js: innerHTML = `<summary class="small muted">Show as table</summary>`;
+charts.js: innerHTML = `<summary><span class="when-shut">Show as table</span><span class="when-open">
 charts.js: insertAdjacentHTML("beforeend", `<div class="table-wrap" tabindex="0"><table class="table"
-charts.js: innerHTML = `<div class="empty small">No data points yet.</div>`; return; }
-charts.js: innerHTML = svg;
-charts.js: innerHTML = svg;
-charts.js: innerHTML = svg;
-charts.js: innerHTML = svg;
-charts.js: innerHTML = svg;
-charts.js: innerHTML = found.event.items.map((m) => `<div class="tip-when">${esc(fmtDate(m.t))}</div>
-charts.js: innerHTML = `<div class="tip-when">${esc(when)}</div>${rows.map(({ s, p }) => `<div><b>${e
-charts.js: innerHTML = `<div class="empty small">No data for this range.</div>`; return; }
-charts.js: innerHTML = event.items.map((m) => `<div class="tip-when">${esc(fmtDate(m.t))}</div><div c
-charts.js: innerHTML = `<div class="tip-when">${esc(p.tipLabel || fmtDate(p.day))}${p.partial ? " · s
-charts.js: innerHTML = `<div class="empty small">No nights in this range.</div>`; return; }
-charts.js: innerHTML = `<div class="tip-when">${esc(fmtDate(r.day))}</div><b>${esc(fmt(r.from))} – ${
-charts.js: innerHTML = ""; return; }
-charts.js: innerHTML = `<div class="empty small">Not enough days with both measures.</div>`; return;
-charts.js: innerHTML = `<div class="tip-when">${esc(fmtDate(p.day))}</div><div><b>${esc(fx(p.x))}</b>
+charts.js: innerHTML = `<svg class="${cls}${first ? " intro" : ""}" viewBox="0 0 ${f.width} ${f.heigh
+charts.js: innerHTML = `<div class="empty small">${esc(words)}</div>`;
+charts.js: innerHTML = w.html;
 model-picker.js: innerHTML = `<div class="model-menu-loading">Finding your models…</div>`;
 ui.js: raw(out);
 ui.js: innerHTML = render(content);
@@ -56,7 +43,7 @@ views/settings.js: raw(inv.qr) : "";
 views/sources.js: insertAdjacentHTML("beforeend", res.results.map((i) => institutionButton(i).value).join(""
 views/sources.js: innerHTML = '<span class="spinner"></span> Preparing secure sign-in…';
 views/sources.js: raw(res.qr) : "";
-views/trends.js: insertAdjacentHTML("beforeend", '<span class="faint">Paler lines: home readings, daily</sp
+views/trends.js: raw(listLine(it.spark || [], isFlagged(it.interpretation)))}
 views/workouts.js: raw(`<svg viewBox="0 0 ${w} ${h}" style="width:100%;background:var(--surface-2, var(--surf
 """
 
