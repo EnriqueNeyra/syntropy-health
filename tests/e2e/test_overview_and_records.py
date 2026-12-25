@@ -141,6 +141,18 @@ def test_all_of_whats_changed_can_be_shown(session):
     assert session.errors == []
 
 
+def test_a_medication_can_be_both_as_needed_and_out_of_date(session):
+    def answer(route):
+        res = route.fetch()
+        old = {"id": "m1", "title": "Ibuprofen 200 MG Oral Tablet", "med_tier": "check", "med_reason": "Ordered 3 years ago", "details": {"as_needed": True}}
+        route.fulfill(response=res, json={**res.json(), "medications_to_check": [old]})
+    session.page.route("**/api/summary?*", answer)
+    page = session.open("#/overview")
+    row = page.locator('.dash-item[data-id="medications"] .list-item', has_text="Ibuprofen").inner_text()
+    assert "Ordered 3 years ago" in row and "As needed" in row and "May be out of date" in row
+    assert session.errors == []
+
+
 def test_add_says_which_sections_are_waiting_for_something_to_show(session):
     page = session.open("#/overview")
     assert page.locator('.dash-item[data-id="goals"]').count() == 0

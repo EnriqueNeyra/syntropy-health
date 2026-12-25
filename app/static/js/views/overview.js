@@ -247,7 +247,7 @@ export const WIDGETS = [
   { id: "medications", title: "Medications", desc: "Medications your records list as current, and any that may be out of date", size: "m", on: true, needs: ["summary"], records: true,
     render: (d) => listSection("Medications", [...d.summary.active_medications, ...(d.summary.medications_to_check || [])], (m) => html`
       <div class="list-item clickable" data-action="record" data-id="${m.id}">
-        <div class="grow"><div class="title">${drugName(m.title)}</div>${facts(m.med_reason || m.value_text, m.group_note)}</div>
+        <div class="grow"><div class="title">${drugName(m.title)}</div>${facts(m.med_reason || m.value_text, m.group_note, m.med_tier === "check" && m.details?.as_needed ? "As needed" : "")}</div>
         ${m.med_tier === "check" ? html`<span class="row-word warn-text">May be out of date</span>` : m.details?.as_needed ? html`<span class="row-word">As needed</span>` : ""}
       </div>`, { href: "#/records/medications" }) },
   { id: "conditions", title: "Active conditions", desc: "Diagnoses from your health records", size: "m", on: true, needs: ["summary"], records: true,
