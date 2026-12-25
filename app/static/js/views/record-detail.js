@@ -174,7 +174,7 @@ function recordBody(r, text) {
       ${r.status_note ? html`<div class="banner warn small"><div class="grow">${r.status_note}</div></div>` : ""}
       ${r.details?.body_stale ? html`<div class="banner warn small"><div class="grow">This changed at the source. Until the next sync, this is the earlier version.</div></div>` : ""}
       ${seriesLink(r) ? html`<div class="record-history"><div class="record-chart ${willChart(r) ? "" : "none"} ${r.category === "labs" || r.details?.components?.length ? "keyed" : ""}" data-history></div>
-        <a class="widget-more" href="${seriesLink(r)}" data-leave>See history ${icon("chevronRight")}</a></div>` : ""}
+        <a class="widget-more" href="${seriesLink(r)}">See history ${icon("chevronRight")}</a></div>` : ""}
       ${reading ? "" : facts}
       ${visitBlock(r)}
       ${r.results?.some((x) => !x.text) ? section("Results", r.results.filter((x) => !x.text).map((x) => linkRow({ ...x, value_text: x.value_text || "—" }))) : ""}
@@ -332,7 +332,6 @@ function wire(el, r, text, { leave, done }) {
     toast("Removed");
     done();
   });
-  el.querySelector("[data-leave]")?.addEventListener("click", () => leave());
   el.querySelector("[data-print]")?.addEventListener("click", () => {
     printLetter(`${r.title}\n${[fmtDate(r.effective_at), sourceName(r.source_name)].filter(Boolean).join(", ")}\n\n${plainNote(text)}`);
   });

@@ -245,8 +245,20 @@ def test_a_result_says_the_result_first_then_how_it_has_gone(sized):
     assert page.locator(".drawer h2").count() == 1 and page.locator(".drawer").inner_text().count("Sodium") == 1, "The title is said twice"
     details = page.locator(".drawer .kv").first.inner_text()
     assert "135–145" in details and "139" in details and "Mar 2, 2026" in details
-    page.locator(".drawer [data-leave]").click()
-    page.wait_for_function("() => location.hash.startsWith('#/trends/labs?code=2951-2')")
+
+
+def test_from_a_result_to_its_history_and_back_to_the_list(sized):
+    page = open_record(sized, "Sodium")
+    link = page.locator(".drawer a", has_text="See history")
+    to = link.get_attribute("href")
+    link.click()
+    page.wait_for_function("(to) => location.hash === to && !document.querySelector('.drawer')", arg=to)
+    sized.settle()
+    page.wait_for_timeout(300)        # a step back that was still on its way would have undone it by now
+    assert to.startswith("#/trends/labs?") and page.evaluate("location.hash").startswith("#/trends/labs?") and "Sodium" in page.locator("#view").inner_text()
+    page.go_back()
+    page.wait_for_selector("#rec-list .list-item")
+    assert page.evaluate("location.hash").startswith("#/records") and page.locator(".drawer").count() == 0
 
 
 def test_codes_and_the_original_are_out_of_the_way_and_still_there(sized):

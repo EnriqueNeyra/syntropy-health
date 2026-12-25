@@ -59,6 +59,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **A single record starts with what matters:** the result and its date, its place in the range and how it has gone since the
   first one, then where it came from. A result written in words is shown in full. Codes and the original data are under one line
   at the end.
+- **"See history" on a result opens its history.** In a browser and in the Mac and Windows apps it went straight back to the page
+  the result was opened from.
+- While you arrange Overview, a card you hold stays exactly under the pointer, and the outline of one you resize stays with it.
 - **The timeline's entries line up as in Records,** with results in the same column.
 - Facts about a record, a workout, a journal entry or a source stand apart on their line rather than strung together with dots,
   and an imported file is "Imported chart.json" wherever it's named.

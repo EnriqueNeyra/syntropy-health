@@ -609,6 +609,14 @@ export function modal({ title, body, footer = "", wide = false, drawer = false, 
     history.pushState({ drawer: entry }, "");
     window.addEventListener("popstate", onBack);
   };
+  // A link in a drawer opens its page in the drawer's place, so Back from there is the page the drawer was over. (Closing
+  // the drawer first would go back once the link had been followed, and undo it.)
+  overlay.addEventListener("click", (e) => {
+    const link = e.target.closest?.('a[href^="#/"]');
+    if (!link || link.target || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !entry || history.state?.drawer !== entry) return;
+    e.preventDefault();
+    if (link.hash === location.hash) close(); else location.replace(link.hash);
+  });
   if (entry) {
     if (afterLeaving) afterLeaving.push(takeEntry);
     else takeEntry();
