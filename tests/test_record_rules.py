@@ -125,6 +125,12 @@ def test_each_result_in_a_series_has_the_range_it_was_reported_with(prof):
     assert (s["ref_low"], s["ref_high"]) == (70, 120)       # the latest, as before: phone apps already out read these
 
 
+def test_a_range_in_the_labs_words_says_which_result_it_came_with(prof):
+    load(prof, "A", lab("a", 5, "mg/L", "2024-01-01", code="1-1", title="X", ranges=[{"text": "See the report"}]), lab("b", 6, "mg/L", "2025-01-01", code="1-1", title="X"))
+    s = records.observation_series(prof, "1-1")
+    assert s["ref_text"] == "See the report" and s["ref_text_at"] == s["points"][0]["t"] != s["points"][1]["t"]
+
+
 def test_a_converted_results_range_is_converted_with_it(prof):
     rng = [{"low": {"value": 50}, "high": {"value": 125}}]
     load(prof, "A", lab("a", 74.88, "nmol/L", "2024-01-01", ranges=rng), lab("b", 30, "ng/mL", "2025-01-01", ranges=[{"low": {"value": 20}, "high": {"value": 50}}]),

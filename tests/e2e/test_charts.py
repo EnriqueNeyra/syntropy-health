@@ -203,6 +203,63 @@ def test_each_result_is_read_against_the_range_it_came_with(board):
     assert sorted(found["earlier"]) == ["65", "99"]          # what the earlier limits were, where they were
 
 
+# Marks as { flag, bound, x, y, r }, lowest first as they're painted, and the greens as boxes.
+MARKS = """() => ({
+  marks: [...document.querySelectorAll('#chart .pt')].map((p) => { const b = p.getBBox(); return { flag: p.classList.contains('flag'), bound: p.classList.contains('bound'), x: b.x + b.width / 2, y: b.y + b.height / 2, r: b.width / 2 }; }),
+  greens: [...document.querySelectorAll('#chart .band')].map((p) => { const b = p.getBBox(); return [b.x, b.y, b.x + b.width, b.y + b.height]; }),
+  keys: [...document.querySelectorAll('#chart .chart-keys span')].map((s) => s.textContent) })"""
+
+
+@pytest.mark.parametrize("days, latest", [(7, 99.9), (1, 99.9), (0, 100.4), (7, 100.5), (300, 99.9)])
+def test_a_result_out_of_range_is_drawn_however_close_the_next_one_is(board, days, latest):
+    """100.4 High, and 99.9 a week later: only the 99.9 was drawn, over a key that said "Out of range"."""
+    flag = "true" if latest > 100 else "false"
+    board.evaluate(f"""() => line([[1700, 80], [1200, 92], [640, 75], [{days}, 100.4, true], [0, {latest}, {flag}]].map(([n, v, flag]) => ({{ t: day(n), v, flag, ref: {{ low: 70, high: 100 }} }})))""")
+    drawn = board.evaluate(MARKS)
+    red = [i for i, m in enumerate(drawn["marks"]) if m["flag"]]
+    assert len(red) == 1 + (latest > 100) and "Out of range" in drawn["keys"]
+    assert len(drawn["marks"]) == 5                       # and the latest is still there
+    assert min(red) >= 5 - len(red)                       # red on top: the latest never hides it
+
+
+def test_every_result_out_of_range_is_drawn_and_a_limit_beside_the_latest_too(board):
+    board.evaluate("line([...Array(300)].map((_, i) => ({ t: day(300 - i), v: 6 + (i % 7) / 10, flag: i % 3 === 0 })))")
+    assert sum(m["flag"] for m in board.evaluate(MARKS)["marks"]) == 100
+    board.evaluate("line([{ t: day(900), v: 7 }, { t: day(400), v: 6 }, { t: day(3), v: 5, bound: true, prefix: '<' }, { t: day(0), v: 5.02 }])")
+    drawn = board.evaluate(MARKS)
+    assert sum(m["bound"] for m in drawn["marks"]) == 1 and "A limit, like “<5”" in drawn["keys"]
+
+
+@pytest.mark.parametrize("points", [
+    "[[700, 104, 100], [200, 108, 110], [200, 105, 100], [0, 107, 110]]",        # one day, two labs: 105 is high for one of them
+    "[[700, 104, 100], [200, 105, 100], [200, 108, 110], [0, 107, 110]]",
+    "[[700, 90, 110], [202, 105, 100], [200, 108, 110], [0, 107, 110]]",
+    "[[700, 90, 110], [202, 108, 110], [201, 105, 100], [200, 108, 110], [0, 107, 110]]",
+    "[[700, 90, 110], [201, 105, null], [200, 95, 110], [0, 107, 110]]",         # high, by a lab that gave no range
+    "[[2, 105, 100], [0, 95, 110]]", "[[0, 105, 100], [0, 95, 110]]",
+])
+def test_a_red_mark_is_clear_of_another_results_green(board, points):
+    """Two results of one day from two labs: the diamond of the one that's high sat half over the edge of the other's green."""
+    board.evaluate(f"line({points}.map(([n, v, high]) => ({{ t: day(n), v, flag: v === 105 || v === 104, ref: high && {{ low: null, high }} }})))")
+    drawn = board.evaluate(MARKS)
+    red = [m for m in drawn["marks"] if m["flag"]]
+    assert red and drawn["greens"]
+    for m in red:
+        for left, top, right, bottom in drawn["greens"]:
+            assert m["x"] + m["r"] <= left or m["x"] - m["r"] >= right or m["y"] + m["r"] <= top or m["y"] - m["r"] >= bottom, (m, drawn["greens"])
+
+
+@pytest.mark.parametrize("wide", [700, 330])
+def test_labs_that_take_turns_have_each_limit_written_once(board, wide):
+    """Two labs with ranges of their own, one after the other for eight years, wrote 25 numbers over the chart."""
+    board.evaluate("""(wide) => {
+      document.querySelector('#chart').style.width = `${wide}px`;
+      line([...Array(16)].map((_, i) => ({ t: day(2900 - i * 180), v: 86 + (i * 5) % 7, ref: i % 2 ? { low: 65, high: 105 } : { low: 70, high: 99 } })));
+    }""", wide)
+    numbers = board.evaluate("""[...document.querySelectorAll('#chart .axis text')].filter((t) => t.getAttribute('text-anchor') === 'end' || t.classList.contains('limit-number')).map((t) => t.textContent)""")
+    assert {limit: numbers.count(limit) for limit in ("65", "70", "99", "105")} == {"65": 1, "70": 1, "99": 1, "105": 1}, numbers
+
+
 def test_the_range_says_its_limits_and_no_two_numbers_sit_on_each_other(board):
     board.evaluate("line([{ t: day(400), v: 5.6 }, { t: day(5), v: 6.1, flag: true }], { band: { low: 4, high: 5.6 }, num: (v) => v.toFixed(1), places: 1 })")
     texts = board.evaluate("""() => [...document.querySelectorAll('#chart .axis text')].map((t) => {
@@ -441,7 +498,8 @@ def test_small_limits_and_changes_keep_their_digits(browser, fresh_server):
     rows = [("2024-01-10", 0.0021, 99, 1180.75), ("2025-01-10", 0.0034, 99, 1234.56), ("2026-01-10", 0.0018, 120, 1302.25)]
     for when, tiny, high, ferritin in rows:
         results = [{"test": "Tiny marker", "value": tiny, "unit": "ng/mL", "ref_high": 0.0025}, {"test": "Moved marker", "value": 105, "unit": "mg/dL", "ref_low": 70, "ref_high": high},
-                   {"test": "Ferritin", "value": ferritin, "unit": "ng/mL", "ref_low": 30, "ref_high": 400}]
+                   {"test": "Ferritin", "value": ferritin, "unit": "ng/mL", "ref_low": 30, "ref_high": 400},
+                   {"test": "Range once", "value": 95, "unit": "mg/dL", **({} if when.startswith("2026") else {"ref_high": 100})}]
         assert c.post("/api/labs", json={"collected": when, "results": results}).status_code == 200
     s = Session(browser, fresh_server)
     try:
@@ -457,6 +515,12 @@ def test_small_limits_and_changes_keep_their_digits(browser, fresh_server):
         facts = page.locator(".stat-row").inner_text()
         assert "70–120" in facts and "70–99 until Jan 10, 2025" in facts, facts
         assert page.locator("#tr-chart .band").count() == 2
+        # When the latest came without one, the range has the date of the result it came with.
+        page = s.open("#/trends?title=Range once")
+        page.locator(".trend-head h2", has_text="Range once").wait_for()
+        page.wait_for_selector("#tr-chart svg")
+        facts = page.locator(".stat-row").inner_text()
+        assert "≤ 100" in facts and "With the result of Jan 10, 2025" in facts, facts
         # The list has the digits the lab gave, as the chart does.
         assert "1302.25" in page.locator("#tr-list .list-item", has_text="Ferritin").inner_text()
         assert s.errors == []

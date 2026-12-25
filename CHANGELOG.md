@@ -20,9 +20,10 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **In a narrow window the list and the chart in Trends take turns,** as on a phone, rather than squeezing in side by side.
 - "Show as table" is still under every chart, and thousands of days draw without a wait.
 - **Each lab result is drawn against the reference range it came with.** Where a lab changed its range, the green changes with
-  it. Before, the latest range was drawn over every date, so an older High result could sit inside it.
+  it. Before, the latest range was drawn over every date, so an older High result could sit inside it. If the latest result
+  came without a range, the one shown says which result it's from.
 - **Results are shown with the digits they were reported with.** 1180.75 was listed as 1181 and 123.45 as 123.5. Saved records
-  aren't changed. Limits and changes smaller than 0.001 have their digits too.
+  aren't changed, and a search finds a result by either number. Limits and changes smaller than 0.001 have their digits too.
 - In Compare, "The next day" and "The day before" give the second measure's own date.
 - **Workouts writes pace and time in its charts as it does in its list,** 9:15 /mi rather than 9.25 min/mi, and swims by 100 yards
   or meters. The weekly average counts the weeks without a workout, and says how many weeks it covers.
