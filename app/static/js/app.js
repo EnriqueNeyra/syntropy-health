@@ -461,7 +461,7 @@ function renderNav() {
 
 /** In a window too short for the whole sidebar, the open section is scrolled to where it can be seen. */
 function showOpenSection() {
-  const nav = $("#nav"), open = $("a.active", nav), room = 18;
+  const nav = $("#nav"), open = nav && $("a.active", nav), room = 18;
   if (!open || nav.scrollHeight <= nav.clientHeight) return;
   const top = open.offsetTop - room, bottom = open.offsetTop + open.offsetHeight + room - nav.clientHeight;
   if (nav.scrollTop > top) nav.scrollTop = top; else if (nav.scrollTop < bottom) nav.scrollTop = bottom;
@@ -623,6 +623,7 @@ function renderShell() {
     });
     onAction(root.querySelector(".sidebar"), { profile: (_, btn) => openProfileMenu(btn, { above: true }), customize: () => customizeSections() });
     root.querySelector(".sidebar").addEventListener("contextmenu", sidebarMenu);
+    new ResizeObserver(showOpenSection).observe($("#nav"));
     onAction($("#head-tools"), {
       "head-alerts": (_, btn) => openAlerts(btn),
       "head-profile": (_, btn) => openProfileMenu(btn, { align: "right" }),

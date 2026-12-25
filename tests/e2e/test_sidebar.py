@@ -362,11 +362,14 @@ def test_a_change_here_keeps_one_made_in_another_window(open_session, server, by
 
 def test_a_short_window_shows_the_open_section(open_session):
     s = open_session()
-    page = s.open()
+    page = s.open("#/settings")
+    in_sight = """() => { const nav = document.querySelector("#nav"), a = nav.querySelector("a.active");
+      const n = nav.getBoundingClientRect(), r = a?.getBoundingClientRect(); return r && nav.scrollHeight > nav.clientHeight && r.top >= n.top && r.bottom <= n.bottom - 13; }"""
     page.set_viewport_size({"width": 1100, "height": 420})
-    s.open("#/settings")
-    page.wait_for_function("""() => { const nav = document.querySelector("#nav"), a = nav.querySelector("a.active");
-      const n = nav.getBoundingClientRect(), r = a?.getBoundingClientRect(); return r && nav.scrollHeight > nav.clientHeight && r.top >= n.top && r.bottom <= n.bottom - 13; }""")
+    page.wait_for_function(in_sight)
+    for section in ("overview", "settings"):
+        s.open(f"#/{section}")
+        page.wait_for_function(in_sight)
 
 
 def test_a_long_name_leaves_room_for_the_button(open_session):
