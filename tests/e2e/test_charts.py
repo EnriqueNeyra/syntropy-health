@@ -6,6 +6,7 @@ import re
 import pytest
 
 from tests.e2e.conftest import PASSWORD, Session
+from tests.e2e.test_bridge import STAND_IN, UA
 
 # Draws with the app's own charts.js on the page that's open. `day(n)` is n days before the last.
 SETUP = """async () => {
@@ -253,3 +254,36 @@ def test_years_of_days_say_theyre_averages_and_show_the_days_behind_them(session
     page.locator("#tr-chart svg").focus()
     page.keyboard.press("Home")
     assert "Average of" in heading(page)[1] and "Week of" in heading(page)[1]
+
+
+def test_a_narrow_window_shows_the_list_or_a_chart_and_not_both_squeezed(browser, server):
+    """Between a phone's width and a desktop's, the chart used to get what the menu and the list had left: 150 pixels of it."""
+    s = Session(browser, server)
+    try:
+        s.page.set_viewport_size({"width": 860, "height": 800})
+        page = s.open("#/trends/heart")
+        chart = page.locator("#tr-detail")
+        assert page.locator("#tr-list").is_visible() and not chart.is_visible()
+        page.locator("#tr-list .list-item", has_text="Resting heart rate").click()
+        page.wait_for_selector("#tr-chart svg")
+        assert not page.locator("#tr-list").is_visible() and page.locator("#tr-chart svg").bounding_box()["width"] > 450
+        page.locator(".split-back").click()
+        page.locator("#tr-list").wait_for()
+        # With the room for both, both are there, and only then without a way back.
+        page.set_viewport_size({"width": 1280, "height": 800})
+        chart.wait_for()
+        assert page.locator("#tr-list").is_visible() and not page.locator(".split-back").is_visible()
+        assert s.errors == []
+    finally:
+        s.close()
+
+
+def test_the_iphone_app_has_the_only_way_back_from_a_chart(browser, server):
+    s = Session(browser, server, "phone", user_agent=UA)
+    try:
+        s.ctx.add_init_script(STAND_IN)
+        page = s.open("#/trends?metric=resting_heart_rate")
+        page.wait_for_selector("#tr-chart svg")
+        assert not page.locator(".split-back").is_visible() and not page.locator("#tr-list").is_visible()
+    finally:
+        s.close()
