@@ -1,13 +1,14 @@
 import { api, del, get, put } from "../api.js";
 import { isStale, refreshAlerts } from "../alerts.js";
 import { haptic } from "../app.js";
-import { barChart, responsive, sparkline } from "../charts.js";
+import { barChart, listLine, responsive, sparkline } from "../charts.js";
 import { arrange, glider, masonry, MAX_ROWS, SIZES } from "../dash-grid.js";
-import { openRecord } from "./record-detail.js";
 import { moodLabel } from "./journal.js";
+import { openRecord } from "./record-detail.js";
+import { amount, flagWord, isFlagged, splitUnit } from "./trend-tools.js";
 import { duration, openWorkout } from "./workouts.js";
 import {
-  $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, flagBadge, fmtAgo, fmtDate, fmtDateTime, fmtNum, fmtSince, html, icon, loading, modal, mount, onAction,
+  $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, fmtDate, fmtDateTime, fmtNum, fmtSince, html, icon, loading, modal, mount, onAction,
   plural, prefersStill, raw, recordDate, resultStatus, toast,
 } from "../ui.js";
 import { displayUnit, fmtMeasure, recordValue, unitSystem } from "../units.js";
@@ -38,22 +39,20 @@ export function metricUnit(m) {
   return displayUnit(m.unit, m.metric);
 }
 
+/** One number: what it is, the latest value, and how the last month went. */
 export function tile(m, extra = "", goal = null) {
   // The date is only worth the space when the latest value isn't from today.
   const today = new Date().toLocaleDateString("en-CA");
-  const goalLine = goal ? html`<div class="s tile-goal">${icon("target")} ${goal.met} of ${goal.days} days at goal${goal.streak >= 3 ? ` · ${goal.streak} in a row` : ""}</div>` : "";
   return html`<div class="card tile" ${extra}>
     <div class="k"><span class="truncate">${m.label}</span>${m.latest.day !== today ? html`<span class="faint">${fmtDate(m.latest.day).replace(/,? \d{4}$/, "")}</span>`
       : m.latest.partial ? html`<span class="faint">So far</span>` : ""}</div>
     <div class="v">${metricValue(m, m.latest.value)}<small>${metricUnit(m)}</small></div>
-    <div class="s">7-day avg ${metricValue(m, m.avg_7d)}</div>
-    ${goalLine}
+    <div class="s"><span>7-day avg ${metricValue(m, m.avg_7d)}</span>${goal ? html`<span class="tile-goal">Goal met ${goal.met} of ${goal.days} days${goal.streak >= 3 ? `, ${goal.streak} in a row` : ""}</span>` : ""}</div>
     ${raw(sparkline(m.spark))}
   </div>`;
 }
 
 // ------------------------------------------------------------------ insights
-const TONE_ICON = { attention: "alert", good: "check", info: "lightbulb" };
 // Earlier versions kept what was hidden in each browser. The server keeps it now, so hiding something here hides it on
 // the phone too. Anything still in this browser is handed over once.
 const HIDDEN_KEY = "syntropy-insights-hidden";
@@ -91,13 +90,13 @@ export function insightText(i) {
   return i.text;
 }
 
-export function insightItem(i, { hide = true } = {}) {
-  return html`<div class="insight ${i.tone}">
-    <span class="insight-icon">${icon(TONE_ICON[i.tone] || "lightbulb")}</span>
-    <div class="grow" style="min-width:0"><div class="insight-title">${i.title}</div>
-      <div class="small muted">${insightText(i)}</div>
-      ${i.link ? html`<a class="small" href="${i.link}">See the chart ${icon("arrowRight")}</a>` : ""}</div>
-    ${hide ? html`<button class="btn btn-ghost btn-icon btn-sm insight-hide" data-action="hide-insight" data-id="${i.id}" aria-label="Hide this" title="Hide">${icon("x")}</button>` : ""}
+/** One thing that changed: what, in a sentence, and the line it's about. The row opens its chart. */
+export function insightItem(i, { hide = true, line = "" } = {}) {
+  return html`<div class="insight ${i.kind === "critical" ? "critical" : ""} ${i.link ? "clickable" : ""}">
+    <div class="insight-say">${i.link ? html`<a class="insight-title" href="${i.link}">${i.title}</a>` : html`<div class="insight-title">${i.title}</div>`}
+      <p>${insightText(i)}</p></div>
+    ${line}
+    ${hide ? html`<button class="btn btn-ghost btn-icon insight-hide" data-action="hide-insight" data-id="${i.id}" aria-label="Hide: ${i.title}" title="Hide">${icon("x")}</button>` : ""}
   </div>`;
 }
 
@@ -116,153 +115,187 @@ function ageWords(when) {
 }
 
 const LIST_MAX = 5;
-const DEFAULT_TILES = 6;   // numbers shown until the person arranges their own
+const DEFAULT_TILES = 4;   // numbers shown until the person arranges their own: one row, or two on a phone
+// Which ones, when there are more: a person has a word for these. The rest are in Add.
+const FIRST_TILES = ["sleep_duration", "resting_heart_rate", "step_count", "hrv_rmssd", "hrv_sdnn"];
 
-/** A summary card. Long lists show their first few items and link to the full list. */
-function listCard(title, iconName, items, renderItem, emptyText, { href, more = "View all" } = {}) {
-  return html`<div class="card widget-card">
-    <div class="card-head"><h3>${icon(iconName)} ${title}</h3>${items.length ? html`<span class="badge">${items.length}</span>` : ""}</div>
-    <div class="list">${items.length ? items.slice(0, LIST_MAX).map(renderItem) : html`<div class="list-item muted small"><span>${emptyText}</span></div>`}</div>
-    ${href && items.length ? html`<a class="card-foot" href="${href}">${items.length > LIST_MAX && more === "View all" ? `View all ${items.length}` : more} ${icon("arrowRight")}</a>` : ""}
-  </div>`;
+// ------------------------------------------------------------------ what sections are made of
+/** A section: its name over a flat panel, as in Sources and Settings, with the way to all of it beside the name. */
+const section = (name, body, { href, more = "View all", beside = "" } = {}) => html`<section class="widget" aria-label="${name}">
+    <header class="widget-head"><h2>${name}</h2>${beside}${href ? html`<a class="widget-more" href="${href}" aria-label="${more}, ${name}">${more}${icon("chevronRight")}</a>` : ""}</header>
+    <div class="widget-panel">${body}</div>
+  </section>`;
+
+/** A section of rows, the first few of them. With no rows it's only there if `none` says something the record says. */
+function listSection(name, items, row, { none = "", href, more = "View all" } = {}) {
+  if (!items.length && !none) return "";
+  return section(name, items.length ? html`<div class="list">${items.slice(0, LIST_MAX).map(row)}</div>` : html`<p class="widget-none">${none}</p>`,
+    { href, more: items.length > LIST_MAX && more === "View all" ? `View all ${items.length}` : more });
 }
 
-function sourcesLabel(r) {
-  const n = (r.sources || []).length;
-  return n > 1 ? `${n} sources` : (r.source_name || "");
+/** The name of a drug with its strength and form lighter: "Lisinopril" and "10 MG Oral Tablet". */
+export function drugName(title) {
+  const m = String(title || "").match(/^(\S.*?)\s+(\d[\d.,/-]*\s*(?:mg|mcg|ug|µg|g|ml|meq|mmol|unt|units?|iu|%)\b.*)$/i);
+  return m ? html`${m[1]} <span class="drug-form">${m[2]}</span>` : title;
 }
+/** Things about a row, spaced apart. */
+const facts = (...list) => { const said = list.filter(Boolean); return said.length ? html`<div class="meta facts">${said.map((f) => html`<span>${f}</span>`)}</div>` : ""; };
+/** Where a result's small line goes once the results have loaded (fillLines). */
+const lineFor = (code, title) => html`<span class="row-line" data-line="${code || title}"></span>`;
+/** The same line for a wearable number, whose last month is already here. */
+function metricLine(m) {
+  if (!m?.spark) return "";
+  const day = (back) => new Date(Date.now() - back * 86400000).toLocaleDateString("en-CA");
+  return html`<span class="row-line">${raw(listLine(m.spark.map((v, i) => [day(m.spark.length - 1 - i), v])))}</span>`;
+}
+
+/** One of the figures in a panel of them (vitals). */
+const figure = (name, value, when, attrs) => html`<div class="figure clickable" ${attrs}><span>${name}</span><b>${value}</b>${when ? html`<em>${when}</em>` : ""}</div>`;
 
 // ------------------------------------------------------------------ cards
 // Each card: what the Add dialog calls it, its size until the person changes it, whether it's shown until the person
-// changes that, what data it needs, and how it draws. New cards appear (per their default) for everyone. Cards marked
-// records draw from medical records, and stay out of the way until there are some. Single numbers (steps, sleep, HRV…)
+// changes that, what data it needs, and how it draws ("" when there's nothing in it: it then takes no room). New cards appear
+// (per their default) for everyone. Cards marked records draw from medical records. Single numbers (steps, sleep, HRV…)
 // are items of their own, "m:<metric>".
 export const WIDGETS = [
-  { id: "insights", title: "What's changed", desc: "What's changed from your normal across sleep, heart, training and labs", size: "xl", on: true,
+  { id: "insights", title: "What's changed", desc: "What's changed from your normal across sleep, heart, training and labs", size: "m", on: true,
     needs: ["insights"], first: true,
     render: (d) => {
       const items = d.insights?.insights || [];
+      if (!items.length) return "";
       // What the lab marked critical is never folded away.
-      const shown = Math.max(6, items.filter((i) => i.kind === "critical").length);
-      return html`<div class="card widget-card">
-        <div class="card-head"><h3>${icon("lightbulb")} What's changed</h3></div>
-        ${items.length ? html`<div class="insights">${items.slice(0, shown).map((i) => insightItem(i))}</div>`
-          : html`<div class="list-item muted small">No changes right now.</div>`}
-        ${items.length > shown ? html`<div class="card-foot muted small">${items.length - shown} more: ask about them in <a href="#/ask">Ask</a></div>` : ""}
-      </div>`;
+      const shown = Math.max(4, items.filter((i) => i.kind === "critical").length);
+      return section("What's changed", html`<div class="insights">${items.slice(0, shown).map((i) => insightItem(i, {
+        line: i.data?.code ? lineFor(i.data.code) : metricLine(d.metrics.get(i.data?.metric)) }))}</div>
+        ${items.length > shown ? html`<p class="widget-rest">${items.length - shown} more. Ask about them in <a href="#/ask">Ask</a>.</p>` : ""}`);
     } },
-  { id: "start", title: "Getting started", desc: "What you can add, until two sources are connected", size: "l", on: true, needs: [],
+  { id: "start", title: "Add another source", desc: "What else you can connect, until two sources are", size: "m", on: true, needs: [],
     render: (d) => {
-      if ((d.connections || []).length >= 2) return "";
+      if ((d.connections || []).length >= 2 || d.viewOnly) return "";
       const kinds = new Set((d.connections || []).map((c) => c.kind));
-      const steps = [["ehr", "building", "Connect a health system", "#/sources?add=ehr"], ["device", "phone", "Pair your phone", "#/sources?add=iphone"],
-        ["wearable", "watch", "Link a wearable", "#/sources?add=wearable"], ["import", "upload", "Import a file", "#/sources?add=import"]].filter(([k]) => !kinds.has(k));
-      return html`<div class="card widget-card"><div class="card-head"><h3>${icon("plus")} Add another source</h3>
-          <button class="btn btn-ghost btn-icon btn-sm" data-action="remove" data-id="start" aria-label="Hide this" title="Hide">${icon("x")}</button></div>
-        <div class="list">${steps.map(([, ic, label, href]) => html`<a class="list-item" href="${href}"><span class="ev-icon">${icon(ic)}</span><span class="grow">${label}</span>${icon("arrowRight")}</a>`)}</div></div>`;
+      const steps = [["ehr", "Connect a health system", "#/sources?add=ehr"], ["device", "Pair your phone", "#/sources?add=iphone"],
+        ["wearable", "Link a wearable", "#/sources?add=wearable"], ["import", "Import a file", "#/sources?add=import"]].filter(([k]) => !kinds.has(k));
+      return section("Add another source", html`<div class="list">${steps.map(([, label, href]) => html`<a class="list-item clickable" href="${href}"><span class="grow title">${label}</span>${icon("chevronRight")}</a>`)}</div>`,
+        { beside: html`<button class="btn btn-ghost btn-icon btn-sm" data-action="remove" data-id="start" aria-label="Hide this" title="Hide">${icon("x")}</button>` });
     } },
   { id: "new", title: "New since you last looked", desc: "Visits, diagnoses, medications, notes and results that have arrived", size: "xl", on: true, needs: ["newRecords"], records: true, first: true,
     render: (d) => {
       const n = d.newRecords;
       if (!n || (!n.groups.length && !n.imported.length && !n.older)) return "";
-      return html`<div class="card widget-card">
-        <div class="card-head"><h3>${icon("bell")} New since you last looked</h3><button class="btn btn-sm btn-ghost" data-action="seen-new">Mark as seen</button></div>
-        <div class="list">
-          ${n.imported.map((i) => html`<div class="list-item"><span class="grow">Imported ${plural(i.count, "record")} from ${String(i.source).replace(/^Imported · /, "")}</span></div>`)}
-          ${n.groups.map((g) => html`<div class="list-item" style="display:block"><div class="title">${g.label} <span class="badge">${g.count}</span></div>
-            ${g.items.map((r) => html`<div class="meta clickable" data-action="record" data-id="${r.id}" role="link" tabindex="0">${r.title}${r.value_text ? ` ${r.value_text}` : ""} · ${fmtDate(r.effective_at)} · ${r.source_name || ""}</div>`)}
-            ${g.count > g.items.length ? html`<div class="meta">and ${g.count - g.items.length} more</div>` : ""}</div>`)}
-          ${n.older ? html`<div class="list-item small muted"><span>${plural(n.older, "older record")} also arrived.</span></div>` : ""}
-        </div></div>`;
+      return section("New since you last looked", html`
+          ${n.imported.map((i) => html`<p class="widget-line">Imported ${plural(i.count, "record")} from ${String(i.source).replace(/^Imported · /, "")}</p>`)}
+          ${n.groups.length ? html`<div class="new-groups">${n.groups.map((g) => html`<div class="new-group"><h3>${g.label}${g.count > 1 ? html` <span>${g.count}</span>` : ""}</h3>
+            ${g.items.map((r) => html`<div class="new-item clickable" data-action="record" data-id="${r.id}" role="link" tabindex="0">
+              <span class="title">${r.title}</span>${r.value_text ? html`<span class="value">${splitUnit(r.value_text)}${isFlagged(r.interpretation) ? html` <span class="out-of-range">${flagWord(r.interpretation)}</span>` : ""}</span>` : ""}
+              ${facts(fmtDate(r.effective_at), r.source_name)}</div>`)}
+            ${g.count > g.items.length ? html`<p class="meta">and ${g.count - g.items.length} more</p>` : ""}</div>`)}</div>` : ""}
+          ${n.older ? html`<p class="widget-line muted">${plural(n.older, "older record")} also arrived.</p>` : ""}`,
+        { beside: html`<button class="btn btn-sm" data-action="seen-new">Mark as seen</button>` });
     } },
-  { id: "goals", title: "Goals", desc: "Your daily goals and how many of the last 7 days met them", size: "m", on: true, needs: ["goals"],
+  { id: "goals", title: "Goals", desc: "The last 7 days against your daily goals. Set one from any chart in Trends", size: "m", on: true, needs: ["goals"],
     render: (d) => {
       const list = d.goals?.progress || [];
-      return html`<div class="card widget-card">
-        <div class="card-head"><h3>${icon("target")} Goals</h3><span class="small muted">last 7 days</span></div>
-        ${list.length ? html`<div class="list">${list.map((g) => html`<a class="list-item clickable goal-row" href="#/trends?metric=${g.metric}" style="color:inherit;text-decoration:none">
-          <div class="grow" style="min-width:0"><div class="title truncate">${g.label}</div>
-            <div class="meta">${g.direction === "min" ? "At least" : "At most"} ${metricValue({ metric: g.metric, unit: g.unit }, g.target)} ${metricUnit({ metric: g.metric, unit: g.unit })}${g.streak >= 3 ? ` · ${g.streak} days in a row` : ""}</div></div>
-          <span class="goal-dots" aria-label="${g.met} of ${g.days} days met">${g.history.slice(-7).map((h) => html`<i class="${h.met ? "met" : h.partial ? "open" : ""}" title="${fmtDate(h.day)}: ${metricValue({ metric: g.metric, unit: g.unit }, h.value)}"></i>`)}</span>
-          <b class="small">${g.met}/${g.days}</b></a>`)}</div>`
-          : html`<div class="list-item muted small"><span>No goals yet.<span data-to-change> Set one from any chart in <a href="#/trends/sleep?metric=sleep_duration">Trends</a>.</span></span></div>`}
-      </div>`;
+      const of = (g) => ({ metric: g.metric, unit: g.unit });
+      return list.length ? section("Goals", html`<div class="list">${list.map((g) => html`<a class="list-item clickable goal-row" href="#/trends?metric=${g.metric}">
+          <div class="grow"><div class="title truncate">${g.label}</div>
+            ${facts(`${g.direction === "min" ? "At least" : "At most"} ${metricValue(of(g), g.target)} ${metricUnit(of(g))}`, g.streak >= 3 ? `${g.streak} days in a row` : "")}</div>
+          <span class="goal-days" aria-hidden="true">${g.history.slice(-7).map((h) => html`<i class="${h.met ? "met" : h.partial ? "open" : ""}" title="${fmtDate(h.day)}: ${metricValue(of(g), h.value)}"></i>`)}</span>
+          <span class="value">${g.met} of ${g.days}<span class="sr-only"> days met</span></span></a>`)}</div>`, { beside: html`<span class="widget-note">Last 7 days</span>` }) : "";
     } },
   { id: "sleep", title: "Sleep", desc: "Hours asleep each night for the last two weeks", size: "m", on: true, needs: ["sleep"],
-    render: (d) => html`<div class="card widget-card">
-      <div class="card-head"><h3>${icon("bed")} Sleep</h3>${d.sleep.points.length ? html`<span class="small muted">avg ${metricValue({ unit: "h" }, d.sleep.stats.mean)}</span>` : ""}</div>
-      ${d.sleep.points.length ? html`<div class="card-body"><div class="widget-chart" data-chart="sleep"></div></div>`
-        : html`<div class="list-item muted small">No sleep recorded in the last two weeks.</div>`}
-      <a class="card-foot" href="#/trends?metric=sleep_duration">Sleep trends ${icon("arrowRight")}</a></div>`,
+    render: (d) => {
+      const nights = d.sleep.points;
+      if (!nights.length) return "";
+      const last = nights.at(-1);
+      return section("Sleep", html`<div class="widget-lead"><b>${metricValue({ unit: "h" }, last.value)}</b><span>${fmtDate(last.day).replace(/,? \d{4}$/, "")}</span></div>
+        <div class="widget-body"><div class="widget-chart" data-chart="sleep"></div></div>`, { href: "#/trends?metric=sleep_duration", more: "Sleep trends" });
+    },
     draw: (el, d, item) => {
       const box = el.querySelector("[data-chart=sleep]");
       return box && responsive(box, () => barChart(box, d.sleep.points, { unit: "h", avg: d.sleep.stats.mean, label: "Sleep", digits: 1, noTable: true, tick: (v) => `${v}h`,
         height: item.rows ? Math.max(120, box.clientHeight) : 150, format: (v) => metricValue({ unit: "h" }, v) }), { tall: Boolean(item.rows) });
     } },
   { id: "journal", title: "How you've been feeling", desc: "Your latest check-ins, moods and symptoms from the Journal", size: "m", on: true, needs: ["events"],
-    render: (d) => listCard("How you've been feeling", "book", d.events.events, (e) => html`
-      <a class="list-item clickable" href="#/journal" style="color:inherit;text-decoration:none">
-        <div class="grow" style="min-width:0"><div class="title truncate">${e.name === "State of Mind" ? "Mood" : e.name}
-          ${e.category === "stateOfMind" && e.value != null ? html` <span class="badge">${moodLabel(e.value)}</span>` : e.value_label ? html` <span class="badge">${e.value_label}</span>` : ""}</div>
-          <div class="meta">${fmtDateTime(e.start_date)}</div></div></a>`,
-      html`Nothing logged in the last 30 days.<span data-to-change> <a href="#/journal">Check in</a></span>`, { href: "#/journal", more: "Journal" }) },
+    render: (d) => listSection("How you've been feeling", d.events.events, (e) => {
+      const word = e.category === "stateOfMind" && e.value != null ? moodLabel(e.value) : e.value_label;
+      return html`<a class="list-item clickable" href="#/journal"><div class="grow"><div class="title truncate">${e.name === "State of Mind" ? "Mood" : e.name}</div>
+          ${facts(fmtDateTime(e.start_date))}</div>${word ? html`<span class="row-word">${word}</span>` : ""}</a>`;
+    }, { href: "#/journal", more: "Journal" }) },
   { id: "workouts", title: "Recent workouts", desc: "Your latest workouts from the phone apps and wearables", size: "m", on: true, needs: ["workouts"],
-    render: (d) => listCard("Recent workouts", "activity", d.workouts.workouts, (w) => html`
+    render: (d) => listSection("Recent workouts", d.workouts.workouts, (w) => html`
       <div class="list-item clickable" data-action="workout" data-id="${w.id}">
-        <div class="grow"><div class="title truncate">${w.name}</div><div class="meta truncate">${fmtDateTime(w.start_date)} · ${w.source_name}</div></div>
-        <span class="small muted">${[w.distance_m ? fmtMeasure(w.distance_m, "m", "distance_walking_running") : null, duration(w.duration_s)].filter(Boolean).join(" · ")}</span>
-      </div>`, "No workouts in the last 30 days.", { href: "#/workouts", more: "All workouts" }) },
-  { id: "labs", title: "Out-of-range results", desc: "Your latest lab results that are high or low", size: "m", on: true, needs: ["summary"], records: true,
-    render: (d) => listCard("Out of range", "flask", d.summary.flagged_labs, (l) => html`
-      <div class="list-item clickable ${l.older ? "muted" : ""}" data-action="lab" data-code="${l.code || ""}" data-title="${l.title}">
-        <div class="grow"><div class="title">${l.title}</div><div class="meta">${fmtDate(l.effective_at)}${l.older ? ` · older result, ${ageWords(l.effective_at)}` : ""} · range ${l.ref_text || "—"}</div></div>
-        <div class="value">${l.value_text}</div>${resultStatus(l.status)}${flagBadge(l.interpretation)}
-      </div>`, labStatusText(d.summary.lab_status), { href: "#/trends/labs", more: "Lab trends" }) },
+        <div class="grow"><div class="title truncate">${w.name}</div>${facts(fmtDateTime(w.start_date), w.source_name)}</div>
+        <span class="row-figure">${w.distance_m ? splitUnit(fmtMeasure(w.distance_m, "m", "distance_walking_running")) : ""}</span>
+        <span class="row-figure">${duration(w.duration_s)}</span>
+      </div>`, { href: "#/workouts", more: "All workouts" }) },
+  { id: "labs", title: "Lab results", desc: "How your latest results compare with their ranges, and the ones that are high or low", size: "m", on: true, needs: ["summary"], records: true,
+    render: (d) => {
+      const s = d.summary.lab_status, out = d.summary.flagged_labs;
+      if (!s?.total) return "";
+      const rest = [s.flagged && s.in_range ? `${s.in_range} in range` : "", s.not_assessed && (s.flagged || s.in_range) ? `${s.not_assessed} with no range to compare with` : ""].filter(Boolean);
+      const lead = s.flagged ? [s.flagged, `of ${s.total} latest results out of range`] : s.in_range ? [s.in_range, `of ${s.total} latest results in range`] : [s.total, `latest ${s.total === 1 ? "result" : "results"}, with no range to compare with`];
+      return section("Lab results", html`<div class="widget-lead"><b>${lead[0]}</b><span>${lead[1]}</span>${rest.length ? html`<em>${rest.join(", ")}</em>` : ""}</div>
+        ${out.length ? html`<div class="list">${out.slice(0, LIST_MAX).map((l) => html`
+          <div class="list-item clickable ${l.older ? "older" : ""}" data-action="lab" data-code="${l.code || ""}" data-title="${l.title}">
+            <div class="grow"><div class="title">${l.title}</div>${facts(l.older ? `${fmtDate(l.effective_at)}, ${ageWords(l.effective_at)}` : fmtDate(l.effective_at), l.ref_text ? `Range ${l.ref_text}` : "")}</div>
+            ${lineFor(l.code, l.title)}
+            <div class="value">${splitUnit(l.value_text)}<span class="out-of-range">${flagWord(l.interpretation)}</span>${resultStatus(l.status)}</div>
+          </div>`)}</div>` : ""}
+        ${out.length > LIST_MAX ? html`<p class="widget-rest">${out.length - LIST_MAX} more out of range in <a href="#/trends/labs">Trends</a>.</p>` : ""}`,
+        { href: "#/trends/labs", more: "Lab trends" });
+    } },
   { id: "medications", title: "Medications", desc: "Medications your records list as current, and any that may be out of date", size: "m", on: true, needs: ["summary"], records: true,
-    render: (d) => listCard("Medications", "pill", [...d.summary.active_medications, ...(d.summary.medications_to_check || [])], (m) => html`
+    render: (d) => listSection("Medications", [...d.summary.active_medications, ...(d.summary.medications_to_check || [])], (m) => html`
       <div class="list-item clickable" data-action="record" data-id="${m.id}">
-        <div class="grow"><div class="title truncate">${m.title}</div><div class="meta truncate">${[m.med_reason || m.value_text, m.group_note].filter(Boolean).join(" · ")}</div></div>
-        ${m.med_tier === "check" ? html`<span class="badge">May be out of date</span>` : ""}
-        ${m.details?.as_needed ? html`<span class="badge">As needed</span>` : ""}
-      </div>`, "No active medications.", { href: "#/records/medications" }) },
+        <div class="grow"><div class="title">${drugName(m.title)}</div>${facts(m.med_reason || m.value_text, m.group_note)}</div>
+        ${m.med_tier === "check" ? html`<span class="row-word warn-text">May be out of date</span>` : m.details?.as_needed ? html`<span class="row-word">As needed</span>` : ""}
+      </div>`, { href: "#/records/medications" }) },
   { id: "conditions", title: "Active conditions", desc: "Diagnoses from your health records", size: "m", on: true, needs: ["summary"], records: true,
-    render: (d) => listCard("Active conditions", "stethoscope", [...d.summary.active_conditions, ...(d.summary.unconfirmed_conditions || []), ...(d.summary.conditions_status_unknown || [])], (c) => html`
-      <div class="list-item clickable" data-action="record" data-id="${c.id}">
-        <div class="grow"><div class="title">${c.title}</div><div class="meta">${c.status_note || html`Since ${c.details?.onset_text || fmtDate(c.effective_at)} · ${sourcesLabel(c)}`}</div></div>
-        ${(d.summary.unconfirmed_conditions || []).includes(c) ? html`<span class="badge warn">Unconfirmed</span>` : ""}
-        ${(d.summary.conditions_status_unknown || []).includes(c) ? html`<span class="badge">Status not stated</span>` : ""}
-        ${c.details?.icd10 ? html`<span class="badge mono">${c.details.icd10}</span>` : ""}
-      </div>`, d.summary.visit_diagnoses?.length ? `No active conditions listed. ${d.summary.visit_diagnoses.length} recorded at visits, under Records.` : "No active conditions on record.", { href: "#/records/conditions" }) },
+    render: (d) => {
+      const unsure = d.summary.unconfirmed_conditions || [], unstated = d.summary.conditions_status_unknown || [];
+      return listSection("Active conditions", [...d.summary.active_conditions, ...unsure, ...unstated], (c) => html`
+        <div class="list-item clickable" data-action="record" data-id="${c.id}">
+          <div class="grow"><div class="title">${c.title}${unsure.includes(c) ? html` <span class="tag">Unconfirmed</span>` : unstated.includes(c) ? html` <span class="tag">Status not stated</span>` : ""}</div>
+            ${c.status_note ? facts(c.status_note) : ""}</div>
+          ${c.details?.onset_text || c.effective_at ? html`<span class="row-when">Since ${c.details?.onset_text || fmtDate(c.effective_at)}</span>` : ""}
+        </div>`, { href: "#/records/conditions", none: d.summary.visit_diagnoses?.length ? `No active conditions listed. ${d.summary.visit_diagnoses.length} recorded at visits, under Records.` : "" });
+    } },
   { id: "allergies", title: "Allergies", desc: "Allergies and intolerances", size: "m", on: true, needs: ["summary"], records: true,
-    render: (d) => listCard("Allergies", "alert", d.summary.allergies, (a) => html`
+    render: (d) => listSection("Allergies", d.summary.allergies, (a) => html`
       <div class="list-item clickable" data-action="record" data-id="${a.id}">
-        <div class="grow"><div class="title">${a.title}</div><div class="meta">${a.status_note || a.narrative || ""}</div></div>
-        ${a.details?.criticality === "high" ? html`<span class="badge bad">Marked high risk</span>` : html`<span class="badge">${capitalize(a.details?.category || "allergy")}</span>`}
-      </div>`, d.summary.allergy_note || "No allergies on record.", { href: "#/records/allergies" }) },
+        <div class="grow"><div class="title">${a.title}</div>${facts(a.status_note || a.narrative)}</div>
+        ${a.details?.criticality === "high" ? html`<span class="row-word out-of-range">Marked high risk</span>` : html`<span class="row-word">${capitalize(a.details?.category || "allergy")}</span>`}
+      </div>`, { href: "#/records/allergies", none: d.summary.allergy_note || "" }) },
   { id: "vitals", title: "Latest vitals", desc: "Blood pressure, weight and other measurements from your visits", size: "m", on: true, needs: ["summary"], records: true,
-    render: (d) => listCard("Latest vitals", "heart", d.summary.latest_vitals, (v) => html`
-      <div class="list-item clickable" data-action="vital" data-code="${v.code || ""}" data-title="${v.title}">
-        <div class="grow"><div class="title">${v.title}</div><div class="meta">${fmtDate(v.effective_at)}</div></div>
-        <div class="value">${recordValue(v)}</div></div>`, "No vitals yet.", { href: "#/trends/vitals", more: "Vital trends" }) },
-  { id: "visits", title: "Recent visits", desc: "Appointments and hospital stays", size: "m", on: true, needs: ["summary"], records: true,
-    render: (d) => listCard("Recent visits", "building", [...(d.summary.upcoming_encounters || []), ...d.summary.recent_encounters], (e) => html`
-      <div class="list-item clickable" data-action="record" data-id="${e.id}">
-        <div class="grow"><div class="title truncate">${e.title}</div>
-          <div class="meta truncate">${[fmtDate(e.effective_at), (e.details?.clinicians || [])[0], e.source_name].filter(Boolean).join(" · ")}</div></div>
-        ${(d.summary.upcoming_encounters || []).includes(e) ? html`<span class="badge info">Upcoming</span>` : ""}
-      </div>`, "No visits on record.", { href: "#/timeline", more: "Full timeline" }) },
+    render: (d) => {
+      const list = d.summary.latest_vitals.slice(0, 6);
+      if (!list.length) return "";
+      // One date over all of them when they were all taken then; otherwise each says its own.
+      const day = fmtDate(list[0].effective_at), same = list.every((v) => fmtDate(v.effective_at) === day);
+      return section("Latest vitals", html`<div class="figures">${list.map((v) => figure(v.title, splitUnit(recordValue(v)), same ? "" : fmtDate(v.effective_at),
+        html`data-action="vital" data-code="${v.code || ""}" data-title="${v.title}"`))}</div>`,
+        { beside: same ? html`<span class="widget-note">${day}</span>` : "", href: "#/trends/vitals", more: "Vital trends" });
+    } },
+  { id: "visits", title: "Visits", desc: "Appointments and hospital stays, planned and past", size: "m", on: true, needs: ["summary"], records: true,
+    render: (d) => {
+      const soon = d.summary.upcoming_encounters || [];
+      return listSection("Visits", [...soon, ...d.summary.recent_encounters], (e) => html`
+        <div class="list-item clickable" data-action="record" data-id="${e.id}">
+          <span class="row-date">${fmtDate(e.effective_at)}</span>
+          <div class="grow"><div class="title">${e.title}</div>${facts((e.details?.clinicians || [])[0], e.source_name)}</div>
+          ${soon.includes(e) ? html`<span class="row-word">Upcoming</span>` : ""}
+        </div>`, { href: "#/timeline", more: "Timeline" });
+    } },
   { id: "immunizations", title: "Immunizations", desc: "Vaccines on record, newest first", size: "m", on: false, needs: ["summary"], records: true,
-    render: (d) => listCard("Immunizations", "syringe", d.summary.immunizations || [], (i) => html`
+    render: (d) => listSection("Immunizations", d.summary.immunizations || [], (i) => html`
       <div class="list-item clickable" data-action="record" data-id="${i.id}">
-        <div class="grow"><div class="title truncate">${i.title}</div><div class="meta">${recordDate(i)}</div></div></div>`,
-      "No immunizations on record.", { href: "#/records/immunizations" }) },
+        <div class="grow title">${i.title}</div><span class="row-when">${recordDate(i)}</span></div>`, { href: "#/records/immunizations" }) },
   { id: "sources", title: "Sources", desc: "Each connected source and when it was last updated", size: "m", on: false, needs: ["conns"],
-    render: (d) => listCard("Sources", "sources", d.connections, (c) => html`
-      <a class="list-item clickable" href="#/sources" style="color:inherit;text-decoration:none">
-        <span class="dot ${c.access_ended || c.status === "disconnected" ? "" : c.status === "active" ? "good" : "warn"}"></span>
-        <div class="grow"><div class="title truncate">${c.display_name}</div><div class="meta">${c.access_ended ? `Imported ${fmtAgo(c.last_sync_at)}`
-          : c.status === "needs_reauth" ? "Reconnect needed" : c.status === "error" ? "Update failed" : `Updated ${fmtAgo(c.last_sync_at)}`}</div></div></a>`,
-      "No sources yet.", { href: "#/sources", more: "Manage sources" }) },
+    render: (d) => listSection("Sources", d.connections, (c) => html`
+      <a class="list-item clickable" href="#/sources"><div class="grow title truncate">${c.display_name}</div>
+        ${c.access_ended ? html`<span class="row-when">Imported ${fmtSince(c.last_sync_at)}</span>` : c.status === "needs_reauth" ? html`<span class="row-when warn-text">Reconnect needed</span>`
+          : c.status === "error" ? html`<span class="row-when bad-text">Update failed</span>` : html`<span class="row-when">Updated ${fmtSince(c.last_sync_at)}</span>`}</a>`,
+      { href: "#/sources", more: "Manage sources" }) },
 ];
 const BY_ID = new Map(WIDGETS.map((w) => [w.id, w]));
 // How wide an item is on the Overview's grid: a quarter, half, three quarters or all of it (half or all on a phone). Its height
@@ -270,12 +303,18 @@ const BY_ID = new Map(WIDGETS.map((w) => [w.id, w]));
 const isMetric = (id) => id.startsWith("m:");
 const rowsOf = (v) => (Number.isInteger(v) && v >= 1 && v <= MAX_ROWS ? v : undefined);
 const MAX_ITEMS = 60;
-const CORE_CARDS = ["labs", "medications", "conditions", "allergies"];
-const NEXT_CARDS = ["vitals", "visits"];
+// What a new Overview shows, in order: what's new, the day's numbers, what's changed, what's on the medical record, and
+// then the rest. Whatever has nothing in it takes no room, so without a wearable the medical record comes first.
+const RECORD_CARDS = ["insights", "labs", "medications", "conditions", "visits", "allergies", "vitals"];
+/** The numbers a new Overview starts with, out of the ones there are. */
+export function firstTiles(headline, without = []) {
+  const rank = (m) => (FIRST_TILES.indexOf(m) + 1 || FIRST_TILES.length + 1);
+  return headline.map((h) => h.metric).filter((m) => !without.includes(m)).sort((a, b) => rank(a) - rank(b)).slice(0, DEFAULT_TILES);
+}
 
 /** The saved layout, with cards added since it was saved placed at the end (shown if they're on by default). Layouts
  * saved before numbers could be placed one by one kept them in a "today" row; its numbers take its place. */
-export function resolveLayout(saved, defaultMetrics) {
+export function resolveLayout(saved, defaultMetrics, { sleepFirst = false } = {}) {
   const out = [];
   const seen = new Set();
   const push = (item) => { if (!seen.has(item.id) && out.length < MAX_ITEMS) { seen.add(item.id); out.push(item); } };
@@ -294,11 +333,8 @@ export function resolveLayout(saved, defaultMetrics) {
     if (w.first && saved) { seen.add(w.id); front.push({ id: w.id, visible: w.on, size: w.size }); } else push({ id: w.id, visible: w.on, size: w.size });
   }
   if (!saved) {
-    // A new Overview starts with What's changed, then what's on the medical record, then the numbers, then the rest.
-    // Without records those cards draw nothing, so the numbers come straight after What's changed.
-    const firsts = out.filter((i) => BY_ID.get(i.id)?.first);
-    const picked = (ids) => ids.map((id) => out.find((i) => i.id === id));
-    const early = [...firsts, ...picked(CORE_CARDS), ...out.filter((i) => isMetric(i.id)), ...picked(NEXT_CARDS)];
+    const pick = (id) => out.find((i) => i.id === id);
+    const early = [pick("new"), ...(sleepFirst ? [Object.assign(pick("sleep"), { rows: 2 })] : []), ...out.filter((i) => isMetric(i.id)), ...RECORD_CARDS.map(pick)];
     return [...early, ...out.filter((i) => !early.includes(i))];
   }
   return [...front, ...out].slice(0, MAX_ITEMS);
@@ -314,9 +350,13 @@ export async function render({ el, state, navigate }) {
     bio: get("/api/biometrics/overview", { profile: profile.id, brief: true }),
     goals: get("/api/goals", { profile: profile.id }).catch(() => ({ progress: [] })),
     insights: loadInsights(profile.id).catch(() => ({ insights: [] })) };
-  const [saved, defaults] = await Promise.all([get(`/api/profiles/${profile.id}/overview`).catch(() => ({ widgets: null })), early.bio]);
-  const defaultMetrics = () => defaults.headline.slice(0, DEFAULT_TILES).map((h) => h.metric);
-  let layout = resolveLayout(saved.widgets, defaultMetrics());
+  const [saved, defaults, summary] = await Promise.all([get(`/api/profiles/${profile.id}/overview`).catch(() => ({ widgets: null })), early.bio, early.summary]);
+  const hasRecords = Object.values(summary.counts || {}).some((n) => n > 0);
+  // Without medical records, last night and the two weeks before it lead, with the other numbers beside them.
+  const lastSleep = defaults.headline.find((h) => h.metric === "sleep_duration")?.latest?.day;
+  const sleepFirst = !hasRecords && Boolean(lastSleep) && lastSleep >= new Date(Date.now() - 12 * 86400000).toLocaleDateString("en-CA");
+  const startLayout = () => resolveLayout(null, firstTiles(defaults.headline, sleepFirst ? ["sleep_duration"] : []), { sleepFirst });
+  let layout = saved.widgets ? resolveLayout(saved.widgets, firstTiles(defaults.headline)) : startLayout();
   const data = {};
   let stopCharts = [];
   let editing = false;
@@ -327,7 +367,7 @@ export async function render({ el, state, navigate }) {
     const wanted = metricIds();
     const have = new Set(defaults.headline.map((h) => h.metric));
     const jobs = {
-      // Always loaded: the empty state and the sync pill depend on them.
+      // Always loaded: the empty state and the line on how current it is depend on them.
       summary: () => early.summary,
       bio: () => (wanted.every((m) => have.has(m)) ? defaults
         : get("/api/biometrics/overview", { profile: profile.id, brief: true, tiles: wanted.join(",") })),
@@ -344,6 +384,7 @@ export async function render({ el, state, navigate }) {
     const results = await Promise.all(keys.map((k) => (data[k] && k !== "bio" ? data[k] : jobs[k]())));
     keys.forEach((k, i) => { if (results[i]) data[k] = results[i]; });
     data.connections = data.conns.connections;
+    data.viewOnly = profile.access === "view";
     data.metrics = new Map([...defaults.headline, ...data.bio.headline].map((h) => [h.metric, h]));
   };
 
@@ -355,7 +396,7 @@ export async function render({ el, state, navigate }) {
       return m ? tile(m, html`data-action="metric" data-metric="${m.metric}" role="link" tabindex="0"`, goal) : null;      // (quietCards while editing)
     }
     const def = BY_ID.get(w.id);
-    if (def.records && !data.hasRecords) return null;
+    if (def.records && !hasRecords) return null;
     const out = def.render(data);
     return out && out.value ? out : null;
   };
@@ -369,24 +410,25 @@ export async function render({ el, state, navigate }) {
     ${["tl", "tr", "bl"].map((c) => html`<span class="dash-corner ${c}" data-corner="${c}" aria-hidden="true"></span>`)}
     <button class="dash-corner br" data-corner="br" aria-label="Resize ${title(w)}. Use the arrow keys to resize it."></button>`;
 
-  const syncPill = () => {
+  /** How current this is. Something to act on is said in place of the time. */
+  const syncNote = () => {
     const connections = data.connections;
+    if (!connections.length) return "";
     const issues = connections.filter((c) => !c.access_ended && (c.status === "needs_reauth" || c.status === "error"));
     const syncing = connections.some((c) => c.syncing);
     const lastSync = connections.map((c) => c.last_sync_at).filter(Boolean).sort().pop();
     const oldest = connections.filter(isStale).sort((a, b) => a.last_sync_at - b.last_sync_at)[0];
     const partly = connections.filter((c) => !c.access_ended && c.last_sync_status === "partial" && c.status === "active");
-    return html`<a class="sync-note" href="#/sources">${syncing ? html`<span class="spinner"></span>` : issues.length || oldest || partly.length ? html`<span class="dot warn"></span>` : ""}
-      ${syncing ? "Updating…" : issues.length ? `${plural(issues.length, "source")} need${issues.length === 1 ? "s" : ""} attention`
-        : oldest ? `${oldest.display_name} last updated ${fmtSince(oldest.last_sync_at)}`
-        : partly.length ? `${partly[0].display_name} updated in part`
-        : `${plural(connections.length, "source")}${lastSync ? `, updated ${fmtSince(lastSync)}` : ""}`}</a>`;
+    const act = !syncing && (issues.length ? `${plural(issues.length, "source")} need${issues.length === 1 ? "s" : ""} attention`
+      : oldest ? `${oldest.display_name} last updated ${fmtSince(oldest.last_sync_at)}` : partly.length ? `${partly[0].display_name} updated in part` : "");
+    return html`<a class="sync-note ${act ? "act" : ""}" href="#/sources">${syncing ? html`<span class="spinner"></span>` : act ? icon("alert") : ""}
+      <span>${syncing ? "Updating…" : act || `${plural(connections.length, "source")}${lastSync ? `, updated ${fmtSince(lastSync)}` : ""}`}</span></a>`;
   };
   const headActions = () => (editing ? html`<button class="btn btn-sm btn-ghost" data-action="reset">Reset</button>
       <button class="btn btn-sm" data-action="add">${icon("plus")} Add</button>
       <button class="btn btn-sm btn-primary" data-action="done">${icon("check")} Done</button>`
-    : html`${syncPill()}<button class="btn btn-sm" data-action="edit">${icon("sliders")} Edit</button>`);
-  const EDIT_HINT = html`<div class="banner">${icon("grip")}<div class="grow">Drag a card to move it, or a corner to resize it.</div></div>`;
+    : html`${syncNote()}<button class="btn btn-sm" data-action="edit">${icon("sliders")} Edit</button>`);
+  const EDIT_HINT = html`<div class="banner">${icon("grip")}<div class="grow">Drag anything to move it, or a corner to resize it.</div></div>`;
 
   const draw = () => {
     const { summary, bio, connections } = data;
@@ -398,33 +440,27 @@ export async function render({ el, state, navigate }) {
     // the greeting is for whoever is signed in.
     const self = !state.status?.account || state.status.account.profile_id === profile.id;
     const heading = self ? `${greeting()}, ${first}` : profile.name;
-    data.hasRecords = Object.values(summary.counts || {}).some((n) => n > 0);
 
     if (!connections.length && !bio.has_samples) {
-      mount(el, html`
-        <div class="page-head"><div><h1>${heading}</h1></div></div>
-        <div class="grid grid-auto">
-          ${[
-            ["building", "Medical records", "Labs, medications, conditions and visits from your patient portals.", "#/sources?add=ehr", "Find my health system", "btn-primary"],
-            ["watch", "Wearables and phones", "Apple Health, Oura, WHOOP, Garmin or Google Health.", "#/sources", "Connect a device", ""],
-            ["upload", "Import files", "A lab report, a portal download or an Apple Health export.", "#/sources?add=import", "Import a file", ""],
-          ].map(([ic, t, text, href, cta, kind]) => html`
-            <div class="card card-pad stack" style="gap:10px">
-              <div class="row"><span class="src-avatar">${icon(ic)}</span><h2>${t}</h2></div>
-              <p class="muted">${text}</p>
-              <div style="margin-top:auto"><a class="btn ${kind}" href="${href}">${cta} ${icon("arrowRight")}</a></div>
-            </div>`)}
-        </div>
-        <p class="onboard-note">${icon("shieldCheck")}<span>Everything stays on the computer that runs Syntropy Health.</span></p>`);
+      mount(el, html`<div class="page-head"><div><h1>${heading}</h1></div></div>
+        ${data.viewOnly ? html`<div class="card">${emptyState("Nothing here yet", `${profile.name}'s records and numbers show here once there are some.`)}</div>` : html`<div class="start">
+          <section class="card start-main"><h2>Start with your medical records</h2>
+            <p>Labs, medications, conditions and visits from your patient portals.</p>
+            <a class="btn btn-primary" href="#/sources?add=ehr">Find my health system</a></section>
+          <div class="widget-panel">${[
+            ["Connect a device", "Apple Health, Oura, WHOOP, Garmin or Google Health", "#/sources"],
+            ["Import a file", "A lab report, a portal download or an Apple Health export", "#/sources?add=import"],
+          ].map(([t, text, href]) => html`<a class="list-item clickable" href="${href}"><span class="grow"><span class="title">${t}</span><span class="meta">${text}</span></span>${icon("chevronRight")}</a>`)}</div>
+          <p class="onboard-note">${icon("shieldCheck")}<span>Everything stays on the computer that runs Syntropy Health.</span></p></div>`}`);
       return;
     }
 
     const items = layout.filter((w) => w.visible).map((w) => ({ w, out: content(w) })).filter((x) => x.out);
+    const about = [years, identity?.gender ? capitalize(identity.gender) : null].filter(Boolean);
     mount(el, html`
-      <div class="page-head">
-        <div><h1>${heading}</h1>
-          <p>${[years, identity?.gender ? identity.gender.charAt(0).toUpperCase() + identity.gender.slice(1) : null].filter(Boolean).join(" · ")}</p></div>
-        <div class="row wrap dash-actions" id="dash-actions" style="gap:8px">${headActions()}</div>
+      <div class="page-head overview-head">
+        <div><h1>${heading}</h1>${about.length ? html`<p class="facts">${about.map((a) => html`<span>${a}</span>`)}</p>` : ""}</div>
+        <div class="dash-actions" id="dash-actions">${headActions()}</div>
       </div>
       ${conflict.length ? html`<div class="banner warn">${icon("alert")}<div class="grow"><b>These records name different people:</b>
         ${conflict.map((p) => `${p.full_name || "unnamed patient"}${p.birth_date ? ` (born ${fmtDate(p.birth_date)})` : ""}`).join(", ")}.
@@ -433,7 +469,8 @@ export async function render({ el, state, navigate }) {
       ${items.length ? html`<div class="dash ${editing ? "editing" : ""}" id="dash">${items.map(({ w, out }) => html`
           <div class="dash-item size-${w.size} ${isMetric(w.id) ? "is-tile" : ""}" data-id="${w.id}" ${raw(w.rows ? `data-rows="${w.rows}" style="--rows:${w.rows}"` : "")}>
             <div class="dash-inner">${out}${itemControls(w)}</div></div>`)}</div>`
-        : html`<div class="card">${emptyState("Nothing to show", "Every card is hidden.", html`<button class="btn btn-primary" data-action="add">${icon("plus")} Add cards</button>`)}</div>`}`);
+        : html`<div class="card">${emptyState("Nothing to show", "Every section is hidden.", html`<button class="btn btn-primary" data-action="add">${icon("plus")} Add sections</button>`)}</div>`}`);
+    fillLines();
     stopCharts.forEach((stop) => stop());
     stopCharts = items.map(({ w }) => (!isMetric(w.id) && BY_ID.get(w.id).draw?.(el, data, w))).filter(Boolean);
     const grid = $("#dash", el);
@@ -445,10 +482,22 @@ export async function render({ el, state, navigate }) {
     }
   };
   let dash = null;
+  /** The small line beside a result: how it has gone. Read once the page is up, into room kept for it. */
+  let results = null;
+  const fillLines = async () => {
+    const spots = $$("[data-line]", el);
+    if (!spots.length) return;
+    results ??= get("/api/observations", { profile: profile.id, category: "labs", spark: true }).then((r) => r.items).catch(() => []);
+    const found = await results;
+    for (const spot of spots) {
+      const it = found.find((o) => o.codes?.includes(spot.dataset.line) || o.key === spot.dataset.line || o.title === spot.dataset.line);
+      if (it) mount(spot, raw(listLine(it.spark || [], isFlagged(it.latest?.interpretation))));
+    }
+  };
   // While editing, a card is something to pick up: its own links and buttons wait.
   // Its chart has been drawn: moving the card to another place in the page would have it draw itself in again.
   const quietCards = (grid, on) => {
-    $$(".dash-inner > .card", grid).forEach((c) => { c.inert = on; });
+    $$(".dash-inner > :first-child", grid).forEach((c) => { c.inert = on; });
     if (on) $$(".intro, .intro-fade", grid).forEach((c) => c.classList.remove("intro", "intro-fade"));
   };
 
@@ -518,7 +567,7 @@ export async function render({ el, state, navigate }) {
       if (!prefersStill()) await inner.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.94)" }], { duration: 130, easing: "ease-in", fill: "forwards" }).finished;
       return apply(isMetric(id) ? layout.filter((w) => w.id !== id) : layout.map((w) => (w.id === id ? { ...w, visible: false } : w)));
     },
-    add: () => openAdd({ profile, getLayout: () => layout, data,
+    add: () => openAdd({ profile, getLayout: () => layout, hasRecords,
       onAdd: (id) => {
         const next = isMetric(id) ? [...layout, { id, visible: true, size: "s" }]
           : layout.map((w) => (w.id === id ? { ...w, visible: true } : w));
@@ -530,12 +579,12 @@ export async function render({ el, state, navigate }) {
         return apply(rest, { reload: true });
       } }),
     reset: async () => {
-      if (!(await confirmDialog("Reset the Overview?", "Cards, numbers and sizes go back to how they started.", { confirmLabel: "Reset" }))) return;
+      if (!(await confirmDialog("Reset the Overview?", "Sections, numbers and sizes go back to how they started.", { confirmLabel: "Reset" }))) return;
       clearTimeout(saveTimer);
       saveTimer = null;
       if (customized) await del(`/api/profiles/${profile.id}/overview`);
       customized = false;
-      layout = resolveLayout(null, defaultMetrics());
+      layout = startLayout();
       await load();
       redraw();
     },
@@ -569,14 +618,14 @@ export async function render({ el, state, navigate }) {
 }
 
 // ------------------------------------------------------------------ adding cards and numbers
-function openAdd({ profile, getLayout, data, onAdd }) {
+function openAdd({ profile, getLayout, hasRecords, onAdd }) {
   const m = modal({ title: "Add to Overview", body: loading(3), footer: html`<button class="btn btn-primary" data-done>Done</button>` });
   m.el.querySelector("[data-done]").addEventListener("click", m.close);
   let metrics = null;
   const draw = () => {
     const layout = getLayout();
     const shown = new Set(layout.filter((w) => w.visible).map((w) => w.id));
-    const cards = WIDGETS.filter((w) => !shown.has(w.id) && !(w.records && !data.hasRecords));
+    const cards = WIDGETS.filter((w) => !shown.has(w.id) && !(w.records && !hasRecords));
     const numbers = metrics.filter((x) => !shown.has(`m:${x.metric}`));
     const groups = new Map();
     for (const x of numbers) {
@@ -584,15 +633,15 @@ function openAdd({ profile, getLayout, data, onAdd }) {
       if (!groups.has(g)) groups.set(g, []);
       groups.get(g).push(x);
     }
+    const row = (id, name, text) => html`<button class="list-item clickable dash-add" data-add="${id}"><span class="grow"><span class="title">${name}</span>${text ? html`<span class="meta">${text}</span>` : ""}</span>${icon("plus")}</button>`;
     m.setBody(html`
-      <div class="dash-add-section">Cards</div>
-      ${cards.length ? html`<div class="list">${cards.map((w) => html`<button class="list-item clickable dash-add" data-add="${w.id}">
-          <div class="grow"><div class="title">${w.title}</div><div class="meta">${w.desc}</div></div>${icon("plus")}</button>`)}</div>`
-        : html`<p class="small muted">Every card is on your Overview.</p>`}
-      <div class="dash-add-section">Numbers</div>
-      ${numbers.length ? [...groups.entries()].map(([g, list]) => html`<div class="dash-add-group">${g}</div>
-          <div class="dash-add-chips">${list.map((x) => html`<button class="chip" data-add="m:${x.metric}">${icon("plus")} ${x.label}</button>`)}</div>`)
-        : html`<p class="small muted">${metrics.length ? "Every number you have is on your Overview." : "Numbers appear once a wearable or the iPhone app sends data."}</p>`}`);
+      <h3 class="dash-add-section">Sections</h3>
+      ${cards.length ? html`<div class="widget-panel">${cards.map((w) => row(w.id, w.title, w.desc))}</div>`
+        : html`<p class="small muted">Every section is on your Overview. One with nothing in it shows once there is something.</p>`}
+      <h3 class="dash-add-section">Numbers</h3>
+      ${numbers.length ? [...groups.entries()].map(([g, list]) => html`<h4 class="dash-add-group">${g}</h4>
+          <div class="widget-panel dash-add-numbers">${list.map((x) => row(`m:${x.metric}`, x.label))}</div>`)
+        : html`<p class="small muted">${metrics.length ? "Every number you have is on your Overview." : "Numbers appear once a wearable or a phone app sends data."}</p>`}`);
   };
   get("/api/biometrics/metrics", { profile: profile.id }).then((r) => { metrics = r.metrics; draw(); })
     .catch((err) => m.setBody(html`<p class="muted">${err.message}</p>`));

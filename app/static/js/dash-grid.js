@@ -22,7 +22,9 @@ export function masonry(grid) {
     const tallest = Math.max(0, ...tiles.map((t) => t.getBoundingClientRect().height));
     tiles.forEach((t) => { t.style.minHeight = `${tallest}px`; });
     const rows = items.map((i) => Math.max(1, Math.ceil((i.firstElementChild.offsetHeight + GAP) / ROW)));
+    const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").length;
     items.forEach((item, i) => { item.style.gridRowEnd = `span ${rows[i]}`; });
+    joinTiles(items, pack(items.map((item, i) => ({ cols: spanOf(SIZES.find((s) => item.classList.contains(`size-${s}`)) || "m", cols), rows: rows[i] })), cols));
   };
   // The page is built before it's on screen, when nothing has a height yet: measured then, every item would span a
   // sliver and the first frame shown would be a pile of collapsed cards. So the first layout runs the moment it arrives,
@@ -38,6 +40,17 @@ export function masonry(grid) {
   });
   $$(".dash-item", grid).forEach((item) => ro.observe(item.firstElementChild));
   return { layout, stop: () => ro.disconnect(), hold: (on) => { held = on; if (!on) layout(); } };
+}
+
+/**
+ * Numbers side by side are one panel rather than a box each: every tile says which of its neighbours it touches, and the
+ * styles close the gap to them (app.css, data-join). Only tiles that line up exactly, so a panel's edges stay straight.
+ */
+function joinTiles(items, places) {
+  const tiles = items.map((item, i) => ({ item, p: places[i] })).filter(({ item }) => item.classList.contains("is-tile"));
+  const touches = (a, b, side) => (side === "l" ? b.col + b.cols === a.col : side === "r" ? a.col + a.cols === b.col : side === "t" ? b.row + b.rows === a.row : a.row + a.rows === b.row)
+    && (side === "l" || side === "r" ? a.row === b.row && a.rows === b.rows : a.col === b.col && a.cols === b.cols);
+  for (const { item, p } of tiles) item.dataset.join = ["l", "r", "t", "b"].filter((side) => tiles.some((o) => o.item !== item && touches(p, o.p, side))).join(" ");
 }
 
 /**
@@ -310,7 +323,7 @@ export function arrange(root, { isEditing, glide, haptic, item, moved, resized, 
     const label = document.createElement("span");
     outline.append(label);
     document.body.append(outline);
-    const describe = () => { label.textContent = `${span} wide${rows ? ` · ${rows} tall` : ""}`; };
+    const describe = () => { label.textContent = `${span} wide${rows ? `, ${rows} tall` : ""}`; };
     const scroller = pageScroller();
     const scrollStart = scroller.scrollTop;
     const scrolled = () => scroller.scrollTop - scrollStart;
