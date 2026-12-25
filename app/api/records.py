@@ -356,9 +356,10 @@ def timeline(profile: Optional[str] = None, before: Optional[str] = None, catego
 
 
 @router.get("/observations")
-def observation_catalog(profile: Optional[str] = None, category: str = "labs") -> dict:
+def observation_catalog(profile: Optional[str] = None, category: str = "labs", spark: bool = False) -> dict:
+    """``spark`` adds each test's newest values, for the small lines in the Trends list."""
     prof = resolve_profile(profile)
-    return {"items": records.observation_catalog(prof["id"], category)}
+    return {"items": records.observation_catalog(prof["id"], category, spark=spark)}
 
 
 @router.get("/observations/before-after")

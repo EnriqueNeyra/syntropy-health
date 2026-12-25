@@ -4,26 +4,25 @@
 
 import { del, get } from "../api.js";
 import { appBridge, nativeNav } from "../app.js";
-import { barChart, lineChart, responsive } from "../charts.js";
+import { barChart, lineChart, listLine, rangeStrip, responsive } from "../charts.js";
 import { metricUnit, metricValue } from "./overview.js";
 import { drawSleep } from "./sleep-view.js";
 import {
-  bucket, bucketWord, chartNotes, compareCard, goalText, loadGoals, loadMarkers, markerList, markerToggle, markersOn, meets, openGoal,
-  ALL_DAYS, rangeButtons, saveDays, savedDays, setMarkersOn,
+  amount, bucket, bucketWord, chartHeight, chartNotes, compareCard, fact, flagWord, follow, goalText, isFlagged, loadGoals, loadMarkers, markerList, markerToggle, markersOn,
+  meets, openGoal, periodShown, ALL_DAYS, GAP_DAYS, rangeButtons, saveDays, savedDays, setMarkersOn, splitUnit, trendHead, trendNotes,
 } from "./trend-tools.js";
 import { convert, displayUnit, fmtMeasure, recordValue } from "../units.js";
 import { openRecord } from "./record-detail.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import {
   scrollToTop,
-  $, $$, confirmDialog, emptyState, flagBadge, fmtDate, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, prefersStill, resultStatus, toast,
+  $, $$, confirmDialog, emptyState, fmtDate, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, prefersStill, raw, resultStatus, toast,
 } from "../ui.js";
 
 const LEFT_OUT_REASON = { range: "Outside what's possible", unit: "In a unit Syntropy Health doesn't know", date: "The date can't be right" };
 
 const READINGS_SHOWN = 500;
-const CHART_HEIGHT = 280;
-const CLINICAL_PERIODS = [[0, "All"], [1825, "5 years"], [365, "1 year"], [180, "6 months"]];
+const CLINICAL_PERIODS = [[180, "6 months"], [365, "1 year"], [1825, "5 years"], [0, "All"]];
 const BP_PANEL_CODE = "85354-9";
 const HOME_PRESSURE = [["blood_pressure_systolic", "Home systolic"], ["blood_pressure_diastolic", "Home diastolic"]];
 const readingText = (s) => {
@@ -112,7 +111,6 @@ const HEART_CODES = new Set(["8867-4", "8889-8"]);
 const SIGNAL_TOPIC = { sleep_apnea_event: "sleep", walking_steadiness_event: "activity", environmental_audio_exposure_event: "more",
                        headphone_audio_exposure_event: "more" };
 const SIGNAL_SECTION = { heart: "ECGs & notifications", sleep: "Notifications", activity: "Mobility", more: "Hearing" };
-const NARROW = "(max-width: 820px)";
 
 function clinicalTopic(item, category) {
   if (category === "labs") return "labs";
@@ -131,34 +129,32 @@ function wearableSection(m, topic) {
   return "From your devices";
 }
 
-function isFlagged(interp) { return interp && interp !== "normal"; }
 function deviceName(source) { return source === "Combined" ? "your devices together" : source; }
 
 /** A row per result of a panel (blood pressure), by the record each number came from, so a result with one number
  *  can't shift the rest of the history. Systolic first, and a dash where a number is missing. */
+const pressureName = (name) => name.replace(/ blood pressure$/i, "");
+const ordered = (components) => [...components].sort((a, b) => /systolic/i.test(b.name) - /systolic/i.test(a.name));
 export function componentRows(components) {
-  const ordered = [...components].sort((a, b) => /systolic/i.test(b.name) - /systolic/i.test(a.name));
+  const parts = ordered(components);
   const byResult = new Map();
-  ordered.forEach((c, i) => c.points.forEach((p) => {
+  parts.forEach((c, i) => c.points.forEach((p) => {
     const key = p.record_id || p.t;
     if (!byResult.has(key)) byResult.set(key, { t: p.t, record_id: p.record_id, source: p.source_name, values: [] });
     byResult.get(key).values[i] = p.v;
   }));
-  const unit = ordered[0]?.unit || "";
+  const unit = parts[0]?.unit || "";
   return [...byResult.values()].sort((a, b) => String(a.t).localeCompare(String(b.t))).map((r) => ({
     t: r.t, record_id: r.record_id, source: r.source,
-    text: `${ordered.map((_, i) => (r.values[i] != null ? fmtNum(r.values[i]) : "—")).join(" / ")} ${unit}`.trim(),
+    text: `${parts.map((_, i) => (r.values[i] != null ? fmtNum(r.values[i]) : "—")).join(" / ")} ${unit}`.trim(),
   }));
 }
 
 // Body measurements from health records (weight, height, temperature) follow the chosen units; lab results don't.
 const BODY_UNITS = new Set(["kg", "lb", "[lb_av]", "cm", "in", "[in_i]", "°C", "Cel", "°F", "[degF]"]);
 
-function trendIcon(t) {
-  if (t === "up") return html`<span class="faint" title="Rising">${icon("arrowUp")}</span>`;
-  if (t === "down") return html`<span class="faint" title="Falling">${icon("arrowDown")}</span>`;
-  return "";
-}
+/** What a list's small line shows, in words. */
+const TREND_WORDS = { up: "rising", down: "falling" };
 
 /** One list of everything that can be charted, each item tagged with its topic and sub-heading. */
 function buildItems(labs, vitals, metrics, signals) {
@@ -170,7 +166,7 @@ function buildItems(labs, vitals, metrics, signals) {
         key: it.code ? `c:${it.code}` : `t:${it.title}`, kind: "clinical", category, code: it.code, codes: it.codes || [], codeSystem: it.code_system, topic, title: it.title,
         section: topic === "labs" ? (it.panel || "Single tests") : "From health records",
         value: category === "vitals" ? recordValue(it.latest) : it.latest.value_text || "", interpretation: it.latest.interpretation, status: it.latest.status, trend: it.trend,
-        meta: `${fmtDate(it.latest.effective_at)} · ${plural(it.count, "result")}`,
+        meta: fmtDate(it.latest.effective_at), spark: it.spark || [],
       });
     }
   }
@@ -180,8 +176,8 @@ function buildItems(labs, vitals, metrics, signals) {
     items.push({
       key: `m:${m.metric}`, kind: "wearable", metric: m.metric, topic, title: m.label, latest_day: m.latest_day,
       section: wearableSection(m, topic),
-      value: m.latest_value != null ? `${metricValue(m, m.latest_value)}${unit}` : "",
-      meta: `${fmtDate(m.latest_day)} · ${m.sources.map((s) => s.replace(/ \(simulated\)$/i, "")).join(", ")}`,
+      latest_value: m.latest_value, value: m.latest_value != null ? `${metricValue(m, m.latest_value)}${unit}` : "",
+      meta: fmtDate(m.latest_day), spark: m.spark || [],
     });
   }
   const byType = new Map();
@@ -209,7 +205,7 @@ async function resultWithoutNumber(profileId, code, title, category) {
     key: item.code ? `c:${item.code}` : `t:${item.title}`, kind: "clinical", category, code: item.code, codes: s.codes || [], codeSystem: s.code_system,
     topic: clinicalTopic(item, category), title: item.title, section: category === "labs" ? "Single tests" : "From health records",
     value: last.text, interpretation: last.interpretation, status: last.status, trend: null,
-    meta: `${fmtDate(last.t)} · ${plural(s.text_results.length, "result")}`,
+    meta: fmtDate(last.t),
   };
 }
 
@@ -217,9 +213,9 @@ export async function render({ el, parts, params, state, navigate }) {
   const profile = state.profile;
   mount(el, loading(3));
   const [labs, vitals, { metrics, left_out: leftOut }, signals] = await Promise.all([
-    get("/api/observations", { profile: profile.id, category: "labs" }).then((r) => r.items),
-    get("/api/observations", { profile: profile.id, category: "vitals" }).then((r) => r.items),
-    get("/api/biometrics/metrics", { profile: profile.id, latest: true }),
+    get("/api/observations", { profile: profile.id, category: "labs", spark: true }).then((r) => r.items),
+    get("/api/observations", { profile: profile.id, category: "vitals", spark: true }).then((r) => r.items),
+    get("/api/biometrics/metrics", { profile: profile.id, latest: true, spark: true }),
     get("/api/biometrics/events", { profile: profile.id, view: "signals", days: 0, limit: 1 }).then((r) => r.summary),
   ]);
   const items = buildItems(labs, vitals, metrics, signals);
@@ -352,14 +348,18 @@ export async function render({ el, parts, params, state, navigate }) {
       <div class="list">${list.map((it) => html`
         <div class="list-item clickable ${it.key === selected?.key ? "selected" : ""}" data-action="pick" data-key="${it.key}" tabindex="0" role="button"
           aria-current="${it.key === selected?.key}">
-          <div class="grow" style="min-width:0"><div class="title truncate">${it.title}</div><div class="meta truncate">${it.meta}</div></div>
-          <div class="value small">${it.value}</div>${resultStatus(it.status)}${trendIcon(it.trend)}
-          ${isFlagged(it.interpretation) ? html`<span class="dot ${it.interpretation.includes("low") ? "info" : "bad"}" title="Out of range"></span>` : ""}
+          <div class="grow" style="min-width:0"><div class="title">${it.title}</div><div class="meta">${it.meta} ${resultStatus(it.status)}</div></div>
+          ${raw(listLine(it.spark || [], isFlagged(it.interpretation)))}
+          <div class="value">${splitUnit(it.value)}${isFlagged(it.interpretation) ? html`<span class="out-of-range">${flagWord(it.interpretation)}</span>` : ""}${
+            TREND_WORDS[it.trend] ? html`<span class="sr-only">, ${TREND_WORDS[it.trend]}</span>` : ""}</div>
           <span class="split-chevron">${icon("chevronRight")}</span>
         </div>`)}</div>`) : html`<div class="empty small">Nothing matches “${filter}”.</div>`);
   };
 
-  const layout = () => $("#tr-layout", el).classList.toggle("show-detail", showDetail);
+  // A window with the menu beside the page needs more room for the list and a chart next to each other.
+  const turns = window.matchMedia(`(max-width: ${nativeNav ? 820 : 1080}px)`), narrow = () => turns.matches;
+  const layout = () => { const box = $("#tr-layout", el); box.classList.toggle("turns", narrow()); box.classList.toggle("show-detail", showDetail); };
+  turns.addEventListener("change", layout);
 
   let stopResize = null;
   let drawSeq = 0;
@@ -385,9 +385,12 @@ export async function render({ el, parts, params, state, navigate }) {
     const hint = /height|length/i.test(s.title) ? "height" : "";
     const cv = (v) => (body && v != null ? convert(v, s.unit, hint).value : v);
     const unit = body ? displayUnit(s.unit, hint) : s.unit || "";
-    // Results of one test are shown to the same precision (6.0 next to 5.9, not 6), up to what the lab reported.
-    const places = body ? undefined : Math.min(3, Math.max(0, ...s.points.map((p) => decimals(p.v))));
-    const num = (v) => (places === undefined ? fmtNum(v) : fmtFixed(v, places));
+    // Results of one test are shown to the same precision (6.0 next to 5.9, not 6), up to what the lab reported. Across a wide span
+    // that's only noise (1,000.00 for a limit of 200.5), so there each number is as it was given.
+    const [least, most] = [Math.min, Math.max].map((f) => f(...[...s.points.map((p) => p.v), s.ref_low, s.ref_high].filter((v) => v != null)));
+    const finest = Math.max(0, ...s.points.map((p) => decimals(p.v))), wide = most - least >= 20;
+    const places = body ? undefined : wide ? 0 : finest;
+    const num = (v) => (body ? fmtNum(v) : fmtFixed(v, wide ? decimals(v) : places));
     const text = (v) => (body ? fmtMeasure(v, s.unit, hint) : `${num(v)}${/^\//.test(s.unit || "") ? "" : " "}${s.unit || ""}`.trim());
     const pts = s.points.map((p) => ({ ...p, raw: p.v, v: cv(p.v) }));
     s.ref_low = cv(s.ref_low);
@@ -395,12 +398,12 @@ export async function render({ el, parts, params, state, navigate }) {
     const latest = pts[pts.length - 1];
     const inPeriod = (p) => !clinicalDays || new Date(p.t).getTime() >= Date.now() - clinicalDays * 86400000;
     const shownPts = pts.filter(inPeriod);
-    const shownComponents = s.components.map((c) => ({ ...c, points: c.points.filter(inPeriod) }));
+    const shownComponents = ordered(s.components).map((c) => ({ ...c, points: c.points.filter(inPeriod) }));
     const span = [...shownPts, ...shownComponents.flatMap((c) => c.points)].map((p) => String(p.t).slice(0, 10)).sort();
     const clinicalMarks = () => (span.length > 1 ? markers.filter((m) => m.t >= span[0] && m.t <= span[span.length - 1]) : []);
     // A limit like "<5" isn't a level, so the change is between actual measurements.
     const measured = shownPts.filter((p) => !p.comparator);
-    const change = measured.length > 1 ? measured[measured.length - 1].v - measured[0].v : null;
+    const change = measured.length > 1 ? Number((measured[measured.length - 1].v - measured[0].v).toFixed(body ? 6 : finest)) : null;
     const bound = (p) => (p.comparator ? p.comparator.replace("<=", "≤").replace(">=", "≥") : "");
     const rows = hasComponents ? componentRows(s.components)
       : [...pts.map((p) => ({ t: p.t, record_id: p.record_id, text: body ? `${bound(p)}${text(p.raw)}` : p.text || `${bound(p)}${text(p.raw)}`,
@@ -409,75 +412,96 @@ export async function render({ el, parts, params, state, navigate }) {
         .sort((a, b) => String(a.t).localeCompare(String(b.t)));
     const wordsOnly = !hasComponents && !pts.length && rows.length > 0;
     const lastRow = wordsOnly ? rows[rows.length - 1] : latest && rows.find((r) => r.record_id === latest.record_id);
-    const latestText = hasComponents || wordsOnly ? rows[rows.length - 1]?.text
-      : latest ? (body && hint && unit === "in" ? `${bound(latest)}${text(latest.raw)}` : html`${bound(latest)}${body ? fmtNum(latest.v, 1) : num(latest.v)}<small>${unit}</small>`) : "";
+    const mixed = body && hint && unit === "in";     // a height in feet and inches is words, not a number and a unit
+    const shownValue = (p) => (mixed ? `${bound(p)}${text(p.raw)}` : amount(`${bound(p)}${body ? fmtNum(p.v, 1) : num(p.v)}`, unit));
     const refNum = (v) => (body ? fmtNum(v) : fmtFixed(v, Math.max(places, decimals(v))));
     const ref = s.ref_low != null || s.ref_high != null
-      ? `Range ${s.ref_low != null ? refNum(s.ref_low) : ""}${s.ref_low != null && s.ref_high != null ? "–" : s.ref_high != null ? "≤ " : "+"}${s.ref_high != null ? refNum(s.ref_high) : ""} ${unit}` : null;
-    // The lab's words when they aren't numbers a chart can draw, and plain words when no range came at all.
-    const refWords = ref || hasComponents || !rows.length || it.category !== "labs" ? null
-      : !s.ref_text ? "No reference range came with these results"
-      : s.ref_text.startsWith("Several ranges") ? s.ref_text : `Range as the lab wrote it: ${s.ref_text}`;
+      ? amount(s.ref_low != null && s.ref_high != null ? `${refNum(s.ref_low)}–${refNum(s.ref_high)}` : s.ref_high != null ? `≤ ${refNum(s.ref_high)}` : `≥ ${refNum(s.ref_low)}`, unit) : null;
+    // The value at the top: the latest, until another is pointed at.
+    const lastOfAll = rows[rows.length - 1];
+    const headed = hasComponents ? { value: splitUnit(lastOfAll?.text), when: [fmtDate(lastOfAll?.t), lastOfAll?.source] }
+      : wordsOnly ? { value: lastRow.text, words: true, flag: flagWord(lastRow.interpretation), when: [fmtDate(lastRow.t), lastRow.source, resultStatus(lastRow.status)] }
+      : latest ? { value: shownValue(latest), flag: flagWord(latest.interpretation), when: [fmtDate(latest.t), latest.source_name, resultStatus(latest.status)] } : null;
+    const lowest = measured.reduce((a, p) => (!a || p.v < a.v ? p : a), null), highest = measured.reduce((a, p) => (!a || p.v > a.v ? p : a), null);
+    const facts = hasComponents
+      ? shownComponents.slice(0, 2).filter((c) => c.points.length).map((c) => { const v = c.points.map((p) => p.v).sort((a, b) => a - b);
+          return fact(`${pressureName(c.name)}, lowest to highest`, amount(`${fmtNum(v[0])}–${fmtNum(v[v.length - 1])}`, c.unit)); })
+      : [
+        // The lab's words when they aren't numbers a chart can draw, and plain words when no range came at all.
+        it.category !== "labs" ? "" : ref ? fact("Reference range", ref)
+          : s.ref_text ? fact(s.ref_text.startsWith("Several ranges") ? "Reference range" : "Range as the lab wrote it", s.ref_text) : fact("Reference range", "None given"),
+        change !== null ? fact(`Since ${fmtDate(measured[0].t)}`, Math.abs(change) < 1e-9 ? "No change"
+          : amount(`${change > 0 ? "+" : "−"}${body ? fmtNum(Math.abs(change), 1) : num(Math.abs(change))}`, unit)) : "",
+        measured.length > 2 ? fact("Lowest", shownValue(lowest)) : "",
+        measured.length > 2 ? fact("Highest", shownValue(highest)) : ""];
+    const strip = pts.length === 1 && it.category === "labs" && ref;
+    const marksHere = clinicalMarks();
+    // One result with no range to place it in is said in full by the heading: a dot alone on two axes adds nothing.
+    const drawn = !wordsOnly && (hasComponents || pts.length > 1 || Boolean(strip));
+    const notes = [wordsOnly ? html`<p>These results are words rather than numbers, so there's no chart.</p>` : "",
+      pts.some((p) => p.converted) ? html`<p>Some results were reported in another unit and are converted here to ${unit}.</p>` : ""];
+    const code = codeLabel(it, all.codes);
     mount(detail, html`
       ${backBar()}
-      <div class="card card-pad clinical-detail">
-        <div class="detail-head">
-          <div class="grow"><div class="eyebrow">${it.category === "labs" ? "Lab result" : "Measured at visits"}</div><h2>${s.title}</h2>
-            <div class="small muted ref-line">${[ref || refWords, codeLabel(it, all.codes)].filter(Boolean).join(" · ")}</div></div>
-          ${latestText ? html`<div class="detail-value"><div class="v">${latestText}</div>
-            <div class="small muted">${fmtDate(hasComponents ? rows[rows.length - 1]?.t : lastRow?.t)} ${resultStatus(wordsOnly ? lastRow.status : latest?.status)} ${flagBadge(wordsOnly ? lastRow.interpretation : latest?.interpretation)}</div></div>` : ""}
-        </div>
-        ${unitSets.length > 1 ? html`<div class="chips" style="margin-bottom:8px">${unitSets.map((u, i) => html`<button class="chip ${u === shownSet ? "active" : ""}" data-action="unit" data-index="${i}">
-          ${u.unit || "No unit"} <span class="n">${u.points.length}</span></button>`)}</div>
-          <p class="small muted" style="margin:0 0 8px">Units that can't be converted get their own chart.</p>` : ""}
-        ${pts.length > 1 || hasComponents ? html`<div class="row wrap between trend-controls">
-          <div class="segmented" role="group" aria-label="Period">${CLINICAL_PERIODS.map(([d, label]) => html`<button class="${clinicalDays === d ? "active" : ""}" data-action="clinical-period" data-days="${d}" aria-pressed="${clinicalDays === d}">${label}</button>`)}</div>
-          ${markerToggle(clinicalMarks().length, showMarkers)}
-        </div>` : ""}
-        ${hasComponents ? html`<div class="legend chart-legend">${s.components.map((c, i) => html`<span class="${i ? "alt" : ""}">${c.name}</span>`)}</div>`
-          : ref || shownPts.some((p) => isFlagged(p.interpretation)) ? html`<div class="legend chart-legend">${ref ? html`<span class="band">Reference range</span>` : ""}${shownPts.some((p) => isFlagged(p.interpretation)) ? html`<span class="flagged">Out of range</span>` : ""}</div>` : ""}
-        ${wordsOnly ? html`<p class="small muted" style="margin:0">No chart, because these results are words rather than numbers. Every result is listed below.</p>` : html`<div id="tr-chart"></div>`}
-        ${markerList(showMarkers ? clinicalMarks() : [])}
-        ${change !== null ? html`<p class="small muted" style="margin-top:8px">${Math.abs(change) < 1e-9 ? "Same as on" : `${change > 0 ? "Up" : "Down"} ${body ? fmtNum(Math.abs(change), 1) : num(Math.abs(change))} ${unit} since`}
-          ${fmtDate(measured[0].t)} (${plural(measured.length, "measured result")}).</p>` : ""}
-        ${pts.some((p) => p.comparator) ? html`<p class="small muted" style="margin-top:4px">Hollow points are limits, like "below 5": the true value is somewhere past them.</p>` : ""}
-        ${pts.some((p) => p.converted) ? html`<p class="small muted" style="margin-top:4px">Some results were reported in another unit and are converted here to ${unit}.</p>` : ""}
+      <div class="card card-pad">
+        ${trendHead(s.title, headed, pts.length > 1 || hasComponents ? rangeButtons(clinicalDays, CLINICAL_PERIODS, "clinical-period") : "")}
+        ${unitSets.length > 1 ? html`<div class="trend-actions" style="margin:0 0 14px"><div class="seg" role="group" aria-label="Unit">${unitSets.map((u, i) => html`<button
+          class="${u === shownSet ? "active" : ""}" data-action="unit" data-index="${i}" aria-pressed="${u === shownSet}">${u.unit || "No unit"} (${u.points.length})</button>`)}</div>
+          <span class="small muted">Units that can't be converted get their own chart.</span></div>` : ""}
+        ${drawn ? html`<div id="tr-chart" class="${strip ? "strip" : ""}"></div>` : ""}
+        ${facts.some(Boolean) && !wordsOnly ? html`<div class="stat-row">${facts}</div>` : ""}
+        ${trendNotes(notes)}
+        ${marksHere.length || code ? html`<div class="trend-actions">${markerToggle(marksHere.length, showMarkers)}${code ? html`<span class="trend-code">${code}</span>` : ""}</div>` : ""}
+        ${markerList(showMarkers ? marksHere : [])}
       </div>
-      <div class="card"><div class="card-head"><h3>All results</h3><span class="badge">${rows.length}</span></div>
-        <div class="table-wrap"><table class="table"><thead><tr><th>Date</th><th style="text-align:right">Value</th><th>Flag</th><th>Source</th></tr></thead>
+      <div class="card"><div class="card-head"><h3>All results</h3><span class="small muted">${rows.length}</span></div>
+        <div class="table-wrap"><table class="table results-table"><thead><tr><th>Date</th><th style="text-align:right">Value</th><th><span class="sr-only">Flag</span></th><th>Source</th></tr></thead>
         <tbody>${rows.slice().reverse().map((r) => html`<tr class="clickable" data-action="open" data-id="${r.record_id}">
-          <td>${fmtDate(r.t)}</td><td class="num">${r.text}${r.standard ? html`<div class="small muted">${r.standard}</div>` : ""}</td><td>${resultStatus(r.status)}${flagBadge(r.interpretation)}</td><td class="small muted">${r.source || ""}</td></tr>`)}</tbody></table></div></div>`);
+          <td>${fmtDate(r.t)}</td><td class="num">${r.text}${r.standard ? html`<div class="small muted">${r.standard}</div>` : ""}</td><td>${isFlagged(r.interpretation) ? html`<span class="out-of-range">${flagWord(r.interpretation)}</span>` : ""} ${resultStatus(r.status)}</td><td class="muted">${r.source || ""}</td></tr>`)}</tbody></table></div></div>`);
     wireDetail(detail);
-    if (wordsOnly) return;
+    if (!drawn) return;
     const chartEl = $("#tr-chart", detail);
     // Home readings beside the clinic's, on the same axis: the same measurement, taken elsewhere.
     const home = hasComponents && it.code === BP_PANEL_CODE ? (await Promise.all(HOME_PRESSURE.map(([metric, name], i) =>
-      get("/api/biometrics/daily", { profile: profile.id, metric, days: clinicalDays || 3650 }).then((d) => ({ name, alt: i === 1, faint: true, points: d.points.map((p) => ({ t: p.day, v: p.value, label: "Home" })) })).catch(() => null))))
+      get("/api/biometrics/daily", { profile: profile.id, metric, days: clinicalDays || 3650 }).then((d) => ({ name, alt: i === 1, faint: true, key: i ? null : "Home readings", points: d.points.map((p) => ({ t: p.day, v: p.value, label: "At home" })) })).catch(() => null))))
       .filter((line) => line?.points.length) : [];
     if (seq !== drawSeq) return;
-    if (home.length) $(".legend", detail)?.insertAdjacentHTML("beforeend", '<span class="faint">Paler lines: home readings, daily</span>');
+    const now = new Date(), period = clinicalDays ? [new Date(now - clinicalDays * 86400000).toISOString(), now.toISOString()] : undefined;
+    const events = showMarkers ? marksHere : [];
+    const onEvent = (m) => m.record_id && openRecord(m.record_id);
+    const reading = hasComponents
+      ? ({ day, when, points }) => {
+        const at = (list) => [0, 1].map((i) => points.find((h) => list(h) === i)?.p);
+        const clinic = at((h) => h.series), [sys, dia] = clinic.some(Boolean) ? clinic : at((h) => h.series - shownComponents.slice(0, 2).length);
+        const from = rows.find((r) => r.t === day)?.source;
+        return { value: amount([sys, dia].map((p) => (p ? fmtNum(p.v) : "—")).join(" / "), s.components[0].unit), when: [when, clinic.some(Boolean) ? from : "At home"] };
+      }
+      : ({ when, points: [{ p }] }) => ({ value: shownValue(p.of), flag: flagWord(p.of.interpretation), when: [when, p.of.source_name, resultStatus(p.of.status)] });
+    const read = follow(detail, headed, reading);
     const draw = () => {
       if (hasComponents) {
-        lineChart(chartEl, [...shownComponents.slice(0, 2).map((c, i) => ({ name: c.name, alt: i === 1, points: c.points })), ...home],
-          { unit: s.components[0].unit, label: s.title, height: CHART_HEIGHT, markers: showMarkers ? clinicalMarks() : [] });
+        lineChart(chartEl, [...shownComponents.slice(0, 2).map((c, i) => ({ name: c.name, key: pressureName(c.name), alt: i === 1, points: c.points })), ...home],
+          { unit: s.components[0].unit, label: s.title, height: chartHeight(chartEl), markers: events, range: period, read, onEvent });
+      } else if (strip) {
+        rangeStrip(chartEl, { t: latest.t, v: latest.v, flag: isFlagged(latest.interpretation), bound: Boolean(latest.comparator), prefix: bound(latest) },
+          { label: s.title, num: refNum, unit, band: { low: s.ref_low, high: s.ref_high } });
       } else {
         lineChart(chartEl, [{ name: s.title, points: shownPts.map((p) => ({ t: p.t, v: p.v, flag: isFlagged(p.interpretation), bound: Boolean(p.comparator),
-            prefix: bound(p), label: p.source_name })) }],
-          { unit, band: { low: s.ref_low, high: s.ref_high }, label: s.title, height: CHART_HEIGHT, markers: showMarkers ? clinicalMarks() : [],
-            onPointClick: (p) => openRecord(pts.find((q) => q.t === p.t)?.record_id) });
+            prefix: bound(p), label: p.source_name, of: p })) }],
+          { unit, num: body ? undefined : refNum, places: ref && !wide ? Math.max(places || 0, ...[s.ref_low, s.ref_high].map(decimals)) : places, band: { low: s.ref_low, high: s.ref_high }, label: s.title, height: chartHeight(chartEl), markers: events, range: period,
+            read, onEvent, onPointClick: (p) => openRecord(p.of.record_id) });
       }
     };
     stopResize = responsive(chartEl, draw);
   };
 
-  const controls = (it, sources, goal) => html`<div class="row wrap between trend-controls">
-      ${rangeButtons(days)}
-      <div class="row wrap trend-tools" style="gap:8px">
-        ${sources.length > 1 || source ? html`<select class="input input-sm" id="tr-source" aria-label="Source" style="width:auto">
-          <option value="">Best source</option>${sources.map((src) => html`<option value="${src}" ${src === source ? "selected" : ""}>${src}</option>`)}</select>` : ""}
-        <button class="btn btn-sm" data-action="readings">Readings</button>
-        <button class="btn btn-sm" data-action="goal">${icon("target")} ${goal ? "Goal" : "Set goal"}</button>
-      </div>
+  /** What can be done with a chart, under it: whose readings, a goal, the readings themselves, and events from health records. */
+  const actions = (sources, goal, events) => html`<div class="trend-actions">
+      ${sources.length > 1 || source ? html`<select class="input input-sm" id="tr-source" aria-label="Source" title="One device is used for each day, by your device priority">
+        <option value="">Best source</option>${sources.map((src) => html`<option value="${src}" ${src === source ? "selected" : ""}>${src}</option>`)}</select>` : ""}
+      <button class="btn btn-sm" data-action="goal">${goal ? "Change goal" : "Set a goal"}</button>
+      <button class="btn btn-sm" data-action="readings">Readings</button>
+      ${markerToggle(events, showMarkers)}
     </div>`;
 
   const wireDetail = (detail) => {
@@ -485,13 +509,15 @@ export async function render({ el, parts, params, state, navigate }) {
     detail.querySelector("[data-markers]")?.addEventListener("change", (e) => { showMarkers = e.target.checked; setMarkersOn(showMarkers); drawDetail(); });
   };
 
+  let compared = null;     // the Compare card, which marks the day pointed at in the chart above it
   const drawCompare = async (detail, it, seq) => {
     const host = document.createElement("div");
     detail.appendChild(host);
-    const stop = await compareCard(host, profile, { key: it.metric, label: it.title }, days, cmp, () => address());
-    if (seq !== drawSeq) { stop(); return; }
+    const card = await compareCard(host, profile, { key: it.metric, label: it.title }, days, cmp, () => address());
+    if (seq !== drawSeq) { card.stop(); return; }
     const prev = stopResize;
-    stopResize = () => { prev?.(); stop(); };
+    stopResize = () => { prev?.(); card.stop(); compared = null; };
+    compared = card;
   };
 
   const drawWearable = async (detail, it, seq) => {
@@ -500,7 +526,8 @@ export async function render({ el, parts, params, state, navigate }) {
       const s = await get("/api/biometrics/daily", { profile: profile.id, metric: it.metric, days: 7, source: source || undefined });
       if (seq !== drawSeq) return;
       stopResize = await drawSleep(detail, {
-        profile, days, source, goal, markers, markersOn: showMarkers, back: backBar(), controls: controls(it, s.sources, goal),
+        profile, days, source, goal, markers, markersOn: showMarkers, back: backBar(), period: rangeButtons(days), actions: (events) => actions(s.sources, goal, events),
+        onScrub: (day) => compared?.show(day), onEvent: (m) => m.record_id && openRecord(m.record_id),
       }, seq, () => drawSeq);
       if (seq !== drawSeq) return;
       wireDetail(detail);
@@ -518,60 +545,69 @@ export async function render({ el, parts, params, state, navigate }) {
     const chartUnit = s.unit === "h" || s.unit === "score" ? s.unit : displayUnit(s.unit, it.metric);
     const cv = (v) => (s.unit === "h" || s.unit === "score" || v == null ? v : convert(v, s.unit, it.metric).value);
     const shown = s.points.map((p) => ({ ...p, value: cv(p.value) }));
-    const { points, size } = bucket(shown, days);
+    const { points, size } = bucket(shown);
     const last = s.points[s.points.length - 1];
     const firstDay = s.points[0]?.day || s.start;
     const marks = showMarkers ? markers.filter((mk) => mk.t >= firstDay && mk.t <= s.end) : [];
     const inRange = markers.filter((mk) => mk.t >= firstDay && mk.t <= s.end).length;
     const complete = s.points.filter((p) => !p.partial);
     const met = goal ? complete.filter((p) => meets(goal, p.value)).length : null;
-    // The big number is one day's, whatever the chart's bars or points are averaged over.
     const word = bucketWord(size);
-    const eyebrow = word ? "Latest day" : s.aggregation === "sum" ? "Daily total" : s.aggregation === "last" ? "Daily value" : "Daily average";
     // Nothing in this period isn't nothing at all: a device that stopped sending still has its history.
     const latestElsewhere = !last && !source ? it.latest_day : null;
-    const usualBand = usual?.enough ? { low: cv(usual.low), high: cv(usual.high) } : null;
+    // The usual range is about single days, so it isn't drawn behind averages of weeks or months.
+    const usualBand = usual?.enough && size === "day" ? { low: cv(usual.low), high: cv(usual.high) } : null;
     const outside = usual?.enough && last && !last.partial && (last.value < usual.low || last.value > usual.high);
     const switches = (usual?.device_changes || []).filter((c) => c.day >= firstDay && c.day <= s.end)
       .map((c) => ({ t: c.day, label: `Device changed from ${deviceName(c.from)} to ${deviceName(c.to)}: earlier numbers aren't comparable` }));
+    const value = (v) => amount(metricValue(m, v), unit);
+    const headed = last ? { value: value(last.value), when: [`${fmtDate(last.day)}${last.partial ? ", so far" : ""}`, last.source] }
+      : latestElsewhere ? { value: value(it.latest_value), when: [fmtDate(latestElsewhere)] } : null;
     mount(detail, html`
       ${backBar()}
       <div class="card card-pad">
-        <div class="detail-head">
-          <div class="grow"><div class="eyebrow">${eyebrow}</div>
-            <h2>${s.label}</h2><div class="small muted">${last ? `${fmtDate(last.day)}${last.partial ? " so far" : ""} · ${last.source}` : latestElsewhere ? `Latest reading ${fmtDate(latestElsewhere)}` : "No data in this period"}</div></div>
-          ${last ? html`<div class="detail-value"><div class="v">${metricValue(m, last.value)}<small>${unit}</small></div></div>` : ""}
-        </div>
-        ${controls(it, s.sources, goal)}
-        ${inRange ? html`<div class="row wrap" style="justify-content:flex-end;margin:-4px 0 6px">${markerToggle(inRange, showMarkers)}</div>` : ""}
+        ${trendHead(s.label, headed, rangeButtons(days))}
         ${latestElsewhere ? html`<div class="empty small" id="tr-nothing"><p>Nothing in this period. The latest reading is from ${fmtDate(latestElsewhere)}.</p>
           <button class="btn btn-sm" data-action="range" data-days="${ALL_DAYS}">Show all</button></div>` : html`<div id="tr-chart"></div>`}
-        ${word ? html`<p class="tiny faint" style="margin:4px 0 0">The chart shows each period's ${word.toLowerCase().replace(/^\w+ /, "")}.</p>` : ""}
-        ${latestElsewhere ? "" : usualBand ? html`<p class="small muted" style="margin:8px 0 0">Usual range${usual.source ? ` from ${deviceName(usual.source)}` : ""}: ${metricValue(m, usual.low)} to ${metricValue(m, usual.high)}${unit ? ` ${unit}` : ""}.${outside ? " The latest day is outside it." : ""}${info(`From the ${usual.window_days} days before the last week.`, "your usual range")}</p>`
-          : usual && !usual.enough && s.points.length ? html`<p class="tiny faint" style="margin:8px 0 0">A usual range appears after two weeks of readings from one device.</p>` : ""}
-        ${latestElsewhere ? "" : html`<div class="stat-row">
-          <div><span>Average</span><b>${metricValue(m, s.stats.mean)}</b></div>
-          <div><span>Low</span><b>${metricValue(m, s.stats.min)}</b></div>
-          <div><span>High</span><b>${metricValue(m, s.stats.max)}</b></div>
-          ${goal ? html`<div><span>Goal met</span><b>${met} of ${complete.length} days</b></div>` : html`<div><span>Days</span><b>${s.stats.count}</b></div>`}
+        ${latestElsewhere || !last ? "" : html`<div class="stat-row">
+          ${fact(`Average of ${plural(s.stats.count, "day")}`, value(s.stats.mean))}${fact("Lowest day", value(s.stats.min))}${fact("Highest day", value(s.stats.max))}
+          ${usual?.enough ? fact(html`Your usual range${info(`From the ${usual.window_days} days before the last week${usual.source ? `, by ${deviceName(usual.source)}` : ""}.`, "your usual range")}`,
+              amount(`${metricValue(m, usual.low)}–${metricValue(m, usual.high)}`, unit), outside ? "The latest day is outside it" : "")
+            : usual && s.points.length ? fact(html`Your usual range${info("Shown after two weeks of readings from one device.", "your usual range")}`, "Not yet") : ""}
+          ${goal ? fact("Goal met", `${fmtNum(met, 0)} of ${plural(complete.length, "day")}`, goalText(goal, { key: it.metric, unit: s.unit })) : ""}
         </div>`}
-        ${goal ? html`<p class="small muted" style="margin:10px 0 0">Goal: ${goalText(goal, { key: it.metric, unit: s.unit })} a day.</p>` : ""}
-        ${chartNotes(switches)}
+        ${trendNotes([...chartNotes(switches),
+          s.left_out ? html`<p>${plural(s.left_out, "reading")} left out because ${s.left_out === 1 ? "it can't" : "they can't"} be right.
+            <button class="link-btn" data-action="left-out">See ${s.left_out === 1 ? "it" : "them"}</button></p>` : "",
+          !source && s.sources.length > 1 ? html`<p>One device is used for each day, by your <a href="#/settings/wearables">device priority</a>.</p>` : ""])}
+        ${actions(s.sources, goal, inRange)}
         ${markerList(marks)}
-        ${s.left_out ? html`<p class="small muted" style="margin:10px 0 0">${plural(s.left_out, "reading")} left out because ${s.left_out === 1 ? "it can't" : "they can't"} be right.
-          <button class="link-btn" data-action="left-out">See ${s.left_out === 1 ? "it" : "them"}</button></p>` : ""}
-      </div>
-      ${source ? "" : html`<p class="hint">One device is used for each day, by your <a href="#/settings/wearables">device priority</a>.</p>`}`);
+      </div>`);
     wireDetail(detail);
     const chartEl = $("#tr-chart", detail);
     if (!chartEl) return;
-    const goalLine = goal ? cv(goal.target) : null;
+    const target = goal ? cv(goal.target) : null;
+    // Written on the chart as they are everywhere else (metricValue), from values already in the chosen units.
+    const hours = s.unit === "h", tick = hours ? (v) => (v ? `${fmtNum(v, 1)}h` : "0") : undefined;
+    const digits = it.metric === "step_count" || s.unit === "kcal" || s.unit === "score" ? 0 : convert(1, s.unit, it.metric).digits;
+    const chartNum = hours ? (v) => metricValue(m, v) : (v) => fmtNum(v, digits);
+    const labelUnit = hours || s.unit === "score" ? "" : chartUnit;
+    const readAt = (day, when, v, p) => ({ value: amount(chartNum(v), unit), when: [when, p.count ? `Average of ${plural(p.count, "day")}` : p.source] });
+    const heading = headed && follow(detail, headed, (f) => { const p = f.point || f.points[0].p.of; return readAt(f.day, f.when, p.value, p); });
+    const read = (f) => { heading?.(f); if (size === "day") compared?.show(f?.day); };
+    const range = size === "day" ? periodShown(days, s.start, s.end, firstDay) : undefined;
+    const shared = { label: s.label, goal: target, goalText: goal ? chartNum(target) : "", markers: [...switches.map((c) => ({ ...c, kind: "device" })), ...marks], range, read, tick,
+      onEvent: (mk) => mk.record_id && openRecord(mk.record_id) };
     const draw = () => {
-      const digits = s.unit === "h" ? 1 : convert(1, s.unit, it.metric).digits ?? 0;
-      if (s.aggregation === "sum") barChart(chartEl, points, { unit: chartUnit, avg: cv(s.stats.mean), label: s.label, digits, goal: goalLine, height: CHART_HEIGHT, markers: [...switches, ...marks],
-        format: s.unit === "h" ? (v) => metricValue(m, v) : undefined });
-      else lineChart(chartEl, [{ name: s.label, points: points.map((p) => ({ t: p.day, v: p.value, label: p.tipLabel || p.source })) }],
-        { unit: chartUnit, label: s.label, goal: goalLine, markers: [...switches, ...marks], digits, height: CHART_HEIGHT, band: usualBand || undefined });
+      if (s.aggregation === "sum") {
+        barChart(chartEl, points, { ...shared, height: chartHeight(chartEl), unit: labelUnit, avg: cv(s.stats.mean), digits, every: size, format: hours ? chartNum : undefined,
+          keys: word ? [["bar", word]] : [] });
+      } else {
+        lineChart(chartEl, [{ name: s.label, points: points.map((p) => ({ t: p.day, v: p.value, when: p.tipLabel, low: p.low, high: p.high,
+            label: p.count ? `Average of ${plural(p.count, "day")}` : p.source, of: p })) }],
+          { ...shared, height: chartHeight(chartEl), unit: labelUnit, num: chartNum, digits, band: usualBand && { ...usualBand, name: "Your usual range" }, gap: { day: GAP_DAYS, week: 10, month: 45 }[size],
+            keys: word ? [["line", word], ["spread", "Lowest to highest day"]] : [] });
+      }
     };
     stopResize = responsive(chartEl, draw);
     await drawCompare(detail, it, seq);
@@ -585,18 +621,16 @@ export async function render({ el, parts, params, state, navigate }) {
       const meta = e.metadata || {};
       const parts = [e.value_label, e.value != null && e.event_type === "ecg" ? `${fmtNum(e.value, 0)} bpm average` : null,
         meta.symptomsStatus === "present" ? "Symptoms noted" : null];
-      return parts.filter((x) => x && x !== "Occurred").join(" · ");
+      return parts.filter((x) => x && x !== "Occurred").join(", ");
     };
     mount(detail, html`
       ${backBar()}
-      <div class="card card-pad"><div class="detail-head">
-        <div class="grow"><div class="eyebrow">${it.eventType === "ecg" ? "Recordings" : "From your devices"}</div><h2>${it.title}</h2>
-          <div class="small muted">${plural(events.length, "time")} · latest ${fmtDate(events[0]?.start_date)}</div></div></div>
+      <div class="card card-pad">${trendHead(it.title, { value: plural(events.length, it.eventType === "ecg" ? "recording" : "time"), words: true, when: [`Latest ${fmtDate(events[0]?.start_date)}`] })}
         <p class="small muted" style="margin:0">${it.eventType === "ecg"
           ? "Taken on your watch. The classification is the watch's own, not a diagnosis."
           : "Sent by your watch or iPhone. Not a diagnosis."}</p></div>
-      <div class="card"><div class="card-head"><h3>History</h3><span class="badge">${events.length}</span></div>
-        <div class="table-wrap"><table class="table"><thead><tr><th>When</th><th>Details</th><th>Source</th></tr></thead>
+      <div class="card"><div class="card-head"><h3>History</h3></div>
+        <div class="table-wrap"><table class="table results-table"><thead><tr><th>When</th><th>Details</th><th>Source</th></tr></thead>
         <tbody>${events.map((e) => html`<tr><td>${new Date(e.start_date).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</td>
           <td>${detailText(e) || "—"}</td><td class="small muted">${e.source_name || ""}</td></tr>`)}</tbody></table></div></div>`);
   };
@@ -606,11 +640,9 @@ export async function render({ el, parts, params, state, navigate }) {
     const seq = ++drawSeq;
     if (stopResize) { stopResize(); stopResize = null; }
     if (!selected) { mount(detail, ""); return; }
-    // What's on screen stays, dimmed, until the next chart is ready, and that chart fades over rather than drawing itself in.
-    if (detail.childElementCount) {
-      detail.classList.add("refreshing");
-      document.documentElement.classList.add("no-intro");
-    } else mount(detail, html`${backBar()}${loading(2)}`);
+    // What's on screen stays, dimmed, until the next chart is ready to take its place.
+    if (detail.childElementCount) detail.classList.add("refreshing");
+    else mount(detail, html`${backBar()}${loading(2)}`);
     // One chart that can't be read costs its own pane, not the whole page.
     try {
       if (selected.kind === "wearable") await drawWearable(detail, selected, seq);
@@ -623,7 +655,6 @@ export async function render({ el, parts, params, state, navigate }) {
     if (seq === drawSeq) detail.classList.remove("refreshing");
   };
 
-  const narrow = () => window.matchMedia(NARROW).matches;
   // A period button answers the moment it's pressed, whatever the chart is still waiting for.
   const pressed = (btn) => $$("button", btn.parentElement).forEach((b) => {
     b.classList.toggle("active", b === btn);
@@ -688,5 +719,5 @@ export async function render({ el, parts, params, state, navigate }) {
     open: ({ id }) => id && openRecord(id),
   });
   address();
-  return () => { off(); if (stopResize) stopResize(); };
+  return () => { off(); turns.removeEventListener("change", layout); if (stopResize) stopResize(); };
 }

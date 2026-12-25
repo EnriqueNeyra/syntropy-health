@@ -1,11 +1,11 @@
-// Sleep in Trends: each night split into stages, when you went to bed and got up and how regular that was, the latest
-// night stage by stage, and how your nights usually divide up. Figures come from the source the daily sleep numbers
+// Sleep in Trends: each night split into stages, when you went to bed and got up and how much that varied, and the latest
+// night's stages beside your average. Figures come from the source the daily sleep numbers
 // use, so they match the Overview and everywhere else.
 
 import { get } from "../api.js";
 import { barChart, hypnogram, rangeChart, responsive } from "../charts.js";
-import { bucket, bucketWord, clock, clockFromText, goalText, hoursText, markerList, markerToggle, meets } from "./trend-tools.js";
-import { fmtDate, html, icon, mount, plural } from "../ui.js";
+import { bucket, bucketWord, chartHeight, clock, clockFromText, fact, follow, goalText, hoursText, markerList, meets, periodShown, trendHead } from "./trend-tools.js";
+import { fmtDate, fmtNum, html, info, mount, plural } from "../ui.js";
 
 // Bottom to top in each bar: deep, core, REM, then sleep a device didn't break into stages, then time awake.
 export const STAGES = [
@@ -20,12 +20,11 @@ const LANES = [AWAKE, STAGES[2], STAGES[1], STAGES[0], { key: "asleep", name: "A
 // Typical shares of a night for adults, for context beside the person's own.
 const TYPICAL = { deep: "13–23%", rem: "20–25%", core: "about half" };
 
-const pct = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "—");
-const legend = (items) => html`<div class="legend stage-legend">${items.map((s) =>
-  html`<span class="key-swatch"><i style="background:${s.color}"></i>${s.name}</span>`)}</div>`;
+const share = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "");
+const swatch = (s) => html`<span class="key-swatch"><i style="background:${s.color}"></i>${s.name}</span>`;
 
 /**
- * Draws the sleep view into `detail`. ctx: { profile, days, source, goal, markers, markersOn, back, controls }.
+ * Draws the sleep view into `detail`. ctx: { profile, days, source, goal, markers, markersOn, back, period, actions(events), onScrub(day), onEvent(marker) }.
  * Returns a function that stops its charts.
  */
 export async function drawSleep(detail, ctx, seq, current) {
@@ -36,77 +35,72 @@ export async function drawSleep(detail, ctx, seq, current) {
   const last = nights[nights.length - 1];
   const staged = nights.some((n) => n.stages.deep + n.stages.core + n.stages.rem > 0);
   const stages = staged ? STAGES.filter((s) => s.key !== "unstaged" || nights.some((n) => n.stages.unstaged > 0.05)) : [];
-  const daily = nights.map((n) => ({ day: n.day, value: n.asleep_h, source: n.source,
+  const daily = nights.map((n) => ({ day: n.day, value: n.asleep_h, source: n.source, night: n,
     parts: staged ? Object.fromEntries(stages.map((s) => [s.key, n.stages[s.key] || 0])) : undefined }));
-  const { points, size } = bucket(daily, ctx.days);
+  const { points, size } = bucket(daily);
+  const word = bucketWord(size);
   const met = ctx.goal ? nights.filter((n) => meets(ctx.goal, n.asleep_h)).length : null;
   const firstDay = nights[0]?.day || res.start;
-  const inRangeList = ctx.markers.filter((m) => m.t >= firstDay && m.t <= res.end);
-  const inRange = inRangeList.length;
-  const marks = ctx.markersOn ? inRangeList : [];
+  const inRange = ctx.markers.filter((m) => m.t >= firstDay && m.t <= res.end);
+  const marks = ctx.markersOn ? inRange : [];
+  const isStaged = (n) => n.stages.deep + n.stages.core + n.stages.rem > 0;
+  const ofNight = (n) => ({ value: hoursText(n.asleep_h), when: [fmtDate(n.day), n.source], more: [`${clock(n.bed_min)} – ${clock(n.wake_min)}`, `${hoursText(n.in_bed_h)} in bed`] });
+  const headed = last ? ofNight(last) : null;
+  const stagesOf = (parts) => stages.map((s) => html`<div>${swatch(s)}<b>${parts?.[s.key] ? hoursText(parts[s.key]) : "—"}</b></div>`);
+  const usual = { from: clockFromText(st.bedtime), to: clockFromText(st.wake_time) };
+  const varies = (min) => (min != null ? `Varies by ${min} min` : "");
 
   mount(detail, html`
     ${ctx.back}
     <div class="card card-pad">
-      <div class="detail-head">
-        <div class="grow"><div class="eyebrow">${bucketWord(size) || "Each night"}</div><h2>Sleep</h2>
-          <div class="small muted">${last ? html`${fmtDate(last.day)} · ${clock(last.bed_min)} – ${clock(last.wake_min)} · ${last.source}` : "No nights in this period"}</div></div>
-        ${last ? html`<div class="detail-value"><div class="v">${hoursText(last.asleep_h)}</div>
-          <div class="small muted">asleep of ${hoursText(last.in_bed_h)} in bed</div></div>` : ""}
-      </div>
-      ${ctx.controls}
-      ${inRange ? html`<div class="row wrap" style="justify-content:flex-end;margin:-4px 0 6px">${markerToggle(inRange, ctx.markersOn)}</div>` : ""}
-      ${staged ? legend(stages) : ""}
+      ${trendHead("Sleep", headed, ctx.period)}
+      ${staged ? html`<div class="stage-now" data-stages>${stagesOf(last.stages)}</div>` : ""}
       <div data-chart="nights"></div>
-      <div class="stat-row">
-        <div><span>Average asleep</span><b>${st.asleep_h != null ? hoursText(st.asleep_h) : "—"}</b></div>
-        <div><span>Time in bed</span><b>${st.in_bed_h != null ? hoursText(st.in_bed_h) : "—"}</b></div>
-        <div><span>Efficiency</span><b>${st.efficiency != null ? `${Math.round(st.efficiency * 100)}%` : "—"}</b></div>
-        ${ctx.goal ? html`<div><span>Goal met</span><b>${met} of ${nights.length}</b></div>`
-          : html`<div><span>Under 6 hours</span><b>${plural(st.short_nights, "night")}</b></div>`}
-      </div>
-      ${ctx.goal ? html`<p class="small muted" style="margin:10px 0 0">Goal: ${goalText(ctx.goal, { key: "sleep_duration", unit: "h" })} asleep.</p>` : ""}
+      ${nights.length ? html`<div class="stat-row">
+        ${fact("Average asleep", st.asleep_h != null ? hoursText(st.asleep_h) : "—")}
+        ${fact("Average in bed", st.in_bed_h != null ? hoursText(st.in_bed_h) : "—")}
+        ${fact(html`Efficiency${info("The share of time in bed spent asleep.", "efficiency")}`, st.efficiency != null ? `${Math.round(st.efficiency * 100)}%` : "—")}
+        ${ctx.goal ? fact("Goal met", `${fmtNum(met, 0)} of ${plural(nights.length, "night")}`, goalText(ctx.goal, { key: "sleep_duration", unit: "h" }))
+          : fact("Under 6 hours", plural(st.short_nights, "night"))}
+      </div>` : ""}
+      ${ctx.actions(inRange.length)}
       ${markerList(marks)}
     </div>
 
     ${nights.length ? html`<div class="card card-pad">
-      <div class="card-head flush"><h3>${icon("moon")} Bedtime and wake time</h3></div>
+      <div class="card-head flush"><h3>Bedtime and wake time</h3></div>
       <div data-chart="schedule"></div>
       <div class="stat-row">
-        <div><span>Usual bedtime</span><b>${clock(clockFromText(st.bedtime))}</b></div>
-        <div><span>Bedtime varies by</span><b>${st.bedtime_spread_min != null ? `± ${st.bedtime_spread_min} min` : "—"}</b></div>
-        <div><span>Usual wake time</span><b>${clock(clockFromText(st.wake_time))}</b></div>
-        <div><span>Wake time varies by</span><b>${st.wake_spread_min != null ? `± ${st.wake_spread_min} min` : "—"}</b></div>
+        ${fact("Usual bedtime", clock(usual.from), varies(st.bedtime_spread_min))}
+        ${fact("Usual wake time", clock(usual.to), varies(st.wake_spread_min))}
       </div>
-      <p class="small muted" style="margin:10px 0 0">${consistency(st)}</p>
-    </div>` : ""}
-
-    ${last?.segments?.length ? html`<div class="card card-pad">
-      <div class="card-head flush"><h3>Last night, stage by stage</h3><span class="small muted">${fmtDate(last.day)} · ${last.source}</span></div>
-      <div data-chart="hypnogram"></div>
-      ${stageTable(last.stages, last.asleep_h)}
     </div>` : ""}
 
     ${staged && st.stages.deep != null ? html`<div class="card card-pad">
-      <div class="card-head flush"><h3>How your nights divide up</h3><span class="small muted">average of ${plural(nights.filter((n) => n.stages.deep + n.stages.core + n.stages.rem > 0).length, "night")}</span></div>
-      <div class="stage-bar" role="img" aria-label="Average share of each sleep stage">${stages.filter((s) => st.stages[s.key] > 0).map((s) =>
-        html`<span style="flex:${st.stages[s.key]};background:${s.color}" title="${s.name} ${hoursText(st.stages[s.key])}"></span>`)}</div>
-      ${stageTable(st.stages, st.asleep_h, true)}
-      <p class="tiny faint" style="margin:8px 0 0">Typical for adults: 13–23% deep, 20–25% REM. Stages are your wearable's estimate.</p>
+      <div class="card-head flush"><h3>Stages${info("Stages are your wearable's estimate. Typical shares are for adults.", "sleep stages")}</h3></div>
+      ${last.segments?.length ? html`<div data-chart="hypnogram" style="margin-bottom:10px"></div>` : ""}
+      ${stageTable(last, st, nights.filter(isStaged).length)}
     </div>` : ""}`);
 
   const stops = [];
-  const nightsEl = detail.querySelector("[data-chart=nights]");
+  const nightsEl = detail.querySelector("[data-chart=nights]"), stagesEl = detail.querySelector("[data-stages]");
+  const heading = headed && follow(detail, headed, ({ point: p, when }) => (p.night ? ofNight(p.night) : { value: hoursText(p.value), when: [when, `Average of ${plural(p.count, "night")}`], more: ["\u00a0"] }));
+  const read = (f) => {
+    heading?.(f);
+    if (stagesEl) mount(stagesEl, stagesOf(f?.point ? f.point.parts : last.stages));
+    if (size === "day") ctx.onScrub(f?.day);
+  };
   stops.push(responsive(nightsEl, () => barChart(nightsEl, points, {
-    unit: "", label: "Sleep each night", stack: staged ? stages : null, format: hoursText, tick: (v) => `${v}h`,
-    avg: st.asleep_h, goal: ctx.goal?.target, markers: marks, height: 280,
+    unit: "", label: "Sleep each night", stack: staged ? stages : null, stackNamed: true, format: hoursText, tick: (v) => (v ? `${fmtNum(v)}h` : "0"), every: size,
+    range: size === "day" ? periodShown(ctx.days, res.start, res.end, firstDay) : undefined, keys: word ? [["bar", word]] : [],
+    avg: st.asleep_h, goal: ctx.goal?.target, markers: marks, height: chartHeight(nightsEl), read, onEvent: ctx.onEvent,
   })));
   const schedEl = detail.querySelector("[data-chart=schedule]");
   if (schedEl) {
     const rows = nights.slice(-Math.min(nights.length, 90)).map((n) => ({ day: n.day, from: n.bed_min, to: n.wake_min < n.bed_min ? n.wake_min + 1440 : n.wake_min }));
     stops.push(responsive(schedEl, () => rangeChart(schedEl, rows, {
-      format: clock, label: "Bedtime and wake time each night",
-      usual: { from: clockFromText(st.bedtime), to: clockFromText(st.wake_time) },
+      format: clock, label: "Bedtime and wake time each night", usual, height: 240,
+      range: periodShown(Math.min(ctx.days, 90), rows[0].day, res.end, rows[0].day),
     })));
   }
   const hypEl = detail.querySelector("[data-chart=hypnogram]");
@@ -117,20 +111,11 @@ export async function drawSleep(detail, ctx, seq, current) {
   return () => stops.forEach((f) => f());
 }
 
-function stageTable(stages, asleep, typical = false) {
-  const rows = [...STAGES.filter((s) => stages[s.key] > 0.01), AWAKE].filter((s) => s.key !== "awake" || stages.awake > 0);
-  return html`<table class="table stage-table"><thead><tr><th>Stage</th><th class="num">Time</th><th class="num">Share of sleep</th>
-    ${typical ? html`<th class="hide-narrow">Typical</th>` : ""}</tr></thead><tbody>${rows.map((s) => html`<tr>
-    <td><span class="key-swatch"><i style="background:${s.color}"></i>${s.name}</span></td>
-    <td class="num">${hoursText(stages[s.key])}</td><td class="num">${s.key === "awake" ? "—" : pct(stages[s.key], asleep)}</td>
-    ${typical ? html`<td class="hide-narrow small muted">${TYPICAL[s.key] || ""}</td>` : ""}</tr>`)}</tbody></table>`;
+/** How the latest night divided up, beside the average night of the period and what's typical. */
+function stageTable(last, st, count) {
+  const cell = (stages, asleep, s) => (stages[s.key] > 0.01 ? html`${hoursText(stages[s.key])}${s.key === "awake" ? html`<small></small>` : html`<small>${share(stages[s.key], asleep)}</small>`}` : "—");
+  const rows = [...STAGES, AWAKE].filter((s) => last.stages[s.key] > 0.01 || st.stages[s.key] > 0.01);
+  return html`<div class="table-wrap"><table class="table results-table stage-table"><thead><tr><th><span class="sr-only">Stage</span></th><th>${fmtDate(last.day)}</th>
+    <th>${count > 1 ? `Average of ${count} nights` : "Average"}</th><th>Typical</th></tr></thead><tbody>${rows.map((s) => html`<tr>
+    <td>${swatch(s)}</td><td>${cell(last.stages, last.asleep_h, s)}</td><td>${cell(st.stages, st.asleep_h, s)}</td><td class="muted">${TYPICAL[s.key] || ""}</td></tr>`)}</tbody></table></div>`;
 }
-
-function consistency(st) {
-  if (st.bedtime_spread_min == null) return "Needs a few more nights.";
-  const s = Math.max(st.bedtime_spread_min, st.wake_spread_min ?? 0);
-  if (s <= 30) return "Steady: bed and wake times vary by half an hour or less.";
-  if (s <= 60) return "Fairly regular: bed and wake times vary by up to an hour.";
-  return "Varies by more than an hour from night to night.";
-}
-

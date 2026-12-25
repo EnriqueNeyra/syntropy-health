@@ -75,6 +75,15 @@ def test_a_known_conversion_joins_the_series(prof):
     assert records.observation_catalog(prof, "labs")[0]["trend"] == "flat"
 
 
+def test_the_list_can_have_each_tests_history_in_the_unit_of_its_latest_result(prof):
+    load(prof, "A", lab("a", 30, "ng/mL", "2024-01-01"), lab("b", 40, "ng/mL", "2025-01-01"),
+         lab("c", 31, "mg/dL", "2023-01-01", code="2276-4", title="Ferritin"), lab("d", 75, "ng/mL", "2025-06-01", code="2276-4", title="Ferritin"))
+    lines = {i["title"]: [v for _, v in i["spark"]] for i in records.observation_catalog(prof, "labs", spark=True)}
+    assert sorted(lines.values()) == [[30, 40], [75]]       # oldest first, and never two units in one line
+    # Only the app's own list asks for it: what an assistant or an older phone app gets is as it was.
+    assert all("spark" not in i for i in records.observation_catalog(prof, "labs"))
+
+
 def test_the_same_unit_spelled_two_ways_doesnt_split_a_series(prof):
     load(prof, "A", lab("a", 100, "ng/mL", "2024-01-01", code="2276-4", title="Ferritin"),
          lab("b", 120, "ug/L", "2025-01-01", code="2276-4", title="Ferritin"), lab("c", 90, "mcg/L", "2026-01-01", code="2276-4", title="Ferritin"))

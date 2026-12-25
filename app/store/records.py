@@ -1228,8 +1228,12 @@ def _row_value(r: dict[str, Any]) -> Optional[float]:
     return r["value_norm"] if r.get("value_norm") is not None else r.get("value_num")
 
 
-def observation_catalog(profile_id: str, category: str = "labs") -> list[dict[str, Any]]:
-    """One entry per test with its latest value and history size. Different codes for one test are one entry."""
+SPARK_RESULTS = 24   # as many as a line the width of a thumb can show
+
+
+def observation_catalog(profile_id: str, category: str = "labs", spark: bool = False) -> list[dict[str, Any]]:
+    """One entry per test with its latest value and history size. Different codes for one test are one entry. ``spark`` adds the
+    newest results that compare with the latest one, oldest first, as [date, value]: enough for a small line beside the name."""
     with read() as conn:
         rows = _load(conn.execute(
             f"""SELECT {LIST_COLUMNS} FROM clinical_records
@@ -1248,10 +1252,14 @@ def observation_catalog(profile_id: str, category: str = "labs") -> list[dict[st
                 "key": key, "code": r.get("code"), "code_system": r.get("code_system"), "title": r["title"],
                 "latest": r, "count": 0, "values": [], "codes": [],
                 "panel": (r.get("details") or {}).get("panel"),
+                **({"spark": []} if spark else {}),
             }
         entry["count"] += 1
         if r.get("code") and r["code"] not in entry["codes"]:
             entry["codes"].append(r["code"])
+        if spark and len(entry["spark"]) < SPARK_RESULTS and r.get("effective_at") and _row_value(r) is not None \
+                and _unit_group(r) == _unit_group(entry["latest"]):
+            entry["spark"].append([r["effective_at"][:10], _row_value(r)])
         # Only results in the latest one's unit compare with it, and a bound like "<5" isn't a level to measure a change from. Nor is
         # a result from the same moment: one sample reported two ways (by two codes for one test) hasn't changed.
         if _row_value(r) is not None and _unit_group(r) == _unit_group(entry["latest"]) and len(entry["values"]) < 2 \
@@ -1266,6 +1274,8 @@ def observation_catalog(profile_id: str, category: str = "labs") -> list[dict[st
         if len(vals) == 2 and vals[0] is not None and vals[1]:
             change = (vals[0] - vals[1]) / abs(vals[1])
             e["trend"] = "up" if change > 0.03 else "down" if change < -0.03 else "flat"
+        if spark:
+            e["spark"].reverse()
         out.append(e)
     return out
 

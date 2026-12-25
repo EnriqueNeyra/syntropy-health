@@ -3,6 +3,22 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **Trends has new charts.** Point at one, drag a finger along it or use the arrow keys, and the value and date at the top of
+  the card follow. Dragging up or down on a phone still scrolls the page.
+  - The line is smooth but never goes above or below what was measured, and it breaks where there are no readings. Bars leave
+    room for a day that's missing.
+  - A result out of its range is a red diamond, and a limit such as "<5" is hollow, so neither depends on telling colors apart.
+    The limits of the reference range are written on the axis.
+  - Over a year or more, daily values are drawn as weekly or monthly averages with the lowest and highest days behind them, and
+    the chart says so.
+  - A single lab result is shown as its place in the reference range.
+- **The list in Trends draws how each test or measure has gone,** and puts High or Low beside a result that's out of range.
+- **Sleep in Trends has your nights, bedtimes and stages in one style,** and the stages follow the night you point at.
+- **In Compare, the day you point at in one chart is marked in the others.**
+- "Show as table" is still under every chart, and thousands of days draw without a wait.
+
 ## 1.9.6
 
 - **Updates have to be signed.** From this version on, the Mac and Windows apps and `syntropy-health update` install a release

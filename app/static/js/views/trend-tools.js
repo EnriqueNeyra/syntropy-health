@@ -16,8 +16,53 @@ export function savedDays() {
 }
 export function saveDays(d) { try { localStorage.setItem(DAYS_KEY, String(d)); } catch {} }
 
-export const rangeButtons = (days) => html`<div class="segmented" role="group" aria-label="Period">${RANGES.map(([d, label]) =>
-  html`<button class="${d === days ? "active" : ""}" data-action="range" data-days="${d}" aria-pressed="${d === days}">${label}</button>`)}</div>`;
+export const rangeButtons = (days, ranges = RANGES, action = "range") => html`<div class="seg" role="group" aria-label="Period">${ranges.map(([d, label]) =>
+  html`<button class="${d === days ? "active" : ""}" data-action="${action}" data-days="${d}" aria-pressed="${d === days}">${label}</button>`)}</div>`;
+
+/** The dates to draw for a period that ends today: all of it, unless the readings only start partway through, and never under a month then. */
+export function periodShown(days, start, end, first) {
+  if (days <= 30 || !first || first <= start) return days === ALL_DAYS ? undefined : [start, end];
+  const month = new Date(`${end}T12:00:00`);
+  month.setDate(month.getDate() - 29);
+  return [[first, iso(month)].sort()[0], end];
+}
+
+// ------------------------------------------------------------------ the top of a chart's card
+/**
+ * What the chart is of, a value with its date, and the period. The value is the latest one until something on the chart is
+ * pointed at, then that one (`follow`). shown: { value, words?, flag?, when: [parts], more?: [parts] }: one line under it, or two.
+ */
+export const trendHead = (title, shown, period) => html`<div class="trend-head"><h2>${title}</h2><div>
+  <div class="trend-value ${shown?.words ? "words" : ""}" data-read="value">${shown ? valueParts(shown) : ""}</div>
+  <div data-read="when">${shown ? whenParts(shown) : ""}</div></div>${period || ""}</div>`;
+const valueParts = (s) => html`<span>${s.value}</span>${s.flag ? html`<span class="out-of-range">${s.flag}</span>` : ""}`;
+const whenParts = (s) => [s.when, s.more].filter(Boolean).map((line, n) => html`<div class="trend-when">${line.filter(Boolean).map((w, i) => (n || i ? html`<span>${w}</span>` : html`<b>${w}</b>`))}</div>`);
+
+/** Keeps a card's heading on what its chart is being asked about. `of(found)` says what to show for it; nothing found is the latest. */
+export function follow(card, latest, of) {
+  const value = card.querySelector("[data-read=value]"), when = card.querySelector("[data-read=when]");
+  return (found) => {
+    const shown = (found && !found.event && of(found)) || latest;
+    mount(value, valueParts(shown));
+    mount(when, whenParts(shown));
+  };
+}
+
+/** A value with its unit beside it, lighter. */
+export const amount = (value, unit) => (unit ? html`${value}${unit.startsWith("/") ? "" : " "}<small>${unit}</small>` : value);
+/** The same from text: "6.1 %", "14/min". A length in feet and inches, or hours and minutes, stays as it is. */
+export function splitUnit(text) {
+  const m = String(text ?? "").match(/^([<>≤≥]?\s*[\d.,]+(?:\s*\/\s*[\d.,]+)?)\s*((?!.*\s\d)[^\d\s'’].*)$/);
+  return m ? amount(m[1], m[2]) : text;
+}
+
+/** The words for a result outside its range. */
+const FLAG_WORDS = { high: "High", critical_high: "Critical high", low: "Low", critical_low: "Critical low", abnormal: "Abnormal" };
+export const isFlagged = (interp) => Boolean(interp && interp !== "normal");
+export const flagWord = (interp) => (isFlagged(interp) ? FLAG_WORDS[interp] || interp[0].toUpperCase() + interp.slice(1).replace(/_/g, " ") : "");
+
+/** A figure under a chart: its name, its value, and a line more when there's something to add. */
+export const fact = (name, value, more) => html`<div><span>${name}</span><b>${value}</b>${more ? html`<em>${more}</em>` : ""}</div>`;
 
 // ------------------------------------------------------------------ weeks and months
 const pad = (n) => String(n).padStart(2, "0");
@@ -29,13 +74,14 @@ function weekStart(day) {
 }
 
 /**
- * Daily points folded into weekly or monthly averages when there are too many days to draw as bars (more than about
- * four months). Returns { points, size: "day" | "week" | "month" }. Parts (sleep stages) are averaged the same way.
+ * Daily points folded into weekly or monthly averages when there are too many days to tell apart (more than about four
+ * months of them), each with the lowest and highest day behind it. Returns { points, size: "day" | "week" | "month" }. Parts
+ * (sleep stages) are averaged the same way.
  */
-export function bucket(points, days) {
+export function bucket(points) {
   const complete = points.filter((p) => !p.partial);
   if (points.length <= 120) return { points, size: "day" };
-  const size = days <= 800 ? "week" : "month";
+  const size = (new Date(points.at(-1).day) - new Date(points[0].day)) / 86400000 <= 800 ? "week" : "month";
   const groups = new Map();
   for (const p of complete) {
     const k = size === "week" ? weekStart(p.day) : `${p.day.slice(0, 7)}-01`;
@@ -46,11 +92,9 @@ export function bucket(points, days) {
     const avg = (f) => list.reduce((a, p) => a + f(p), 0) / list.length;
     const d = new Date(`${k}T12:00:00`);
     const pt = {
-      day: k, value: avg((p) => p.value), count: list.length,
+      day: k, value: avg((p) => p.value), low: Math.min(...list.map((p) => p.value)), high: Math.max(...list.map((p) => p.value)), count: list.length,
       tipLabel: size === "week" ? `Week of ${d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`
         : d.toLocaleDateString(undefined, { month: "long", year: "numeric" }),
-      tickLabel: size === "week" ? d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
-        : d.toLocaleDateString(undefined, { month: "short", year: "2-digit" }),
     };
     if (list[0].parts) pt.parts = Object.fromEntries(Object.keys(list[0].parts).map((key) => [key, avg((p) => p.parts[key] || 0)]));
     return pt;
@@ -150,13 +194,14 @@ export async function loadMarkers(profileId) {
 const MARKERS_KEY = "syntropy-trends-show-events";
 export function markersOn() { try { return localStorage.getItem(MARKERS_KEY) === "1"; } catch { return false; } }
 export function setMarkersOn(on) { try { localStorage.setItem(MARKERS_KEY, on ? "1" : "0"); } catch {} }
-export const markerToggle = (count, on) => (count ? html`<label class="check small" title="Mark each medication's first order and when conditions were diagnosed">
+export const markerToggle = (count, on) => (count ? html`<label class="check" title="Mark each medication's first order and when conditions were diagnosed">
   <input type="checkbox" data-markers ${on ? "checked" : ""}> <span>Medications & diagnoses <span class="faint">(${count})</span></span></label>` : "");
 /** What the marks above a chart are, for anyone who can't or doesn't want to point at each one. */
-export const markerList = (list) => (list.length ? html`<details class="marker-details small"><summary class="muted">${plural(list.length, "medication or diagnosis", "medications and diagnoses")} on this chart</summary>
+export const markerList = (list) => (list.length ? html`<details class="marker-details"><summary>What each mark is</summary>
   <ul class="marker-list">${list.map((m) => html`<li><span class="muted">${fmtDate(m.t)}</span> ${m.label}</li>`)}</ul></details>` : "");
 /** What changes how a chart should be read (a different device) is said outright, not folded away. */
-export const chartNotes = (list) => (list.length ? html`<p class="small muted" style="margin:10px 0 0">${list.map((m) => html`${fmtDate(m.t)}: ${m.label}. `)}</p>` : "");
+export const trendNotes = (list) => (list.some(Boolean) ? html`<div class="trend-notes">${list}</div>` : "");
+export const chartNotes = (list) => list.map((m) => html`<p>${fmtDate(m.t)}: ${m.label}.</p>`);
 
 // ------------------------------------------------------------------ compare
 async function comparable(profileId) {
@@ -190,11 +235,12 @@ function describe(res) {
 /**
  * The Compare card under a chart: pick another measure, see it over the same days, the two against each other, and
  * what the numbers were. What to make of them is the person's. `state` = { b, lag }; `onChange(state)` keeps it in the address.
+ * A day pointed at on one of its charts is marked on the other. Returns { stop(), show(day) }, for a day pointed at above it.
  */
 export async function compareCard(host, profile, a, days, state, onChange) {
   const list = await comparable(profile.id);
   const options = list.filter((m) => m.key !== a.key);
-  if (!options.length) { mount(host, ""); return () => {}; }
+  if (!options.length) { mount(host, ""); return { stop() {}, show() {} }; }
   const groups = new Map();
   for (const m of options) {
     const g = GROUP_NAMES[m.group] || "Other";
@@ -202,14 +248,15 @@ export async function compareCard(host, profile, a, days, state, onChange) {
     groups.get(g).push(m);
   }
   let stops = [];
+  let charts = {};
   let gen = 0;     // bumped by each redraw and by stop(), so a late answer never draws over a newer one
-  const stop = () => { gen++; stops.forEach((f) => f()); stops = []; };
+  const stop = () => { gen++; stops.forEach((f) => f()); stops = []; charts = {}; };
   const draw = async () => {
     stop();
     const mine = gen;
     mount(host, html`<div class="card card-pad compare-card">
       <div class="row wrap between" style="gap:10px">
-        <div><h3 style="margin:0">${icon("compare")} Compare</h3></div>
+        <h3>Compare</h3>
         <div class="row wrap" style="gap:8px">
           <select class="input input-sm" data-compare aria-label="Compare with" style="width:auto;max-width:240px">
             <option value="">Compare with…</option>
@@ -237,24 +284,32 @@ export async function compareCard(host, profile, a, days, state, onChange) {
     if (mine !== gen) return;
     const fa = measureFormat(res.a), fb = measureFormat(res.b);
     mount(body, html`<p class="compare-summary">${describe(res)}</p>
-      <div class="compare-grid">
-        <div><div class="small muted compare-label">${res.b.label}${res.lag ? ` (${lagWords(res.lag)})` : ""} over the same days</div><div data-chart-b></div></div>
-        <div><div class="small muted compare-label">Each day, ${soft(res.a.label)} against ${soft(res.b.label)}</div><div data-chart-xy></div></div>
-      </div>`);
+      ${res.pairs.length ? html`<div class="compare-grid">
+        <div><div class="compare-label">${res.b.label}${res.lag ? ` (${lagWords(res.lag)})` : ""}</div><div data-chart-b></div></div>
+        <div><div class="compare-label">Each day, ${soft(res.a.label)} against ${soft(res.b.label)}</div><div data-chart-xy></div></div>
+      </div>` : ""}`);
+    if (!res.pairs.length) return;
     const bEl = body.querySelector("[data-chart-b]"), xyEl = body.querySelector("[data-chart-xy]");
-    const bPoints = res.pairs.map((p) => ({ t: p.day, v: fb.conv(p.y) }));
+    const bPoints = res.pairs.map((p) => ({ t: p.day, v: fb.conv(p.y), when: fmtDate(p.day) }));
     const bars = res.b.key.startsWith("workouts:");
-    stops.push(responsive(bEl, () => (bars
-      ? barChart(bEl, res.pairs.map((p) => ({ day: p.day, value: fb.conv(p.y) })), { unit: fb.unit, label: res.b.label, height: 200, format: fb.text })
-      : lineChart(bEl, [{ name: res.b.label, points: bPoints }], { unit: fb.unit, label: res.b.label, height: 200 }))));
-    stops.push(responsive(xyEl, () => scatterChart(xyEl, res.pairs.map((p) => ({ x: fa.conv(p.x), y: fb.conv(p.y), day: p.day })),
-      { xLabel: res.a.label, yLabel: res.b.label, fx: (v) => fmtNum(v), fy: (v) => fmtNum(v), height: 240 })));
+    const num = res.b.unit === "h" ? fb.text : undefined, unit = num ? "" : fb.unit;
+    stops.push(responsive(bEl, () => { charts.b = bars
+      ? barChart(bEl, res.pairs.map((p) => ({ day: p.day, value: fb.conv(p.y) })), { unit, label: res.b.label, height: 220, format: fb.text, tick: hoursTick(res.b), onScrub: (f) => charts.xy?.show(f?.day) })
+      : lineChart(bEl, [{ name: res.b.label, points: bPoints }], { unit, num, label: res.b.label, height: 220, gap: GAP_DAYS, tick: hoursTick(res.b), onScrub: (f) => charts.xy?.show(f?.day) }); }));
+    stops.push(responsive(xyEl, () => { charts.xy = scatterChart(xyEl, res.pairs.map((p) => ({ x: fa.conv(p.x), y: fb.conv(p.y), day: p.day })),
+      { xLabel: res.a.label, yLabel: res.b.label, fx: fa.text, fy: fb.text, tickX: hoursTick(res.a), tickY: hoursTick(res.b), height: 220, onScrub: (f) => charts.b?.show(f?.day) }); }));
   };
   await draw();
-  return stop;
+  return { stop, show: (day) => { charts.b?.show(day); charts.xy?.show(day); } };
 }
 
 // ------------------------------------------------------------------ small shared bits
+/** A main chart's height: less on a phone, where what's under it should show too. */
+export const chartHeight = (box) => (box.clientWidth < 480 ? 252 : 300);
+/** The most days a daily line joins across: a missed day or two, not a week without the device. */
+export const GAP_DAYS = 3;
+/** An axis in hours says so ("7.5h"); any other is plain numbers. */
+export const hoursTick = (m) => (m.unit === "h" ? (v) => `${fmtNum(v, 1)}h` : undefined);
 export const clock = (minutesAfterNoon) => {
   if (minutesAfterNoon == null) return "—";
   const m = Math.round(minutesAfterNoon + 720) % 1440;
