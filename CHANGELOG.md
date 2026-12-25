@@ -18,6 +18,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **The Windows app has the Mac app's shortcuts,** with Ctrl: 1 to 9 for the pages, N for a new chat, F to search and comma for
   Settings. Zoom is remembered, the title bar follows the app's light or dark theme, and a right-click in a text field has Cut,
   Copy and Paste.
+- **Find in the Mac app (⌘F) goes to the open page's own search,** on Records and Timeline for one. It always went to the search
+  at the top.
 - **Saving a file from the Windows app asks where, then says it's saved,** without the browser's list of downloads over the page.
   A file you rename keeps its ending.
 - **On a Linux server, the installer says when a firewall keeps your other devices out,** with the command that lets them in.

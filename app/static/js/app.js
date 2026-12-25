@@ -148,11 +148,11 @@ if (shell === "windows") {
   // The keys a Mac has in its menus. WebView2 has its own for reload, zoom, print and back.
   const go = { "n": "#/ask?new=1", "N": "#/sources", "P": "#/report", ",": "#/settings" };
   window.addEventListener("keydown", (e) => {       // after the page itself, which may have used the key (Ask has a Ctrl+N of its own)
-    if (e.defaultPrevented || !e.ctrlKey || e.altKey || e.metaKey || !$("#nav a")) return;
+    if (e.defaultPrevented || !e.ctrlKey || e.altKey || e.metaKey || !$("#nav")) return;
     const key = e.shiftKey ? e.key.toUpperCase() : e.key.toLowerCase();
-    const section = !e.shiftKey && /^[1-9]$/.test(key) && document.querySelectorAll("#nav a")[key - 1];
-    if (section) location.hash = section.hash;
-    else if (key === "f") $(".content input[type=search], #top-search input")?.focus();
+    const section = !e.shiftKey && /^[1-9]$/.test(key) && SECTIONS[key - 1];       // as in the Mac's menu, however the sidebar is arranged
+    if (section) location.hash = `#/${section}`;
+    else if (key === "f") [...document.querySelectorAll(".content input[type=search]"), $("#top-search input")].find((el) => el?.offsetParent)?.focus();   // this page's own first
     else if (go[key]) location.hash = go[key];
     else return;
     e.preventDefault();
