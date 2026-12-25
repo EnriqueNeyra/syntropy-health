@@ -50,6 +50,8 @@ class Hub:
             return {"object": {"sha": self.branch}}
         if method == "GET":
             name = path.removeprefix("contents/").removesuffix("?ref=stats")
+            if name not in self.trees[self.commits[self.branch]["tree"]]:
+                raise Problem(f"GET repos/x/{path}: gh: Not Found (HTTP 404)")
             return {"content": base64.b64encode(self.trees[self.commits[self.branch]["tree"]][name].encode()).decode()}
         self.made.append((method, path))
         sha = f"s{len(self.made)}"
@@ -69,6 +71,13 @@ def test_it_makes_the_branch_once_and_then_only_adds_to_it_when_the_number_chang
     was, made = hub.branch, len(hub.made)
     assert not downloads.publish(hub, first) and len(hub.made) == made
     assert downloads.publish(hub, downloads.files({"total": 2})) and hub.commits[hub.branch]["parents"] == [was]
+
+
+def test_a_branch_that_lost_a_file_gets_it_back():
+    hub = Hub()
+    downloads.publish(hub, {"downloads.json": "{}"})
+    was = hub.branch
+    assert downloads.publish(hub, downloads.files({"total": 1})) and hub.commits[hub.branch]["parents"] == [was]
 
 
 def test_when_github_is_out_of_reach_nothing_is_started_afresh():

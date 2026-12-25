@@ -2,8 +2,8 @@
 
 GitHub counts every download of a release's files, and that's all this adds up: nothing in the app or on the website
 counts anyone. The Mac app is its .dmg, the Windows app its setup file, and Linux the install command, which fetches
-install.sh once. The apps' own updates download the same files, so they're in it. Our trials of each release
-(rollout.yml) are left out. The Python package isn't counted, since CI downloads it for every change, and neither is
+install.sh once. Whoever uses that command on a Mac is under Linux as well, since GitHub can't tell. The apps' own
+updates download the same files, so they're in it. Our trials of each release (rollout.yml) are left out. The Python package isn't counted, since CI downloads it for every change, and neither is
 Docker, whose number GitHub gives nowhere but on a page.
 
     python -m scripts.downloads            what it comes to
@@ -67,13 +67,16 @@ def files(counted: dict[str, int]) -> dict[str, str]:
 
 def publish(hub: GitHub, wanted: dict[str, str]) -> bool:
     """On a branch that holds nothing else, so main's history stays about the code. One commit a day at most, when it changed."""
-    try:
-        parent = hub.call("GET", f"git/ref/heads/{BRANCH}")["object"]["sha"]
-        there = {name: base64.b64decode(hub.call("GET", f"contents/{name}?ref={BRANCH}")["content"]).decode() for name in wanted}
-    except Problem as problem:
-        if "404" not in str(problem):
-            raise
-        parent, there = "", {}
+    def there_is(path: str) -> dict:
+        try:
+            return hub.call("GET", path)
+        except Problem as problem:
+            if "404" not in str(problem):
+                raise
+            return {}
+
+    parent = there_is(f"git/ref/heads/{BRANCH}").get("object", {}).get("sha", "")
+    there = {name: base64.b64decode(there_is(f"contents/{name}?ref={BRANCH}").get("content", "")).decode() for name in wanted if parent}
     if there == wanted:
         return False
     tree = hub.call("POST", "git/trees", {"tree": [{"path": n, "mode": "100644", "type": "blob", "content": c} for n, c in wanted.items()]})
