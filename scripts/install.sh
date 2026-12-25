@@ -344,6 +344,20 @@ $(grep -o '"[0-9a-f]\{32\}"' "$DATA/key.json" 2>/dev/null | tr -d '"' || true)"
 
 has_systemd() { command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; }
 
+# firewall_hint PORT: a firewall here keeps phones and other computers out until it's told otherwise. How to tell it, printed
+# and left to whoever runs this: nothing here changes a firewall.
+firewall_hint() {
+  if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    if firewall-cmd --quiet --query-port="$1/tcp"; then return 0; fi
+    open="sudo firewall-cmd --permanent --add-port=$1/tcp && sudo firewall-cmd --reload"
+  elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+    if ufw status | grep -q "^$1\(/tcp\)\{0,1\} .*ALLOW"; then return 0; fi
+    open="sudo ufw allow $1/tcp"
+  else return 0; fi
+  echo "    Firewall: this computer's firewall keeps other devices out. To let them in on port $1:"
+  echo "             $open"
+}
+
 linux_uninstall() {
   if has_systemd && [ -f /etc/systemd/system/syntropy-health.service ]; then
     systemctl disable --now syntropy-health syntropy-health-update.timer 2>/dev/null || true
@@ -504,6 +518,8 @@ UNIT
   PORT="${PORT:-8000}"
   VERSION="$("$PREFIX/venv/bin/syntropy-health" version)"
   IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  DOOR="$(curl -fs "http://localhost:$PORT/health" 2>/dev/null | sed -n 's/.*"network_port":\([0-9]*\).*/\1/p')"
+  DOOR="${DOOR:-8443}"
   echo
   say "Syntropy Health $VERSION is installed."
   if grep -qs -- '--host 127.0.0.1' /etc/systemd/system/syntropy-health.service; then
@@ -511,7 +527,8 @@ UNIT
   else
     echo "    Finish setup at http://localhost:$PORT on this computer, or from any device on your network: run"
     echo "    syntropy-health info here for the setup code, then pair with it in the Syntropy Health app (Join your household's"
-    echo "    Syntropy Health), or in a browser at https://${IP:-this-computer}:8443, which warns about the certificate first."
+    echo "    Syntropy Health), or in a browser at https://${IP:-this-computer}:$DOOR, which warns about the certificate first."
+    firewall_hint "$DOOR"
   fi
   echo "    Data:    $DATA (back up with: sudo syntropy-health backup /a/folder/on/another/drive)"
   echo "    Update:  sudo syntropy-health update   (or run this installer again)"

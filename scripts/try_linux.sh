@@ -81,6 +81,7 @@ after)
     else bad "$command says to use sudo"; tail -n 3 /tmp/try.out; fi
   done
   check "version" su -s /bin/sh nobody -c "syntropy-health version"
+  check "info" su -s /bin/sh nobody -c "syntropy-health info | grep 'https://.*:8443'"
   check "service status" su -s /bin/sh nobody -c "syntropy-health service status"
   echo "As root:"
   check "info names an address for other devices" sh -c "syntropy-health info | grep 'https://.*:8443'"
