@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 
 import pytest
 
@@ -16,12 +17,14 @@ BUNDLE = json.dumps({"resourceType": "Bundle", "type": "collection", "entry": [{
     "clinicalStatus": {"coding": [{"code": "active"}]}}}]}).encode()
 
 
-def _with(page, **changes) -> None:
-    """The first health system's row as if the server had said this about it."""
+def with_a_health_system(page, **changes) -> None:
+    """A made-up health system among the sources, as the server would list it."""
     def answer(route):
         res = route.fetch()
         body = res.json()
-        next(c for c in body["connections"] if c["kind"] == "ehr").update(changes)
+        body["connections"].append({**body["connections"][0], "id": "con_made_up", "kind": "ehr", "provider": "epic", "platform": "epic",
+                                    "display_name": "Lakeside Health", "mode": "production", "status": "active", "last_error": None,
+                                    "last_sync_at": time.time() - 300, "last_sync_status": "success", "record_count": 12, **changes})
         route.fulfill(response=res, json=body)
     page.route("**/api/connections?*", answer)
 
@@ -30,17 +33,19 @@ def _with(page, **changes) -> None:
 @pytest.mark.parametrize("changes, action", [({"status": "needs_reauth"}, "Reconnect"),
                                              ({"status": "error", "last_error": "The portal didn't answer."}, "Try again")])
 def test_a_source_that_needs_something_comes_first_with_the_one_thing_that_fixes_it(session, changes, action):
-    _with(session.page, **changes)
+    with_a_health_system(session.page, **changes)
     page = session.open("#/sources")
     first = page.locator(".src-group").first
+    assert "Lakeside Health" in first.inner_text()
     assert first.locator("h2, h3").first.inner_text() == "Needs attention"
     assert page.locator("#view .btn-primary:visible").all_inner_texts() == [action]
-    assert "up to date" not in page.locator("#view").inner_text()
+    assert "Everything is up to date" not in page.locator("#view").inner_text()
 
 
 def test_when_everything_works_the_page_says_so_and_nothing_shouts(session):
     page = session.open("#/sources")
-    assert "Needs attention" not in page.locator("#view").inner_text()
+    says = page.locator("#view").inner_text()
+    assert "Everything is up to date" in says and "Needs attention" not in says
     assert page.locator("#view .btn-primary:visible").count() == 0
     assert re.search(r"Updated (just now|\d+ \w+ ago)", page.locator(".src-connected").inner_text())
 
@@ -63,11 +68,12 @@ def test_one_place_takes_any_file_and_only_asks_when_it_cant_tell(browser, fresh
     drop_on(page, "#view h1", name="notes.txt", data=b"hello", kind="text/plain")
     page.locator("#imp-status", has_text="notes.txt wasn't added").wait_for()
     # With a dialog open, the page behind it takes nothing.
+    before = c.get("/api/connections").json()["connections"]
     page.locator("[data-action=pair]").first.click()
     page.wait_for_selector(".modal")
     drop_on(page, "#view h1", name="more.json", data=BUNDLE, kind="application/json")
     s.settle()
-    assert len(c.get("/api/connections").json()["connections"]) == 1
+    assert c.get("/api/connections").json()["connections"] == before and not page.locator(".src-name", has_text="more.json").count()
     assert s.errors == []
     s.close()
     c.close()

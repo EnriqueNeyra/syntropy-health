@@ -248,7 +248,7 @@ def test_settings_ai_keeps_ask_and_other_apps_apart_and_adds_an_ai_from_one_dial
     s = Session(browser, fresh_server)
     page = s.open("#/settings/ai")
     # Two parts: the AI that answers in Ask, and other AI apps reading the records.
-    parts = page.locator("#settings-body .set-group")
+    parts = page.locator("#set-body .set-group")
     assert parts.first.locator("h3").inner_text() == "Ask"
     assert parts.last.locator("h3").inner_text() == "Other AI apps"
     assert parts.last.locator("[data-action=connect-app]").count() == 1 and page.locator("[data-action=connect-app]").count() == 1

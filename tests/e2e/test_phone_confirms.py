@@ -177,7 +177,7 @@ def test_inviting_someone_from_a_phone_asks_for_the_password(browser, fresh_serv
 
     page.click(".modal [data-new]")
     _asked(page, "Invite Sam")
-    page.wait_for_selector(".invite-code")
+    page.wait_for_selector(".modal .code-box")
     assert invited()
     if folder := os.environ.get("E2E_SCREENSHOTS"):
         page.screenshot(path=f"{folder}/invited.png")
@@ -200,7 +200,7 @@ def test_where_sign_ins_go_is_changed_from_a_phone_with_the_password(browser, fr
     assert not page.locator("#dev-mode").is_checked() and not settings()["developer_mode"]
     page.click("label:has(#dev-mode)")
     _asked(page, "Developer mode")
-    page.wait_for_selector("[data-action=mode]")
+    page.wait_for_selector("[data-action=mode]", state="attached")
     assert settings()["developer_mode"]
 
     epic = "[data-platform=epic]"
