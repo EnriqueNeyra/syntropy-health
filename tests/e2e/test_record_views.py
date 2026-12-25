@@ -194,7 +194,7 @@ def test_a_folded_day_of_labs_shows_what_you_said_about_one_of_them(browser, fre
     assert c.put(f"/api/records/{rid}/override", json={"note": "Drawn after a meal"}).status_code == 200
     s = Session(browser, fresh_server)
     page = s.open("#/timeline")
-    assert "Test 2 · You said: Drawn after a meal" in page.locator("[data-action=labs]").first.inner_text()
+    assert "Test 2. You said: Drawn after a meal" in page.locator("[data-action=labs]").first.inner_text()
     assert s.errors == []
     s.close()
     c.close()

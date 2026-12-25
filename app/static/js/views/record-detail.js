@@ -34,7 +34,7 @@ function lead(r) {
   const status = statusWords(r.status);
   switch (r.category) {
     case "labs": case "vitals": case "observations": {
-      const value = shownValue(r), when = r.effective_at ? fmtDateTime(r.effective_at) : day;
+      const value = wholeValue(r), when = r.effective_at ? fmtDateTime(r.effective_at) : day;
       return value && value !== "—" ? { value: splitUnit(value), words: splitUnit(value) === value && !/^\W*\d[\d.,\s/′″'"]*$/.test(value), flag: flagWord(r.interpretation), when: [when, resultStatus(r.status)] }
         : { value: when, words: true, flag: flagWord(r.interpretation), when: [resultStatus(r.status)] };
     }
@@ -56,7 +56,7 @@ function lead(r) {
 }
 
 const leadBlock = (r, { value, words, flag, when }) => html`<div class="record-lead">
-  ${value ? html`<div class="trend-value ${words ? "words" : ""}"><span>${value}</span>${flag ? html`<span class="out-of-range">${flag}</span>` : ""}</div>` : ""}
+  ${value ? html`<div class="trend-value ${words ? "words" : ""} ${words && String(value).length > 90 ? "long" : ""}"><span>${value}</span>${flag ? html`<span class="out-of-range">${flag}</span>` : ""}</div>` : ""}
   <div class="trend-when">${[when, [sourceName(r.source_name), recordKind(r)]].map((part) => part.filter(Boolean)).filter((part) => part.length)
     .map((part) => html`<div>${part.map((w) => html`<span>${w}</span>`)}</div>`)}</div></div>`;
 
@@ -70,7 +70,7 @@ function detailRows(r) {
         ...(d.components || []).map((c) => [capitalize(pressureName(c.name || "")), partValue(c)]),
         ["Reference range", r.ref_text], ["All ranges reported", (d.ranges || []).map((x) => `${x.text || "—"}${x.for ? ` (${x.for})` : ""}`)],
         ["Interpretation", isFlagged(r.interpretation) ? null : r.interpretation ? capitalize(r.interpretation) : null],
-        ["Previous result", r.previous ? html`${(r.category === "vitals" ? recordValue(r.previous) : oneLine(r.previous.value_text)) || "—"}<div class="muted">${[fmtDate(r.previous.effective_at), r.previous.source_name].filter(Boolean).join(", ")}</div>` : null],
+        ["Previous result", r.previous ? html`${(r.category === "vitals" ? recordValue(r.previous) : oneLine(r.previous.value_text, 240)) || "—"}<div class="muted">${[fmtDate(r.previous.effective_at), sourceName(r.previous.source_name)].filter(Boolean).join(", ")}</div>` : null],
         ["In standard units", r.category === "vitals" ? null : d.converted_value], ["As reported", d.original_value], ["Panel", d.panel],
       ];
     case "medications":
@@ -131,6 +131,8 @@ const VISIT_GROUPS = [["notes", "Notes"], ["labs", "Results"], ["vitals", "Vital
   ["medications", "Medications ordered"], ["procedures", "Procedures"], ["observations", "Other observations"], ["immunizations", "Vaccines"]];
 
 /** A result's value, for a line of its own. One that's a page of text says so; its text is read by opening it. */
+/** A result as its source gave it, however long. A list has room for a line of it (shownValue). */
+const wholeValue = (x) => (x.details?.document || x.text ? "" : x.category === "vitals" ? recordValue(x) : plainNote(x.value_text).trim());
 const shownValue = (x) => (x.details?.document || x.text ? "" : x.category === "vitals" ? recordValue(x) : oneLine(x.value_text));
 /** Sources name such a result "REPORT" or "NARRATIVE": what it's a report of says more. */
 export const recordTitle = (r) => (r.details?.document && r.details.panel ? r.details.panel : r.title);
@@ -272,7 +274,11 @@ const squeezed = (t) => plainNote(t).replace(/[\s.,;]+/g, "").toLowerCase();
 /** What's listed above from the record's own fields, which some sources and imports also write out as its text. */
 function shownAbove(r) {
   const d = r.details || {};
-  if (r.category === "allergies") return (d.reactions || []).length > 0 && d.reactions.every((x) => r.narrative.includes(x.manifestation || ""));
+  if (r.category === "allergies") {
+    // Only when the reactions are all it says: anything written beside them is still shown.
+    const rest = (d.reactions || []).flatMap((x) => [x.manifestation || "Reaction", x.severity]).filter(Boolean).reduce((left, x) => left.replace(squeezed(x), ""), squeezed(r.narrative));
+    return !/[\p{L}\p{N}]/u.test(rest);
+  }
   const said = { medications: d.dosage, procedures: d.outcome, coverage: d.payor, encounters: (d.reasons || []).join(), care_plans: (d.activities || []).map((a) => a.description).join(),
     care_team: (d.members || []).map((m) => `${m.name} (${m.role})`).join() }[r.category];
   return Boolean(said) && squeezed(said) === squeezed(r.narrative);

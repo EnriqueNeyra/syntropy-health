@@ -423,6 +423,14 @@ def test_a_result_shows_the_one_before_it(client, pid):
     assert latest["previous"]["value_text"] == "1.0" and "previous" not in _get(client, pid, "l0")
 
 
+def test_the_one_before_a_vital_sign_has_the_number_and_unit_to_show_in_the_persons_units(client, pid):
+    src = _source(pid)
+    for rid, day, kg in (("w1", "2026-10-15", 80.5), ("w0", "2026-01-15", 82.0)):
+        _rec(pid, src, rid, "vitals", "Weight", resource_type="Observation", code="29463-7", code_system="http://loinc.org", value_text=f"{kg} kg", value_num=kg, unit="kg", day=day)
+    before = _get(client, pid, "w1")["previous"]
+    assert (before["title"], before["value_num"], before["unit"], before["value_text"]) == ("Weight", 82.0, "kg", "82.0 kg")
+
+
 # ---------------------------------------------------------------------------
 # F272
 # ---------------------------------------------------------------------------

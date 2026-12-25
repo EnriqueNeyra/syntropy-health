@@ -532,8 +532,11 @@ label.btn:has(input[type="file"]):focus-within { outline: 2px solid var(--accent
 .dash-item.size-l { grid-column: span 3; }
 .dash-item.size-xl { grid-column: 1 / -1; }
 .dash-inner { position: relative; }
-.dash-inner > :first-child { height: auto; }
-.is-tile .dash-inner > :first-child { min-height: var(--dash-row); }
+.dash-inner > :first-child { height: auto; min-height: var(--dash-row); }
+/* A section with a row or two fills that height with them, rather than leaving a strip of nothing underneath. */
+.dash-item:not([data-rows]) .widget-panel > .list { flex: 1; display: flex; flex-direction: column; }
+.dash-item:not([data-rows]) .widget-panel > .list > .list-item { flex: 1 0 auto; }
+.dash-item:not([data-rows]) .widget-panel > .widget-none:only-child { margin: auto 0; }
 /* Given a number of rows, a section is exactly that tall: what doesn't fit scrolls inside its panel, under its name. */
 .dash-item[data-rows] .dash-inner > :first-child { height: calc(var(--rows) * var(--dash-row) + (var(--rows) - 1) * 16px); }
 .dash-item[data-rows] .widget-panel { min-height: 0; overflow-y: auto; }
@@ -671,6 +674,8 @@ label.btn:has(input[type="file"]):focus-within { outline: 2px solid var(--accent
 .widget-none { padding: 14px 16px; color: var(--text-2); }
 .widget-line { padding: 12px 16px; }
 .widget-line + *, .new-groups + .widget-line { border-top: 1px solid var(--border); }
+button.widget-rest { display: block; width: 100%; border: 0; border-top: 1px solid var(--border); background: none; font: inherit; font-size: 13px; font-weight: 550; text-align: left; cursor: pointer; }
+@media (hover: hover) { button.widget-rest:hover { color: var(--text); background: color-mix(in srgb, var(--text) 2.5%, var(--surface)); } }
 .widget-rest { padding: 11px 16px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-3); }
 /* Figures of the same kind side by side, with a line between them. */
 .figures { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(max(32%, 124px), 1fr)); }
@@ -968,6 +973,7 @@ html.keyboard-up .modal { max-height: 100%; }
 .record-lead .trend-value { min-height: 0; margin: 0; }
 .record-lead .trend-value.words small { margin-left: 0; }
 .record-lead .trend-value.words { font-size: 21px; line-height: 28px; font-weight: 650; }
+.record-lead .trend-value.long { font: 450 16px/1.5 var(--font-body); letter-spacing: 0; white-space: pre-line; }
 .record-lead .trend-when { flex-wrap: wrap; gap: 0 16px; margin-top: 4px; font-size: 13.5px; white-space: normal; }
 .record-lead .trend-when > div { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .record-lead .trend-when > div:first-child > :first-child { color: var(--text-2); }
@@ -1434,6 +1440,7 @@ label.set-row, summary.set-row { cursor: pointer; }
 .trend-value .out-of-range { font: 600 13.5px var(--font-body); letter-spacing: 0; }
 .trend-value.words { font-size: 24px; overflow-wrap: anywhere; }
 .trend-when { display: flex; gap: 0 14px; min-height: 20px; white-space: nowrap; font-size: 13px; line-height: 20px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.trend-when .badge { padding: 0; background: none; font-size: inherit; font-weight: 550; line-height: inherit; }
 .trend-when b { flex: none; font-weight: 550; color: var(--text-2); }
 .trend-when span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .stat-row { display: flex; flex-wrap: wrap; gap: 14px 36px; margin: 14px 0 0; padding-top: 16px; border-top: 1px solid var(--border); }
@@ -1596,7 +1603,11 @@ label.set-row, summary.set-row { cursor: pointer; }
 .prepare-block h2 { font-size: 15px; margin-bottom: 6px; }
 .prepare-block h2 .n { margin-left: 4px; color: var(--text-3); font-weight: 500; font-variant-numeric: tabular-nums; }
 .report-choices { margin-bottom: 12px; }
-.report-choices summary { cursor: pointer; font-weight: 600; }
+.report-choices > summary { display: flex; align-items: center; min-height: 48px; padding: 0 16px; cursor: pointer; font-weight: 600; list-style: none; }
+.report-choices > summary::-webkit-details-marker { display: none; }
+.report-choices > summary > svg { width: 15px; height: 15px; color: var(--text-4); transition: transform .16s ease; }
+.report-choices[open] > summary > svg { transform: rotate(180deg); }
+.report-choices > .report-choice-list { padding: 0 16px 14px; }
 .report-choice-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 14px; margin-top: 10px; }
 .report-clinician section:not(.report-key) { display: none; }
 .report-clinician { font-size: 1.15em; }

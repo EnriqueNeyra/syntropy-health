@@ -163,10 +163,10 @@ export const WIDGETS = [
       const items = d.insights?.insights || [];
       if (!items.length) return "";
       // What the lab marked critical is never folded away.
-      const shown = Math.max(4, items.filter((i) => i.kind === "critical").length);
+      const shown = d.allInsights ? items.length : Math.max(4, items.filter((i) => i.kind === "critical").length);
       return section("What's changed", html`<div class="insights">${items.slice(0, shown).map((i) => insightItem(i, {
         line: i.data?.code ? lineFor(i.data.code) : metricLine(d.metrics.get(i.data?.metric)) }))}</div>
-        ${items.length > shown ? html`<p class="widget-rest">${items.length - shown} more. Ask about them in <a href="#/ask">Ask</a>.</p>` : ""}`);
+        ${items.length > shown ? html`<button class="widget-rest" data-action="all-insights">Show ${items.length - shown} more</button>` : ""}`);
     } },
   { id: "start", title: "Add another source", desc: "What else you can connect, until two sources are", size: "m", on: true, needs: [],
     render: (d) => {
@@ -553,6 +553,13 @@ export async function render({ el, state, navigate }) {
       if (data.insights?.insights) data.insights.insights = data.insights.insights.filter((i) => i.id !== id);
       redraw();
     },
+    "all-insights": () => {
+      const from = $$(".insight", el).length;
+      data.allInsights = true;
+      redraw();
+      // The button is gone: the keyboard goes on from the first one it brought.
+      $$(".insight", el)[from]?.querySelector("a, button")?.focus();
+    },
     "seen-new": async () => {
       await api(`/api/new-records/seen?profile=${encodeURIComponent(profile.id)}`, { method: "POST" });
       data.newRecords = null;
@@ -569,7 +576,7 @@ export async function render({ el, state, navigate }) {
       if (!prefersStill()) await inner.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.94)" }], { duration: 130, easing: "ease-in", fill: "forwards" }).finished;
       return apply(isMetric(id) ? layout.filter((w) => w.id !== id) : layout.map((w) => (w.id === id ? { ...w, visible: false } : w)));
     },
-    add: () => openAdd({ profile, getLayout: () => layout, hasRecords,
+    add: () => openAdd({ profile, getLayout: () => layout, hasRecords, isEmpty: (w) => !content(w),
       onAdd: (id) => {
         const next = isMetric(id) ? [...layout, { id, visible: true, size: "s" }]
           : layout.map((w) => (w.id === id ? { ...w, visible: true } : w));
@@ -620,7 +627,7 @@ export async function render({ el, state, navigate }) {
 }
 
 // ------------------------------------------------------------------ adding cards and numbers
-function openAdd({ profile, getLayout, hasRecords, onAdd }) {
+function openAdd({ profile, getLayout, hasRecords, isEmpty, onAdd }) {
   const m = modal({ title: "Add to Overview", body: loading(3), footer: html`<button class="btn btn-primary" data-done>Done</button>` });
   m.el.querySelector("[data-done]").addEventListener("click", m.close);
   let metrics = null;
@@ -628,6 +635,8 @@ function openAdd({ profile, getLayout, hasRecords, onAdd }) {
     const layout = getLayout();
     const shown = new Set(layout.filter((w) => w.visible).map((w) => w.id));
     const cards = WIDGETS.filter((w) => !shown.has(w.id) && !(w.records && !hasRecords));
+    // On the Overview already, with nothing in them to show yet.
+    const waiting = WIDGETS.filter((w) => shown.has(w.id) && !(w.records && !hasRecords) && w.id !== "start" && w.id !== "new" && isEmpty(w));
     const numbers = metrics.filter((x) => !shown.has(`m:${x.metric}`));
     const groups = new Map();
     for (const x of numbers) {
@@ -639,7 +648,9 @@ function openAdd({ profile, getLayout, hasRecords, onAdd }) {
     m.setBody(html`
       <h3 class="dash-add-section">Sections</h3>
       ${cards.length ? html`<div class="widget-panel">${cards.map((w) => row(w.id, w.title, w.desc))}</div>`
-        : html`<p class="small muted">Every section is on your Overview. One with nothing in it shows once there is something.</p>`}
+        : html`<p class="small muted">Every section is on your Overview.</p>`}
+      ${waiting.length ? html`<h4 class="dash-add-group">On your Overview once there's something in them</h4>
+        <div class="widget-panel">${waiting.map((w) => html`<div class="list-item"><span class="grow"><span class="title">${w.title}</span><span class="meta">${w.desc}</span></span></div>`)}</div>` : ""}
       <h3 class="dash-add-section">Numbers</h3>
       ${numbers.length ? [...groups.entries()].map(([g, list]) => html`<h4 class="dash-add-group">${g}</h4>
           <div class="widget-panel dash-add-numbers">${list.map((x) => row(`m:${x.metric}`, x.label))}</div>`)

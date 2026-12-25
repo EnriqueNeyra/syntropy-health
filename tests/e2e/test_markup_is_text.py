@@ -105,7 +105,7 @@ def test_a_record_opened_shows_markup_as_it_was_written(session, server):
     assert len({r["category"] for r in items}) >= 6
     for record in items:
         page = session.open(f"#/_record/{record['id']}")
-        page.wait_for_selector(".kv")
+        page.wait_for_selector(".record-lead")
         assert page.evaluate(DRAWN) == [], record["title"]
         assert MARKUP in page.locator("body").inner_text() or record["title"] == "Glucose", record["title"]
     assert session.errors == []

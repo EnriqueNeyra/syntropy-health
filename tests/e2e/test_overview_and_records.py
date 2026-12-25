@@ -1,0 +1,272 @@
+"""Overview, the list of records and a single record, as someone reads them: what comes first, what's said once, what lines
+up, and that nothing a source wrote is cut short."""
+from __future__ import annotations
+
+import base64
+import json
+import re
+import time
+from collections.abc import Iterator
+
+import pytest
+
+from tests.e2e.conftest import Server, Session, seed
+from tests.e2e.test_bridge import STAND_IN, UA
+from tests.e2e.test_record_views import LAB, lab, pressure
+
+VISIT, EARLIER = "2026-09-14T17:00:00Z", "2026-03-02T17:00:00Z"
+CULTURE = "Mixed growth of three or more organisms, probably from the skin. No single organism grew enough to name, so none was tested further."
+NOTE = "HISTORY:\nHere for a yearly look over.\n\nPLAN:\n1. Same again next year\n"
+
+
+def ranged(id_: str, name: str, code: str, when: str, value: float, low: float, high: float, unit: str = "mg/dL") -> dict:
+    return {**lab(id_, name, code, when, value, unit), "referenceRange": [{"low": {"value": low, "unit": unit}, "high": {"value": high, "unit": unit}}]}
+
+
+def worded(id_: str, name: str, words: str, flag: str | None = None) -> dict:
+    return {"resourceType": "Observation", "id": id_, "status": "final", "category": [{"coding": [LAB]}], "code": {"text": name}, "effectiveDateTime": VISIT,
+            "valueString": words, **({"interpretation": [{"coding": [{"code": flag}]}]} if flag else {})}
+
+
+def given(id_: str, vaccine: str, when: str) -> dict:
+    return {"resourceType": "Immunization", "id": id_, "status": "completed", "vaccineCode": {"text": vaccine}, "occurrenceDateTime": when}
+
+
+CHART = [
+    {"resourceType": "Patient", "id": "p1", "name": [{"family": "T", "given": ["Alex"]}]},
+    {"resourceType": "Encounter", "id": "v1", "status": "finished", "type": [{"text": "Office visit"}], "period": {"start": VISIT},
+     "participant": [{"individual": {"display": "Dana Rivera, MD"}}]},
+    {"resourceType": "DocumentReference", "id": "n1", "status": "current", "type": {"text": "Progress note"}, "date": VISIT,
+     "content": [{"attachment": {"contentType": "text/plain", "data": base64.b64encode(NOTE.encode()).decode()}}]},
+    ranged("s2", "Sodium", "2951-2", VISIT, 140, 135, 145, "mmol/L"), ranged("s1", "Sodium", "2951-2", EARLIER, 139, 135, 145, "mmol/L"),
+    ranged("f1", "Ferritin", "2276-4", VISIT, 18, 30, 400, "ng/mL"), ranged("k1", "Creatinine", "2160-0", VISIT, 0.9, 0.6, 1.3),
+    worded("w1", "Urine culture", CULTURE, "A"),
+    pressure("bp1", VISIT, 121, 79),
+    {"resourceType": "MedicationRequest", "id": "m1", "status": "active", "intent": "order", "authoredOn": EARLIER, "medicationCodeableConcept": {"text": "Lisinopril 10 MG Oral Tablet"},
+     "dosageInstruction": [{"text": "Take 1 tablet every morning"}], "requester": {"display": "Dana Rivera, MD"}},
+    {"resourceType": "Condition", "id": "c1", "clinicalStatus": {"coding": [{"code": "active"}]}, "code": {"text": "Asthma", "coding": [{"system": "http://hl7.org/fhir/sid/icd-10-cm", "code": "J45.909"}]},
+     "onsetDateTime": "2019"},
+    {"resourceType": "AllergyIntolerance", "id": "a1", "clinicalStatus": {"coding": [{"code": "active"}]}, "code": {"text": "Penicillin"}, "recordedDate": "2015-02-01",
+     "reaction": [{"manifestation": [{"text": "Hives"}], "severity": "mild"}]},
+    {"resourceType": "Procedure", "id": "pr1", "status": "completed", "code": {"text": "Colonoscopy"}, "performedDateTime": EARLIER},
+    given("i1", "Influenza, injectable", "2025-10-04"), given("i2", "Influenza, injectable", "2024-10-06"), given("i3", "Tetanus and diphtheria", "2019-05-01"),
+]
+
+
+def bring_in(client, resources: list[dict], profile: str | None = None) -> None:
+    pid = profile or client.get("/api/profiles").json()["profiles"][0]["id"]
+    bundle = json.dumps({"resourceType": "Bundle", "type": "collection", "entry": [{"resource": r} for r in resources]})
+    r = client.post("/api/imports/fhir", files={"file": ("chart.json", bundle, "application/json")}, data={"profile_id": pid})
+    assert r.status_code == 200, r.text
+    job = r.json().get("job_id")
+    for _ in range(150):
+        if not job or client.get(f"/api/imports/{job}").json()["status"] in ("completed", "error"):
+            break
+        time.sleep(0.1)
+
+
+@pytest.fixture(scope="module")
+def server(tmp_path_factory) -> Iterator[Server]:
+    s = Server(tmp_path_factory.mktemp("e2e"))
+    c = seed(s, simulated=False)
+    bring_in(c, CHART)
+    c.close()
+    yield s
+    s.stop()
+
+
+@pytest.fixture(params=["desktop", "phone"])
+def sized(request, browser, server) -> Iterator[Session]:
+    s = Session(browser, server, width=request.param)
+    yield s
+    assert s.errors == []
+    s.close()
+
+
+def open_record(session: Session, title: str):
+    page = session.open("#/records")
+    page.locator("#rec-list .list-item", has=page.locator(f".title:text-is('{title}')")).first.click()
+    page.wait_for_selector(f".drawer h2:text-is('{title}')")
+    session.settle()
+    return page
+
+
+# ------------------------------------------------------------------ Overview
+def test_a_section_with_nothing_in_it_takes_no_room(sized):
+    page = sized.open("#/overview")
+    shown = page.locator(".dash-item").evaluate_all("(items) => items.map((i) => i.dataset.id)")
+    # Records, no wearable, no workouts and nothing logged: only what there is, and the way to add more.
+    assert {"labs", "medications", "conditions", "visits", "allergies", "vitals"} <= set(shown)
+    assert not {"sleep", "workouts", "events", "goals"} & set(shown)
+    assert page.locator(".dash-item .empty").count() == 0
+
+
+def test_a_long_result_in_words_leaves_its_name_room(sized):
+    page = sized.open("#/overview")
+    row = page.locator(".dash-item[data-id=labs] .list-item", has_text="Urine culture")
+    assert row.locator(".title").evaluate("(e) => e.getBoundingClientRect().width") > 120
+    assert "Mixed growth" in row.inner_text() and "Abnormal" in row.inner_text()
+    assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 1
+
+
+def test_numbers_side_by_side_are_one_panel(browser, fresh_server):
+    seed(fresh_server).close()
+    s = Session(browser, fresh_server, width="phone")
+    page = s.open("#/overview")
+    tiles = page.locator(".dash-item.is-tile")
+    assert tiles.count() == 4
+    joined = tiles.evaluate_all("(items) => items.map((i) => i.dataset.join || '')")
+    assert joined[0].split() == ["r", "b"] and joined[3].split() == ["l", "t"], joined
+    # With nothing but a wearable, the last night comes before them.
+    assert page.locator(".dash-item").first.get_attribute("data-id") in ("sleep", "new")
+    assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 1
+    assert s.errors == []
+    s.close()
+
+
+def test_a_result_the_lab_marked_critical_comes_first(browser, fresh_server):
+    c = seed(fresh_server)
+    today = time.strftime("%Y-%m-%d")
+    bring_in(c, [CHART[0], {**ranged("k9", "Potassium", "2823-3", today, 6.9, 3.5, 5.0, "mmol/L"), "interpretation": [{"coding": [{"code": "HH"}]}]}])
+    c.close()
+    s = Session(browser, fresh_server)
+    page = s.open("#/overview")
+    order = page.locator(".dash-item").evaluate_all("(items) => items.map((i) => i.dataset.id)")
+    first_number = next(i for i, x in enumerate(order) if x.startswith("m:"))
+    assert order.index("insights") < first_number
+    assert "critical" in page.locator(".dash-item[data-id=insights]").inner_text().lower()
+    s.close()
+
+
+# ------------------------------------------------------------------ the list
+def test_a_days_date_and_source_are_said_once_and_its_records_by_kind(sized):
+    page = sized.open("#/records")
+    day = page.locator("#rec-list .rec-day").filter(has_text="Office visit").first
+    text = day.inner_text()
+    assert text.count("Imported chart.json") == 1 and text.count("Sep 14") == 1
+    assert re.search(r"Office visit\s+Visit\s+Dana Rivera, MD", text) and re.search(r"Progress note\s+Note", text)
+    # The visit first, then what came of it, with the results under their own name.
+    assert text.index("Office visit") < text.index("Progress note") < text.index("Lab results") < text.index("Ferritin") < text.index("Blood pressure")
+    assert page.locator("#rec-list .ev-icon").count() == 0
+
+
+def test_results_line_up_in_a_column_and_say_which_are_out_of_range(sized):
+    page = sized.open("#/records/labs")
+    ends = page.evaluate("""() => [...document.querySelectorAll('#rec-list .rec-value small')].map((u) => Math.round(u.getBoundingClientRect().left))""")
+    assert len(ends) >= 3 and max(ends) - min(ends) <= 1, ends
+    ferritin = page.locator("#rec-list .list-item", has_text="Ferritin")
+    assert ferritin.locator(".out-of-range").inner_text() == "Low"
+    assert page.locator("#rec-list .list-item", has_text="Sodium").first.locator(".out-of-range").count() == 0
+
+
+def test_a_vaccine_is_listed_once_with_the_days_it_was_given(sized):
+    page = sized.open("#/records/immunizations")
+    row = page.locator("#rec-list .list-item", has_text="Influenza")
+    assert row.count() == 1 and "2 doses" in row.inner_text()
+    row.locator("a", has_text="2024").click()
+    page.wait_for_selector(".drawer .record-lead")
+    assert "Oct 6, 2024" in page.locator(".drawer .record-lead").inner_text() or "Oct 5, 2024" in page.locator(".drawer .record-lead").inner_text()
+
+
+def test_one_button_adds_everything_and_the_keyboard_reaches_it(browser, server):
+    s = Session(browser, server)
+    page = s.open("#/records")
+    assert page.locator("#view .page-head .btn").all_inner_texts() == ["Visit summary", "Add"]
+    page.locator("#view [data-action=add]").focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector("[role=menu]")
+    assert page.locator("[role=menuitem]").all_inner_texts() == ["Lab results", "Lab report", "Medication or allergy", "Document"]
+    page.keyboard.press("Escape")
+    page.wait_for_selector("[role=menu]", state="detached")
+    assert page.evaluate("document.activeElement.dataset.action") == "add"
+    assert s.errors == []
+    s.close()
+
+
+def test_in_the_iphone_app_adding_is_in_the_title_bar(browser, server):
+    s = Session(browser, server, width="phone", user_agent=UA)
+    s.ctx.add_init_script(STAND_IN)
+    page = s.open("#/records")
+    bars = page.evaluate("window.__sent.filter((m) => m.type === 'toolbar').at(-1)")
+    menu = next(i for i in bars["items"] if i["id"] == "add")
+    assert [i["title"] for section in menu["menu"] for i in section["items"]] == ["Lab Results", "Lab Report", "Medication or Allergy", "Document"]
+    assert page.locator("#view [data-action=add]").count() == 0
+    s.close()
+
+
+# ------------------------------------------------------------------ one record
+def test_a_result_says_the_result_first_then_how_it_has_gone(sized):
+    page = open_record(sized, "Sodium")
+    lines = [line for line in page.locator(".drawer .record").inner_text().splitlines() if line.strip()]
+    assert re.match(r"140\s*mmol/L", lines[0]) and "Sodium" not in lines[0]
+    page.wait_for_selector(".drawer [data-history] svg")
+    assert page.locator(".drawer h2").count() == 1 and page.locator(".drawer").inner_text().count("Sodium") == 1, "The title is said twice"
+    details = page.locator(".drawer .kv").first.inner_text()
+    assert "135–145" in details and "139" in details and "Mar 2, 2026" in details
+    page.locator(".drawer [data-leave]").click()
+    page.wait_for_url("**/#/trends/labs?code=2951-2")
+
+
+def test_codes_and_the_original_are_out_of_the_way_and_still_there(sized):
+    page = open_record(sized, "Asthma")
+    assert "J45.909" not in page.locator(".drawer").inner_text()
+    page.locator(".drawer summary", has_text="Codes and original data").click()
+    text = page.locator(".drawer").inner_text()
+    assert "J45.909" in text and '"resourceType": "Condition"' in text
+
+
+def test_a_result_in_words_is_there_in_full(sized):
+    page = open_record(sized, "Urine culture")
+    lead = page.locator(".drawer .record-lead").inner_text()
+    assert CULTURE in lead and "Abnormal" in lead
+
+
+def test_an_allergys_reaction_is_said_once(sized):
+    page = open_record(sized, "Penicillin")
+    assert page.locator(".drawer .record").inner_text().count("Hives") == 1
+
+
+@pytest.mark.parametrize("title, first, also", [
+    ("Office visit", "Sep 14, 2026", "Dana Rivera, MD"), ("Progress note", "Sep 14, 2026", "Same again next year"), ("Blood pressure", "121/79", "Systolic"),
+    ("Lisinopril 10 MG Oral Tablet", "Take 1 tablet every morning", "Dana Rivera, MD"), ("Colonoscopy", "Mar 2, 2026", "Procedure"),
+])
+def test_every_kind_of_record_has_its_own_first_line(session, title, first, also):
+    page = open_record(session, title)
+    record = page.locator(".drawer .record").inner_text()
+    assert record.strip().startswith(first), record[:80]
+    assert also in record
+    assert page.locator(".drawer details[open]").count() == 0
+
+
+# ------------------------------------------------------------------ one way of writing, on every page
+@pytest.mark.parametrize("address", ["#/overview", "#/records", "#/records/immunizations", "#/timeline", "#/journal", "#/workouts", "#/report", "#/prepare", "#/ask"])
+def test_facts_are_told_apart_by_space(session, address):
+    c = session.server.client()
+    if address == "#/journal" and not c.get("/api/journal", params={"days": 30}).json().get("events"):
+        r = c.post("/api/journal", json={"event_type": "check_in", "category": "stateOfMind", "name": "Check-in", "start": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "value": 1,
+                                         "value_label": "Pleasant", "details": {"energy": 4, "stress": 2}})
+        assert r.status_code == 200, r.text
+    c.close()
+    page = session.open(address)
+    said = page.locator("#view").inner_text()
+    assert "·" not in said, [line for line in said.splitlines() if "·" in line][:3]
+    assert page.locator("#view .chip, #view .chips").count() == 0
+    # No small print shouted in capitals.
+    shouted = page.evaluate("""() => [...document.querySelectorAll('#view *, .sidebar *')].filter((e) => e.offsetParent && getComputedStyle(e).textTransform === 'uppercase').map((e) => e.className)""")
+    assert shouted == []
+
+
+def test_the_timeline_reads_down_one_column_of_names(sized):
+    page = sized.open("#/timeline")
+    day = page.locator(".timeline-day", has_text="Office visit").first
+    assert re.search(r"Office visit\s+Visit\s+Dana Rivera, MD", day.inner_text())
+    assert day.inner_text().count("Imported chart.json") == 1
+    lefts = day.locator(".ev .title").evaluate_all("(titles) => titles.map((t) => Math.round(t.getBoundingClientRect().left))")
+    assert len(lefts) >= 3 and len(set(lefts)) == 1
+    # A day's results are folded into one line, and open from it.
+    fold = day.locator("[data-action=labs]")
+    if fold.count():
+        assert re.search(r"\d+ lab results", fold.inner_text()) and "2 out of range" in fold.inner_text()
+        fold.click()
+        expected = page.locator(".timeline-day", has_text="Office visit").first
+        assert expected.locator(".ev", has_text="Ferritin").locator(".out-of-range").inner_text() == "Low"

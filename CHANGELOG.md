@@ -46,6 +46,22 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   beside each.
 - **Put your devices in order by dragging them,** or with the arrow keys, in Settings, Wearables.
 - **The access log is grouped by day** and says in words what was done.
+- **Overview is easier to take in.** Your numbers are one panel, and under it each part of your record is a heading and a short
+  list instead of a box around boxes. A part with nothing in it takes no room. A result your lab marked critical comes first,
+  and with only a wearable, last night does.
+  - This is the order until you change it. An Overview you've arranged stays as it is, and everything is still in Edit, Add. New
+    ones start with four numbers rather than six.
+- **Records reads by day.** The date and where the records came from are said once beside them, the visit comes before its
+  notes and results, and results stand in a column with High or Low beside the ones out of range. Each kind of record is named
+  in words. A vaccine is listed once with every day it was given.
+- **One Add button in Records** has lab results, a lab report, a medication or allergy, and a document. In the iPhone app it's in
+  the title bar.
+- **A single record starts with what matters:** the result and its date, its place in the range and how it has gone since the
+  first one, then where it came from. A result written in words is shown in full. Codes and the original data are under one line
+  at the end.
+- **The timeline's entries line up as in Records,** with results in the same column.
+- Facts about a record, a workout, a journal entry or a source stand apart on their line rather than strung together with dots,
+  and an imported file is "Imported chart.json" wherever it's named.
 - **Journal, Your people and the lists in dialogs** use the same controls and headings as the rest of the app.
 - **A damaged zip is refused with the reason** however it was compressed. Some kinds only gave an error.
 - **Connecting another AI service** no longer moves you to the key box while you're typing its address.

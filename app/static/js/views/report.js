@@ -102,7 +102,7 @@ export async function render({ el, state }) {
         <a class="btn" href="#/prepare">${icon("note")} Prepare for a visit</a>
         <button class="btn" id="clinician-btn" aria-pressed="false">Show to a clinician</button>
         ${appPrint ? "" : html`<button class="btn btn-primary" id="print-btn">${icon("printer")} Print or save PDF</button>`}</div></div>
-    <details class="card card-pad no-print report-choices"><summary>Choose what's included</summary>
+    <details class="card no-print report-choices"><summary><span class="grow">Choose what's included</span>${icon("chevronDown")}</summary>
       <div class="report-choice-list">${SECTIONS.map((s) => html`<label class="row"><input type="checkbox" data-choice="${s.id}" ${sectionOn(prefs, s) ? "checked" : ""}> ${s.title}</label>`)}</div></details>
     <article class="report card card-pad">
       <div class="report-head">
