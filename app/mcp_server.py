@@ -23,11 +23,12 @@ import logging
 import re
 import sys
 import time
+from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from contextvars import ContextVar
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterable, Optional
 from zoneinfo import ZoneInfo
 
 from app.core import config, settings
@@ -59,13 +60,61 @@ SLIM_FIELDS = ("id", "category", "title", "code", "code_system", "effective_at",
                "narrative", "source_name")
 
 
+# How a code system's address reads to someone who knows it by name.
+CODE_SYSTEMS = {"http://loinc.org": "LOINC", "http://snomed.info/sct": "SNOMED CT", "http://www.nlm.nih.gov/research/umls/rxnorm": "RxNorm",
+                "http://hl7.org/fhir/sid/icd-10-cm": "ICD-10-CM", "http://hl7.org/fhir/sid/cvx": "CVX", "http://www.ama-assn.org/go/cpt": "CPT"}
+
+
+def _here(stamp: Any) -> Any:
+    """A stored moment as the person's own clock and calendar had it, which is the day the app's pages show: an evening
+    blood draw in California is stored as the next morning in UTC. A date with no time is that day anywhere."""
+    if not isinstance(stamp, str) or "T" not in stamp:
+        return stamp
+    person = _READ_PERSON.get() or {}
+    try:
+        return biometrics.parse_ts(stamp).astimezone(biometrics._tz(person.get("id"))).isoformat(timespec="minutes")
+    except (ValueError, OverflowError):
+        return stamp
+
+
+def _moment(seconds: Any) -> Optional[str]:
+    """Seconds since 1970, as the app keeps its own times, in words a model can read."""
+    return datetime.fromtimestamp(seconds, timezone.utc).isoformat(timespec="seconds") if isinstance(seconds, (int, float)) else None
+
+
+def _without_repeats(out: dict[str, Any]) -> dict[str, Any]:
+    """A record says some things two or three times: a dose as its value, its text and a detail. Once is enough for a model,
+    and leaves room for more records."""
+    if out.get("value_norm") == out.get("value_num") and out.get("unit_norm") == out.get("unit"):
+        out.pop("value_norm", None)
+        out.pop("unit_norm", None)
+    said = {out.get("value_text"), out.get("title")} - {None}
+    if out.get("narrative") in said:
+        out.pop("narrative")
+    said |= {out.get(k) for k in ("narrative", "status", "code", "effective_at")} - {None}
+    details = {k: v for k, v in (out.get("details") or {}).items() if isinstance(v, (dict, list)) or isinstance(v, bool) or v not in said}
+    if details.get("categories"):
+        details.pop("category_codes", None)
+    out.pop("details", None)
+    if details:
+        out["details"] = details
+    return out
+
+
 def _slim(rec: dict[str, Any], narrative_chars: Optional[int] = 600) -> dict[str, Any]:
     out = {k: rec.get(k) for k in SLIM_FIELDS if rec.get(k) not in (None, "", [])}
     if narrative_chars and out.get("narrative") and len(out["narrative"]) > narrative_chars:
         out["narrative"] = out["narrative"][:narrative_chars] + "…"
-    details = {k: v for k, v in (rec.get("details") or {}).items() if v not in (None, "", [], {}) and k not in ("attachments", "result_refs", "full_text")}
-    if details:
-        out["details"] = details
+    out["details"] = {k: v for k, v in (rec.get("details") or {}).items() if v not in (None, "", [], {}) and k not in ("attachments", "result_refs", "full_text")}
+    _without_repeats(out)
+    if out.get("code_system"):
+        out["code_system"] = CODE_SYSTEMS.get(out["code_system"], out["code_system"])
+    for key in ("effective_at", "effective_end"):
+        if key in out:
+            out[key] = _here(out[key])
+    # A prescription's date is the day it was written, renewals included. Under a plain date, models say the person started then.
+    if rec.get("resource_type") == "MedicationRequest" and "effective_at" in out:
+        out = {("prescribed_on" if k == "effective_at" else k): v for k, v in out.items()}
     if len(rec.get("sources") or []) > 1:
         out["reported_by"] = [s.get("source_name") for s in rec["sources"]]
     for key in ("status_note", "med_reason", "group_note"):
@@ -190,13 +239,31 @@ def t_health_summary(args: dict[str, Any]) -> Any:
         "latest_vitals": [_lab_line(v) for v in s["latest_vitals"]],
         "recent_visits": [_slim(e) for e in s["recent_encounters"]],
         "record_counts": s["counts"],
-        "connected_sources": [{"name": c["display_name"], "kind": c["kind"], "mode": c["mode"], "last_sync_at": c["last_sync_at"]}
+        "connected_sources": [{"name": c["display_name"], "kind": c["kind"], "mode": c["mode"], "last_sync_at": _here(_moment(c["last_sync_at"]))}
                               for c in connections.list_for_profile(prof["id"])],
-        "wearable_headline_30d": [{k: m[k] for k in ("metric", "label", "unit", "avg_7d", "avg_30d")} | {"latest": m["latest"]}
+        "wearable_headline_30d": [{k: m[k] for k in ("metric", "label", "unit", "avg_7d", "avg_30d")}
+                                  | {"latest": _latest_day(m["latest"])}
                                   | ({"simulated": True} if "(simulated)" in (m["latest"] or {}).get("source", "") else {})
                                   for m in biometrics.headline(prof["id"])],
         "note": "Wearable figures marked simulated are demo data, not real measurements.",
     }
+
+
+def _latest_day(p: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """A day's figure, with its lowest and highest reading only where the day had more than one."""
+    if not p:
+        return p
+    one = all(finite(p.get(k)) is None or round(p[k], 2) == p["value"] for k in ("min", "max"))
+    return {k: v for k, v in p.items() if not one or k not in ("min", "max")}
+
+
+def _ends(rows: list[dict[str, Any]], value: str, day: str) -> dict[str, Any]:
+    """The lowest and highest of a list and when they were: picking them out of a long one is where small models slip."""
+    rows = [r for r in rows if finite(r.get(value)) is not None]
+    if len(rows) < 3:
+        return {}
+    low, high = min(rows, key=lambda r: r[value]), max(rows, key=lambda r: r[value])
+    return {"lowest": {day: low[day], value: low[value]}, "highest": {day: high[day], value: high[value]}}
 
 
 def _page(rows: str, total: Optional[int] = None, more: bool = False) -> dict[str, Any]:
@@ -275,9 +342,12 @@ def _range(rec: dict[str, Any]) -> str:
     if rec.get("ref_text"):
         return rec["ref_text"]
     lo, hi = finite(rec.get("ref_low")), finite(rec.get("ref_high"))
+    unit = f" {rec['unit']}" if rec.get("unit") else ""
     if lo is None and hi is None:
         return NO_RANGE
-    return f"{'' if lo is None else f'{lo:g}'}–{'' if hi is None else f'{hi:g}'} {rec.get('unit') or ''}".strip()
+    if lo is None:
+        return f"up to {hi:g}{unit}"        # "–99" reads as below zero
+    return f"{lo:g}{unit} or more" if hi is None else f"{lo:g}–{hi:g}{unit}"
 
 
 def _lab_line(rec: dict[str, Any]) -> dict[str, Any]:
@@ -285,12 +355,16 @@ def _lab_line(rec: dict[str, Any]) -> dict[str, Any]:
     if result in (None, "") and finite(rec.get("value_num")) is not None:
         result = f"{rec['value_num']:g} {rec.get('unit') or ''}".strip()
     return {k: v for k, v in {
-        "test": rec.get("title"), "date": (rec.get("effective_at") or "")[:10], "result": result,
+        "test": rec.get("title"), "date": (_here(rec.get("effective_at")) or "")[:10], "result": result,
         "flag": rec.get("interpretation"), "reference_range": _range(rec), "source": rec.get("source_name"),
         "result_status": rec.get("status") if (rec.get("status") or "").lower() not in ("final", "") else None,
         "older_result": rec.get("older"),
         "person_says": (rec.get("override") or {}).get("text"),
     }.items() if v not in (None, "")}
+
+
+# Only the last two results: called a trend, "flat" was read as years without a change.
+SINCE_LAST = {"up": "higher", "down": "lower", "flat": "within 3%"}
 
 
 def t_list_lab_tests(args: dict[str, Any]) -> Any:
@@ -300,8 +374,9 @@ def t_list_lab_tests(args: dict[str, Any]) -> Any:
     for i in records.observation_catalog(prof["id"], args.get("category", "labs")):
         latest = i["latest"]
         out.append({k: v for k, v in {
-            "test": i["title"], "code": i["code"], "panel": i.get("panel"), "results_on_record": i["count"], "trend": i["trend"],
-            "latest_date": (latest.get("effective_at") or "")[:10], "latest_result": latest.get("value_text"),
+            "test": i["title"], "code": i["code"], "panel": i.get("panel"), "results_on_record": i["count"],
+            "latest_date": (_here(latest.get("effective_at")) or "")[:10], "latest_result": latest.get("value_text"),
+            "since_the_result_before": SINCE_LAST.get(i["trend"]),
             "flag": latest.get("interpretation"), "reference_range": _range(latest), "source": latest.get("source_name"),
         }.items() if v not in (None, "")})
     return {"tests": out[args.get("_offset", 0):], "_page": _page("tests", len(out))}
@@ -346,8 +421,18 @@ TREND_PAGE = 100
 
 def _trend_point(p: dict[str, Any]) -> dict[str, Any]:
     # A comparator makes the value a limit, not a measurement: "<" 0.5 means below 0.5.
-    return {k: v for k, v in {"date": p["t"], "value": p["v"], "comparator": p.get("comparator"), "as_reported": p.get("text") if p.get("converted") else None,
+    return {k: v for k, v in {"date": _here(p["t"]), "value": p["v"], "comparator": p.get("comparator"), "as_reported": p.get("text") if p.get("converted") else None,
                               "flag": p.get("interpretation"), "source": p.get("source_name")}.items() if v is not None}
+
+
+def _range_came_with(points: list[dict[str, Any]], in_numbers: bool) -> Optional[str]:
+    """When a trend's range came with an older result than the latest: that result's date. A lab can leave the range out, or change it."""
+    has_one = "ref_low IS NOT NULL OR ref_high IS NOT NULL" if in_numbers else "ref_text != ''"
+    with read() as conn:
+        having = {r[0] for r in conn.execute(f"SELECT id FROM clinical_records WHERE id IN (SELECT value FROM json_each(?)) AND ({has_one})",
+                                             (json.dumps([p["record_id"] for p in points]),))}
+    at = next((p["t"] for p in reversed(points) if p["record_id"] in having), None)
+    return _here(at) if at and at != points[-1]["t"] else None
 
 
 def t_lab_trend(args: dict[str, Any]) -> Any:
@@ -359,19 +444,30 @@ def t_lab_trend(args: dict[str, Any]) -> Any:
     days = sorted({p["t"] for p in series["points"]} | {p["t"] for c in series["components"] for p in c["points"]}
                   | {p["t"] for o in others for p in o["points"]} | {t["t"] for t in series["text_results"]}, reverse=True)
     offset = args.get("_offset", 0)
+    # In the unit these results are shown in. The lab's own words only when it gave no numbers, and no result was converted.
+    in_numbers = series["ref_low"] is not None or series["ref_high"] is not None
+    in_words = series["ref_text"] if not in_numbers and not any(p.get("converted") for p in series["points"]) else None
+    reference = _range({**{k: series[k] for k in ("ref_low", "ref_high", "unit")}, "ref_text": in_words})
+    older = _range_came_with(series["points"], in_numbers) if reference != NO_RANGE else None
 
     def trend(size: int) -> dict[str, Any]:
         shown = set(days[offset:offset + size])
         out = {"code": code, "title": series["title"], "unit": series["unit"],
-               "reference_range": _range({"ref_low": series["ref_low"], "ref_high": series["ref_high"], "unit": series["unit"]}),
+               "reference_range": reference, **({"reference_range_from_result_on": older} if older else {}),
                "results": [_trend_point(p) for p in reversed(series["points"]) if p["t"] in shown],
                "results_in_other_units": [{"unit": o["unit"], "results": [_trend_point(p) for p in reversed(o["points"]) if p["t"] in shown]}
                                           for o in others if any(p["t"] in shown for p in o["points"])],
-               "results_not_numbers": [_no_blanks({"date": t["t"], "result": t["text"], "source": t.get("source_name")})
+               "results_not_numbers": [_no_blanks({"date": _here(t["t"]), "result": t["text"], "source": t.get("source_name")})
                                        for t in reversed(series["text_results"]) if t["t"] in shown],
                "components": [{"name": c["name"], "unit": c["unit"],
-                               "results": [{"date": p["t"], "value": p["v"]} for p in reversed(c["points"]) if p["t"] in shown]}
+                               "results": [{"date": _here(p["t"]), "value": p["v"]} for p in reversed(c["points"]) if p["t"] in shown]}
                               for c in series["components"]]}
+        # Of every result, whatever this page holds. A limit like "<5" is not a level to rank.
+        measured = [_trend_point(p) for p in series["points"] if not p.get("comparator")]
+        if ends := _ends(measured, "value", "date"):
+            out["over_all_results"] = {"count": len(measured), "first": {k: measured[0][k] for k in ("date", "value")},
+                                       "latest": {k: measured[-1][k] for k in ("date", "value")}, **ends,
+                                       "flags": Counter(m["flag"] for m in measured if m.get("flag"))}
         end = offset + len(shown)
         out["_page"] = _page("", len(days), end < len(days))
         out["_end"] = end
@@ -391,6 +487,23 @@ def t_list_metrics(args: dict[str, Any]) -> Any:
 METRIC_ALIASES = {"steps": "step_count", "step": "step_count", "hrv": "hrv_rmssd", "sleep": "sleep_duration",
                   "heart rate": "resting_heart_rate", "rhr": "resting_heart_rate", "weight": "body_mass",
                   "spo2": "oxygen_saturation", "recovery": "recovery_score", "calories": "active_energy"}
+# Those that can only mean one thing, answered rather than sent back for a second try. "Heart rate" and "calories" are each
+# several metrics, and "hrv" is two: it's the one this person has.
+SAME_METRIC = {"steps": ("step_count",), "step": ("step_count",), "sleep": ("sleep_duration",), "rhr": ("resting_heart_rate",),
+               "weight": ("body_mass",), "spo2": ("oxygen_saturation",), "hrv": ("hrv_rmssd", "hrv_sdnn")}
+
+
+def _metric_id(word: str, have: Iterable[str]) -> str:
+    """The id a model meant by a plain name ("steps", "Resting heart rate"), or the word as it is."""
+    if word in biometrics.METRICS or word in have:
+        return word
+    plain = " ".join(re.split(r"[\s_-]+", word.strip().lower()))
+    if plain in METRIC_ALIASES and plain not in SAME_METRIC:
+        return word
+    named = lambda ids: {m for m in ids if plain in (m.replace("_", " "), str(biometrics.METRICS.get(m, ("",))[0]).lower())}
+    meant = (named(have) or {m for m in SAME_METRIC.get(plain, ()) if len(SAME_METRIC[plain]) == 1 or m in have}
+             or named(biometrics.METRICS))
+    return meant.pop() if len(meant) == 1 else word
 
 
 def _unknown_measure(word: str, ids: list[str], labels: dict[str, str], what: str, tool: str) -> ToolError:
@@ -398,20 +511,22 @@ def _unknown_measure(word: str, ids: list[str], labels: dict[str, str], what: st
                      valid=ids[:40], hint=f"Ids come from {tool}. These are the ones this person has.")
 
 
-def _check_metric(prof_id: str, metric: str) -> dict[str, Any]:
+def _check_metric(prof_id: str, metric: str) -> tuple[str, dict[str, Any]]:
+    """(the metric's id, what this person has of it)."""
     have = {m["metric"]: m for m in biometrics.available_metrics(prof_id)}
+    metric = _metric_id(metric, have)
     if metric not in have and metric not in biometrics.METRICS:
         everyone = list(have) + [m for m in biometrics.METRICS if m not in have]
         labels = {m: biometrics.METRICS[m][0] for m in biometrics.METRICS}
         err = _unknown_measure(metric, everyone, labels, "metric", "list_wearable_metrics")
         err.body["valid"] = list(have)[:40]
         raise err
-    return have.get(metric) or {}
+    return metric, have.get(metric) or {}
 
 
 def _period(args: dict[str, Any], default_days: int, maximum: int) -> tuple[int, date]:
     """(days, last day) from days, start and end, whichever were given: start and end are whole days where the person is."""
-    today = datetime.now(biometrics._tz()).date()
+    today = datetime.now(biometrics._tz((_READ_PERSON.get() or {}).get("id"))).date()
     end = date.fromisoformat(args["end"][:10]) if args.get("end") else today
     if not args.get("start"):
         return args.get("days", default_days), end
@@ -428,17 +543,30 @@ def _no_blanks(row: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in row.items() if v not in (None, "", [])}
 
 
+def _by_month(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Each month's average, newest first, when there's more than one: "this month against last" is a common question, and
+    a small model gets the average of sixty numbers wrong."""
+    months: dict[str, list[float]] = {}
+    for r in rows:
+        months.setdefault(r["day"][:7], []).append(r["value"])
+    if len(months) < 2:
+        return {}
+    return {"by_month": [{"month": m, "avg": round(sum(v) / len(v), 2), "days": len(v)} for m, v in months.items()]}
+
+
 def t_daily_metric(args: dict[str, Any]) -> Any:
     prof = _profile(args)
-    metric = args["metric"]
-    held = _check_metric(prof["id"], metric)
+    metric, held = _check_metric(prof["id"], args["metric"])
     days, end = _period(args, 30, 3650)
     s = biometrics.daily_series(prof["id"], metric, days=days, end=end)
     rows = [{"day": p["day"], "value": p["value"], "source": p["source"],
              **({"simulated": True} if "(simulated)" in p["source"] else {}),
              **({"so_far_today": True} if p.get("partial") else {})} for p in reversed(s["points"])]
     out: dict[str, Any] = {"metric": s["metric"], "label": s["label"], "unit": s["unit"], "aggregation": s["aggregation"],
-                           "start": s["start"], "end": s["end"], "stats": s["stats"], "days": rows[args.get("_offset", 0):],
+                           "start": s["start"], "end": s["end"], "days": rows[args.get("_offset", 0):],
+                           "stats": {**s["stats"], "latest": _latest_day(s["stats"]["latest"]),
+                                     **_ends(whole := [r for r in rows if not r.get("so_far_today")], "value", "day"),
+                                     **_by_month(whole)},
                            "_page": _page("days", len(rows))}
     if not rows and held:
         with read() as conn:
@@ -528,10 +656,12 @@ def t_insights(args: dict[str, Any]) -> Any:
             "note": "What changed across the person's sources. These state what changed, not why."}
 
 
-def _check_measure(prof_id: str, key: str) -> None:
+def _check_measure(prof_id: str, key: str) -> str:
     if key in insights.JOURNAL_SERIES or key in insights.WORKOUT_SERIES or key in biometrics.METRICS:
-        return
+        return key
     ids = [c["key"] for c in insights.comparable(prof_id)]
+    if (meant := _metric_id(key, ids)) != key:
+        return meant
     known = list(dict.fromkeys(ids + list(biometrics.METRICS) + list(insights.JOURNAL_SERIES) + list(insights.WORKOUT_SERIES)))
     err = _unknown_measure(key, known, {m: biometrics.METRICS[m][0] for m in biometrics.METRICS}, "measure", "list_wearable_metrics")
     err.body["valid"] = ids[:40]
@@ -540,9 +670,8 @@ def _check_measure(prof_id: str, key: str) -> None:
 
 def t_compare(args: dict[str, Any]) -> Any:
     prof = _profile(args)
-    _check_measure(prof["id"], args["a"])
-    _check_measure(prof["id"], args["b"])
-    c = insights.compare(prof["id"], args["a"], args["b"], args.get("days", 90), args.get("lag", 0))
+    a, b = _check_measure(prof["id"], args["a"]), _check_measure(prof["id"], args["b"])
+    c = insights.compare(prof["id"], a, b, args.get("days", 90), args.get("lag", 0))
     pairs = c["pairs"][::-1]
     out = {**{k: c[k] for k in ("a", "b", "lag", "days", "n", "r", "interval", "split")},
            "pairs": pairs[args.get("_offset", 0):], "_page": _page("pairs", len(pairs)),
@@ -563,8 +692,10 @@ def t_sleep_nights(args: dict[str, Any]) -> Any:
         night.pop("segments", None)
         night.pop("bed_min", None)
         night.pop("wake_min", None)
+        night["weekday"] = f"{date.fromisoformat(night['day']):%A}"
     nights = n["nights"][::-1]
-    return {**n, "nights": nights[args.get("_offset", 0):], "_page": _page("nights", len(nights))}
+    return {**n, "stats": {**n["stats"], **_ends(nights, "asleep_h", "day")}, "nights": nights[args.get("_offset", 0):],
+            "_page": _page("nights", len(nights))}
 
 
 def t_training(args: dict[str, Any]) -> Any:
@@ -690,7 +821,9 @@ TOOL_DISPLAY: dict[str, tuple[str, dict[str, Any]]] = {
     "get_record": ("Read a record", {"id": _TEXT, "category": _TEXT, "title": _TEXT, "effective_at": _TEXT, "details": _OBJECT, "results": _LIST,
                                      "narrative": _TEXT, "full_text": _TEXT, "text_total_chars": _NUMBER, "text_from_char": _NUMBER}),
     "list_lab_tests": ("List lab tests", {"tests": _LIST}),
-    "get_lab_trend": ("Lab trend", {"code": _TEXT, "title": _TEXT, "reference_range": _TEXT, "results": _LIST, "components": _LIST}),
+    "get_lab_trend": ("Lab trend", {"code": _TEXT, "title": _TEXT, "reference_range": _TEXT, "reference_range_from_result_on": {
+        **_TEXT, "description": "Only when the latest result came without a range: the date of the older result this one came with."},
+        "results": _LIST, "components": _LIST, "over_all_results": _OBJECT}),
     "list_wearable_metrics": ("List wearable metrics", {"metrics": _LIST}),
     "get_daily_metric": ("Daily metric", {"metric": _TEXT, "label": _TEXT, "unit": _TEXT, "aggregation": _TEXT, "start": _TEXT, "end": _TEXT,
                                           "stats": _OBJECT, "days": _LIST, "no_data_in_period": _OBJECT, "note": _TEXT, "today_note": _TEXT}),
@@ -737,7 +870,7 @@ INSTRUCTIONS = (
 
 
 def _as_of() -> str:
-    tz = settings.timezone_name()
+    tz = (_READ_PERSON.get() or {}).get("timezone") or settings.timezone_name()
     try:
         today = datetime.now(ZoneInfo(tz))
     except Exception:  # noqa: BLE001
@@ -1002,6 +1135,15 @@ def _cap_free_text(value: Any, found: Optional[set[str]] = None, shortened: Opti
     return sorted(found)
 
 
+def _tidy(value: Any) -> Any:
+    """Without the tail a computer's arithmetic leaves: 14685.899999999998 is 14685.9."""
+    if isinstance(value, float):
+        return float(f"{value:.10g}")
+    if isinstance(value, dict):
+        return {k: _tidy(v) for k, v in value.items()}
+    return [_tidy(v) for v in value] if isinstance(value, (list, tuple)) else value
+
+
 def _finish(tool: str, payload: dict[str, Any], args: dict[str, Any], adjusted: dict[str, Any], budget: int) -> dict[str, Any]:
     """Adds what every result carries, and makes it fit, with the rest reachable through next_cursor."""
     page, end_of_page = payload.pop("_page", None), payload.pop("_end", None)
@@ -1063,7 +1205,7 @@ def _run(tool: str, raw_args: Any, budget: int = RESULT_BUDGET) -> _Outcome:
     try:
         args, adjusted = _check_arguments(tool, raw_args, props, required)
         out.args = args
-        out.text = json.dumps(finite(_finish(tool, fn(args), args, adjusted, budget)), default=str, ensure_ascii=False)
+        out.text = json.dumps(_finish(tool, _tidy(finite(fn(args))), args, adjusted, budget), default=str, ensure_ascii=False)
         out.is_error, out.payload = False, json.loads(out.text)     # the same in both forms, and always valid JSON
     except ToolError as exc:
         out.text, out.code = json.dumps(exc.body, ensure_ascii=False), exc.code

@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 import time
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -71,15 +72,16 @@ def test_a_browser_session_ends_after_six_months_however_much_its_used(raw_clien
 # ---------------------------------------------------------------------------
 
 def test_members_arent_told_where_things_are_on_the_owners_computer(raw_client, monkeypatch):
+    monkeypatch.setattr("app.api.feedback._open", AsyncMock(return_value=False))      # it asks the relay
     from app.services import ai_agents
     client = _signed_in_owner(raw_client)
     maria_client, _ = _join(client, _person(client, "Maria"))
     found = {"available": True, "agents": [{"id": "x", "installed": True, "path": "/Users/alex/bin/x"}]}
     monkeypatch.setattr(ai_agents, "detect", lambda refresh=False: found)
 
-    assert {"data_dir", "log"} <= client.get("/api/settings").json().keys()
+    assert "data_dir" in client.get("/api/settings").json() and "log" in client.get("/api/feedback").json()
     assert client.get("/api/ai/agents").json()["agents"][0]["path"]
-    assert not {"data_dir", "log"} & maria_client.get("/api/settings").json().keys()
+    assert not {"data_dir", "log"} & {*maria_client.get("/api/settings").json(), *maria_client.get("/api/feedback").json()}
     assert "/Users" not in maria_client.get("/api/ai/agents").text
     assert found["agents"][0]["path"]        # what's kept for the owner isn't touched
 

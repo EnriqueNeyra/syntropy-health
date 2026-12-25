@@ -248,6 +248,34 @@ def test_a_server_that_does_not_come_back_is_mentioned(machine):
     assert "hasn't answered yet" in done.stdout and "journalctl -u syntropy-health" in done.stdout
 
 
+FIREWALLD = """[ "$1" = --state ] && exit 0
+case "$*" in "--quiet --query-port=8443/tcp") exit %d;; esac
+echo "this changes the firewall: $*" >> "$0.changed"; exit 1"""
+UFW = """[ "$*" = status ] || { echo "this changes the firewall: $*" >> "$0.changed"; exit 1; }
+printf 'Status: %s\\n'"""
+
+
+@pytest.mark.parametrize("name,firewall,command", [
+    ("firewall-cmd", FIREWALLD % 1, "sudo firewall-cmd --permanent --add-port=8443/tcp && sudo firewall-cmd --reload"),
+    ("firewall-cmd", FIREWALLD % 0, None),
+    ("firewall-cmd", "exit 252", None),
+    ("ufw", UFW % "active\\n\\n22/tcp                     ALLOW       Anywhere", "sudo ufw allow 8443/tcp"),
+    ("ufw", UFW % "active\\n\\n8443/tcp                   ALLOW       Anywhere", None),
+    ("ufw", UFW % "active\\n\\n8443/tcp                   DENY        Anywhere", "sudo ufw allow 8443/tcp"),
+    ("ufw", UFW % "inactive", None)],
+    ids=["firewalld", "firewalld lets it in", "firewalld isn't running", "ufw", "ufw lets it in", "ufw keeps it out", "ufw is off"])
+def test_a_firewall_that_keeps_devices_out_is_mentioned_and_left_alone(machine, name, firewall, command):
+    machine.has_uv()
+    _stub(machine.stubs, name, firewall)
+    done = machine.run()
+    assert done.returncode == 0, done.stderr
+    assert (command in done.stdout) if command else ("Firewall" not in done.stdout)
+    assert not (machine.stubs / f"{name}.changed").exists()
+    # Where only this computer can reach the server, there's nothing to let in.
+    (machine.root / "units" / "syntropy-health.service").write_text("ExecStart=/x serve --host 127.0.0.1 --port 8000\n")
+    assert "Firewall" not in machine.run().stdout
+
+
 def test_it_says_when_only_this_computer_can_reach_the_server(machine):
     machine.has_uv()
     said = machine.run("--port", "9000").stdout

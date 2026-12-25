@@ -16,17 +16,18 @@ const NAME = { anthropic: "Anthropic", openai: "OpenAI", gemini: "Google Gemini"
 const BLURB = { anthropic: "Claude", openai: "GPT and o-series", gemini: "Gemini", openrouter: "Hundreds of models, one key",
   xai: "Grok", mistral: "Mistral and Codestral", groq: "Fast open models", deepseek: "DeepSeek's own models", together: "Open models",
   fireworks: "Open models", cerebras: "Fast open models", custom: "Any OpenAI-compatible API" };
-const KEY_URL = { anthropic: "https://console.anthropic.com/settings/keys", openai: "https://platform.openai.com/api-keys",
+const KEY_URL = { anthropic: "https://platform.claude.com/settings/keys", openai: "https://platform.openai.com/api-keys",
   gemini: "https://aistudio.google.com/apikey", openrouter: "https://openrouter.ai/keys", xai: "https://console.x.ai",
   mistral: "https://console.mistral.ai/api-keys", groq: "https://console.groq.com/keys", deepseek: "https://platform.deepseek.com/api_keys",
   together: "https://api.together.ai/settings/api-keys", fireworks: "https://fireworks.ai/account/api-keys", cerebras: "https://cloud.cerebras.ai" };
 
-const SMALL_WINDOW = 8000;     // tokens; below this Ask offers the model fewer lookups
+const SMALL_WINDOW = 12000;    // tokens; below this Ask offers the model fewer lookups
 const gb = (bytes) => (bytes ? `${(bytes / 1e9).toFixed(bytes >= 1e10 ? 0 : 1)} GB` : "");
 
 /** Where an AI sends what Ask gives it, in a sentence. */
 function whereText(c) {
   if (c.kind === "agent") return `Questions and the records it looks up go to ${c.vendor}.`;
+  if (c.cloud_model) return `Questions and the records it looks up go to ${c.vendor_name}.`;
   if (c.kind === "local") return c.address?.private ? "Nothing leaves your network." : `Runs on a server you chose, at ${c.base_url}.`;
   return c.tools === false ? `Questions and a summary of the record go to ${c.label}.` : `Questions and the records it looks up go to ${c.label}.`;
 }
@@ -101,9 +102,9 @@ export async function renderAiTab(body, { state, redraw }) {
   // A local model with little room at once: what that does to answers, and how to give it more.
   let context = null;
   const windowNote = () => {
-    if (!context?.tokens || context.tokens >= SMALL_WINDOW) return "";
+    if (!context?.measured || context.tokens >= SMALL_WINDOW) return "";
     return html`<span id="ai-window">${cfg.model} has room for about ${context.tokens.toLocaleString()} tokens, so answers can miss things.
-      ${context.server === "ollama" ? "For more, set OLLAMA_CONTEXT_LENGTH=16384 before starting Ollama." : "For more, load it with a larger context length."}</span>`;
+      ${context.server === "ollama" ? "For more, raise the context length in Ollama's settings." : "For more, load it with a larger context length."}</span>`;
   };
   // ------------------------------------------------------------------ what Ask answers with
   const defaultRow = () => {
@@ -345,7 +346,7 @@ function connectModal({ logoKey, title, lead, connected, onDisconnect, fallback 
 
 /** A model dropdown with readable names, the suggested (or saved) one chosen. */
 function modelSelect(id, models, selected) {
-  return html`<select class="input" id="${id}">${models.map((x) => html`<option value="${x.id}" ${x.id === selected ? "selected" : ""}>${x.name}${x.name !== x.id ? ` (${x.id})` : ""}${x.size ? `, ${gb(x.size)}` : ""}</option>`)}</select>`;
+  return html`<select class="input" id="${id}">${models.map((x) => html`<option value="${x.id}" ${x.id === selected ? "selected" : ""}>${x.name}${x.name !== x.id ? ` (${x.id})` : ""}${x.cloud ? ", runs in Ollama Cloud" : x.size ? `, ${gb(x.size)}` : ""}</option>`)}</select>`;
 }
 
 function defaultToggle(cfg, isDefault) {
@@ -413,8 +414,9 @@ function connectKey({ id, cfg, providers, consent, done }) {
   form.addEventListener("input", (e) => { if (e.target.id === "ai-key" && models) { models = null; draw(); $("#ai-key", form).focus(); } });
   connectBtn.addEventListener("click", async () => {
     const label = custom ? ($("#custom-label", form).value.trim() || "That service") : name;
-    const vendor = vendorKey(id, null, custom ? $("#custom-url", form).value : "");
-    const agreed = await consent(custom ? `${label} (${vendor.slice(5)})` : label, vendor);
+    const cloud = models.find((x) => x.id === $("#ai-model", form).value)?.cloud;      // an Ollama's, which only passes it on
+    const vendor = cloud ? "host:ollama.com" : vendorKey(id, null, custom ? $("#custom-url", form).value : "");
+    const agreed = await consent(cloud ? "Ollama Cloud" : custom ? `${label} (${vendor.slice(5)})` : label, vendor);
     if (!agreed) return;
     const key = $("#ai-key", form).value.trim();
     const password = key || (custom && $("#custom-url", form).value.trim() !== (p.base_url || ""))
@@ -463,6 +465,7 @@ function connectLocal({ address, cfg, detected, consent, done }) {
   });
   const st = { address: start?.base_url || address || saved.base_url || "", name: start?.name || "", models: start?.models || [],
     model: saved.saved_model, private: true, needsConfirm: false, checked: Boolean(start) };
+  const cloudModel = () => st.models.find((x) => x.id === $("#local-model", form)?.value)?.cloud;
   const draw = () => {
     const keep = { url: $("#local-url", form)?.value, key: $("#local-key", form)?.value || "", def: $("#make-default", form)?.checked };
     mount(form, html`
@@ -488,16 +491,19 @@ function connectLocal({ address, cfg, detected, consent, done }) {
             <input class="input" id="local-key" type="password" autocomplete="off" value="${keep.key}" placeholder="${saved.has_key ? "Saved, for this address only" : "Only if the server needs one"}"></div>
         </div></details>
       ${st.models.length ? html`<div class="field" style="margin-top:12px"><label class="label" for="local-model">Model</label>
-          ${modelSelect("local-model", st.models.map((x) => ({ ...x, name: x.id })), st.models.some((x) => x.id === st.model) ? st.model : st.models[0].id)}
-          <div class="hint">One that can use tools, such as Qwen 3 8B or Llama 3.1 8B, lets Ask look things up.</div></div>` : ""}
+          ${modelSelect("local-model", st.models.map((x) => ({ ...x, name: x.id })), st.models.some((x) => x.id === st.model) ? st.model : (st.models.find((x) => !x.cloud) || st.models[0]).id)}
+          <div class="hint">One that can use tools, such as Qwen 3.5 with 4B or 9B, lets Ask look things up.</div></div>` : ""}
       ${st.needsConfirm ? html`<label class="row small ai-confirm"><input type="checkbox" id="local-http">
         This address is on the internet and uses plain HTTP. Send my questions and health data to it unencrypted anyway.</label>` : ""}
       ${st.models.length ? defaultToggle(cfg, isDefault) : ""}
       <p class="small muted ai-status-line" id="local-status"></p>`);
     if (keep.def) { const d = $("#make-default", form); if (d) d.checked = true; }
     const lead = $(".ai-connect-head p", m.el);
-    if (lead) lead.textContent = st.private === false ? "This address is on the internet. Your questions and the records Ask looks up go to that server."
-      : "Ollama, LM Studio or another local server. Nothing leaves your network.";
+    const where = () => { if (lead) lead.textContent = st.private === false ? "This address is on the internet. Your questions and the records Ask looks up go to that server."
+      : cloudModel() ? "This model runs in Ollama Cloud. Your questions and the records Ask looks up go there."
+        : "Ollama, LM Studio or another local server. Nothing leaves your network."; };
+    where();
+    $("#local-model", form)?.addEventListener("change", where);
     connectBtn.disabled = !st.models.length;
   };
   const check = async (addr, name) => {
@@ -520,8 +526,10 @@ function connectLocal({ address, cfg, detected, consent, done }) {
     if (e.target.closest("[data-check]")) check($("#local-url", form).value, "");
   });
   connectBtn.addEventListener("click", async () => {
-    const vendor = vendorKey("local", null, st.address);
-    const agreed = st.private === false ? await consent(`${st.name || "That server"} (${vendor.slice(5)})`, vendor) : {};
+    const cloud = cloudModel();
+    const vendor = cloud ? "host:ollama.com" : vendorKey("local", null, st.address);
+    const agreed = cloud ? await consent("Ollama Cloud", vendor)
+      : st.private === false ? await consent(`${st.name || "That server"} (${vendor.slice(5)})`, vendor) : {};
     if (!agreed) return;
     const key = $("#local-key", form)?.value;
     const password = key || st.address !== (saved.base_url || "") ? await askPassword("A model on your computer", PHONE_ASKS) : undefined;

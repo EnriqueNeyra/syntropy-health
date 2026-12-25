@@ -50,10 +50,10 @@ class Vendor:
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
-                outer.bodies.append(body)
-                outer.paths.append(self.path)
                 if self.path.startswith("/api/"):       # a local server's own endpoints
                     return self._send(404, {"error": "not here"})
+                outer.bodies.append(body)
+                outer.paths.append(self.path)
                 rule = outer.rule(body) if outer.rule else None
                 if rule:
                     return self._send(400, {"error": {"message": rule}})
@@ -139,7 +139,7 @@ def test_a_caller_that_doesnt_say_what_it_expects_works_as_before(client, vendor
     assert _kinds(_chat(client))[-2:] == ["answer", "done"]
 
 
-def test_a_server_repointed_at_another_address_counts_as_a_change(client, vendor):
+def test_a_server_repointed_at_another_address_counts_as_a_change(client, vendor, only_an_address):
     client.put("/api/ai/config", json={"provider": "local", "base_url": f"{vendor.url}/v1", "model": "m"})
     client.put("/api/ai/config", json={"provider": "local", "base_url": "http://10.0.0.9:11434/v1", "model": "m"})
     events = _chat(client, expect={"provider": "local", "model": "m", "vendor": "host:127.0.0.1"})
@@ -265,7 +265,7 @@ def test_agreeing_is_only_ever_to_the_address_the_page_showed(raw_client, vendor
     assert _kinds(_chat(maria))[-1] == "done"
 
 
-def test_an_address_changed_while_a_choice_is_saved_isnt_agreed_to(raw_client, vendor, monkeypatch):
+def test_an_address_changed_while_a_choice_is_saved_isnt_agreed_to(raw_client, vendor, monkeypatch, only_an_address):
     client, maria, _ = _app_with_people(raw_client)
     _connect(client)
     monkeypatch.setattr(ai_local, "is_private_host", lambda host: False)
@@ -787,7 +787,9 @@ def test_when_nothing_fits_the_model_is_told_to_answer_from_what_it_has(client, 
     monkeypatch.setattr(ai_local, "context_info", info)
     vendor.script += [[LOOKUP, "[DONE]"], _text("Done.")]
     events = _chat(client)
-    assert "tool" not in _kinds(events) and "no_room" in vendor.bodies[1]["messages"][-1]["content"]
+    result = vendor.bodies[1]["messages"][-1]
+    assert "tool" not in _kinds(events) and result["role"] == "tool" and "no_room" in result["content"]
+    assert result["content"].endswith(ai.NO_MORE_LOOKUPS) and "tools" not in vendor.bodies[1]
 
 
 def test_a_long_history_is_trimmed_to_a_small_window_keeping_the_question(client, vendor, monkeypatch):
@@ -854,9 +856,98 @@ def test_openai_gets_the_whole_prompt_with_the_shared_part_first(client, vendor)
 
 def test_the_anthropic_default_is_current_and_a_saved_older_name_keeps_working(client, vendor):
     client.put("/api/ai/config", json={"provider": "anthropic", "api_key": "k"})
-    assert client.get("/api/ai/config").json()["model"] == "claude-sonnet-5-5"
+    assert client.get("/api/ai/config").json()["model"] == "claude-sonnet-5-6"
     client.put("/api/ai/config", json={"provider": "anthropic", "model": "claude-sonnet-5"})
     assert client.get("/api/ai/config").json()["model"] == "claude-sonnet-5"
+
+
+# ------------------------------------------------------------------ OpenAI's Responses API
+
+THOUGHT = {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "sealed"}
+CALLED = {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "get_health_summary", "arguments": "{}", "status": "completed"}
+
+
+def _message(text, **more):
+    return {"type": "message", "id": "msg_1", "role": "assistant", "content": [{"type": "output_text", "text": text, "annotations": []}], **more}
+
+
+def _responded(*items, kind="response.completed", said="", **more):
+    return [{"type": "response.created", "response": {"status": "in_progress"}},
+            *([{"type": "response.output_text.delta", "delta": said}] if said else []),
+            {"type": kind, "response": {"status": kind.split(".")[1], "output": list(items), **more}}]
+
+
+def test_openais_newer_models_look_things_up_through_the_responses_api(client, vendor):
+    """From GPT-6 on, tools are refused in Chat Completions: asked there, those models could only answer from a summary."""
+    _connect(client, "openai", "gpt-6.2-sol")
+    vendor.script += [_responded(THOUGHT, CALLED), _responded(_message("Nothing is on record."), said="Nothing is on record.")]
+    events = _chat(client)
+    assert next(e for e in events if e["type"] == "answer")["text"] == "Nothing is on record."
+    assert [e["name"] for e in events if e["type"] == "tool"] == ["get_health_summary"]
+    assert vendor.paths == ["/v1/responses"] * 2
+    first, second = vendor.bodies
+    assert all(b["store"] is False and b["max_output_tokens"] == ai.ASK_MAX_TOKENS for b in vendor.bodies)     # nothing is kept there
+    assert first["input"][0]["role"] == "developer" and first["input"][-1] == {"role": "user", "content": "What is my A1c?"}
+    assert {t["name"] for t in first["tools"]} >= {"get_lab_trend", "get_health_summary"} and all(t["strict"] is False for t in first["tools"])
+    # Its sealed reasoning goes back beside its call, with the result after them.
+    assert second["input"][: len(first["input"])] == first["input"]
+    assert second["input"][-3:-1] == [THOUGHT, CALLED]
+    assert second["input"][-1]["type"] == "function_call_output" and second["input"][-1]["call_id"] == "call_1"
+
+
+@pytest.mark.parametrize("model, path", [("gpt-6.3-astra", "responses"), ("gpt-5.6-terra", "responses"), ("gpt-5", "responses"), ("gpt-10", "responses"),
+                                         ("gpt-4.1", "chat/completions"), ("gpt-4o", "chat/completions"), ("o4-mini", "chat/completions")])
+def test_which_openai_models_are_asked_which_way(client, vendor, model, path):
+    _connect(client, "openai", model)
+    vendor.script.append(_responded(_message("Fine."), said="Fine.") if path == "responses" else _text("Fine."))
+    assert any(e["type"] == "answer" and e["text"] == "Fine." for e in _chat(client))
+    assert vendor.paths == [f"/v1/{path}"]
+
+
+@pytest.mark.parametrize("provider, stored", [("openai", False), ("openrouter", None), ("custom", None)])
+def test_openai_is_asked_not_to_keep_what_its_older_models_are_sent(client, vendor, provider, stored):
+    body = ai._openai_body({"provider": provider, "model": "gpt-4.1"}, "", [{"role": "user", "content": "Hi"}], None, 100)
+    assert body.get("store") is stored and ("store" in body) is (stored is False)       # another server could refuse a word it doesn't know
+
+
+def test_a_same_named_model_elsewhere_is_asked_the_usual_way(client, vendor):
+    _connect(client, "openrouter", "gpt-6.2-sol")
+    vendor.script.append(_text("Fine."))
+    _chat(client)
+    assert vendor.paths == ["/v1/chat/completions"]
+
+
+def test_how_a_responses_reply_can_end(client, vendor):
+    _connect(client, "openai", "gpt-6.2-sol")
+    vendor.script.append(_responded(_message("Half of"), kind="response.incomplete", said="Half of", incomplete_details={"reason": "max_output_tokens"}))
+    assert {"cut_short", "answer"} <= set(_kinds(_chat(client)))
+    vendor.script.append(_responded({"type": "message", "role": "assistant", "content": [{"type": "refusal", "refusal": "I can't."}]}))
+    assert next(e for e in _chat(client) if e["type"] == "error")["code"] == "refused"
+    vendor.script.append(_responded(kind="response.failed", error={"code": "invalid_prompt", "message": "Not that."}))
+    assert "Not that." in next(e for e in _chat(client) if e["type"] == "error")["message"]
+    vendor.script.append(_responded(_message("x"))[:1])         # the line dropped
+    assert "stopped before it finished" in next(e for e in _chat(client) if e["type"] == "error")["message"]
+    vendor.script += [[{"type": "error", "code": "server_error", "message": "Trouble."}], _responded(_message("Fine."), said="Fine.")]
+    assert any(e["type"] == "answer" and e["text"] == "Fine." for e in _chat(client))      # its own trouble: asked again
+
+
+def test_what_a_responses_model_says_on_the_way_isnt_the_answer(client, vendor):
+    _connect(client, "openai", "gpt-6.2-sol")
+    vendor.script.append(_responded(_message("Looking.", phase="commentary"), _message("It's 5.1.", phase="final_answer"), said="Looking."))
+    assert next(e for e in _chat(client) if e["type"] == "answer")["text"] == "It's 5.1."
+
+
+def test_a_photo_of_a_report_goes_to_the_responses_api_as_a_picture():
+    sent = ai._responses_input("Transcribe.", [{"role": "user", "content": [
+        {"type": "text", "text": "Page 1"}, {"type": "image", "media_type": "image/jpeg", "data": "QUJD"}]}])
+    assert sent[1]["content"] == [{"type": "input_text", "text": "Page 1"}, {"type": "input_image", "image_url": "data:image/jpeg;base64,QUJD"}]
+
+
+def test_the_suggested_models_are_ones_the_makers_recommend_now():
+    newest = lambda *ids: [{"id": i} for i in ids]
+    assert ai.suggest_model("openai", newest("gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-5.5")) == "gpt-6.2-sol"
+    assert ai.suggest_model("gemini", newest("gemini-2.5-pro", "gemini-3.8-flash", "gemini-4-carbon", "gemini-helium")) == "gemini-helium"
+    assert ai.suggest_model("gemini", newest("gemini-2.5-pro", "gemini-3.8-flash")) == "gemini-3.8-flash"       # 2.5 is on its way out
 
 
 def test_openai_models_that_cant_chat_are_left_out():
@@ -1226,7 +1317,7 @@ def _reads_reports_with(monkeypatch, answer, **cfg):
     """A local model that answers each request about a report with ``answer(what it was sent)``: (text, how it ended)."""
     monkeypatch.setattr(ai, "config", lambda include_key=False, chat=False: {
         "configured": True, "provider": "local", "sends_elsewhere": False, "api": "openai", "label": "Local", "model": "m",
-        "base_url": "http://x", **cfg})
+        "base_url": "http://x", "room": {"tokens": 32768, "server": None, "measured": False}, **cfg})
     sent = []
 
     async def complete(client, cfg, system, messages, tools=None, max_tokens=4096):
@@ -1235,6 +1326,10 @@ def _reads_reports_with(monkeypatch, answer, **cfg):
         text, ending = answer(messages[0]["content"])
         return ai.Reply(text=text, ending=ending)
     monkeypatch.setattr(ai, "_complete", complete)
+
+    async def runs_there(base_url, model, key=None):
+        assert base_url == "http://x"           # nobody's there to say so
+    monkeypatch.setattr(ai_local, "passes_on_to", runs_there)
     return sent
 
 
@@ -1459,7 +1554,14 @@ def test_no_server_name_is_looked_up_on_the_event_loop(client, monkeypatch):
     client.get("/api/ai/choices")
     client.get("/api/ai/local/context")
     client.post("/api/ai/test")
-    assert _events(client.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "Hi"}]}))[-1]["type"] == "done"
+    question = {"messages": [{"role": "user", "content": "Hi"}]}
+    assert "Couldn't reach" in _events(client.post("/api/ai/chat", json=question))[-1]["message"]
+    client.post("/api/labs/extract", files={"file": ("r.png", b"x", "image/png")}, data={"method": "ai", "profile_id": me})
+
+    async def runs_there(*_):
+        return None
+    monkeypatch.setattr(ai_local, "passes_on_to", runs_there)       # as if it had answered that, for what comes after
+    assert _events(client.post("/api/ai/chat", json=question))[-1]["type"] == "done"
     client.post("/api/labs/extract", files={"file": ("r.png", b"x", "image/png")}, data={"method": "ai", "profile_id": me})
     assert on_loop == []
 

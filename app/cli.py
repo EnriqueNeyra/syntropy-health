@@ -144,7 +144,10 @@ def info(port: Optional[int]) -> None:
     if health.get("setup_code"):
         print(f"Setup:    not finished. From another computer, pair with the setup code {health['setup_code']}: in the Mac or")
         print("          Windows app, Join your household's Syntropy Health; or in a browser at an https address below")
-    if not door or not (home or tailscale) or (home and not _answers(home[0], door) and not network.in_docker()):
+    if door and not (home or tailscale) and network.in_docker():
+        print(f"Pair:     phones and other computers connect over HTTPS at this machine's address, port {door}, which a container")
+        print("          can't see. Set SYNTROPY_NETWORK_ADDRESS to that address, so that pairing can hand it out")
+    elif not door or not (home or tailscale) or (home and not _answers(home[0], door) and not network.in_docker()):
         how = ("In the app, turn on Let Your iPhone and Other Devices Connect" if getattr(sys, "frozen", False)
                else "Start it with --host 0.0.0.0 to change that")
         print(f"          (only from this computer: other devices can't connect. {how})")
@@ -1368,8 +1371,19 @@ def main(argv: Optional[list[str]] = None) -> None:
         sys.exit(str(exc))
     except keystore.Unreachable as exc:
         sys.exit(security.locked_text(exc))
+    except PermissionError as exc:
+        sys.exit(_needs_sudo(argv) or f"Syntropy Health isn't allowed to use {exc.filename or config.data_dir()}: {exc.strerror}")
     except sqlite3.Error as exc:
-        sys.exit(f"Syntropy Health couldn't use its database in {config.data_dir()}: {exc}")
+        sys.exit(_needs_sudo(argv) or f"Syntropy Health couldn't use its database in {config.data_dir()}: {exc}")
+
+
+def _needs_sudo(argv: Optional[list[str]] = None) -> Optional[str]:
+    """What to type instead, where the data belongs to the server's own account (install.sh's way), or None."""
+    data = config.data_dir()
+    if sys.platform == "win32" or os.geteuid() == 0 or not data.exists() or os.access(data, os.R_OK | os.W_OK | os.X_OK):
+        return None
+    command = shlex.join(["syntropy-health", *(sys.argv[1:] if argv is None else argv)])
+    return f"The records in {data} belong to the server's own account. Run it as root:\n  sudo {command}"
 
 
 def _command(argv: Optional[list[str]] = None) -> None:

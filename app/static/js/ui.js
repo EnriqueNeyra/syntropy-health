@@ -276,6 +276,7 @@ const P = {
   send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
   stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="currentColor" stroke="none"/>',
   key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/>',
+  message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   trash: '<path d="M3 6h18M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
   cpu: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/>',
@@ -343,8 +344,30 @@ export function markdown(text) {
     .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
     .replace(/(^|[^*\w])\*([^*\s](?:[^*]*[^*\s])?)\*(?![*\w])/g, "$1<i>$2</i>")
     .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1");
+  const ITEM = /^(\s*)(?:[-*•]|(\d+)[.)])\s+(.*)$/, RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
   const out = [];
   let i = 0;
+  /** The list at line i, with the lists inside its items. Blank lines between items don't end it, and a numbered one that
+   * goes on after something else keeps its numbers. */
+  const list = () => {
+    const [, pad, number] = lines[i].match(ITEM);
+    const items = [];
+    while (i < lines.length) {
+      let next = i;
+      while (next < lines.length && !lines[next].trim()) next++;
+      const m = RULE.test(lines[next] ?? "") ? null : lines[next]?.match(ITEM);
+      if (!m) {       // an indented line right under an item is more of it
+        if (next !== i || !/^\s{2,}[^\s|`]/.test(lines[i])) break;
+        items.push(`${items.pop()}<br>${inline(lines[i++].trim())}`);
+      } else if (items.length && m[1].length > pad.length + 1) {
+        i = next;
+        items.push(items.pop() + list());
+      } else if (m[1].length + 1 < pad.length || !m[2] !== !number) break;
+      else { items.push(inline(m[3])); i = next + 1; }
+    }
+    const tag = number ? "ol" : "ul";
+    return `<${tag} class="md-list"${Number(number) > 1 ? ` start="${Number(number)}"` : ""}>${items.map((it) => `<li>${it}</li>`).join("")}</${tag}>`;
+  };
   while (i < lines.length) {
     const line = lines[i];
     if (/^```/.test(line)) {
@@ -363,16 +386,11 @@ export function markdown(text) {
     }
     const heading = line.match(/^(#{1,4})\s+(.*)$/);
     if (heading) { out.push(`<h4 class="md-h">${inline(heading[2])}</h4>`); i++; continue; }
-    if (/^\s*([-*•]|\d+[.)])\s+/.test(line)) {
-      const ordered = /^\s*\d+[.)]/.test(line);
-      const items = [];
-      for (; i < lines.length && /^\s*([-*•]|\d+[.)])\s+/.test(lines[i]); i++) items.push(inline(lines[i].replace(/^\s*([-*•]|\d+[.)])\s+/, "")));
-      out.push(`<${ordered ? "ol" : "ul"} class="md-list">${items.map((it) => `<li>${it}</li>`).join("")}</${ordered ? "ol" : "ul"}>`);
-      continue;
-    }
+    if (RULE.test(line)) { out.push(`<hr class="md-rule">`); i++; continue; }
+    if (ITEM.test(line)) { out.push(list()); continue; }
     if (!line.trim()) { i++; continue; }
     const para = [];
-    for (; i < lines.length && lines[i].trim() && !/^(#{1,4}\s|```|\s*([-*•]|\d+[.)])\s|\s*\|)/.test(lines[i]); i++) para.push(inline(lines[i]));
+    for (; i < lines.length && lines[i].trim() && !RULE.test(lines[i]) && !/^(#{1,4}\s|```|\s*([-*•]|\d+[.)])\s|\s*\|)/.test(lines[i]); i++) para.push(inline(lines[i]));
     if (!para.length) { para.push(inline(lines[i])); i++; }
     out.push(`<p>${para.join("<br>")}</p>`);
   }

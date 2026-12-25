@@ -1,0 +1,107 @@
+name: Feedback
+run-name: "Feedback${{ inputs.dry_run && ', dry run' || '' }}"
+
+# Reads what people send from inside the app (Settings, Send feedback). It waits on the relay (cloudflare-worker/feedback.js),
+# where it's deleted within 30 days. What can be said in public without any personal detail becomes an issue, in new words,
+# and the Issues workflow takes it from there. The rest is for the owner to read. scripts/issues/feedback.py.
+#
+# It runs while the APP_FEEDBACK repository variable is "on" and ISSUE_AUTOMATION isn't off. To stop people sending more as
+# well, the relay has to hear of it: gh variable set APP_FEEDBACK --body off && gh workflow run relay.yml
+#
+# This repository is public, and so are its runs. Anyone can send feedback, so it's treated as hostile, as an issue is:
+#   - What someone wrote is never in an output, a log, an artifact or this file's commands. It's in one file on one machine.
+#   - No key reads it. Each job proves which workflow it is with a token GitHub signs (id-token), which is good for nothing
+#     else here, and the relay hands the words only to a job in the issue-model environment.
+#   - What reads it is a model with no tools, in a sandbox. That job can't write to GitHub, and the one that can has no model
+#     and gets only a form, every word of which code has let through.
+on:
+  schedule:
+    - cron: "17 */4 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only show what it would do
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: feedback
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  look:
+    if: github.event_name == 'workflow_dispatch' && inputs.dry_run || (vars.APP_FEEDBACK == 'on' && vars.ISSUE_AUTOMATION != '' && vars.ISSUE_AUTOMATION != 'off')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      go: ${{ steps.look.outputs.go }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: look
+        run: python3 -m scripts.issues.feedback look
+
+  read:
+    needs: look
+    if: needs.look.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: issue-model      # only main can use it, and it holds only Claude's token
+    permissions:
+      contents: read
+      issues: read
+      id-token: write
+    outputs:
+      read: ${{ steps.read.outputs.read }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Shut the model away
+        run: bash scripts/issues/sandbox.sh setup
+      - run: bash scripts/issues/sandbox.sh self-check claude
+      - name: Install Claude Code
+        run: bash scripts/issues/install_claude.sh
+      - name: Collect it
+        run: python3 -m scripts.issues.feedback collect "$RUNNER_TEMP/feedback.json"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY: ${{ inputs.dry_run }}
+      - name: Read it
+        id: read
+        run: python3 -m scripts.issues.feedback read "$RUNNER_TEMP/feedback.json"
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+  file:
+    needs: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      actions: write      # to start the Issues workflow
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m scripts.issues.feedback file
+        env:
+          GH_TOKEN: ${{ github.token }}
+          READ: ${{ needs.read.outputs.read }}
+          DRY: ${{ inputs.dry_run }}

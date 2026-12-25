@@ -528,6 +528,19 @@ def test_info_does_not_report_a_stale_port_on_windows(monkeypatch, isolated_data
     assert cli._running_port() is None
 
 
+def test_info_in_a_container_that_cant_see_the_machines_address(monkeypatch, isolated_data, capsys):
+    """It said other devices couldn't connect, and to start it with an option it already had."""
+    from app.services import network
+    monkeypatch.setattr(cli, "_running_port", lambda: None)
+    monkeypatch.setattr(cli, "_local_health", lambda port: {"network_port": 8443})
+    monkeypatch.setattr(network, "in_docker", lambda: True)
+    monkeypatch.setattr(network, "advertised_addresses", lambda: [])
+    monkeypatch.setattr(network, "tailscale_addresses", lambda: [])
+    cli.main(["info"])
+    said = capsys.readouterr().out
+    assert "SYNTROPY_NETWORK_ADDRESS" in said and "port 8443" in said and "--host" not in said
+
+
 def test_info_prints_when_windows_gives_its_output_an_old_code_page(monkeypatch, isolated_data):
     # Seen in CI on Windows, 2026-12-01: output that isn't a console is cp1252, which has no arrow, and `info` raised
     # at "Sources → Phones & watches" instead of printing the addresses.

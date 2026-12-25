@@ -33,7 +33,7 @@ def test_addresses_are_tidied_and_classified():
     assert not ai_local.describe_address("https://8.8.8.8/v1")["needs_confirmation"]
 
 
-def test_local_model_without_a_key(client, fake_model):
+def test_local_model_without_a_key(client, fake_model, only_an_address):
     calls, script = fake_model
     r = client.put("/api/ai/config", json={"provider": "local", "base_url": "localhost:11434", "model": "qwen3:8b",
                                            "label": "Ollama"}).json()
@@ -58,8 +58,12 @@ def test_plain_http_to_the_internet_needs_confirmation(client, monkeypatch):
     assert r["configured"] and r["label"] == "Groq" and not r["address"]["private"]
 
 
-def test_model_without_tools_answers_from_a_snapshot(client, monkeypatch):
+def test_model_without_tools_answers_from_a_snapshot(client, monkeypatch, only_an_address):
     requests = []
+
+    async def says_nothing(base_url, model, key=None):
+        return {"tokens": ai_local.DEFAULT_CONTEXT_TOKENS, "server": None, "measured": False}
+    monkeypatch.setattr(ai_local, "make_room", says_nothing)
 
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)

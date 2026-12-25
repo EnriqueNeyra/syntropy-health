@@ -57,6 +57,9 @@ HELP_URL = "https://health.syntropylabs.io/docs/"
 # (title, route) for ⌘1 onwards, in the sidebar's order.
 SECTIONS = [("Overview", "overview"), ("Ask", "ask"), ("Trends", "trends"), ("Workouts", "workouts"),
             ("Journal", "journal"), ("Timeline", "timeline"), ("Records", "records"), ("Sources", "sources")]
+# Find… goes to the search of the page that's open, or to the one at the top where a page has none.
+FIND = ("[...document.querySelectorAll('.content input[type=search]'), document.querySelector('#top-search input')]"
+        ".find((el) => el?.offsetParent)?.focus()")
 ZOOM_STEPS = [0.75, 0.85, 0.9, 1.0, 1.1, 1.2, 1.35, 1.5]
 BACK_ITEM = "syntropy.back"          # the toolbar's "‹ Syntropy Health" button, shown on other sites
 CLICK_COUNTS_FOR = 1.5               # seconds a person's click or key press lets a link leave the window
@@ -586,8 +589,7 @@ class MacWindow:
             "new-chat": lambda: self.go("#/ask?new=1"),
             "add-data": lambda: self.go("#/sources"),
             "summary": lambda: self.go("#/report"),
-            "find": lambda: (self.show(), self.run_js(
-                "(document.querySelector('.content input[type=search], #top-search input') || {focus(){}}).focus()")),
+            "find": lambda: (self.show(), self.run_js(FIND)),
             "back": lambda: self._front_view().goBack_(None),
             "home": self.go_home,
             "forward": lambda: self._front_view().goForward_(None),
