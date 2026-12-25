@@ -71,6 +71,7 @@ def test_a_browser_session_ends_after_six_months_however_much_its_used(raw_clien
 # ---------------------------------------------------------------------------
 
 def test_members_arent_told_where_things_are_on_the_owners_computer(raw_client, monkeypatch):
+    monkeypatch.setattr("app.api.feedback._open", lambda: False)      # it asks the relay
     from app.services import ai_agents
     client = _signed_in_owner(raw_client)
     maria_client, _ = _join(client, _person(client, "Maria"))
