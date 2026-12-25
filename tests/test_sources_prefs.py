@@ -136,9 +136,9 @@ def test_overview_tiles_follow_the_chosen_metrics(client):
 
 
 def test_units_preference(client):
-    assert client.get("/api/status").json()["preferences"] == {"units": None, "accent": "heart"}
+    assert client.get("/api/status").json()["preferences"] == {"units": None, "accent": "heart", "sidebar": None}
     assert client.put("/api/settings/general", json={"units": "us"}).json()["units"] == "us"
-    assert client.get("/api/status").json()["preferences"] == {"units": "us", "accent": "heart"}
+    assert client.get("/api/status").json()["preferences"] == {"units": "us", "accent": "heart", "sidebar": None}
     assert client.put("/api/settings/general", json={"units": "imperial"}).status_code == 400
     assert client.put("/api/settings/general", json={"units": ""}).json()["units"] is None
 
