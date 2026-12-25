@@ -62,7 +62,7 @@ async def put_config(req: AIConfig, request: Request, principal: auth.Principal 
         await run_in_threadpool(auth.confirm_from_phone, request, principal, req.password)
 
     def save() -> dict:
-        agreed = ai.agreed_to(req.provider, req.agent, req.base_url, req.label, req.vendor) if req.acknowledged else None
+        agreed = ai.agreed_to(req.provider, req.agent, req.base_url, req.label, req.vendor, req.model) if req.acknowledged else None
         saved = ai.save_config(req.provider, req.model, req.api_key, req.base_url, req.label, req.allow_public_http, req.agent,
                                req.make_default)
         if not agreed:
@@ -132,8 +132,11 @@ async def models(req: ModelsRequest) -> dict:
 
 @router.get("/api/ai/local/detect")
 async def detect_local(request: Request) -> dict:
-    """AI servers running on this computer's usual ports (Ollama, LM Studio, Jan, llama.cpp, vLLM)."""
-    return {"servers": await ai_local.detect(skip_port=request.url.port), "in_docker": ai_local.in_docker()}
+    """AI servers running on this computer's usual ports (Ollama, LM Studio, oMLX, Jan, llama.cpp, vLLM)."""
+    servers = await ai_local.detect(skip_port=request.url.port)
+    for s in servers:
+        await run_in_threadpool(ai.note_passed_on, s["base_url"], s.get("passed_on"))
+    return {"servers": servers, "in_docker": ai_local.in_docker()}
 
 
 class LocalCheck(BaseModel):
@@ -146,7 +149,9 @@ async def check_local(req: LocalCheck) -> dict:
     """Connects to a server the person typed in and lists its models."""
     try:
         url = ai.typed_address("local", req.base_url)
-        return await ai_local.check(url, req.api_key or ai.saved_key_for("local", url))
+        found = await ai_local.check(url, req.api_key or ai.saved_key_for("local", url))
+        await run_in_threadpool(ai.note_passed_on, url, found.get("passed_on"))
+        return found
     except ValueError as exc:
         raise HTTPException(400, str(exc))
 

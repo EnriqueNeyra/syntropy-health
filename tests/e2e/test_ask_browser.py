@@ -255,6 +255,27 @@ def test_ask_on_a_phone_width_has_no_page_errors(browser, app, width):
     context.close()
 
 
+def test_a_wide_table_scrolls_on_a_phone_and_breaks_no_word(browser, app):
+    base, api, model = app
+    context = browser.new_context(base_url=base, viewport={"width": 390, "height": 800})
+    context.add_cookies([{"name": c.name, "value": c.value, "url": base} for c in api.cookies.jar])
+    page = context.new_page()
+    page.goto("/#/ask?new=1")
+    page.wait_for_selector("#chat-text")
+    model.script.append({"text": "| Collected | Triglycerides | Cholesterol | Interpretation | Laboratory |\n|---|---|---|---|---|\n"
+                                 "| September | 142 mg/dL | 187 mg/dL | Borderline | Northside |\n\nhttps://example.org/" + "a" * 90})
+    _ask(page)
+    _finished(page)
+    seen = page.evaluate("""() => {
+      const wrap = document.querySelector(".msg-ai .table-wrap"), lines = (el) => {
+        const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size; };
+      return { broken: [...wrap.querySelectorAll("th, td")].filter((c) => !/\\s/.test(c.textContent.trim()) && lines(c) > 1).map((c) => c.textContent),
+        scrolls: wrap.scrollWidth > wrap.clientWidth, page: document.documentElement.scrollWidth <= window.innerWidth + 1 };
+    }""")
+    assert seen == {"broken": [], "scrolls": True, "page": True}       # the long address still wraps, so only the table scrolls
+    context.close()
+
+
 def test_a_model_first_found_to_have_no_tools_asks_before_trying_again(browser, app):
     base, api, _ = app
     context = browser.new_context(base_url=base, reduced_motion="reduce", viewport={"width": 1100, "height": 800})
@@ -544,6 +565,26 @@ def test_an_answer_and_its_question_show_markup_as_it_was_written(page, app):
     for part in ("Plain", "Heading", "Bold", "code", "Test", "Sodium", "block", "Quoted"):
         assert f"{part} {markup}" in said, (part, said)
     assert f"What is {markup}?" in page.locator("#view").inner_text() and page.errors == []
+
+
+def test_lists_nest_and_numbered_ones_keep_their_numbers(page, app):
+    app[2].script.append({"text": "1. **Labs**\n   - A1c\n   - LDL\n\n2. Medications\n   as listed\n\nIn between.\n\n3. Sleep\n\n---\n\nThe end."})
+    _ask(page)
+    _finished(page)
+    body = page.locator(".msg-ai .msg-body").last
+    assert body.locator("> ol").evaluate_all("(lists) => lists.map((l) => [l.start, l.children.length])") == [[1, 2], [3, 1]]
+    assert body.locator("> ol > li > ul > li").all_inner_texts() == ["A1c", "LDL"]
+    assert body.locator("> ol > li").nth(1).inner_text() == "Medications\nas listed"
+    assert body.locator("> hr").count() == 1 and "---" not in body.inner_text() and page.errors == []
+
+
+def test_a_question_stopped_before_its_answer_isnt_an_error(page, app):
+    page.route("**/api/ai/chat", lambda route: None)        # never answers
+    _ask(page)
+    page.click("button[aria-label=Stop]")
+    page.wait_for_selector(".msg-ai:has-text('Stopped before an answer.')")
+    assert page.locator(".msg-ai .banner").count() == 0
+    page.unroute("**/api/ai/chat")
 
 
 def test_saving_an_answer_leaves_the_scrolled_list_alone(browser, app):
