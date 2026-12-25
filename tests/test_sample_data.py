@@ -87,6 +87,7 @@ def test_nothing_real_can_be_put_in_it(owner):
         ("POST", "/api/ingest/wearables", {"json": {"profile_id": sample, "device_id": "x", "device_name": "x"}}),
         ("POST", "/api/imports/apple-health", {**sent, "files": {"file": ("export.xml", b"<HealthData></HealthData>")}}),
         ("POST", "/api/imports/fhir", {**sent, "files": {"file": ("a.json", b"{}")}}),
+        ("POST", "/api/imports/file", {**sent, "files": {"file": ("a.json", b"{}")}}),
         ("POST", "/api/imports/archive", {**sent, "files": {"file": ("a.zip", b"PK")}}),
         ("POST", "/api/connections/ehr", {"json": {"profile_id": sample, "institution_id": "epic-stanford-health-care"}}),
         ("POST", "/api/connections/wearable", {"json": {"profile_id": sample, "provider": "whoop"}}),

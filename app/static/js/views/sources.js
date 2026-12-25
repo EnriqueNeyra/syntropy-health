@@ -1,187 +1,229 @@
-import { api, del, get, post } from "../api.js";
+import { del, get, post } from "../api.js";
 import {
-  $, EASE_OUT, confirmDialog, debounce, dropdown, emptyState, fmtAgo, fmtDate, fmtDateTime, html, icon, info, initials, loading, modal, modeBadge, mount,
+  $, EASE_OUT, confirmDialog, debounce, dropdown, emptyState, fmtDate, fmtDateTime, fmtSince, html, icon, info, loading, modal, mount,
   onAction, plural, prefersStill, raw, toast,
 } from "../ui.js";
-import { embedded, nativeNav, setToolbar, state as appState } from "../app.js";
+import { embedded, setToolbar, state as appState } from "../app.js";
+import { sourceMark } from "../brands.js";
+import { filesFor, filesHeading, filesList } from "../incoming.js";
 import { networkStatus, renderNetworkPanel } from "../network.js";
 import { PHONE_ASKS, askPassword } from "../phone-password.js";
 import { openDocumentEntry } from "./document-entry.js";
-import { cannotPickFiles, openLabEntry, REPORT_FILES } from "./lab-entry.js";
+import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import { clearPrintedLetter, openRecordsRequest } from "./records-request.js";
 import { leaveForSignIn } from "../sign-in.js";
 
-const PLATFORM_COLORS = { epic: "#c2410c", cerner: "#b91c1c", athena: "#7c3aed", healow: "#0f766e", trubridge: "#0e7490", greenway: "#15803d", modmed: "#be185d", nextgen: "#4338ca", practicefusion: "#0891b2", medhost: "#9333ea", "smart-health-it": "#0369a1", custom: "#4b5563" };
 const PLATFORM_LABELS = { epic: "Epic MyChart", cerner: "Oracle Health", athena: "athenahealth", healow: "healow", trubridge: "TruBridge", greenway: "Greenway", modmed: "ModMed", nextgen: "NextGen", practicefusion: "Practice Fusion", medhost: "MEDHOST", "smart-health-it": "SMART Health IT", custom: "FHIR server" };
 const WEARABLES = [
-  ["oura", "Oura Ring", "Sleep, readiness, HRV and activity."],
-  ["whoop", "WHOOP", "Recovery, strain, HRV and sleep."],
-  ["google", "Google Health", "Fitbit and Pixel Watch."],
-  ["garmin", "Garmin", "HRV, Body Battery, sleep and activities."],
+  ["oura", "Oura", "Sleep, readiness and activity"],
+  ["whoop", "WHOOP", "Recovery, strain and sleep"],
+  ["google", "Google Health", "Fitbit and Pixel Watch"],
+  ["garmin", "Garmin", "Sleep, Body Battery and activities"],
 ];
-const WEARABLE_SHORT = { oura: "Oura", whoop: "WHOOP", google: "Google Health", garmin: "Garmin" };
+const WEARABLE_NAMES = Object.fromEntries(WEARABLES);
 const GARMIN_KEYS = "https://connect.garmin.com/app/settings/personalApiToken";
 const IPHONE_APP = "https://apps.apple.com/us/app/syntropy-health-export-sync/id6817550646";
 // The Add menu's icons in the web app (the iPhone app shows its own symbols).
 const ADD_ICONS = { "add:phone": "phone", "add:ehr": "building", "add:file": "upload" };
 
-function avatar(name, platform) {
-  const c = PLATFORM_COLORS[platform] || "#4b5563";
-  return html`<span class="src-avatar" style="--c:${c}">${initials(name)}</span>`;
-}
-const iconAvatar = (name) => html`<span class="src-avatar">${icon(name)}</span>`;
-
 /** The Android app isn't on Google Play yet. Pairing one stays for whoever has it: a developer, or the app itself. */
 const androidAppHere = () => appState.status?.developer_mode || /SyntropyAndroid\//.test(navigator.userAgent);
 
-/** A source's name, without "(simulated)" where the badge beside it says so. */
-const shownName = (c) => (c.mode === "simulated" ? c.display_name.replace(/\s*\(simulated\)$/i, "") : c.display_name);
+/** A source's name, without what its row says beside it: "(simulated)", "Imported", or the store a phone's data is from. */
+const PHONE_STORE = /^(Apple Health|Health Connect) · /;
+const shownName = (c) => (c.mode === "simulated" ? c.display_name.replace(/\s*\(simulated\)$/i, "")
+  : c.kind === "import" ? c.display_name.replace(/^Imported · /, "")
+  : c.kind === "device" ? c.display_name.replace(PHONE_STORE, "") : c.display_name.replace(" · ", ", "));
 
-/** Status at a glance: a coloured dot and a word. */
-function statusLine(c, paired) {
-  if (c.syncing) return html`<span class="src-status"><span class="spinner"></span> Syncing</span>`;
-  if (c.kind === "device" && paired && c.metadata?.history && !c.metadata.history.complete) return historyStatus(c);
-  if (c.kind === "device") return paired ? html`<span class="src-status good"><span class="dot good"></span> Paired</span>`
-    : html`<span class="src-status"><span class="dot"></span> Not paired</span>`;
+/** Its maker's mark, or what it is. A health system has its first letter: hospitals' logos aren't ours to show. */
+function markOf(c) {
+  const brand = c.kind === "wearable" ? c.provider
+    : c.kind === "device" ? { android: "android", "healthkit-export": "" }[c.metadata?.platform] ?? "apple"
+    : c.provider === "apple_health_export" ? "apple" : "";
+  const iconName = { wearable: "watch", device: "phone" }[c.kind] || (c.kind === "import" ? (c.provider === "manual" ? "flask" : "records") : "");
+  return sourceMark({ brand, iconName, name: shownName(c) });
+}
+
+const signsIn = (c) => c.kind === "ehr" || (c.kind === "wearable" && c.mode === "live");
+
+/** What needs doing before anything new can come in from a source: these go first on the page. */
+const needsFixing = (c) => !c.access_ended && ["needs_reauth", "error"].includes(c.status);
+
+/** When something will happen: a time if that's within the day, otherwise the date too. */
+const soon = (at) => (at * 1000 - Date.now() < 86400000 ? `at ${new Date(at * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : `on ${fmtDateTime(at)}`);
+
+/**
+ * How a source is, in words. `when` is the quiet line of one that's fine; `problem` is said plainly beside the way to fix it,
+ * and `note` adds what's worth knowing without anything to do.
+ */
+function stateOf(c, devices) {
+  const paired = devices.length > 0;
+  const seen = c.kind === "device" ? (c.last_sync_at || devices.map((d) => d.last_seen_at).filter(Boolean).sort().pop()) : c.last_sync_at;
+  const updated = seen ? `Updated ${fmtSince(seen)}` : "Nothing sent yet";
+  if (c.syncing) return { busy: "Updating" };
+  if (c.kind === "device") {
+    const history = paired && c.metadata?.history && !c.metadata.history.complete && historyState(c);
+    return history || (paired ? { when: updated } : { when: "Not paired", off: true });
+  }
   // A one-time import (healow keeps no connection): nothing's wrong, signing in again brings in what's new. Unless its
   // access ran out partway through: then signing in again finishes the job.
-  if (c.access_ended && c.last_sync_status === "partial") return html`<span class="src-status warn" title="Access ran out before everything came in. Sign in again to finish."><span class="dot warn"></span> Partly imported</span>`;
-  if (c.access_ended) return html`<span class="src-status"><span class="dot"></span> Imported</span>`;
-  // A file, or results typed in: nothing to be connected to. The row says what came in and when.
-  if (c.kind === "import") return "";
-  if (c.status === "needs_reauth") return html`<span class="src-status warn" title="${c.credentials_unreadable ? "Its saved sign-in can't be read, because the encryption key changed. Put the original key back, or sign in again." : ""}"><span class="dot warn"></span> Reconnect needed</span>`;
-  if (c.status === "error") return html`<span class="src-status bad" title="${c.last_error || ""}"><span class="dot bad"></span> Sync failed</span>`;
-  if (c.status === "disconnected") return html`<span class="src-status"><span class="dot"></span> Disconnected</span>`;
-  // A blip: it's trying again by itself, so this isn't "failed" yet.
-  if (c.last_sync_status === "error" && c.next_retry_at) return html`<span class="src-status warn" title="${c.last_error || ""}"><span class="dot warn"></span> Trying again ${fmtDateTime(c.next_retry_at)}</span>`;
+  if (c.access_ended && c.last_sync_status === "partial") return { problem: "Access ran out before everything came in. Sign in again to finish." };
+  if (c.access_ended) return { when: seen ? `Imported ${fmtSince(seen)}` : "Imported" };
+  if (c.kind === "import") return { when: c.provider === "manual" ? "" : `Added ${fmtDate(c.created_at)}` };
+  if (c.status === "needs_reauth") {
+    return { problem: c.credentials_unreadable ? "Its saved sign-in can't be read, because the encryption key changed. Put the original key back, or sign in again."
+      : c.last_error || "Sign in again to keep it up to date." };
+  }
+  if (c.status === "error") return { problem: c.last_error || "The last update didn't work.", bad: true };
+  if (c.status === "disconnected") return { when: "Disconnected", off: true };
+  // A blip: it's trying again by itself, so there's nothing to do about it.
+  if (c.last_sync_status === "error" && c.next_retry_at) return { when: updated, note: `The last update didn't work. Trying again ${soon(c.next_retry_at)}.`, title: c.last_error || "" };
   if (c.last_sync_status === "partial") {
     const notes = c.last_run?.stats?.warnings || [];
     const going = notes.length && notes.every((n) => n.includes("still downloading"));
-    const why = c.kind === "wearable" ? "Some kinds of data were refused. They're tried again at each sync." : "Some record types could not be fetched";
-    return html`<span class="src-status warn" title="${notes.join(" ") || why}"><span class="dot warn"></span> ${going ? "Still downloading" : "Partly synced"}</span>`;
+    const why = (c.last_warnings?.length ? c.last_warnings : notes).join(" ")
+      || (c.kind === "wearable" ? "Some kinds of data were refused. They're tried again at each update." : "Some kinds of record couldn't be fetched.");
+    return { when: going ? "Still downloading" : updated, note: why };
   }
-  return html`<span class="src-status good"><span class="dot good"></span> Connected</span>`;
+  return { when: updated };
 }
 
 /** A phone still sending Health's history (the phone apps report it): moving right now, or waiting for the app. */
-function historyStatus(c) {
+function historyState(c) {
   const android = c.metadata?.platform === "android";
   const h = c.metadata.history;
   const lastActive = Math.max(h.updated_at || 0, c.last_sync_at || 0);
-  const types = h.types_total ? ` · ${h.types_done || 0} of ${h.types_total} types` : "";
   if (Date.now() / 1000 - lastActive < 180) {
-    return html`<span class="src-status"><span class="spinner"></span> Sending Health history${types}</span>`;
+    return { busy: `Sending its history${h.types_total ? `, ${h.types_done || 0} of ${h.types_total} kinds` : ""}` };
   }
-  const phone = android ? "phone" : "iPhone";
-  const why = android ? "Android sends it a little at a time in the background." : "Health data can only be read while the iPhone is unlocked.";
-  return html`<span class="src-status warn" title="${why} Open Syntropy Health on the ${phone} and keep it open to finish."><span class="dot warn"></span> History not finished</span>
-    <span class="src-extra">open the app on the ${phone} to finish</span>`;
+  return { when: `Updated ${fmtSince(lastActive)}`, note: android ? "Some of its history hasn't come in. Open Syntropy Health on the phone and keep it open to finish."
+    : "Some of its history hasn't come in. Open Syntropy Health on the iPhone and keep it open to finish: Health can only be read while it's unlocked." };
 }
 
-/** Where it comes from, in a few words (shown on wider screens). */
+/** Whether a source has brought in all it has, as far as anyone can tell from here. */
+const upToDate = (c, devices) => {
+  const s = stateOf(c, devices);
+  if (c.kind === "import" || (c.access_ended && !s.problem) || s.off) return true;
+  return !s.problem && !s.note && !s.busy && c.last_sync_at && Date.now() / 1000 - c.last_sync_at < 2 * 86400;
+};
+
+/** Where a source's data comes from, where its name doesn't say. */
 function origin(c) {
   if (c.kind === "ehr") return PLATFORM_LABELS[c.provider] || c.provider.toUpperCase();
-  if (c.kind === "wearable") return c.mode === "simulated" ? "" : "Cloud sync";
-  if (c.kind === "device") {
-    return { "healthkit-export": "HealthKit export", android: "Syntropy Android app" }[c.metadata?.platform] || "Syntropy iPhone app";
-  }
-  return c.provider === "manual" ? "" : fmtDate(c.created_at);
+  if (c.kind === "device") return c.metadata?.platform === "healthkit-export" ? "HealthKit export" : PHONE_STORE.exec(c.display_name)?.[1] || "";
+  return "";
 }
 
+const MODE_TAGS = { simulated: "Simulated", sandbox: "Sandbox" };
+
 /**
- * One source as a row: its name, then one line saying whether it's working and what it brought in, with the everyday
- * action (sync, reconnect) beside it and everything else in a menu.
+ * One source as a row: its name and what it brought in, how fresh that is, and the one everyday action. Everything else is
+ * in its menu. A source with a problem says what's wrong, with the button that fixes it.
  */
 function sourceRow(c, devices = []) {
-  const isEhr = c.kind === "ehr";
+  const s = stateOf(c, devices);
   const paired = devices.length > 0;
-  const count = c.kind === "ehr" || (c.kind === "import" && c.record_count) ? plural(c.record_count || 0, "record")
-    : plural(c.sample_count || 0, "sample");
   const live = c.status !== "disconnected";
-  const ended = isEhr && c.access_ended;
-  const canSync = (isEhr || c.kind === "wearable") && live && !ended;
-  const canReconnect = isEhr || (c.kind === "wearable" && c.mode === "live");
-  const needsAttention = !ended && (["needs_reauth", "error"].includes(c.status) || (c.status === "disconnected" && canReconnect));
-  const ava = isEhr ? avatar(c.display_name, c.provider)
-    : iconAvatar(c.kind === "wearable" ? "watch" : c.kind === "device" ? "phone" : c.provider === "manual" ? "flask" : "upload");
-  const lastSeen = devices.map((d) => d.last_seen_at).filter(Boolean).sort().pop();
-  const synced = c.kind === "import" ? null
-    : html`<span class="src-word">synced </span>${fmtAgo(c.kind === "device" ? (c.last_sync_at || lastSeen) : c.last_sync_at)}`;
-  // Only worth mentioning when access will run out.
-  const access = ended ? "sign in again to update" : isEhr && c.token_expires_at && live && !c.has_refresh_token
-    ? `access until ${(c.token_expires_at * 1000 - Date.now() < 86400000 ? fmtDateTime : fmtDate)(c.token_expires_at)}` : null;
-  const where = origin(c);
+  const ended = c.kind === "ehr" && c.access_ended;
+  const count = c.kind === "ehr" || (c.kind === "import" && c.record_count) ? plural(c.record_count || 0, "record") : plural(c.sample_count || 0, "reading");
   const kept = Object.values(c.last_run?.stats?.held || {}).reduce((a, b) => a + b, 0);
-  return html`<div class="src-row ${live || paired ? "" : "is-off"}" id="conn-${c.id}">
-    ${ava}
+  // Only worth mentioning when access will run out.
+  const until = c.kind === "ehr" && !ended && c.token_expires_at && live && !c.has_refresh_token
+    && `Signed in until ${(c.token_expires_at * 1000 - Date.now() < 86400000 ? fmtDateTime : fmtDate)(c.token_expires_at)}`;
+  const canSync = ["ehr", "wearable"].includes(c.kind) && live && !ended && !s.problem;
+  const notes = [s.note && html`<span title="${s.title || ""}">${s.note}</span>`, until && html`<span>${until}</span>`,
+    kept ? html`<span title="The last update didn't return these. They stay until it's clear the source really removed them.">${plural(kept, "record")} missing from the last update, kept</span>` : "",
+    c.removed_count ? html`<button class="link-btn" data-action="removed" data-id="${c.id}">${c.removed_count.toLocaleString()} removed by the source</button>` : ""].filter(Boolean);
+  const failing = signsIn(c) && !ended && s.bad;       // it can sign in, so trying again comes first; Reconnect is in the menu
+  const action = failing ? html`<button class="btn btn-sm btn-primary" data-action="sync" data-id="${c.id}">Try again</button>`
+    : signsIn(c) && !ended && (s.problem || !live) ? html`<button class="btn btn-sm ${s.problem ? "btn-primary" : ""}" data-action="reconnect" data-id="${c.id}">Reconnect</button>`
+    : ended ? html`<button class="btn btn-sm ${s.problem ? "btn-primary" : ""}" data-action="reconnect" data-id="${c.id}" title="Sign in again to bring in new records">${s.problem ? "Finish" : "Update"}</button>`
+    : c.kind === "device" && !paired && c.metadata?.platform !== "healthkit-export" ? html`<button class="btn btn-sm" data-action="pair">Pair again</button>`
+    : canSync ? html`<button class="btn btn-sm btn-ghost btn-icon src-sync" data-action="sync" data-id="${c.id}" ${c.syncing ? "disabled" : ""} aria-label="Update ${shownName(c)} now" title="Update now">${icon("sync")}</button>` : "";
+  return html`<div class="src-row ${s.off ? "is-off" : ""}" id="conn-${c.id}">
+    ${markOf(c)}
     <div class="src-main">
-      <div class="src-title"><span class="src-name" title="${c.display_name}${c.patient_ref ? ` · patient ${c.patient_ref}` : ""}">${shownName(c)}</span>
-        ${c.mode === "simulated" || c.mode === "sandbox" ? modeBadge(c.mode) : ""}</div>
-      <div class="src-line">${statusLine(c, paired)}<span>${count}</span>${synced ? html`<span>${synced}</span>` : ""}
-        ${where ? html`<span class="src-extra">${where}</span>` : ""}${access ? html`<span class="src-extra">${access}</span>` : ""}
-        ${kept ? html`<span title="The last sync didn't return these. They stay until it's clear the source really removed them.">${plural(kept, "record")} it didn't send, kept</span>` : ""}
-        ${c.removed_count ? html`<span><button class="link-btn" data-action="removed" data-id="${c.id}">${c.removed_count} removed by the source</button></span>` : ""}
-        ${devices.length > 1 ? html`<span class="src-extra">${devices.length} devices</span>` : ""}</div>
-      ${c.last_sync_status === "partial" && c.last_warnings?.length ? html`<div class="small muted" style="margin-top:2px">${c.last_warnings.join(" ")}</div>` : ""}
+      <div class="src-title"><span class="src-name" title="${c.display_name}${c.patient_ref ? `, patient ${c.patient_ref}` : ""}">${shownName(c)}</span>
+        ${MODE_TAGS[c.mode] ? html`<span class="tag">${MODE_TAGS[c.mode]}</span>` : ""}</div>
+      <div class="src-line">${origin(c) ? html`<span class="src-from">${origin(c)}</span>` : ""}<span>${count}</span>${devices.length > 1 ? html`<span>${devices.length} devices</span>` : ""}</div>
+      ${s.problem ? html`<p class="src-problem ${s.bad ? "bad" : ""}">${s.problem}</p>` : ""}
+      ${notes.length ? html`<div class="src-notes">${notes}</div>` : ""}
     </div>
-    <div class="src-actions">
-      ${needsAttention && canReconnect ? html`<button class="btn btn-sm btn-primary" data-action="reconnect" data-id="${c.id}">Reconnect</button>` : ""}
-      ${ended ? html`<button class="btn btn-sm" data-action="reconnect" data-id="${c.id}" title="Sign in again to bring in new records">${icon("sync")}<span class="btn-label">Update</span></button>` : ""}
-      ${canSync ? html`<button class="btn btn-sm" data-action="sync" data-id="${c.id}" ${c.syncing ? "disabled" : ""} aria-label="Sync ${c.display_name} now" title="Sync now">
-        ${icon("sync")}<span class="btn-label">Sync now</span></button>` : ""}
-      ${c.kind === "device" && !paired && c.metadata?.platform !== "healthkit-export" ? html`<button class="btn btn-sm" data-action="pair">${icon("phone")}<span class="btn-label">Pair again</span></button>` : ""}
+    <div class="src-when">${s.busy ? html`<span class="spinner"></span>${s.busy}` : s.problem ? (c.last_sync_at ? `Updated ${fmtSince(c.last_sync_at)}` : "") : s.when}</div>
+    <div class="src-actions">${action}
       <button class="btn btn-sm btn-ghost btn-icon" data-action="menu" data-id="${c.id}" aria-haspopup="menu" aria-expanded="false"
-        aria-label="More for ${c.display_name}" title="More">${icon("more")}</button>
-    </div>
-    ${c.last_error && !ended && ["needs_reauth", "error"].includes(c.status) ? html`<div class="src-error">${icon("alert")} ${c.last_error}</div>` : ""}
+        aria-label="More for ${shownName(c)}" title="More">${icon("more")}</button></div>
   </div>`;
 }
 
 /** What the "⋯" menu offers for a source. `act` runs one of the page's actions. */
 function sourceMenu(c, devices, act) {
   const paired = devices.length > 0;
+  const live = c.status !== "disconnected";
   const items = [];
+  if (["ehr", "wearable"].includes(c.kind) && live && !c.access_ended && c.status !== "error" && !c.syncing) {
+    items.push({ label: "Update now", icon: "sync", run: () => act("sync", { id: c.id }) });
+  }
+  if (signsIn(c) && c.status === "error") items.push({ label: "Reconnect", icon: "key", run: () => act("reconnect", { id: c.id }) });
   if (c.kind === "ehr") {
     items.push({ label: "View records", icon: "records", href: `#/records?source=${encodeURIComponent(c.display_name)}` });
-    items.push({ label: "What came in", icon: "sources", run: () => act("details", { id: c.id }) });
+    items.push({ label: "What came in", icon: "list", run: () => act("details", { id: c.id }) });
     if (c.removed_count) items.push({ label: "Removed by the source", icon: "history", run: () => act("removed", { id: c.id }) });
   }
   if (c.kind === "wearable" && c.mode === "simulated") {
-    items.push({ label: `Connect my ${WEARABLE_SHORT[c.provider] || c.provider}`, icon: "watch", run: () => act("wearable", { provider: c.provider, mode: "live" }) });
+    items.push({ label: `Connect my ${WEARABLE_NAMES[c.provider] || c.provider}`, icon: "watch", run: () => act("wearable", { provider: c.provider, mode: "live" }) });
   }
-  if (c.kind === "wearable" && c.mode === "live" && c.status !== "disconnected") {
-    items.push({ label: "Bring in older history", icon: "sync", run: () => act("history", { id: c.id }) });
+  if (c.kind === "wearable" && c.mode === "live" && live) {
+    items.push({ label: "Bring in older history", icon: "history", run: () => act("history", { id: c.id }) });
   }
-  if (c.kind === "device" && paired) items.push({ label: "Unpair", icon: "phone", run: () => act("unpair", { id: c.id, name: c.display_name }) });
+  if (c.kind === "device" && paired) items.push({ label: "Unpair", icon: "phone", run: () => act("unpair", { id: c.id, name: shownName(c) }) });
   if (items.length) items.push("-");
-  const off = c.status === "disconnected" && !paired;
-  items.push({ label: c.kind === "device" || off ? "Remove…" : "Disconnect or remove…", icon: "trash", danger: true,
-               run: () => act("remove", { id: c.id, name: c.display_name, kind: c.kind, off: off ? "1" : "" }) });
+  const off = !live && !paired;
+  items.push({ label: c.kind === "device" || off || c.kind === "import" ? "Remove…" : "Disconnect or remove…", icon: "trash", danger: true,
+               run: () => act("remove", { id: c.id, name: shownName(c), kind: c.kind, off: off ? "1" : "" }) });
   return items;
 }
 
-/** Something not connected yet (a wearable, the iPhone app), offered as a row in its section. */
-function offerRow(iconName, title, text, actions, badge = "") {
-  return html`<div class="src-row src-offer">
-    ${iconAvatar(iconName)}
-    <div class="src-main"><div class="src-title"><span class="src-name">${title}</span>${badge}</div><div class="src-line src-blurb">${text}</div></div>
-    ${actions ? html`<div class="src-actions">${actions}</div>` : ""}
-  </div>`;
+/** Something that could be added: a line in the list beside what's connected, with no mark or status of its own. */
+function offer(title, text, { action = "", data = {}, tag = "", extra = "" } = {}) {
+  const inside = html`<span class="grow"><b>${title}</b>${tag ? html`<span class="tag">${tag}</span>` : ""}<span class="src-offer-text">${text}</span></span>`;
+  return html`<li class="src-offer">${action ? html`<button type="button" data-action="${action}" ${data.provider ? html`data-provider="${data.provider}" data-mode="${data.mode}"` : ""}>${inside}${icon("plus")}</button>`
+    : html`<div class="src-offer-later">${inside}</div>`}${extra}</li>`;
+}
+
+function offers(wear) {
+  const connected = (provider) => wear.some((c) => c.provider === provider && c.status !== "disconnected");
+  const wearables = WEARABLES.filter(([provider]) => !connected(provider));
+  return html`<section class="src-add" id="src-add">
+    <h2 tabindex="-1">Add a source</h2>
+    <ul>${offer("Connect a health system", "MyChart and other patient portals", { action: "add-ehr" })}</ul>
+    <h3>Phones & watches</h3>
+    <ul>${offer("Pair iPhone", "Apple Health, through the iPhone app", { action: "pair",
+      extra: embedded ? "" : html`<a class="link-btn src-offer-more" href="${IPHONE_APP}" target="_blank" rel="noopener">Get the iPhone app</a>` })}
+      ${androidAppHere() ? offer("Pair Android phone", "Health Connect, through the Android app", { action: "pair" })
+        : offer("Pair Android phone", "Health Connect, through the Android app", { tag: "Coming soon" })}</ul>
+    ${wearables.length ? html`<h3>Wearables${info("These update from their own cloud every few hours. Signing in to Oura or WHOOP passes through Syntropy Labs' sign-in relay, which keeps nothing; Garmin connects with a key of your own.", "wearables")}</h3>
+    <ul>${wearables.map(([provider, label, blurb]) => offer(label, blurb, { action: "wearable", data: { provider, mode: "live" },
+      extra: appState.status?.developer_mode && !wear.some((c) => c.provider === provider && c.mode === "simulated")
+        ? html`<button type="button" class="link-btn src-offer-more" data-action="wearable" data-provider="${provider}" data-mode="simulated">Try simulated data</button>` : "" }))}</ul>` : ""}
+  </section>`;
 }
 
 // ------------------------------------------------------------------ add health system
-function institutionMeta(inst) {
-  return [inst.platform_label, inst.portal, inst.location, inst.hint].filter(Boolean).join(" · ");
-}
+/** Where it is, and what sets it apart from another of the same name. */
+const institutionPlace = (inst) => [inst.location, inst.hint].filter(Boolean).join(", ");
+const institutionPortal = (inst) => (inst.portal && !/portal|sign-in/i.test(inst.portal) ? inst.portal : inst.platform_label);
 
 function institutionButton(inst) {
   const problem = inst.sign_in_problem;
-  return html`<button class="inst ${inst.available ? "" : "unavailable"}" data-action="choose" data-id="${inst.id}">${avatar(inst.name, inst.platform)}
-    <div class="grow" style="min-width:0"><div class="inst-name">${inst.name}</div>
-      <div class="small muted inst-meta">${institutionMeta(inst)}</div>
-      ${inst.includes ? html`<div class="small inst-includes">Includes ${inst.includes}</div>` : ""}
-      ${!inst.available ? html`<div class="tiny faint">${inst.needs_release_build ? "Not available in this copy" : "Not available yet"}</div>`
-        : problem ? html`<div class="tiny faint">${problem.stale ? "Sign-in had trouble when last checked" : "Sign-in not working right now"}</div>` : ""}</div></button>`;
+  const later = !inst.available ? (inst.needs_release_build ? "Not available in this copy" : "Not available yet")
+    : problem ? (problem.stale ? "Sign-in had trouble when last checked" : "Sign-in not working right now") : "";
+  return html`<button class="inst ${inst.available ? "" : "unavailable"}" data-action="choose" data-id="${inst.id}">
+    <span class="grow"><span class="inst-name">${inst.name}</span>
+      ${institutionPlace(inst) ? html`<span class="inst-meta">${institutionPlace(inst)}</span>` : ""}
+      ${inst.includes ? html`<span class="inst-meta">Includes ${inst.includes}</span>` : ""}
+      ${later ? html`<span class="inst-later">${later}</span>` : ""}</span>
+    <span class="inst-portal">${institutionPortal(inst)}</span>${icon("chevronRight")}</button>`;
 }
 
 /** "October 3", with the year when it isn't this one. */
@@ -264,8 +306,8 @@ async function openAddHealthSystem(profileId) {
     shown = featured.results;
     say("");
     mount(m.body.querySelector("#dir-narrow"), "");
-    mount(resultsEl(), shown.length ? html`<div class="small muted" style="margin:4px 0 10px">Popular</div>
-      <div class="inst-grid">${shown.map(institutionButton)}</div>`
+    mount(resultsEl(), shown.length ? html`<h3 class="inst-head">Popular</h3>
+      <div class="inst-list">${shown.map(institutionButton)}</div>`
       : featured.total ? html`<p class="muted dir-prompt">Type the name of your hospital or clinic, the portal you log in to, or your town.</p>` : "");
   };
   const showResults = (res) => {
@@ -281,8 +323,8 @@ async function openAddHealthSystem(profileId) {
     const states = Object.keys(res.states || {}).filter((code) => STATE_LABELS[code]);
     mount(m.body.querySelector("#dir-narrow"), states.length > 1 ? html`<select class="input dir-state" id="dir-state" aria-label="Narrow by state"><option value="">All states</option>
         ${states.map((code) => html`<option value="${code}" ${code === query.state ? "selected" : ""}>${STATE_LABELS[code]} (${res.states[code].toLocaleString()})</option>`)}</select>` : "");
-    mount(resultsEl(), res.total ? html`<div class="small muted" style="margin:4px 0 10px">${label}</div>
-      <div class="inst-grid" id="dir-grid">${shown.map(institutionButton)}</div>
+    mount(resultsEl(), res.total ? html`<p class="inst-head">${label}</p>
+      <div class="inst-list" id="dir-grid">${shown.map(institutionButton)}</div>
       ${res.total > shown.length ? html`<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-action="show-more" data-total="${res.total}">Show more</button></div>` : ""}`
       : emptyState(`No matches for "${query.q}"`, "Try the name on your bill, the portal you log in to, or your town."));
     say(res.total ? label : `No matches for "${query.q}".`);
@@ -376,8 +418,8 @@ async function openAddHealthSystem(profileId) {
 function confirmInstitution(m, inst, profileId) {
   m.setBody(html`
     <div class="stack">
-      <div class="row">${avatar(inst.name, inst.platform)}<div><h2>${inst.name}</h2>
-        <div class="small muted">${institutionMeta(inst)}</div></div></div>
+      <div><h2>${inst.name}</h2>
+        <div class="small muted">${[institutionPortal(inst), institutionPlace(inst)].filter(Boolean).join(", ")}</div></div>
       ${inst.available && inst.sign_in_problem ? signInProblem(inst) : modeExplainer(inst)}
       ${inst.available ? html`<div class="small muted">Read-only access to your records.${info("Demographics, conditions, medications, allergies, lab results, vitals, immunizations, visits, procedures, clinical notes, imaging reports, care team, care plans, devices and insurance.", "what gets shared")}</div>` : ""}
       <div class="row between wrap"><button class="btn" data-action="back">Back</button>
@@ -466,7 +508,7 @@ async function openPairing(profile, password) {
         <p class="small" style="margin:0">Or type the address and the code:</p>
         <div class="addr-row"><span class="addr-kind">Address</span><code class="grow">${res.server_url}</code></div>`}
       <div class="code-box">${res.code}</div>
-      ${away && !blocked ? html`<p class="small muted">Away from home: in the app's <b>Settings</b> → <b>Addresses</b> → <b>Away from home</b>, enter <code>${away.url}</code> to sync over Tailscale.</p>` : ""}
+      ${away && !blocked ? html`<p class="small muted">Away from home: in the app's <b>Settings</b> → <b>Addresses</b> → <b>Away from home</b>, enter <code>${away.url}</code> to send data over Tailscale.</p>` : ""}
       ${embedded || blocked || !window.matchMedia("(pointer: coarse)").matches ? "" : html`<a class="btn" href="${res.link}" style="align-self:center">${icon("phone")} Open in the app</a>`}
       <p class="small muted" style="text-align:center">Data is saved to <b>${profile.name}</b>. The code expires in 10 minutes and works once.</p>
     </div>`);
@@ -474,93 +516,54 @@ async function openPairing(profile, password) {
   if (panel && net) renderNetworkPanel(panel, net, { askPassword: () => password, onChange: () => { m.close(); openPairing(profile, password); } });
 }
 
-function importZones() {
+/** A page someone photographed, scanned or was sent, as against a file of data. The endings are for files with no type of their own. */
+const isPage = (file) => /^(image\/|application\/pdf)/.test(file.type) || /\.(pdf|heic|heif|tiff?|jpe?g|png|webp)$/i.test(file.name);
+const isText = (file) => /\.(docx?|odt|pages|rtf|txt)$/i.test(file.name);
+
+/** One place for any file. What's in it says where it goes; for a page, the person does. */
+function fileArea() {
   // The Android app has nothing behind a file box yet, and one that does nothing when tapped looks broken.
   if (cannotPickFiles()) {
-    return html`<div class="src-drops" id="import-card"><div class="banner info small"><div class="grow">The Android app can't open files yet. To add one, open <b>${location.origin}</b> in a browser.</div></div></div><div id="imp-status" class="src-drop-status" role="status"></div>`;
+    return html`<section class="src-files" id="import-card"><h2>Add a file</h2>
+      <p class="src-files-none">The Android app can't open files yet. To add one, open <b>${location.origin}</b> in a browser.</p></section>`;
   }
-  // The iPhone app sends Apple Health itself, so an export file is only offered elsewhere.
-  return html`<div class="src-drops" id="import-card">
-      <label class="drop-zone" data-drop="lab">
-        ${icon("flask")}<div><b>A lab report</b><div class="small muted">A PDF, photo or scan. You check each value before it's saved.</div></div>
-        <input type="file" id="imp-lab" accept="${REPORT_FILES}" multiple></label>
-      ${embedded ? "" : html`<label class="drop-zone" data-drop="apple">
-        ${icon("upload")}<div><b>Apple Health export</b><div class="small muted">Health app → your photo → Export All Health Data.</div></div>
-        <input type="file" id="imp-apple" accept=".zip,.xml"></label>`}
-      <label class="drop-zone" data-drop="fhir">
-        ${icon("records")}<div><b>A record file from your patient portal</b><div class="small muted">A health summary (C-CDA, CCD or XDM) or a FHIR file.</div></div>
-        <input type="file" id="imp-fhir" accept=".xml,.zip,.json,.ndjson,application/json"></label>
-      <label class="drop-zone" data-drop="document">
-        ${icon("note")}<div><b>Any other document</b><div class="small muted">A PDF, photo or scan from anyone without a portal.</div></div>
-        <input type="file" id="imp-document" accept="${REPORT_FILES}"></label>
-    </div>
-    <div id="imp-status" class="src-drop-status" role="status"></div>`;
+  const touch = matchMedia("(pointer: coarse)").matches;
+  return html`<section class="src-files" id="import-card">
+    <h2>Add a file</h2>
+    <label class="src-drop" data-drop>${icon("upload")}
+      <span class="src-drop-say">${touch ? "PDF, photo or export" : "Drop any file here"}</span>
+      <span class="btn btn-sm">${touch ? "Choose a file" : "Choose a file…"}</span>
+      <input type="file" id="imp-file" multiple aria-label="Choose files to add"></label>
+    <ul class="src-takes">
+      <li><b>Lab reports and documents</b><span>PDF, photo or scan</span></li>
+      <li><b>Patient portal downloads</b><span>C-CDA, XDM or FHIR</span></li>
+      ${embedded ? "" : html`<li><b>Apple Health${info("On your iPhone, open the Health app, tap your photo, then Export All Health Data.", "the Apple Health export")}</b><span>export.zip</span></li>`}
+    </ul>
+  </section>`;
 }
 
-async function uploadApple(file, profile, show, refresh, left) {
-  const form = new FormData();
-  form.append("file", file);
-  form.append("profile_id", profile.id);
-  show(html`<div class="small">Uploading ${file.name}…</div><div class="progress working"><div></div></div>`);
-  const { job_id } = await api("/api/imports/apple-health", { method: "POST", form });
-  await watchImport(job_id, show, refresh, left);
-}
-
-/**
- * What became of an import: progress while it runs, then how it went. Also picks one up again after leaving the page.
- * `show` puts it in the page's import box, whichever box that is by then: the list is drawn again while an import runs.
- */
-async function watchImport(job_id, show, refresh, left) {
-  let misses = 0;
-  for (;;) {
-    await new Promise((r) => setTimeout(r, 800));
-    // The import carries on on the server; once the page is left there's nothing here to update.
-    if (left()) return;
-    let job;
-    try { job = await get(`/api/imports/${job_id}`, undefined, { fresh: true }); misses = 0; }
-    catch (err) {
-      // A moment without an answer (the server busy with a big import) isn't a failure; a lasting one is.
-      if (err.status || ++misses > 10) throw err;
-      continue;
-    }
-    if (job.status === "error" || job.status === "interrupted") { show(html`<div class="banner bad">${job.error}</div>`); return; }
-    if (job.status === "completed") {
-      const r = job.result || {};
-      const leftAside = Object.values(r.types?.skipped || {}).reduce((a, b) => a + b, 0);
-      const notes = [r.flagged ? `Kept but out of your charts, because they can't be right: ${plural(r.flagged, "reading")}.` : "",
-        r.rejected ? `Couldn't be read: ${plural(r.rejected, "row")}.` : "",
-        r.clinical?.not_read ? `Couldn't be read: ${plural(r.clinical.not_read, "health record")}.` : "",
-        r.unread ? `Couldn't be read: ${r.unread}.` : "",
-        leftAside ? `Skipped, as Syntropy Health doesn't use these kinds of record: ${plural(leftAside, "record")}.` : ""].filter(Boolean).join(" ");
-      const missing = r.warning || r.rejected || r.clinical?.not_read || r.unread || r.skipped_files?.length;
-      show(html`<div class="banner ${missing ? "warn" : "info"}">${icon(missing ? "alert" : "check")}<div class="grow">Imported ${plural(r.inserted || 0, "new sample")} (${plural(r.samples || 0, "sample")} read)${r.clinical ? ` and ${plural(r.clinical.records, "clinical record")}` : ""}.
-        ${r.warning ? html`<div>${r.warning}</div>` : ""}${notes ? html`<div class="small muted">${notes}</div>` : ""}
-        ${r.skipped_files?.length ? html`<p class="small">Left out because they're far larger than an export's files should be: ${r.skipped_files.join(", ")}.</p>` : ""}</div></div>`);
-      refresh();
-      return;
-    }
-    show(html`<div class="small">Importing… ${plural(job.processed, "sample")} processed</div><div class="progress working"><div></div></div>`);
-  }
+/** For pages: a lab report, whose results are read and checked, or a document that's kept as it is. Resolves to null if closed. */
+function askWhat(files) {
+  const many = files.length > 1;
+  return new Promise((resolve) => {
+    let picked = null;
+    const m = modal({ title: many ? `Add ${files.length} files` : "Add this file", onClose: () => resolve(picked), body: html`
+      <p class="src-file-name">${many ? files.map((f) => f.name).join(", ") : files[0].name}</p>
+      <div class="choices">
+        <button type="button" class="choice" data-kind="lab" autofocus><span class="grow"><b>${many ? "Pages of one lab report" : "A lab report"}</b>
+          <span>Its results are read, and you check each one before it's saved.</span></span>${icon("chevronRight")}</button>
+        <button type="button" class="choice" data-kind="document"><span class="grow"><b>${many ? "Separate documents" : "Another document"}</b>
+          <span>Kept as it is: a letter, a dentist's records, an X-ray.</span></span>${icon("chevronRight")}</button>
+      </div>` });
+    m.body.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-kind]");
+      if (b) { picked = b.dataset.kind; m.close(); }
+    });
+  });
 }
 
 // ------------------------------------------------------------------ view
-/**
- * A section of Sources: one panel with a heading (and its action) over a list of rows. In the iPhone app it's laid out
- * like the phone's own settings: the heading above a grouped list, the action as the list's last row, the hint below.
- */
-function group(title, hint, action, body, tip = "") {
-  if (nativeNav) {
-    return html`<section class="src-group src-native">
-      <h2 class="src-group-title">${title}</h2>
-      <div class="src-card">${body}${action ? html`<div class="src-add-row">${action}</div>` : ""}</div>
-      ${hint ? html`<p class="src-group-foot">${hint}</p>` : ""}
-    </section>`;
-  }
-  return html`<section class="card src-group">
-    <header class="src-group-head"><div><h2>${title}${tip ? info(tip, title) : ""}</h2>${hint ? html`<p>${hint}</p>` : ""}</div>${action}</header>
-    ${body}
-  </section>`;
-}
+const group = (title, rows, cls = "") => (rows.length ? html`<section class="src-group ${cls}"><h2>${title}</h2><div class="src-rows">${rows}</div></section>` : "");
 
 // What went wrong with the last sign-in, for a little while, in case this page is drawn afresh just after coming back.
 let lastProblem = null;
@@ -580,7 +583,7 @@ export async function render({ el, params, state, navigate }) {
       row.classList.add("is-going");
       row.inert = true;
       const line = row.querySelector(".src-line");
-      if (line) mount(line, html`<span class="src-status"><span class="spinner"></span> ${word}…</span>`);
+      if (line) mount(line, html`<span class="spinner"></span><span>${word}…</span>`);
     }
   };
   const setRemoving = (id, word) => {
@@ -606,58 +609,46 @@ export async function render({ el, params, state, navigate }) {
     const all = conns.connections;
     const devicesFor = (c) => devs.devices.filter((d) => d.connection_id === c.id);
     shown = { all, devices: devs.devices };
-    // Sources removed with "keep data" stay listed (muted) so their data can still be found and deleted.
-    const ehr = all.filter((c) => c.kind === "ehr");
-    const wear = all.filter((c) => c.kind === "wearable");
-    const phones = all.filter((c) => c.kind === "device");
-    const files = all.filter((c) => c.kind === "import");
-    const active = all.filter((c) => c.status !== "disconnected" || devicesFor(c).length);
-    const attention = active.filter((c) => !c.access_ended && ["needs_reauth", "error"].includes(c.status));
-    const lastSync = active.map((c) => c.last_sync_at).filter(Boolean).sort().pop();
+    const row = (c) => sourceRow(c, devicesFor(c));
+    // Sources removed with "keep data" stay listed (muted) so their data can still be found and deleted. One that can't bring
+    // in anything new goes first, whatever it is.
+    const broken = all.filter(needsFixing);
+    const rest = (kind) => all.filter((c) => c.kind === kind && !needsFixing(c)).map(row);
+    const connected = all.filter((c) => c.kind !== "import" && (c.status !== "disconnected" || devicesFor(c).length));
+    const lastSync = connected.map((c) => c.last_sync_at).filter(Boolean).sort().pop();
+    const summary = broken.length ? ""        // the first group says so
+      : connected.some((c) => c.syncing) ? "Updating now."
+      : connected.length && connected.every((c) => upToDate(c, devicesFor(c))) ? "Everything is up to date."
+      : lastSync ? `Last updated ${fmtSince(lastSync)}.` : "";
 
     // In the iPhone app, Add is the title bar's + menu.
     const appAdd = setToolbar([{ id: "add", title: "Add a Source", symbol: "plus", menu: addMenu() }]);
+    // The keyboard stays where it was: this is drawn again while something updates.
+    const had = el.contains(document.activeElement) ? document.activeElement : null;
+    const place = had && (had.id ? `#${had.id}` : had.dataset.action ? `[data-action="${had.dataset.action}"]${had.dataset.id ? `[data-id="${CSS.escape(had.dataset.id)}"]` : ""}` : "");
     mount(el, html`
-      <div class="page-head"><div><h1>Sources</h1></div>
-        ${appAdd ? "" : html`<button class="btn btn-primary" data-action="add" aria-haspopup="menu" aria-expanded="false">${icon("plus")} Add a source</button>`}</div>
-      ${all.length ? html`<div class="src-summary">
-        <span><b>${active.length}</b> ${active.length === 1 ? "source" : "sources"} connected</span>
-        ${attention.length ? html`<span class="warn"><span class="dot warn"></span> ${plural(attention.length, "needs", "need")} attention</span>` : ""}
-        ${lastSync ? html`<span>Last sync ${fmtAgo(lastSync)}</span>` : ""}
-      </div>` : ""}
+      <div class="page-head src-head"><div><h1>Sources</h1>${summary ? html`<p id="src-summary" class="src-summary">${summary}</p>` : ""}</div>
+        ${appAdd || !all.length ? "" : html`<button class="btn ${broken.length ? "" : "btn-primary"} src-head-add" data-action="add" aria-haspopup="menu" aria-expanded="false">${icon("plus")} Add a source</button>`}</div>
       <div id="src-banner"></div>
-
-      ${group("Medical records", "",
-        html`<button class="btn btn-sm" data-action="add-ehr">${icon("plus")} Connect a health system</button>`,
-        ehr.length ? html`<div class="src-rows">${ehr.map((c) => sourceRow(c))}</div>`
-          : html`<div class="src-empty">No health systems connected yet.</div>`)}
-
-      ${group("Phones & watches", "",
-        phones.length ? html`<button class="btn btn-sm" data-action="pair">${icon("phone")} Pair phone</button>` : "",
-        html`<div class="src-rows">${phones.length ? phones.map((c) => sourceRow(c, devicesFor(c))) : html`
-          ${offerRow("phone", "Syntropy Health iPhone app", "Apple Health, from iPhone and Apple Watch.", html`
-            <button class="btn btn-sm offer-go" data-action="pair">${icon("phone")} Pair iPhone</button>
-            <a class="btn btn-sm btn-ghost" href="${IPHONE_APP}" target="_blank" rel="noopener" aria-label="Get the iPhone app on the App Store">Get the app</a>`)}
-          ${offerRow("phone", "Syntropy Health Android app", "Health Connect: Fitbit, Pixel Watch, Samsung Health and more.", androidAppHere() ? html`
-            <button class="btn btn-sm offer-go" data-action="pair">${icon("phone")} Pair Android phone</button>` : "",
-            html`<span class="badge">Coming soon</span>`)}`}</div>`)}
-
-      ${group("Wearables", "", "",
-        html`<div class="src-rows">${WEARABLES.map(([provider, label, blurb]) => {
-          const mine = wear.filter((c) => c.provider === provider);
-          const connected = mine.some((c) => c.status !== "disconnected");
-          const simulated = mine.some((c) => c.mode === "simulated");
-          return html`${mine.map((c) => sourceRow(c))}${connected ? "" : offerRow("watch", label, blurb, html`
-            <button class="btn btn-sm offer-go" data-action="wearable" data-provider="${provider}" data-mode="live">Connect ${label}</button>
-            ${simulated || !state.status?.developer_mode ? "" : html`<button class="btn btn-sm btn-ghost" data-action="wearable" data-provider="${provider}" data-mode="simulated">Try simulated data</button>`}`)}`;
-        })}</div>`, nativeNav ? "" : "These sync from their own cloud every few hours. Signing in to Oura or WHOOP passes through Syntropy Labs' sign-in relay, which keeps nothing; Garmin connects with a key of your own.")}
-
-      ${group("Files", nativeNav || embedded ? "" : "Drop a file on a box, or click to choose one.", "",
-        html`${importZones()}${files.length ? html`<div class="src-rows">${files.map((c) => sourceRow(c))}</div>` : ""}`)}
+      <div class="src-layout">
+        <div class="src-connected">
+          <div id="imp-status"></div><p class="sr-only" id="imp-said" role="status"></p>
+          ${group("Needs attention", broken.map(row), "src-broken")}
+          ${group("Medical records", rest("ehr"))}
+          ${group("Phones & watches", rest("device"))}
+          ${group("Wearables", rest("wearable"))}
+          ${group("Files", rest("import"))}
+          ${all.length ? "" : html`<div class="src-none"><h2>Nothing connected yet</h2>
+            <p>Sign in to your patient portal once, and your labs, medications and visits come in and stay up to date.</p>
+            <button class="btn btn-primary" data-action="add-ehr">Connect a health system</button></div>`}
+        </div>
+        <div class="src-side">${offers(all.filter((c) => c.kind === "wearable"))}${fileArea()}</div>
+      </div>
     `);
+    if (place) $(place, el)?.focus({ preventScroll: true });
     showRemoving();
     wireUploads();
-    resumeImport();
+    drawFiles();
     renderBanner();
     showArrived(all);
     clearTimeout(pollTimer);
@@ -665,25 +656,21 @@ export async function render({ el, params, state, navigate }) {
     if (all.some((c) => c.syncing)) pollTimer = setTimeout(() => refresh(true).catch(() => { if (!gone) pollTimer = setTimeout(() => refresh(true), 5000); }), 1500);
   };
 
-  // What the import box says: progress, then how the last import went. The list is drawn again while an import runs
-  // (a source syncing) and once it's done, so it's kept here and put back in the box each time, never in one now gone.
-  let importNote = "";
-  const showImport = (content) => {
-    importNote = content || "";
-    mount($("#imp-status", el), importNote);
+  // Files on their way in. They're kept apart from the page, which is drawn again while they are and can be left meanwhile.
+  const files = filesFor(profile);
+  let said = "";           // to a screen reader: once each, not every time the page is drawn
+  const drawFiles = () => {
+    const box = $("#imp-status", el);
+    if (!box) return;
+    const rows = files.rows();
+    const heading = rows.length ? filesHeading(rows) : "";
+    if (heading !== said) $("#imp-said", el).textContent = said = heading;
+    // How far one is changes every moment: only its words do, so the bar doesn't start over.
+    const shape = JSON.stringify(rows.map((r) => [r.id, r.state, r.notes.length]));
+    if (box.dataset.shape === shape) for (const r of rows) box.querySelector(`[data-file="${r.id}"] [data-say]`).textContent = r.say || "Waiting";
+    else { box.dataset.shape = shape; mount(box, filesList(rows)); }
   };
-
-  // An import in progress, or one a restart cut off in the last day, is found again rather than forgotten with the page.
-  let importLookedFor = false;
-  const resumeImport = async () => {
-    if (importLookedFor) return;
-    importLookedFor = true;
-    const { imports = [] } = await get("/api/imports", { profile: profile.id }, { fresh: true }).catch(() => ({}));
-    const job = imports[0];
-    if (!job || !$("#imp-status", el) || gone) return;
-    if (["queued", "running"].includes(job.status)) watchImport(job.id, showImport, () => refresh(true), () => gone).catch(() => {});
-    else if (job.status === "interrupted" && job.finished_at > Date.now() / 1000 - 86400) showImport(html`<div class="banner warn">${icon("alert")}<div class="grow">${job.filename}: ${job.error}</div></div>`);
-  };
+  const letGo = files.show({ draw: drawFiles, refresh: () => refresh(true).catch(() => {}), visible: () => el.isConnected && !document.querySelector(".overlay:not(.closing)") });
 
   let arriving = null;
   /** When a new source has finished its first download: what came in, and where to go from here. */
@@ -693,7 +680,7 @@ export async function render({ el, params, state, navigate }) {
     arriving = null;
     const counts = (await get(`/api/connections/${encodeURIComponent(c.id)}`, undefined, { fresh: true }).catch(() => ({}))).record_counts || [];
     if (!counts.length || gone) return;
-    bannerShown = html`<div class="banner info"><div class="grow"><b>${c.display_name}</b>: ${counts.map((x) => `${x.count.toLocaleString()} ${x.label.toLowerCase()}`).join(", ")}.</div>
+    bannerShown = html`<div class="banner info"><div class="grow"><b>${shownName(c)}</b>: ${counts.map((x) => `${x.count.toLocaleString()} ${x.label.toLowerCase()}`).join(", ")}.</div>
       <a class="btn btn-sm btn-primary" href="#/overview">See your Overview</a> <a class="btn btn-sm" href="#/sources?add=ehr">Add another source</a></div>`;
     const box = $("#src-banner", el);
     if (box) mount(box, bannerShown);
@@ -731,75 +718,87 @@ export async function render({ el, params, state, navigate }) {
     if (location.hash.startsWith("#/sources")) history.replaceState(null, "", "#/sources");
   };
 
-  const importFhir = async (file) => {
-    const form = new FormData();
-    form.append("file", file);
-    form.append("profile_id", profile.id);
-    showImport(html`<div class="small"><span class="spinner"></span> Importing ${file.name}…</div>`);
-    try {
-      const r = await api("/api/imports/fhir", { method: "POST", form });
-      const kept = r.kept_both ? ` ${plural(r.kept_both, "record")} differed from what's here, so both were kept.` : "";
-      const again = r.unchanged ? ` ${plural(r.unchanged, "record")} already here.` : "";
-      if (r.already_imported) toast("This file has already been imported, so nothing changed.");
-      else if (r.matched_earlier) toast(`Updated the earlier import from this source: ${plural(r.inserted, "new record")}, ${plural(r.updated, "change")}${r.removed ? `, ${r.removed} taken back` : ""}`, "good");
-      else toast(`Imported ${plural(r.inserted, "new record")}.${again}${kept}`, "good");
-      // Kept for the list drawn again with the new file in it.
-      showImport(r.warnings?.length ? html`<div class="banner warn"><div class="grow"><b>Imported ${plural(r.records, "record")}, with something to check.</b>
-        ${r.warnings.map((w) => html`<p>${w}</p>`)}</div></div>` : "");
-      await refresh();
-    } catch (err) { showImport(html`<div class="banner bad">${err.message}</div>`); }
-  };
-  const importApple = async (file) => {
-    try { await uploadApple(file, profile, showImport, refresh, () => gone); } catch (err) { showImport(html`<div class="banner bad">${err.message}</div>`); }
-  };
-
-  const importLabReport = (files) => openLabEntry(profile, (address) => navigate(address), { files });
-  const importDocument = (file) => openDocumentEntry(profile, (res) => navigate(`#/records/notes?open=${encodeURIComponent(res.record_id)}`), { file });
-
-  const wireUploads = () => {
-    if (importNote) mount($("#imp-status", el), importNote);
-    // The value is cleared each time, so choosing the same file again after a failure counts as a choice.
-    $("#imp-apple", el)?.addEventListener("change", (e) => { const file = e.target.files[0]; e.target.value = ""; if (file) importApple(file); });
-    $("#imp-fhir", el)?.addEventListener("change", (e) => { const file = e.target.files[0]; e.target.value = ""; if (file) importFhir(file); });
-    $("#imp-lab", el)?.addEventListener("change", (e) => { const files = [...e.target.files]; e.target.value = ""; if (files.length) importLabReport(files); });
-    $("#imp-document", el)?.addEventListener("change", (e) => { const file = e.target.files[0]; e.target.value = ""; if (file) importDocument(file); });
-    // Drag a file onto a box.
-    for (const zone of el.querySelectorAll("[data-drop]")) {
-      zone.addEventListener("dragover", (e) => { e.preventDefault(); zone.classList.add("over"); });
-      zone.addEventListener("dragleave", () => zone.classList.remove("over"));
-      zone.addEventListener("drop", (e) => {
-        e.preventDefault();
-        zone.classList.remove("over");
-        const file = e.dataTransfer.files[0];
-        if (file && zone.dataset.drop === "lab") importLabReport([...e.dataTransfer.files]);     // a photo of each page
-        else if (file && zone.dataset.drop === "document") importDocument(file);
-        else if (file) (zone.dataset.drop === "apple" ? importApple : importFhir)(file);
-      });
+  /** Documents one after the other, each named by the person. Closing one goes on to the next, and what wasn't saved is said. */
+  const openDocuments = async (pages) => {
+    const saved = new Map();
+    let all = true;
+    for (const [i, file] of pages.entries()) {
+      if (gone || !all) break;
+      const res = await new Promise((resolve) => openDocumentEntry(profile, resolve, { file, place: pages.length > 1 ? [i + 1, pages.length] : null,
+        // After what closed it has finished: it may have been saved, or the page left.
+        onClose: (rest) => setTimeout(() => { if (rest) all = false; resolve(null); }) }));
+      if (res) saved.set(file, res);
+    }
+    if (saved.size === pages.length && !gone) navigate(`#/records/notes?open=${encodeURIComponent(saved.get(pages.at(-1)).record_id)}`);
+    else if (pages.length > 1 && (saved.size || gone)) {
+      files.report(pages.map((f) => (saved.has(f) ? { name: f.name, state: "added", say: "Saved." } : { name: f.name, state: "skipped", say: "Closed before it was saved." })));
+      if (!gone) { refresh(true).catch(() => {}); show("#imp-status"); }
     }
   };
+
+  /** Whatever was dropped or chosen, each file to where it goes: data straight in, and pages once the person has said what they are. */
+  const take = async (chosen) => {
+    const pages = chosen.filter(isPage);
+    const data = chosen.filter((f) => !isPage(f));
+    if (data.length) { files.add(data, (f) => (isText(f) ? "Save it as a PDF, then add that." : "")); show("#imp-status"); }
+    if (!pages.length) return;
+    const what = await askWhat(pages);
+    if (what === "lab") openLabEntry(profile, (address) => navigate(address), { files: pages });
+    else if (what === "document") openDocuments(pages);
+  };
+
+  const wireUploads = () => {
+    // The value is cleared each time, so choosing the same file again after a failure counts as a choice.
+    $("#imp-file", el)?.addEventListener("change", (e) => { const chosen = [...e.target.files]; e.target.value = ""; take(chosen); });
+  };
+
+  // A file can be let go anywhere on the page: the box only says so. A dialog over the page has its own way with files.
+  const takesDrops = () => $("#imp-file", el) && !document.querySelector(".overlay") && !document.documentElement.hasAttribute("data-view-only");
+  // One let go where it can't be taken does nothing: left to itself the browser would open it, in place of this page.
+  const strayFiles = (e) => e.dataTransfer?.types?.includes("Files") && !e.defaultPrevented;
+  const over = (on) => $("[data-drop]", el)?.classList.toggle("over", on);
+  const drops = {
+    dragover: (e) => { if (!strayFiles(e)) return; e.preventDefault(); if (takesDrops()) over(true); else e.dataTransfer.dropEffect = "none"; },
+    dragleave: (e) => { if (!e.relatedTarget) over(false); },
+    drop: (e) => { if (!strayFiles(e)) return; e.preventDefault(); over(false); if (takesDrops()) take([...e.dataTransfer.files]); },
+  };
+  for (const [name, run] of Object.entries(drops)) document.addEventListener(name, run);
 
   // What Add offers: in a menu under the button, or the app's + menu.
   function addMenu() {
     return [
       { items: [
-        { id: "add:phone", title: "Phone & Watch", label: "Phone & watch", symbol: "iphone", run: () => handlers.pair() },
-        ...WEARABLES.map(([provider, label]) => ({ id: `add:${provider}`, title: label, symbol: "applewatch", run: () => handlers.wearable({ provider, mode: "live" }) })),
+        { id: "add:ehr", title: "Health System", label: "Connect a health system", symbol: "building.2", run: () => openAddHealthSystem(profile.id) },
+        { id: "add:phone", title: "Phone & Watch", label: "Pair a phone", symbol: "iphone", run: () => handlers.pair() },
       ] },
+      { items: WEARABLES.map(([provider, label]) => ({ id: `add:${provider}`, title: label, symbol: "applewatch", run: () => handlers.wearable({ provider, mode: "live" }) })) },
       { items: [
-        { id: "add:ehr", title: "Hospital or Clinic", label: "Hospital or clinic", symbol: "building.2", run: () => openAddHealthSystem(profile.id) },
-        { id: "add:file", title: "Import a File", label: "Import a file", symbol: "square.and.arrow.down", run: () => $("#import-card", el)?.scrollIntoView({ behavior: "smooth" }) },
+        { id: "add:file", title: "Add a File", label: "Add a file", symbol: "square.and.arrow.down", run: () => show("#import-card", "#imp-file") },
       ] },
     ];
   }
 
+  /** Brings a part of the page into view, and the keyboard with it. */
+  const show = (selector, focus) => {
+    $(selector, el)?.scrollIntoView({ behavior: prefersStill() ? "auto" : "smooth", block: "nearest" });
+    $(focus, el)?.focus({ preventScroll: true });
+  };
+  // Once the page is on screen: it's drawn before, and starts at the top.
+  const whenShown = (run) => {
+    const soon = () => requestAnimationFrame(() => requestAnimationFrame(() => { if (!gone) run(); }));
+    if (el.isConnected) soon(); else el.addEventListener("page-shown", soon, { once: true });
+  };
+
   await refresh();
+  files.resume();
   if (params.get("add") === "ehr") openAddHealthSystem(profile.id);
   if (params.get("add") === "iphone" || params.get("add") === "phone") openPairing(profile).catch((err) => toast(err.message, "bad"));
-  if (params.get("add") === "import") $("#import-card", el)?.scrollIntoView({ behavior: "smooth" });
-  if (params.get("add") === "wearable") [...el.querySelectorAll("h2, h3")].find((h) => h.textContent.trim() === "Wearables")?.scrollIntoView({ behavior: "smooth" });
+  if (params.get("add") === "import") whenShown(() => show("#import-card", "#imp-file"));
+  if (params.get("add") === "wearable") whenShown(() => show("#src-add", "#src-add h2"));
 
   const handlers = {
     "add-ehr": () => openAddHealthSystem(profile.id),
+    "files-seen": () => files.clear(),
     add: (_, btn) => dropdown(btn, addMenu().flatMap(({ items }, i) => [...(i ? ["-"] : []), ...items.map((it) => ({
       label: it.label || it.title, icon: ADD_ICONS[it.id] || "watch", run: it.run }))])),
     menu: ({ id }, btn) => {
@@ -814,17 +813,19 @@ export async function render({ el, params, state, navigate }) {
       } catch (err) { toast(err.message, "bad"); }
     },
     sync: async ({ id }, btn) => {
-      btn.disabled = true;
-      btn.innerHTML = '<span class="spinner"></span> Syncing…';
+      const row = shown.all.find((c) => c.id === id);
+      if (btn.dataset.action === "sync") { btn.disabled = true; if (btn.matches(".btn-icon")) mount(btn, html`<span class="spinner"></span>`); }
+      const when = el.querySelector(`#conn-${CSS.escape(id)} .src-when`);
+      if (when) mount(when, html`<span class="spinner"></span>Updating`);
       try {
         const res = await post(`/api/connections/${id}/sync`);
         if (res.status === "error") toast(res.error, "bad");
         else if (res.status === "skipped" || res.status === "running") toast(res.reason);
         else {
-          const removed = res.removed ? ` · ${res.removed} removed by the source` : "";
+          const what = `${res.inserted ? plural(res.inserted, "new item") : "nothing new"}${res.removed ? `, ${res.removed.toLocaleString()} removed by the source` : ""}`;
           if (res.error) toast(res.error, "bad");
-          else if (res.status === "partial") toast(`Synced in part · ${plural(res.inserted || 0, "new item")}${removed}`);
-          else toast(`Synced · ${plural(res.inserted || 0, "new item")}${removed}`, "good");
+          else if (res.status === "partial") toast(`Updated ${shownName(row || { display_name: "it" })} in part: ${what}`);
+          else toast(`Updated ${shownName(row || { display_name: "it" })}: ${what}`, "good");
         }
       } catch (err) { toast(err.message, "bad"); }
       if (!gone) await refresh(true);     // the row shows how it went (and the button comes back)
@@ -838,11 +839,11 @@ export async function render({ el, params, state, navigate }) {
       const c = await get(`/api/connections/${id}`, undefined, { fresh: true });
       const notes = c.last_run?.stats?.warnings || [];
       modal({
-        title: `What came in from ${c.display_name}`,
+        title: `What came in from ${shownName(c)}`,
         body: html`<div class="stack">
           ${c.queries.length ? html`<table class="src-queries"><tbody>${c.queries.map((q) => html`<tr><th scope="row">${q.name}</th>
             <td class="${q.ok ? "muted" : "warn"}">${q.words}</td></tr>`)}</tbody></table>`
-            : html`<p class="muted">It hasn't finished a sync yet.</p>`}
+            : html`<p class="muted">It hasn't finished an update yet.</p>`}
           ${notes.length ? html`<ul class="small" style="margin:0;padding-left:18px">${notes.map((n) => html`<li>${n}</li>`)}</ul>` : ""}
         </div>`,
       });
@@ -852,10 +853,10 @@ export async function render({ el, params, state, navigate }) {
       const { items, keep_days } = await get(`/api/connections/${id}/removed`, undefined, { fresh: true });
       const row = (r) => html`<div class="src-removed-row" data-row="${r.id}">
         <div class="grow"><div>${r.title}</div>
-          <div class="small muted">${r.effective_at ? `${fmtDate(r.effective_at)} · ` : ""}${r.reason === "retracted" ? "Marked as wrong by the source" : "No longer sent by the source"}, ${fmtDate(r.removed_at)}</div></div>
+          <div class="small muted">${r.effective_at ? `From ${fmtDate(r.effective_at)}. ` : ""}${r.reason === "retracted" ? "Marked as wrong by the source" : "No longer sent by the source"} on ${fmtDate(r.removed_at)}.</div></div>
         <button class="btn btn-sm" data-put-back="${r.id}">Put back</button></div>`;
       const m = modal({
-        title: `Removed by ${c?.display_name || "this source"}`,
+        title: `Removed by ${c ? shownName(c) : "this source"}`,
         wide: true,
         body: html`<div class="stack"><p class="muted">These are out of your record. They're kept here for ${Math.round(keep_days / 30)} months in case you want one back.</p>
           ${items.length ? items.map(row) : html`<p class="muted">Nothing here.</p>`}</div>`,
@@ -917,5 +918,11 @@ export async function render({ el, params, state, navigate }) {
     },
   };
   const off = onAction(el, handlers);
-  return () => { gone = true; off(); clearTimeout(pollTimer); };
+  return () => {
+    gone = true;
+    letGo();
+    off();
+    clearTimeout(pollTimer);
+    for (const [name, run] of Object.entries(drops)) document.removeEventListener(name, run);
+  };
 }

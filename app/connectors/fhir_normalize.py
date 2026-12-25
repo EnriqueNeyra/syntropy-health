@@ -917,6 +917,21 @@ def _fmt(v: Optional[float]) -> str:
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
+_WRITTEN_NUMBER = re.compile(r"^((?:<=|>=|[<>≤≥]|ad)?\s*)(-?\d+(?:\.\d+)?)(?![\d.])")
+
+
+def in_full(text: Optional[str], value: Optional[float]) -> Optional[str]:
+    """A stored result's text with the number as it was reported: "1181 ng/mL" was 1180.75, and "123.5 mg/dL" 123.45. Text is stored
+    rounded to four digits (see _fmt), which also tells duplicates apart, so it stays as it is and is put right wherever it's
+    read. A number with more than three decimals comes from a calculation (84.9863217 kg), not a lab, and stays rounded."""
+    if not text or value is None or not math.isfinite(value) or abs(value) < 1 or not math.isclose(value, round(value, 3), rel_tol=1e-12):
+        return text
+    exact = f"{value:.3f}".rstrip("0").rstrip(".")
+    rounded = _fmt(value)
+    found = _WRITTEN_NUMBER.match(text) if exact != rounded else None
+    return f"{found[1]}{exact}{text[found.end():]}" if found and found[2] == rounded else text
+
+
 # ---------------------------------------------------------------------------
 # Problem list, medications, allergies, immunizations
 # ---------------------------------------------------------------------------

@@ -5,12 +5,50 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Trends has new charts.** Point at one, drag a finger along it or use the arrow keys, and the value and date at the top of
+  the card follow. Dragging up or down on a phone still scrolls the page.
+  - The line is smooth but never goes above or below what was measured, and it breaks where there are no readings. What's
+    measured once a week, such as VO2 max, stays one line. Bars leave room for a day that's missing.
+  - A result out of its range is a red diamond, and a limit such as "<5" is hollow, so neither depends on telling colors apart.
+    The limits of the reference range are written on the axis.
+  - For a year or longer, daily values are drawn as weekly or monthly averages, and the chart says so. The lowest and highest
+    days are drawn behind a line. For bars, such as steps and sleep, they're given when you point at one and in the table.
+  - A single lab result is shown as its place in the reference range.
+- **The list in Trends draws how each test or measure has gone,** and puts High or Low beside a result that's out of range.
+- **Sleep in Trends has your nights, bedtimes and stages in one style,** and the stages follow the night you point at.
+- **In Compare, the day you point at in one chart is marked in the others.**
+- **In a narrow window the list and the chart in Trends take turns,** as on a phone, rather than squeezing in side by side.
+- "Show as table" is still under every chart, and thousands of days draw without a wait.
+- **Each lab result is drawn against the reference range it came with.** Where a lab changed its range, the green changes with
+  it. Before, the latest range was drawn over every date, so an older High result could sit inside it. If the latest result
+  came without a range, the one shown says which result it's from.
+- **Results are shown with the digits they were reported with.** 1180.75 was listed as 1181 and 123.45 as 123.5. Saved records
+  aren't changed, and a search finds a result by either number. Limits and changes smaller than 0.001 have their digits too.
+- In Compare, "The next day" and "The day before" give the second measure's own date.
+- **Workouts writes pace and time in its charts as it does in its list,** 9:15 /mi rather than 9.25 min/mi, and swims by 100 yards
+  or meters. The weekly average counts the weeks without a workout, and says how many weeks it covers.
 - **The sidebar is yours to arrange.** Drag its sections into another order and hide the ones you don't use: right-click the
   sidebar, press the button that appears at its bottom, or go to Settings, General. It works from the keyboard too. Hidden
   sections still open from links and searches, and Reset puts everything back. It's kept with your account, so it's the same in
   every browser and in the Mac and Windows apps, and everyone in a household has their own.
 - On a phone's browser, the bar at the bottom and More follow it, and More has the way to change it.
 - In a short window the sidebar's sections scroll, rather than running into what's below them.
+- **Sources is easier to read.** What you've connected comes first, with its name, its mark and when it was last updated. A
+  source with a problem is at the top, with the button that fixes it. What you could add is in a list of its own beside it.
+- **One place takes any file.** Drop a patient portal download, an Apple Health export, a lab report or a document anywhere
+  on Sources, several at once if you like. Records and exports are recognized; for a PDF or photo you're asked whether it's a
+  lab report. One that can't be read doesn't hold up the rest: they go on while you use other pages, and Sources says which
+  weren't added and why.
+- **On a phone, Settings is a list of pages,** each with a way back, in place of the strip of buttons along the top. The same
+  goes for Settings in the phone apps, without updating them.
+- **Every Settings page has the same rows, buttons and headings.** What's rarely needed has moved out of the way: your own
+  Oura, WHOOP or Google app and changing your password are dialogs, and inviting, sharing and removing people is in the menu
+  beside each.
+- **Put your devices in order by dragging them,** or with the arrow keys, in Settings, Wearables.
+- **The access log is grouped by day** and says in words what was done.
+- **Journal, Your people and the lists in dialogs** use the same controls and headings as the rest of the app.
+- **A damaged zip is refused with the reason** however it was compressed. Some kinds only gave an error.
+- **Connecting another AI service** no longer moves you to the key box while you're typing its address.
 
 ### Ask
 

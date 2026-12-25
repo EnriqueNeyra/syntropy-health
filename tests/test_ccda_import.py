@@ -274,9 +274,9 @@ def test_a_zip_with_two_people_in_it_is_refused(client, pid):
 
 
 @pytest.mark.parametrize("name", ["export", "导出"])
-def test_an_apple_health_export_in_the_wrong_box_says_where_it_goes(monkeypatch, name):
+def test_an_apple_health_export_isnt_read_as_a_health_summary(monkeypatch, name):
     monkeypatch.setattr(ccda, "MAX_DOCUMENT", 5000)      # a real one is far larger than a health summary
-    with pytest.raises(ValueError, match="Apple Health box"):
+    with pytest.raises(ValueError, match="add the whole export.zip"):
         ccda.read_upload(_zip(**{f"apple_health_export/{name}_cda.xml": CCD + b" " * 5000,
                                  f"apple_health_export/{name}.xml": b"<HealthData>" + b" " * 5000 + b"</HealthData>"}), "export.zip")
 

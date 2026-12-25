@@ -15,7 +15,6 @@ import json
 import re
 import xml.etree.ElementTree as ET
 import zipfile
-import zlib
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Optional
@@ -23,7 +22,7 @@ from xml.parsers import expat
 
 from app.connectors import fhir_normalize, note_text
 from app.connectors.apple_health import _implausible, find_export
-from app.core.uploads import MAX_INFLATED
+from app.core.uploads import MAX_INFLATED, UNREADABLE_ZIP
 
 MAX_DOCUMENT = MAX_INFLATED
 MAX_DEPTH = 100
@@ -37,9 +36,9 @@ NOT_READABLE = "This file couldn't be read as a health summary. Download it from
 TOO_BIG = "This health summary is too large for Syntropy Health to read."
 NOT_ALLOWED_XML = "This file uses XML features that aren't allowed in a health summary (a document type or entities), so it wasn't read."
 NOT_SUMMARY_XML = ("This XML file isn't a health summary. Syntropy Health takes a health summary (C-CDA, CCD or XDM) or a FHIR file. "
-                   "An Apple Health export goes in the Apple Health box.")
+                   "From Apple Health, add the whole export.zip.")
 NOT_SUMMARY_ZIP = ("No health summary was found in this zip. Syntropy Health takes a health summary (C-CDA, CCD or XDM) or a FHIR file. "
-                   "An Apple Health export goes in the Apple Health box.")
+                   "From Apple Health, add the whole export.zip.")
 
 HL7 = "urn:hl7-org:v3"
 SSN_OID = "2.16.840.1.113883.4.1"
@@ -855,7 +854,7 @@ def _zip_documents(raw: bytes) -> tuple[list[tuple[str, bytes]], list[str]]:
             try:
                 with archive.open(info) as member:
                     body = member.read(MAX_DOCUMENT + 1)
-            except (zipfile.BadZipFile, RuntimeError, NotImplementedError, zlib.error, OSError, EOFError) as exc:
+            except UNREADABLE_ZIP as exc:
                 raise ValueError(NOT_READABLE) from exc
             total += len(body)
             if len(body) > MAX_DOCUMENT or total > MAX_ZIP_TOTAL:

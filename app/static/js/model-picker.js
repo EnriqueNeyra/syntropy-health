@@ -10,8 +10,7 @@ const TAG = { local: "Private", key: "Your key", agent: "Your plan", cloud: "You
 
 /** Where a group's data goes, as a short tag. */
 function groupTag(g) {
-  if (g.kind === "local") return g.private ? html`<span class="badge good">Private</span>` : html`<span class="badge">Your server</span>`;
-  return html`<span class="badge">${TAG[g.kind]}</span>`;
+  return html`<span class="model-group-tag">${g.kind === "local" && !g.private ? "Your server" : TAG[g.kind]}</span>`;
 }
 
 export const sameChoice = (o, cur) => cur && o.provider === cur.provider && (o.agent || null) === (cur.agent || null) && o.model === cur.model;

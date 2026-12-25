@@ -86,7 +86,7 @@ def test_nobody_signed_in_gets_a_file_read_at_all(client):
         read.append(1)
         yield b"--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"x.zip\"\r\n\r\nzip\r\n--b--\r\n"
 
-    for path in ("/api/imports/apple-health", "/api/imports/fhir", "/api/labs/extract"):
+    for path in ("/api/imports/apple-health", "/api/imports/file", "/api/imports/fhir", "/api/labs/extract"):
         r = anon.post(path, content=body(), headers={"Content-Type": "multipart/form-data; boundary=b"})
         assert r.status_code == 401, path
     assert not read

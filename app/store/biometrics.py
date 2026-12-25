@@ -1594,20 +1594,23 @@ def _available_metrics(profile_id: str) -> list[dict[str, Any]]:
     return sorted(out, key=lambda m: order.get(m["metric"], 999))
 
 
-def with_latest_values(profile_id: str, metrics: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Adds each metric's value on its most recent day, from the source "Best source" would show."""
-    latest = _cached("latest", profile_id, None, lambda: {
-        m["metric"]: _latest_value(profile_id, m) for m in available_metrics(profile_id)})
+def with_latest_values(profile_id: str, metrics: list[dict[str, Any]], spark: bool = False) -> list[dict[str, Any]]:
+    """Adds each metric's value on its most recent day, from the source "Best source" would show, and with ``spark`` the 30
+    days up to that one as [day, value]."""
+    recent = _cached("latest", profile_id, None, lambda: {
+        m["metric"]: _recent_values(profile_id, m) for m in available_metrics(profile_id)})
     for m in metrics:
-        m["latest_value"] = latest.get(m["metric"])
+        days = recent.get(m["metric"]) or []
+        m["latest_value"] = days[-1][1] if days and days[-1][0] == m.get("latest_day") else None
+        if spark:
+            m["spark"] = days
     return metrics
 
 
-def _latest_value(profile_id: str, m: dict[str, Any]) -> Optional[float]:
+def _recent_values(profile_id: str, m: dict[str, Any]) -> list[list[Any]]:
     if not m.get("latest_day"):
-        return None
-    points = daily_series(profile_id, m["metric"], days=1, end=date.fromisoformat(m["latest_day"]))["points"]
-    return points[-1]["value"] if points else None
+        return []
+    return [[p["day"], p["value"]] for p in daily_series(profile_id, m["metric"], days=30, end=date.fromisoformat(m["latest_day"]))["points"]]
 
 
 def headline(profile_id: str, metrics: Optional[list[str]] = None) -> list[dict[str, Any]]:

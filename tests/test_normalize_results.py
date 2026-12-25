@@ -29,6 +29,16 @@ def test_values_keep_all_their_whole_digits(value, shown):
     assert fn._fmt(value) == shown
 
 
+@pytest.mark.parametrize("text, value, shown", [
+    ("1181 ng/mL", 1180.75, "1180.75 ng/mL"), ("123.5 mg/dL", 123.45, "123.45 mg/dL"), ("<1181 ng/mL", 1180.75, "<1180.75 ng/mL"), ("1250 U/L", 1250.4, "1250.4 U/L"),
+    ("7 %", 7.0, "7 %"), ("84.99 kg", 84.9863217, "84.99 kg"), ("5.679 g", 5.6789, "5.679 g"), ("0.0123 ng/mL", 0.0123, "0.0123 ng/mL"),
+    ("120/80 mmHg", 120.0, "120/80 mmHg"), ("Not detected", None, "Not detected"), (None, 5.25, None),
+    ("about 1181", 1180.75, "about 1181"), ("1181.0 ng/mL", 1180.75, "1181.0 ng/mL"), ("1200 ng/mL", 1180.75, "1200 ng/mL"),      # not written by us: left as it is
+])
+def test_a_result_is_shown_with_the_digits_it_was_reported_with(text, value, shown):
+    assert fn.in_full(text, value) == shown
+
+
 def test_large_result_and_range_read_true():
     r = norm(code="2157-6", display="CK", valueQuantity={"value": 1250.4, "unit": "U/L"},
              referenceRange=[{"low": {"value": 1000.4}, "high": {"value": 2000.4}}])
