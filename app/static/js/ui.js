@@ -257,6 +257,7 @@ const P = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.2a6.5 6.5 0 0 1 3.5 5.8"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-2.3 3.2M6.6 6.6A17.3 17.3 0 0 0 2 12s3.6 7 10 7a10.3 10.3 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/>',
   ticket: '<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M13 6v2M13 11v2M13 16v2"/>',
   building: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/>',
   arrowUp: '<path d="M12 19V5M5 12l7-7 7 7"/>',
@@ -411,6 +412,20 @@ export function toast(message, kind = "") {
 /** Removes an element after its closing animation (`.closing` in app.css), or straight away without one. */
 export const prefersStill = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const EASE_OUT = "cubic-bezier(.2, .8, .2, 1)";
+// A touch past the mark and back, the way things settle on a phone's home screen.
+export const SPRING = window.CSS?.supports?.("animation-timing-function", "linear(0, 1)")
+  ? "linear(0, .07 4%, .27 10%, .6 19%, .88 29%, 1.02 39%, 1.05 47%, 1.04 56%, 1.01 70%, 1)" : "cubic-bezier(.2, .9, .3, 1)";
+
+/** How fast something held at `y` scrolls what it's in, in px per second: 0 until it's within `margin` of either edge, then
+ * faster the further past that it goes. The edges are those of `box`, or of the part of the window that shows the page (in
+ * the iPhone app it runs under the title and tab bars). */
+export function edgeSpeed(y, { box, margin = 80, fastest = 1100 } = {}) {
+  const vv = window.visualViewport;
+  const top = (box ? box.top : vv?.offsetTop || 0) + margin;
+  const bottom = (box ? box.bottom : vv ? vv.offsetTop + vv.height : window.innerHeight) - margin;
+  const past = y < top ? y - top : y > bottom ? y - bottom : 0;
+  return Math.max(-1, Math.min(1, past / margin)) * fastest;
+}
 
 /** Runs `change`, which alters what's in `el`, and eases `el` from its old height to its new one instead of letting it jump. */
 export function easeHeight(el, change) {

@@ -1,7 +1,7 @@
 import { api, del, get, patch, post, put } from "../api.js";
 import {
-  ACCENTS, applyAccent, currentAccent, embedded, refreshProfiles, sendPreferences, setAccent, setProfile, setTheme, state as appState,
-  themePreference,
+  ACCENTS, applyAccent, currentAccent, customizeSections, embedded, nativeNav, noSidebar, refreshProfiles, sendPreferences, setAccent,
+  setProfile, setTheme, state as appState, themePreference,
 } from "../app.js";
 import { regionSystem, setUnitPreference, unitPreference } from "../units.js";
 import { renderAiTab } from "./settings-ai.js";
@@ -116,7 +116,8 @@ export async function render({ el, parts, state, navigate }) {
         ${limited() ? "" : row("Accent color", "",
           html`<div class="swatches" role="radiogroup" aria-label="Accent color">${ACCENTS.map(([k, name, light, dark]) => html`
             <button class="swatch ${k === currentAccent() ? "active" : ""}" role="radio" aria-checked="${k === currentAccent()}" data-action="accent"
-              data-accent="${k}" title="${name}" aria-label="${name}" style="--sw:${light};--sw-dark:${dark}"></button>`)}</div>`)}`)}
+              data-accent="${k}" title="${name}" aria-label="${name}" style="--sw:${light};--sw-dark:${dark}"></button>`)}</div>`)}
+        ${nativeNav || limited() ? "" : row(noSidebar() ? "Sections" : "Sidebar", "", html`<button class="btn btn-sm" data-action="sections">Customize…</button>`)}`)}
       ${section("Region", "", html`
         ${limited() ? "" : row("Units", "",
           html`<div class="segmented" role="group" aria-label="Units">${[["", `Automatic · ${regionSystem() === "us" ? "US" : "Metric"}`], ["metric", "Metric"], ["us", "US"]].map(([k, name]) =>
@@ -177,6 +178,7 @@ export async function render({ el, parts, state, navigate }) {
         mark(accent);
         try { await setAccent(accent); } catch (err) { toast(err.message, "bad"); applyAccent(before); mark(before); }
       },
+      sections: (_, btn) => customizeSections(btn),
       feedback: (_, button) => openFeedback(button),
       onboarding: async () => { await post("/api/onboarding/restart"); location.hash = "#/"; location.reload(); },
       units: async ({ units }) => {
