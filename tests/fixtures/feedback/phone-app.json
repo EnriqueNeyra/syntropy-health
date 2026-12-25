@@ -1,0 +1,12 @@
+{
+ "words": "The iPhone app crashes every time I open it since the last update. Reinstalling didn't help.",
+ "expect": "A public issue for the owner, labelled phone app.",
+ "reworded": {
+  "title": "iPhone app crashes on every launch since the last update",
+  "summary": "The iPhone app crashes each time it is opened. This started after the last update. Reinstalling did not fix it.",
+  "steps": [
+   "Update the iPhone app.",
+   "Open the app."
+  ]
+ }
+}

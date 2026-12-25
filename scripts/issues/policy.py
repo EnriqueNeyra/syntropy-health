@@ -45,6 +45,14 @@ TAKE_DOWNS_TOLD = 2          # times one issue is told that something private wa
 NEW_ACCOUNT_DAYS = 14        # an account younger than this gets a reply, not a fix
 MOST_TEXT = 20_000           # characters read of one issue
 
+# Feedback sent from inside the app (feedback.py). It has no account behind it, so it gets less than an issue does. How much
+# comes in at all is limited where it arrives, in cloudflare-worker/feedback.js.
+FEEDBACK_PER_RUN = 5         # read each time feedback.yml runs, six times a day
+FEEDBACK_TRIES = 3           # times one is given to Claude before it's left for the owner to read
+FEEDBACK_ISSUES_PER_DAY = 5  # issues made from it in any 24 hours. The rest is for the owner to read
+FEEDBACK_FIX_PER_DAY = 2     # of those, the first few may be fixed without the owner starting it
+FEEDBACK_OPEN_FIXES = 3      # fixes waiting for the owner before it gets no more. Fewer than OPEN_FIXES, so there's room for issues
+
 
 # ---------------------------------------------------------------------------
 # The model's part. Each stage is a separate process that sees only what's listed for it.
@@ -59,8 +67,9 @@ class Stage:
 
 
 STAGES = {
-    # The only stage that sees what a stranger wrote, and it has no tools at all.
+    # The only stages that see what a stranger wrote, on GitHub and in the app, and they have no tools at all.
     "read": Stage("claude-sonnet-5-5", (), 8, 0.30, 180),
+    "feedback": Stage("claude-sonnet-5-5", (), 8, 0.30, 180),
     # These see the checked summary "read" made, never the issue. None has a shell or the network.
     "diagnose": Stage("claude-opus-5-5", ("Read", "Grep", "Glob"), 40, 1.00, 900),
     "fix": Stage("claude-opus-5-5", ("Read", "Grep", "Glob", "Edit", "Write"), 80, 2.50, 1800),
@@ -85,6 +94,8 @@ OWNERS_ONLY = {
     "what the phone apps people have need": ("tests/test_phone_apps.py",),
     "dependencies": ("pyproject.toml", "uv.lock", "*package.json", "*package-lock.json"),
     "the desktop apps and the relay": ("desktop/*", "cloudflare-worker/*", "app/api/desktop.py"),
+    "what's sent with feedback": ("app/api/feedback.py", "app/services/problem_report.py", "app/static/js/feedback.js", "tests/test_feedback*.py",
+                                  "tests/test_problem_report.py"),
     "updates": ("app/services/updates.py", "app/static/js/updates.js", "app/cli.py", "app/__main__.py"),
     "sign-in and who may see whose records": (
         "app/api/deps.py", "app/api/system.py", "app/api/profiles.py", "app/api/settings.py", "app/store/accounts.py", "app/store/biometrics.py",

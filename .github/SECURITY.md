@@ -37,7 +37,7 @@ Security fixes go into the latest release. Running any install command again upd
 
 - The server and web app in this repository (`app/`), the `syntropy-health` command, the installers in `scripts/`, the
   Docker image and the Mac and Windows apps (`desktop/`).
-- The OAuth relay worker (`cloudflare-worker/`) and the static callback page it works with.
+- The OAuth relay worker (`cloudflare-worker/`), the feedback it holds, and the static callback page it works with.
 - The MCP server and the AI integrations (for example a way for a connected model to reach beyond its read-only tools).
 
 Especially interesting: anything that lets someone read or change records without the password, bypasses the first-run

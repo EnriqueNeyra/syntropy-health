@@ -33,6 +33,12 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   every browser and in the Mac and Windows apps, and everyone in a household has their own.
 - On a phone's browser, the bar at the bottom and More follow it, and More has the way to change it.
 - In a short window the sidebar's sections scroll, rather than running into what's below them.
+- **Send feedback from inside the app,** with no GitHub account: Settings → General → About. Your words go to Syntropy Labs with
+  the version, how it's installed, the system and the browser, and nothing from your records. The
+  [privacy page](https://health.syntropylabs.io/privacy/) says what happens to them. If it can't be sent it says so, and what
+  you wrote stays. It replaces "Report a problem". The report on GitHub is still there, and opens by itself while Syntropy Labs
+  isn't taking feedback this way. In the iPhone app, Send feedback offers an email instead, which you write and send in your own
+  mail app.
 - **Sources is easier to read.** What you've connected comes first, with its name, its mark and when it was last updated. A
   source with a problem is at the top, with the button that fixes it. What you could add is in a list of its own beside it.
 - **One place takes any file.** Drop a patient portal download, an Apple Health export, a lab report or a document anywhere

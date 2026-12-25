@@ -1,0 +1,137 @@
+# Ordinary words for saying what's wrong with an app, or what would be nice to have. scripts/issues/feedback.py lets these, and
+# the words the project's own pages use, into a public issue. Anything else someone's feedback says is left out, so a name, a
+# place or a condition never belongs here.
+abbreviated abbreviation ability absent accidentally accomplish accordingly accurate accurately achieve acknowledge
+adapt adequate adequately adjacent adjustment adjustments advance advanced advantage affect affected affecting affects
+aggregate aggregated aim aims aligned alignment alphabet alphabetical alphabetically alter altered alternate
+alternative alternatively alternatives altogether ambiguous ample analog analogue animation annotate announce annoyed
+annoying anticipated anybody anymore apparent apparently appearance applicable applied approach appropriate approval
+approximate approximately archive archived arrow aspect aspects assign assigned assume assumed assumes assuming attach
+attached attachment attachments attribute attributed audible audio automate awkward axes axis backdate backwards badge
+barcode basic basis battery beep beeping beeps began beginning begun behalf behaviour beneath benefit beside beyond
+bigger biggest blend blinking blurred blurry bold bother bottom bounces bracket brackets brief briefer brightness
+broad broader broadly broken browse browsing bug bugged bugs builtin bulk bullet bullets bumps burden busier button
+buttons cable calculate calculates calculation calculator calendar cannot capital capped caption categories cause
+caused causes causing cautious center centre certain challenge challenging chance chances characteristics charger
+charging charts cheap cheaper checkmark choosable choppy chronological chronologically chunk clarify clash clashes
+clearer clip clipboard clipped clips clumsy clunky clutter cluttered clutters coherent collapse collapsed collect
+collecting collection collections colon colored coloured combination combinations combine comfortable comma commas
+compact comparison compatibility compatible complain complains complaint completion complex complexity complicated
+compute concise conclude concludes condense confusing confusion congested connectivity consecutive consider
+considerably considered consistent consistently consolidate constant constantly constrained consume consumes consuming
+contradicts contrary contrast controlled controlling convenient convert converted convey cooling cooperate coordinate
+copying corner correctness correspond corresponding corresponds corrupt corrupted corruption cosmetic countdown
+counterpart couple crash crashed crashes crashing creation crop cropped crops crowded currency cursor customisable
+customise customize cut cutoff daily deal deals dealt decimal decimals decrease decreased dedicated default defective
+define defined delay delayed delays deliberate deliberately deliver delivered demand denied density descending
+description deselect desirable desired desktop despite destination detects determine determined determines deviate
+diagram dictate dictation difference differences difficult digit digital digits dimmer direct disable disables
+disabling disagreement disappear disappeared disappearing disappears disappoint disappointing disconnect disconnecting
+disconnection disconnects discover discrepancies discrepancy displaced disregard disregarded disregards distinct
+distinction distinguish distinguishable distinguished distort distorted distracting distribute distributed double
+doubtful downloadable downward downwards dragging drain draining drains drastically driven driver drivers dropdown
+dull duplicate duplicated duplicates duplication dynamic eagerly earliest easier easily easy echo edge effect
+effective effectively effects efficient effort elaborate eliminate elongated emphasis employ empty enable enables
+enabling enclosed encounter encountered encountering endless endlessly engage enhance enhanced enhancement enlarge
+ensure ensures ensuring entirely entirety equipment equivalent era especially essential essentially evaluate
+eventually everywhere evident evidently exceed exceeded exceeds exceptional excess excessive excessively exchange
+excluded excludes excluding exclusively execute executed exercise exercises exhibits expand expanded expectation
+experience experienced experiences experiencing explore exposed express expressed extend extended external externally
+extracted extracts extremely faint familiar fan fans fashion faster favor favorite favorites favour favourite
+favourites feasible feature features filename finalize fingerprint finite firm firmly firmware fit fitting flash
+flashes flashing flawed flexibility flexible flicker flickering flickers flipped flipping floating fluent folder
+folders font fonts footer foremost forever forget forgetting formatting former formerly forthcoming fortunately
+forward fourth fractional fragment freeze freezes freezing french frequent frequently froze frozen frustrated
+frustrating frustration fulfil fulfill fullscreen fully functionality fundamental furthermore future gallery garbled
+generate generates generating generic genuine genuinely german gesture gestures glitch glitches glitchy global
+glossary gradual gradually grant grants graph graphic graphical graphics graphs gray greater greatly greeted grey
+guidance guide guided halts hang hanging hangs haphazard happen hardcoded harmless header heading headphones
+healthcare heavily heavy helpful hesitates hidden highlight highlighted hint historical homepage hopefully horizontal
+horizontally hotkey hotkeys hourly hover huge icon icons idea ideal ideally identical idle illegible illegibly
+illustrate illustrated image imagine immediate immense imperial implement implies imply impractical impression
+improper improperly improve improved inability inaccessible inaccuracy inaccurate inadequate inadvertently
+inappropriate inclusion incoming incompatible inconsistencies inconsistency inconsistent inconvenient incorporate
+incorrect incorrectly increase increased increases increment incremental indeed indefinitely indent independent
+independently indicate indicated indicates indication indicator indirect indirectly individual individually
+ineffective inefficient infinite infographic inform informative informed informs initiate initiated inserted inserting
+inserts insist insists inspect instability instant instantly instruct instruction insufficient integrate integrated
+integration intend intensity intentional intentionally interact interaction interactions interactive interest
+interested interesting interface interfere intermittent intermittently interpreted interpreting interruption introduce
+introduced introduces introducing intuitive inverse invert inverted invisible invisibly invoke involve involves
+irregular irrelevant irritating isolate isolated italian jerky jump jumping jumps jumpy justified keyboard keyboards
+keypad keystroke keystrokes kilograms labelling labels lack lacking lacks lagging laggy lags landscape language
+languages laptop larger largest late latency latter launch launched launches launching layout leftmost leftover legacy
+legend legends legibility legible legitimate lengthen lengthy lesser letters likewise limitation limitations lists
+loader loader's logged logic logical logically longest longstanding loops lost lots loud louder magnification
+magnified magnifier magnify maintain maintained maintaining maintains maintenance major majority maker makers
+manageable mandatory manipulate manner margin margins marker maximal maximize meaningful meaningless meanings
+medicines mentions menu merely merge merged midday minimal minimise minimised minimize minimum minor misaligned
+misalignment misinterpreted misinterprets mislabeled mislabelled misleading mismatch mismatched mismatches misplaced
+misread misreads misspelled mistaken mistakenly mixed mixture moderate moderately modern modified modifies modify
+modifying momentarily monitor monthly motionless mouse moving multi narrow naturally nature navigate navigation neat
+neatly necessarily necessary necessity negative neighboring neighbouring nested newcomers nicer nightly noisy
+nonetheless nonsense nonsensical normality normally notably noticeable noticeably notification notifications notified
+notifies notify notifying novice novices nowhere nuisance numerals numerical numerous obscured obscures observed
+obsolete obstructed obstructs obtain obtained obtaining obvious occasional occasionally occupied occupies occur
+occurred occurring occurs odd offset omit omits omitted onward onwards operate operates operating opportunity oppose
+opted option options ordinarily orientation originate originates outcome outdated overall overheating overheats
+overlap overlapped overlapping overlaps overlong overlook overlooked oversized overwhelm overwhelming overwrites
+overwriting pages pan paragraph paragraphs participate passcode paste pause paused pauses pausing peculiar perceived
+perfectly perform performed performs peripheral permanent permission permissions permit permits permitted persist
+persisted persists personalize phase phrase phrased phrases phrasing pinpoint pixel pixelated pixels placeholder
+planning plausible playback plotted plugged pointless poor populate populated popup portal portals portion portions
+portrait portuguese possibility possibly potential potentially pounds precede preceding precise precisely predictable
+predictably preferable preferably preferred prefilled preload premature prematurely preparation prescription
+prescriptions preselected presence presentation preserve preserved preserves prettier prevent prevented prevents
+previewing primarily primary printed printing printout prints prior probably proceed processor processors produce
+produces producing programmatically programme prolonged prominent prominently prompt prompts proper property
+proportion proportions provided providing pulse purely purpose quality quantity quick quicken quicker quickest raise
+raised raising random randomly rapid rapidly rarely react reacts readability readable readily readout reads realise
+realised realistic realize realized reappear reappeared reappears rearrange reasonably reattempt reboot rebooted
+reboots recall recipient recipients recognise recognised recognises recommended reconsider recreate recreated recur
+recurring recurs redesign redisplay redone redraw redundant reenter refer referred refers refine refined refining
+reflect reflects refusal regain regarding regardless registering reinstall reinstalled reinstalling relabel relaunch
+relaunched relaunching relevance relevant reliably relies relocate remain remained remaining remains remedy remembers
+reminder reminders reminding removal rename renamed reopen reopened reopening reorder reordered repair repaired repeat
+repeated repeatedly repetition repetitive replaced replacement replaces represent representation represented
+represents reproduce reproduced reproducible reputable require resemble resembles resize resized resizing resolution
+resort resource resources respective respectively respects responsive restart restarted restarting restrict restricted
+restyle resume resumed resumes retain retained retains rethink retrieve retrieved retrieving reuse reversal reviewer
+revise revision revisit reword ribbon rightmost rigid ringtone robust roomier rotate rotated rotating rough rounded
+rounding routine routinely rows ruined ruler satisfactory satisfied satisfy scan scans scarcely scrambled scratch
+screens screenshot scroll scrollbar scrolled scrolling scrolls seamless seamlessly seem seemed seemingly seems seldom
+semicolon sensibly sequence sequential sequentially serious seriously severely sharp sharply shiny shipped shortcut
+shortcuts shorten shorter shortest showcase shrink shrunk shuffle shuffled sidestep sideways signed significance
+significant significantly signout silence silenced silent silently similarity simpler simplified simplifies simplify
+simply simultaneously sitting situated situation situations skipping slash slight slightly slower slowly sluggish
+smaller smallest smoother snappy snooze snoozed snoozing software solely solution solutions solve solved solves
+solving somehow sometimes sooner sorted sorting sought sound sounds spacebar spacing spacious spanish speaker speakers
+specific specifically specified specifies specify specifying speed spelling spent spinner spins split splitting spoil
+spotless spread spreadsheet spreadsheets spurious squash squashed squeeze squished stability stable stamp stamps
+standalone standardise standardize standby static stationary steep storage straightforward strange strategy streamline
+stretched strike strikes structure struggle stuck stutter stutters stylish stylus subject submenu subsequent
+subsequently substantial substantially substitute subtle subtly succeed succeeds successful successfully successive
+sudden suddenly sufficient suffix suggestion suit suitable suitably summarise summarize summed summing superfluous
+supplied supplies supply suppose supposed suppress suppressed surely surname surprise surprised surprising
+surprisingly surrounding suspect suspected suspects suspend suspends sustain swap swapped swiftly swipe swiped swiping
+syllable synchronise synchronised synchronization synchronize synchronized tabbed tables tablet tailored taller tapped
+tapping taps task tasks teaches teammates tedious template temporarily tends tentative terminate terminates terribly
+texture thank thanks thereafter therefore thick thicker thinner thorough thoroughly thoughtful throughout thumbnail
+thumbnails tickbox tidied tidy tight timer timescale timestamp timestamps tiny toggle toggles tolerable tone toned
+tooltip tooltips topmost touch touchpad touchscreen track tracked tracks traditional transcribe transcribed transfer
+transferred transferring transfers transition transitions translate translated translation translations transmit
+transmitted transparent traverse treat treating tricky trigger triggered trim trimmed trims trivial troublesome
+truncated truncation tuck tucked tutorial tutorials tweak twice typed typing typo typos ugly ultimate ultimately
+unable unacceptable unaffected unaltered unanswered unattractive unavoidable unaware uncertain unclear uncommon
+unconnected underline undesirable undesired undetected undo uneven unevenly unexpected unexpectedly unfamiliar
+unfiltered unfortunately unhandled unhelpful unimportant unintended unintentional unintentionally uninterrupted
+unintuitive unknowingly unlabeled unlabelled unlike unlikely unlimited unlinked unmarked unmatched unmute
+unnecessarily unnecessary unneeded unnoticed unpolished unpredictable unpredictably unprompted unreadable unrecognised
+unrecognized unreliable unresolved unresponsive unsatisfactory unselected unsorted unstable unsuccessful
+unsuccessfully unsuitable unsupported unsynced untidy untouched unusable unused unusual unwanted unwieldy unzip upper
+uppermost upside upsized upward upwards urgent usability usable usage useable useful useless utility utterly vague
+vaguely valuable vanish vanished vanishes variation various vast vastly vertical vertically vibration video viewer
+virtually visible visibly visually voice wallpaper wander wasted wasteful wastes weaker webpage webpages weekend
+weekend's weekends weekly weird whatsoever whenever whereas whilst white widen widened widens wider widescreen widget
+widgets wireless wise wish wishes wizard wonder wondering wore workable workaround worn worthwhile wrap wrapping wraps
+wrongly yearly yields zero zipped zoom zoomable zoomed zooming zooms
