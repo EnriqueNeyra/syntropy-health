@@ -106,12 +106,14 @@ begin
   RunPowerShell(StopProcesses + FindServerTask + '{ Unregister-ScheduledTask -TaskName ''Syntropy Health'' -Confirm:$false }');
 end;
 
-// An update with nobody watching: whatever runs from the app's folder stops now, rather than leaving locked files to
-// abort setup, with no message. Someone going through the installer is asked by Windows instead (CloseApplications).
+// Whatever runs from the app's folder stops now. With nobody watching, locked files would abort setup, with no message.
+// With somebody there it was worse: Windows asks a program to close, the app takes that as closing its window and stays
+// near the clock, and setup ended at "unable to automatically close all applications". (CloseApplications still asks
+// about anything else that holds these files.)
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  if WizardSilent and DirExists(ExpandConstant('{app}')) then
+  if FileExists(ExpandConstant('{app}\Syntropy Health.exe')) then
     RunPowerShell(StopProcesses);
 end;
 
@@ -121,8 +123,7 @@ begin
   if CurStep = ssPostInstall then
   begin
     Installed := True;
-    if WizardSilent then
-      RunPowerShell(FindServerTask + '{ Start-ScheduledTask -TaskName ''Syntropy Health'' }');
+    RunPowerShell(FindServerTask + '{ Start-ScheduledTask -TaskName ''Syntropy Health'' }');
   end;
 end;
 

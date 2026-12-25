@@ -677,6 +677,7 @@ def test_windows_installer_handles_updates():
     # Updates stop what runs from the app's folder; only uninstalling removes its server task.
     prepare = text[text.index("function PrepareToInstall"):text.index("procedure CurStepChanged")]
     assert "StopProcesses" in prepare and "Unregister" not in prepare and "StopWhatRunsFromApp" not in prepare
+    assert "WizardSilent" not in prepare        # going through it by hand got stuck on the app, which hides when asked to close
     # Versions already out there still pass /RELAUNCH.
     assert "Check: Relaunch('background')" in text and "Check: Relaunch('window')" in text
 
