@@ -191,8 +191,14 @@ def workflows(listed: list[dict], runs: list[dict]) -> list[tuple[str, str]]:
     """Each workflow's last finished run on main, and any that GitHub has stopped, as it does after 60 quiet days."""
     out = [("session", f"the workflow {plain(w['name'])} is switched off ({w['state']})") for w in listed if w["state"] == "disabled_inactivity"]
     last: dict[int, dict] = {}
+    by_hand_last: dict[int, str] = {}
     for run in runs:      # newest first
-        if run["status"] == "completed" and run["conclusion"] not in ("cancelled", "skipped") and run["event"] in ("push", "schedule"):
+        if run["status"] != "completed" or run["conclusion"] in ("cancelled", "skipped"):
+            continue
+        # A weekly run that failed and was done again by hand is over with, if the last one by hand passed. Not Rollout: what's
+        # started by hand there is another job.
+        again = run["event"] == "workflow_dispatch" and not re.match(r"(Rollout|Trial) ", run.get("display_title") or "")
+        if run["event"] in ("push", "schedule") or again and by_hand_last.setdefault(run["workflow_id"], run["conclusion"]) == "success":
             last.setdefault(run["workflow_id"], run)
     # A release that someone stopped or hurried by hand, when that didn't work and wasn't done again.
     by_hand: dict[str, dict] = {}
