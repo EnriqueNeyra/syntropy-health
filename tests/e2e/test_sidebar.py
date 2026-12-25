@@ -93,6 +93,10 @@ def test_an_arrangement_from_another_version_still_fits(open_session):
     # A section that's gone, a group that's gone, one listed twice, and one renamed since.
     odd = {"groups": {"top": ["overview", "fax"], "gone": ["ask", "journal"], "health": ["activity", "overview", "trends"]}, "hidden": ["fax", "activity"]}
     assert arranged(page, odd, {"activity": "workouts"}) == [[["overview", "ask"], ["workouts", "journal", "trends"], ["sources", "settings"]], ["workouts"]]
+    # One that isn't in a shape this version knows is passed over, rather than stopping the app from opening.
+    usual = arranged(page, None)
+    for unknown in ({"hidden": {"ask": True}}, {"groups": {"top": {"ask": 1}}, "hidden": "ask"}, {"groups": "ask"}, "ask"):
+        assert arranged(page, unknown) == usual
     # Nobody hides the way back.
     assert arranged(page, {"hidden": ["settings", "overview", "ask"]})[1] == ["ask"]
 
@@ -275,6 +279,18 @@ def test_hiding_the_section_that_is_open_hides_it(open_session):
     assert "workouts" not in shown(page)
 
 
+def test_a_hidden_section_that_is_open_keeps_its_place_while_others_change(open_session, server):
+    s = open_session()
+    s.ctx.request.put(f"{server.url}/api/preferences", data={"sidebar": {"hidden": ["timeline"]}}, headers=CSRF)
+    page = s.open("#/timeline")
+    customize(page)
+    saved(page, lambda: page.get_by_role("switch", name="Show Ask").click())
+    done(page)
+    assert shown(page) == [k for k in USUAL if k != "ask"]
+    s.open("#/journal")
+    assert "timeline" not in shown(page)
+
+
 def test_settings_and_overview_cant_be_hidden(open_session):
     page = open_session().open()
     for key in ("settings", "overview"):
@@ -324,6 +340,41 @@ def test_it_follows_the_person_to_another_window(open_session, server):
     s.ctx.request.put(f"{server.url}/api/preferences", data={"sidebar": {"hidden": ["ask"]}}, headers=CSRF)
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     page.wait_for_selector("#nav a[data-key=ask]", state="detached")
+
+
+@pytest.mark.parametrize("by", ["menu", "editor"])
+def test_a_change_here_keeps_one_made_in_another_window(open_session, server, by):
+    s = open_session()
+    page = s.open()
+    s.ctx.request.put(f"{server.url}/api/preferences", data={"sidebar": {"hidden": ["ask"]}}, headers=CSRF)      # this window hasn't heard
+    assert "ask" in shown(page)
+    if by == "menu":
+        page.click("#nav a[data-key=timeline]", button="right")
+        saved(page, lambda: page.click(".dropdown >> text=Hide Timeline"))
+    else:
+        customize(page)
+        page.wait_for_selector(".nav-row.off[data-key=ask]")
+        saved(page, lambda: page.get_by_role("switch", name="Show Timeline").click())
+        done(page)
+    assert sorted(kept(s)["hidden"]) == ["ask", "timeline"]
+    assert shown(page) == [k for k in USUAL if k not in ("ask", "timeline")]
+
+
+def test_a_short_window_shows_the_open_section(open_session):
+    s = open_session()
+    page = s.open()
+    page.set_viewport_size({"width": 1100, "height": 420})
+    s.open("#/settings")
+    page.wait_for_function("""() => { const nav = document.querySelector("#nav"), a = nav.querySelector("a.active");
+      const n = nav.getBoundingClientRect(), r = a?.getBoundingClientRect(); return r && nav.scrollHeight > nav.clientHeight && r.top >= n.top && r.bottom <= n.bottom - 13; }""")
+
+
+def test_a_long_name_leaves_room_for_the_button(open_session):
+    s = open_session()
+    page = s.open()
+    page.eval_on_selector("#sidebar-footer span:last-child", "el => { el.textContent = 'Signed in as ' + 'Wolfeschlegelstein'.repeat(3); }")
+    button, side = page.locator("#customize-btn").bounding_box(), page.locator(".sidebar").bounding_box()
+    assert button["x"] + button["width"] <= side["x"] + side["width"] - 12
 
 
 def test_editing_outlives_a_change_of_page_and_theme(open_session):

@@ -382,10 +382,11 @@ function openProfileMenu(button, placement = {}) {
 
 function openMore(button) {
   const { route: current } = parseHash();
+  const { more } = phoneSections();
   const dark = document.documentElement.getAttribute("data-theme") === "dark";
   const el = popover("more", button, (el) => mount(el, html`
     ${state.profiles.length ? peopleMenu() : ""}
-    <div class="menu ${state.profiles.length ? "menu-sep" : ""}">${phoneSections().more.map((key) => html`<a class="menu-item ${key === current ? "active" : ""}" href="#/${key}">${icon(ROUTES[key].icon)}<span>${ROUTES[key].label}</span></a>`)}</div>
+    ${more.length ? html`<div class="menu ${state.profiles.length ? "menu-sep" : ""}">${more.map((key) => html`<a class="menu-item ${key === current ? "active" : ""}" href="#/${key}">${icon(ROUTES[key].icon)}<span>${ROUTES[key].label}</span></a>`)}</div>` : ""}
     <div class="menu menu-sep">
       <button class="menu-item" data-more="sections">${icon("sliders")}<span>Customize sections</span></button>
       <button class="menu-item" data-more="theme">${icon(dark ? "sun" : "moon")}<span>${dark ? "Light" : "Dark"} appearance</span></button>
@@ -448,6 +449,7 @@ function renderNav() {
     mount($("#nav"), layout.groups.map(({ id, label, keys }) => [id, label, keys.filter(listed)]).filter(([, , keys]) => keys.length)
       .map(([id, label, keys]) => html`<div class="nav-group">
         ${label ? html`<div class="nav-label" data-key="#${id}">${label}</div>` : ""}<div class="nav-rows">${keys.map((k) => navLink(k, current))}</div></div>`));
+    showOpenSection();
   }
   mount($("#mobile-nav"), html`${bar.map(short)}
     <button class="${SECTIONS.includes(current) && !bar.includes(current) ? "active" : ""}" data-action="more" aria-haspopup="true" aria-expanded="false">${icon("menu")}<span>More</span></button>`);
@@ -457,7 +459,15 @@ function renderNav() {
   }
 }
 
-let saving = false, unsaved = false;
+/** In a window too short for the whole sidebar, the open section is scrolled to where it can be seen. */
+function showOpenSection() {
+  const nav = $("#nav"), open = $("a.active", nav), room = 18;
+  if (!open || nav.scrollHeight <= nav.clientHeight) return;
+  const top = open.offsetTop - room, bottom = open.offsetTop + open.offsetHeight + room - nav.clientHeight;
+  if (nav.scrollTop > top) nav.scrollTop = top; else if (nav.scrollTop < bottom) nav.scrollTop = bottom;
+}
+
+let saving = false, unsaved = false, edits = 0;
 /** Keeps the arrangement with the account. Changes made while one is on its way go together in the next. */
 async function saveLayout() {
   unsaved = true;
@@ -479,25 +489,30 @@ async function saveLayout() {
 }
 
 function changeLayout(to) {
+  // A hidden section that's open keeps its place through other changes. Hiding the open one does hide it.
+  if (!layout.hidden.has(guest) || !to.hidden.has(guest)) guest = null;
   layout = to;
-  guest = null;
+  edits += 1;
   renderNav();
   saveLayout();
 }
 
-/** Arranged on another device since this page was opened. */
+/** Arranged in another window or on another device since this page was opened. Also before a change here, which would undo that one. */
 async function followLayout() {
-  if (customizing || saving || nativeNav) return;
+  if (saving || nativeNav) return;
+  const before = edits;
   let sidebar;
   try { ({ sidebar } = await get("/api/preferences", undefined, { fresh: true })); } catch { return; }
-  if (customizing || saving || !state.status?.preferences || !$("#nav") || JSON.stringify(sidebar) === JSON.stringify(state.status.preferences.sidebar)) return;
+  if (edits !== before || saving || !state.status?.preferences || !$("#nav") || JSON.stringify(sidebar) === JSON.stringify(state.status.preferences.sidebar)) return;
   state.status.preferences.sidebar = sidebar;
   readLayout();
+  customizing?.set(layout);
   renderNav();
 }
 
 /** Arranging the sections: in the sidebar itself, or in a sheet above the bottom bar where there's no sidebar. */
 export function customizeSections(button) {
+  followLayout();
   const options = { nav: NAV, layout, routes: ROUTES, changed: changeLayout };
   if (noSidebar()) {
     popover("sections", button, (el) => {
@@ -548,7 +563,8 @@ function sidebarMenu(e) {
   ], at);
 }
 
-function hideSection(key) {
+async function hideSection(key) {
+  await Promise.race([followLayout(), new Promise((r) => setTimeout(r, 1000))]);
   const nav = $("#nav");
   const at = $$("a", nav).findIndex((a) => a.dataset.key === key);
   glide(nav, () => changeLayout({ ...layout, hidden: new Set([...layout.hidden, key]) }));
@@ -688,6 +704,7 @@ function markActive(current) {
     if (here) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
   $("#mobile-nav [data-action=more]")?.classList.toggle("active", SECTIONS.includes(current) && !phoneSections().bar.includes(current));
+  showOpenSection();
   if (embedded) centerSection(true);
 }
 

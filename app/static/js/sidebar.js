@@ -14,7 +14,7 @@ export const canHide = (key) => !ALWAYS.has(key);
 export function arranged(nav, saved = null, moved = {}) {
   const known = new Set(nav.flatMap(([, , keys]) => keys));
   const placed = new Set();
-  const current = (keys) => (keys || []).map((k) => (known.has(k) ? k : moved[k])).filter((k) => known.has(k));
+  const current = (keys) => (Array.isArray(keys) ? keys : []).map((k) => (known.has(k) ? k : moved[k])).filter((k) => known.has(k));
   const groups = nav.map(([id, label]) => ({ id, label, keys: current(saved?.groups?.[id]).filter((k) => !placed.has(k) && placed.add(k)) }));
   nav.forEach(([, , usual], g) => usual.forEach((key, i) => {
     if (placed.has(key)) return;
