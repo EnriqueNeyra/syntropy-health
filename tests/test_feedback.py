@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -24,10 +25,15 @@ class Relay:
 
     def __init__(self) -> None:
         self.got: list[tuple[dict, dict]] = []
-        self.answer: Callable[[BaseHTTPRequestHandler], None] = lambda r: self.say(r, 200, {"ok": True})
+        self.asked: list[tuple[str, dict]] = []      # whether it's open, by whom
+        self.starts_well()
         relay = self
 
         class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                relay.asked.append((self.path, dict(self.headers)))
+                relay.is_open(self)
+
             def do_POST(self) -> None:
                 relay.got.append((dict(self.headers), json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
                 relay.answer(self)
@@ -38,6 +44,12 @@ class Relay:
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}/feedback"
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def starts_well(self) -> None:
+        self.got.clear()
+        self.asked.clear()
+        self.answer: Callable[[BaseHTTPRequestHandler], None] = lambda r: self.say(r, 200, {"ok": True})
+        self.is_open: Callable[[BaseHTTPRequestHandler], None] = lambda r: self.say(r, 200, {"open": True})
 
     @staticmethod
     def say(request: BaseHTTPRequestHandler, status: int, body: object) -> None:
@@ -76,6 +88,35 @@ def test_only_whats_on_the_page_goes(client, relay):
     assert set(map(str.lower, headers)) <= {"host", "accept", "accept-encoding", "connection", "user-agent", "content-length", "content-type", config.RELAY_KEY_HEADER.lower()}
 
 
+def test_opening_it_asks_the_relay_and_says_nothing_about_anyone(client, relay):
+    for path in ("/api/status", "/api/settings", "/api/preferences"):
+        client.get(path)
+    assert not relay.asked      # nothing does before that
+    assert client.get("/api/feedback").json()["available"] is True
+    (path, headers), = relay.asked
+    assert path == "/feedback" and headers[config.RELAY_KEY_HEADER] == RELAY_KEY and not relay.got
+    assert set(map(str.lower, headers)) <= {"host", "accept", "accept-encoding", "connection", "user-agent", config.RELAY_KEY_HEADER.lower()}
+
+
+@pytest.mark.parametrize("status, body", [(200, {"open": False}), (404, b"Not found"), (405, {"error": "method"}), (500, {"error": "relay_error"}), (200, b"<html>a hotel's sign-in page</html>"),
+                                          (200, []), (200, {"open": "yes"}), (302, b"")])
+def test_a_relay_that_isnt_taking_any_opens_the_report_on_github(client, relay, status, body):
+    relay.is_open = lambda r: relay.say(r, status, body)
+    about = client.get("/api/feedback").json()
+    assert about["available"] is False and about["version"] == config.APP_VERSION and "log" in about
+
+
+def test_so_does_one_that_cant_be_reached_and_it_isnt_waited_for(client, relay, monkeypatch):
+    done = threading.Event()
+    relay.is_open = lambda r: done.wait(20)
+    began = time.monotonic()
+    assert client.get("/api/feedback").json()["available"] is False
+    assert time.monotonic() - began < 10      # 3 seconds, and room for a busy computer
+    done.set()
+    monkeypatch.setenv("SYNTROPY_FEEDBACK_URL", "http://127.0.0.1:9/feedback")
+    assert client.get("/api/feedback").json()["available"] is False
+
+
 def test_an_invited_person_can_send_it_and_isnt_told_where_the_log_is(raw_client, relay):
     owner = _signed_in_owner(raw_client)
     maria, _ = _join(owner, _person(owner, "Maria"))
@@ -112,7 +153,7 @@ def test_half_an_emoji_doesnt_stop_the_rest(client, relay):
 
 @pytest.mark.parametrize("status, body, code, maybe, says", [
     (503, {"error": "closed"}, 503, False, "isn't taking feedback"), (404, b"Not found", 503, False, "isn't taking feedback"),      # a relay from before there was any
-    (429, {"error": "too_many"}, 429, False, "tomorrow"), (429, {"error": "full"}, 429, False, "tomorrow"),
+    (429, {"error": "too_many"}, 429, False, "in a day"), (429, {"error": "full"}, 429, False, "in a day"), (429, {"error": "too_fast"}, 429, False, "in a minute"),
     (403, {"error": "release_build_required"}, 503, False, "on GitHub"), (400, {"error": "invalid"}, 503, False, "on GitHub"),
     (500, {"error": "relay_error"}, 503, True, "at Syntropy Labs' end"), (502, b"<html>", 503, True, "at Syntropy Labs' end"),
     (200, b"<html>a hotel's sign-in page</html>", 503, True, "at Syntropy Labs' end"), (200, {"ok": "yes"}, 503, True, "at Syntropy Labs' end")])
@@ -141,12 +182,14 @@ def test_the_log_doesnt_have_what_was_written(client, relay, caplog):
 
 
 def test_one_account_cant_use_this_server_to_flood_it(client, relay):
-    said = [send(client)[0] for _ in range(22)]
-    assert said == [200] * 20 + [429] * 2 and len(relay.got) == 20
+    said = [send(client) for _ in range(22)]
+    assert [status for status, _ in said] == [200] * 20 + [429] * 2 and len(relay.got) == 20
+    assert "in an hour" in said[-1][1]["detail"]      # as long as its limit is
 
 
-def test_a_copy_built_from_the_source_reports_on_github(client, monkeypatch):
+def test_a_copy_built_from_the_source_reports_on_github_and_asks_nobody(client, monkeypatch):
     monkeypatch.setattr(config, "relay_key", lambda: "")
+    monkeypatch.setattr(feedback.httpx, "Client", lambda **_: pytest.fail("it asked the relay"))
     assert client.get("/api/feedback").json()["available"] is False
     status, said = send(client)
     assert status == 503 and "GitHub" in said["detail"]

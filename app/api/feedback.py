@@ -1,5 +1,6 @@
 """Send feedback (Settings → About): what someone writes goes to Syntropy Labs through its relay
-(cloudflare-worker/feedback.js), when they press Send and never before.
+(cloudflare-worker/feedback.js), when they press Send and never before. Opening the dialog asks the relay whether it's taking
+any, and says nothing about anyone. Nothing here asks it anything until then.
 
 Goes: their words, an address for a reply if they typed one, and the version, how it's installed, the system and the
 browser, all of it shown in the dialog. Nothing else does: not who they are, whose record is open, this server's address
@@ -33,16 +34,37 @@ def _relay() -> str:
     return config.env("SYNTROPY_FEEDBACK_URL") or config.DEFAULT_FEEDBACK_URL
 
 
-def _available() -> bool:
+def _key() -> dict[str, str]:
+    key = config.relay_key()
+    return {config.RELAY_KEY_HEADER: key} if key else {}
+
+
+def _can_send() -> bool:
     """The relay takes only what a release build sends, so a copy built from the source code offers GitHub instead."""
     return config.official_build() or bool(config.env("SYNTROPY_FEEDBACK_URL"))
 
 
+def _open() -> bool:
+    """Whether what's written would be taken. If it wouldn't, or nobody can say within a few seconds, the page opens the report
+    on GitHub: a form that only ever refuses is worse than none. A relay from before there was feedback answers 404."""
+    if not _can_send():
+        return False
+    try:
+        with httpx.Client(timeout=3.0) as client:
+            said = client.get(_relay(), headers=_key())
+        answer = said.json() if said.status_code == 200 else None
+    except (httpx.HTTPError, ValueError) as exc:
+        log.info("Couldn't ask whether feedback is open: %s", type(exc).__name__)
+        return False
+    return isinstance(answer, dict) and answer.get("open") is True
+
+
 @router.get("")
-def what_goes_with_it() -> dict[str, Any]:
+def opened() -> dict[str, Any]:
+    """For the dialog, each time someone opens it."""
     principal = context.principal()
     owner = principal is None or principal.owner
-    return {"available": _available(), "version": config.APP_VERSION, "install": problem_report.install(), "system": problem_report.system(),
+    return {"available": _open(), "version": config.APP_VERSION, "install": problem_report.install(), "system": problem_report.system(),
             # Not sent. For the GitHub form, and only to the owner: it usually names their account on this computer.
             **({"log": problem_report.log_location()} if owner else {})}
 
@@ -87,8 +109,9 @@ class Feedback(BaseModel):
 # What the relay says when it doesn't take something.
 _REFUSED = {
     "closed": "Syntropy Labs isn't taking feedback from the app right now.",
-    "too_many": "A lot has been sent from here already. Try again tomorrow.",
-    "full": "More feedback came in today than can be read. Try again tomorrow.",
+    "too_fast": "That's a lot at once. Try again in a minute.",
+    "too_many": "That's as much as can be sent from one place in a day. Try again in a day.",
+    "full": "More feedback came in than can be read. Try again in a day.",
     "release_build_required": "This version can't send feedback. Update Syntropy Health, or report it on GitHub.",
     "invalid": "This version can't send feedback. Update Syntropy Health, or report it on GitHub.",
 }
@@ -103,14 +126,13 @@ def send(feedback: Feedback) -> Any:
     """Says it was sent only when the relay says it has it. `maybe` is when nobody can tell: sending the same id again is
     safe, since the relay keeps one of each."""
     principal = context.principal()
-    if not _available():
+    if not _can_send():
         return _not_sent("This copy was built from the source code, so it reports on GitHub.")
     if not _tries.admit(str(principal and principal.account_id)):
-        return _not_sent(_REFUSED["too_many"], 429)
-    key = config.relay_key()
+        return _not_sent("That's a lot from one person. Try again in an hour.", 429)
     try:
         with httpx.Client(timeout=15.0) as client:
-            said = client.post(_relay(), headers={config.RELAY_KEY_HEADER: key} if key else {}, json={
+            said = client.post(_relay(), headers=_key(), json={
                 "id": feedback.id, "words": feedback.words, "email": feedback.email, "version": config.APP_VERSION,
                 "install": problem_report.install(), "system": problem_report.system(), "browser": feedback.browser})
     except (httpx.ConnectError, httpx.ConnectTimeout) as exc:

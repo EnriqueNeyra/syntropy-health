@@ -177,7 +177,7 @@ export async function render({ el, parts, state, navigate }) {
         mark(accent);
         try { await setAccent(accent); } catch (err) { toast(err.message, "bad"); applyAccent(before); mark(before); }
       },
-      feedback: () => openFeedback(),
+      feedback: (_, button) => openFeedback(button),
       onboarding: async () => { await post("/api/onboarding/restart"); location.hash = "#/"; location.reload(); },
       units: async ({ units }) => {
         await put("/api/preferences", { units });

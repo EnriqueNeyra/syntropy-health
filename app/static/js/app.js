@@ -359,7 +359,8 @@ const feedbackItem = () => html`<button class="menu-item" data-feedback>${icon("
 function household() { return (state.status?.account?.members || 0) > 1; }
 
 function onPersonChosen(e) {
-  if (e.target.closest("[data-feedback]")) { closePopover(); import("./feedback.js").then((m) => m.openFeedback()).catch((err) => toast(err.message, "bad")); return; }
+  const feedback = e.target.closest("[data-feedback]");
+  if (feedback) { import("./feedback.js").then((m) => m.openFeedback(feedback, closePopover)).catch((err) => toast(err.message, "bad")); return; }
   const b = e.target.closest("[data-profile]");
   if (b) { closePopover(); if (b.dataset.profile !== state.profileId) setProfile(b.dataset.profile); }
 }

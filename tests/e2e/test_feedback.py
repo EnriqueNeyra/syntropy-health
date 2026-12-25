@@ -34,8 +34,7 @@ def server(tmp_path_factory, relay):
 
 @pytest.fixture(autouse=True)
 def _starts_well(relay):
-    relay.got.clear()
-    relay.answer = lambda r: relay.say(r, 200, {"ok": True})
+    relay.starts_well()
 
 
 def _open(page) -> None:
@@ -52,6 +51,7 @@ def _refusals(session) -> list[str]:
 def test_what_goes_is_on_the_page_first(browser, server, relay, width):
     s = Session(browser, server, width=width)
     page = s.open("#/settings/general")
+    assert not relay.asked      # nor does Syntropy Labs hear anything before it's opened
     _open(page)
     text = page.locator(".modal").inner_text()
     assert page.locator("[data-send]").is_disabled()
@@ -65,13 +65,70 @@ def test_what_goes_is_on_the_page_first(browser, server, relay, width):
     for shown in ("version", "install", "system", "browser"):
         assert body[shown] and body[shown] in text
     assert set(body) == {"id", "words", "email", "version", "install", "system", "browser"}
-    for said in ("Claude", "Anthropic", "30 days", "GitHub", "Leave out names and health details"):
+    for said in ("Claude, an AI", "Syntropy Labs", "within 60 days", "summary may be public", "Leave out names and health details"):
         assert said in text
     # Sent is done: the next one starts empty, as another message.
     _open(page)
     assert page.input_value("#fb-words") == "" and page.input_value("#fb-email") == ""
     page.keyboard.press("Escape")
     page.wait_for_selector(".modal", state="detached")
+    assert s.errors == []
+    s.close()
+
+
+@pytest.mark.parametrize("width, opener", [("desktop", "#profile-btn"), ("phone", "#mobile-nav [data-action=more]")])
+def test_while_its_closed_the_report_on_github_opens_instead(browser, server, relay, width, opener):
+    """The relay is older than the server, off, or can't be reached: the form would only ever refuse."""
+    s = Session(browser, server, width=width)
+    page = s.open("#/settings/general")
+    for closed in (lambda r: relay.say(r, 200, {"open": False}), lambda r: relay.say(r, 404, b"Not found"), lambda r: r.connection.close()):
+        relay.is_open = closed
+        page.locator('[data-action="feedback"]').click()
+        assert _report(page)["version"] == APP_VERSION and not page.locator("#fb-words").count()
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".modal", state="detached")
+    page.locator(opener).click()
+    page.locator(".popover [data-feedback]").click()
+    assert _report(page)["version"] == APP_VERSION and not relay.got and s.errors == []
+    s.close()
+
+
+def test_what_was_written_can_be_copied_when_it_closed_meanwhile(browser, server, relay):
+    s = Session(browser, server)
+    page = s.open("#/settings/general")
+    _open(page)
+    page.fill("#fb-words", WORDS)
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".modal", state="detached")
+    relay.is_open = lambda r: relay.say(r, 200, {"open": False})
+    page.locator('[data-action="feedback"]').click()
+    _report(page)
+    assert page.locator("[data-copy-words]").is_visible()
+    s.close()
+
+
+@pytest.mark.parametrize("opener, item", [(None, '[data-action="feedback"]'), ("#profile-btn", ".popover [data-feedback]")])
+def test_a_slow_answer_shows_that_something_is_happening(browser, server, relay, opener, item):
+    s = Session(browser, server)
+    page = s.open("#/settings/general")
+    held = threading.Event()
+
+    def later(r) -> None:
+        held.wait(2.5)
+        relay.say(r, 200, {"open": True})
+    relay.is_open = later
+    if opener:
+        page.locator(opener).click()
+    page.locator(item).focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector(f'{item}[aria-busy="true"]')
+    page.keyboard.press("Enter")      # impatient: still one dialog
+    held.set()
+    page.wait_for_selector("#fb-words")
+    assert page.locator(".modal").count() == 1 and len(relay.asked) == 1
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".modal", state="detached")
+    page.wait_for_function("(sel) => document.activeElement?.matches(sel)", arg=opener or item)      # the keyboard is back where it was
     assert s.errors == []
     s.close()
 

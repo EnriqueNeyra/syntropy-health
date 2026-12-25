@@ -40,13 +40,18 @@ function currentDraft() {
 }
 
 let opening = false;
-export async function openFeedback() {
+/** `button` is what was pressed. It shows that something's happening while the server asks whether feedback is open, which
+ * takes a few seconds when it can't reach anyone. `ready` is called just before the dialog opens. */
+export async function openFeedback(button, ready) {
   if (opening) return;
   opening = true;
   try {
-    const about = await get("/api/feedback", undefined, { fresh: true });
+    const about = await busy(button, () => get("/api/feedback", undefined, { fresh: true }));
+    // A button that's off for a moment loses the keyboard's place, which the dialog gives back when it closes.
+    if (button?.isConnected && document.activeElement === document.body) button.focus({ preventScroll: true });
+    ready?.();
     if (about.available) writeHere(about); else reportOnGitHub(about);
-  } catch (err) { toast(err.message, "bad"); }
+  } catch (err) { ready?.(); toast(err.message, "bad"); }
   finally { opening = false; }
 }
 
@@ -60,13 +65,12 @@ function writeHere(about) {
         <textarea class="input" id="fb-words" rows="6" maxlength="${MOST}" aria-describedby="fb-care fb-left">${kept.words}</textarea>
         <div class="hint" id="fb-care">Leave out names and health details.</div>
         <div class="hint" id="fb-left" aria-live="polite" hidden></div></div>
-      <div><label class="label" for="fb-email">Email, if you'd like a reply (optional)</label>
-        <input class="input" id="fb-email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254" value="${kept.email}" aria-describedby="fb-promise fb-email-wrong">
-        <div class="hint" id="fb-promise">Not every message gets one.</div>
+      <div><label class="label" for="fb-email">Email, in case we reply (optional)</label>
+        <input class="input" id="fb-email" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254" value="${kept.email}" aria-describedby="fb-email-wrong">
         <div class="hint fb-wrong" id="fb-email-wrong" role="alert"></div></div>
       <div class="fb-terms"><p>Sent with it: ${goes}.</p>
-        <p>It goes to Syntropy Labs and is read by Claude, an AI from Anthropic. A summary without personal details may go on GitHub.
-          Your own words don't, and are deleted after 30 days. <a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a></p></div>
+        <p>Read by Claude, an AI, and Syntropy Labs, and deleted within 60 days. A reworded summary may be public.
+          <a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a></p></div>
       <div id="fb-problem" role="alert"></div>
     </form>`,
     footer: html`<button class="btn btn-ghost fb-github" type="button" data-github>Report on GitHub instead</button>
@@ -74,7 +78,7 @@ function writeHere(about) {
       <button class="btn btn-primary" type="submit" form="fb-form" data-send>Send</button>`,
   });
   const words = $("#fb-words", m.el), email = $("#fb-email", m.el), left = $("#fb-left", m.el), send = $("[data-send]", m.el);
-  const problem = $("#fb-problem", m.el), wrong = $("#fb-email-wrong", m.el), promise = $("#fb-promise", m.el);
+  const problem = $("#fb-problem", m.el), wrong = $("#fb-email-wrong", m.el);
   const typed = () => {
     if (words.value !== kept.words || email.value !== kept.email) Object.assign(kept, { id: newId(), words: words.value, email: email.value });
     send.disabled = !words.value.trim();
@@ -84,7 +88,7 @@ function writeHere(about) {
   };
   typed();
   words.addEventListener("input", typed);
-  email.addEventListener("input", () => { wrong.textContent = ""; promise.hidden = false; email.removeAttribute("aria-invalid"); typed(); });
+  email.addEventListener("input", () => { wrong.textContent = ""; email.removeAttribute("aria-invalid"); typed(); });
   $("[data-cancel]", m.el).addEventListener("click", m.close);
   $("[data-github]", m.el).addEventListener("click", () => { m.close(); reportOnGitHub(about); });
   $("#fb-form", m.el).addEventListener("submit", (e) => {
@@ -92,7 +96,6 @@ function writeHere(about) {
     if (!words.value.trim() || send.disabled) return;
     if (email.value.trim() && !/^[^\s@<>"',;:]+@[^\s@<>"',;:]+\.[^\s@<>"',;:.]+$/.test(email.value.trim())) {
       wrong.textContent = "Check this address.";
-      promise.hidden = true;
       email.setAttribute("aria-invalid", "true");
       email.focus();
       return;

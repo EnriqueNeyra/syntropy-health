@@ -228,6 +228,7 @@ svg.ic { width: 16px; height: 16px; flex: none; vertical-align: -3px; }
 }
 @media (hover: hover) { .menu-item:hover { background: var(--surface-2); text-decoration: none; } }
 .menu-item.active { background: var(--surface-2); }
+.menu-item:disabled { opacity: .55; cursor: default; }
 .menu-item > svg { width: 16px; height: 16px; color: var(--text-3); }
 .menu-item.active > svg:last-child { color: var(--accent); }
 .menu-item.danger, .menu-item.danger > svg { color: var(--bad); }

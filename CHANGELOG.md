@@ -5,11 +5,11 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
-- **Send feedback from inside the app,** with no GitHub account: Settings → General → About, or the menu with your name (on a
-  phone, More). Your words go to Syntropy Labs with the version, how it's installed, the system and the browser, and nothing
-  from your records. An AI reads them first. A summary without personal details may become an issue on GitHub, your own words
-  never do, and they're deleted after 30 days. If it can't be sent it says so, and what you wrote stays. It replaces "Report a
-  problem", and reporting on GitHub is still there.
+- **Send feedback from inside the app,** with no GitHub account: Settings → General → About. Your words go to Syntropy Labs with
+  the version, how it's installed, the system and the browser, and nothing from your records. An AI reads them, a reworded
+  summary may be public on GitHub, and what you wrote is deleted within 60 days. If it can't be sent it says so, and what you
+  wrote stays. It replaces "Report a problem". The report on GitHub is still there, and opens by itself while Syntropy Labs
+  isn't taking feedback this way.
 
 ## 1.9.6
 
