@@ -14,14 +14,21 @@ parses JSON before a route's dependencies say who's asking, and 64 MB of JSON ca
 from __future__ import annotations
 
 import json
+import lzma
 import shutil
 import tempfile
+import zipfile
 import zlib
 from typing import Any, Awaitable, Callable, Optional
 
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
+
+try:
+    from compression.zstd import ZstdError
+except ImportError:      # before Python 3.14, which is the first to read such a zip
+    ZstdError = zipfile.BadZipFile
 
 UPLOAD_ENCODINGS = ("gzip", "deflate")
 # Where compressed bodies are accepted: the ingest endpoints, nothing else.
@@ -43,12 +50,16 @@ LARGER = (("/api/ai/", 16 * MB), ("/mcp", 4 * MB))
 # Of those, the ones whose route checks who's asking only once the body is parsed: until a session says who, MAX_BODY.
 # (/mcp checks its token before it reads the body.)
 SIGNED_IN_FOR_MORE = ("/api/ai/",)
+# What reading a file inside a zip raises when it's damaged, cut off, locked with a password or packed in a way Python can't
+# read. Each way of packing has an error of its own.
+UNREADABLE_ZIP = (zipfile.BadZipFile, zlib.error, lzma.LZMAError, ZstdError, RuntimeError, NotImplementedError, OSError, EOFError)
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 # Before setup there's nobody to be signed in: a restore asks its own question.
 RESTORE = "/api/restore/check"
 # Files, and only from someone signed in, asked before the first byte is read: anyone else would otherwise have the
 # server write them to its disk. Well above real files: a heavy Apple Health export is a couple of gigabytes.
-UPLOADS = (("/api/imports/apple-health", 16 * 1024 * MB), ("/api/imports/archive", 16 * 1024 * MB), ("/api/imports/fhir", 201 * MB),
+UPLOADS = (("/api/imports/apple-health", 16 * 1024 * MB), ("/api/imports/archive", 16 * 1024 * MB), ("/api/imports/file", 16 * 1024 * MB),
+           ("/api/imports/fhir", 201 * MB),
            ("/api/labs/extract", 16 * MB), ("/api/labs/report", 61 * MB), ("/api/documents", 33 * MB), (RESTORE, 64 * 1024 * MB))
 # Room to leave on the disk when deciding whether a file fits.
 DISK_MARGIN = 256 * MB

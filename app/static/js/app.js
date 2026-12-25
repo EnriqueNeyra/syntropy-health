@@ -8,6 +8,7 @@ import {
 } from "./ui.js";
 import { renderOnboarding, renderPasswordGate, renderSetup, renderTermsGate } from "./onboarding.js";
 import { termsCheckbox } from "./consent.js";
+import { startAgain, stopFiles, tellFiles } from "./incoming.js";
 import { isSample, removeSample } from "./sample.js";
 import { searchBox } from "./search-box.js";
 import { arranged, canHide, editSections, glide, packed, phoneBar } from "./sidebar.js";
@@ -298,7 +299,7 @@ async function signOut() {
   try { await post("/api/auth/logout"); }
   catch (err) { toast(err.message, "bad"); return; }
   try { sessionStorage.clear(); } catch {}      // drafts kept against a session running out stay with their session
-  location.reload();
+  startAgain();
 }
 
 // ------------------------------------------------------------------ popovers (alerts, profile menu, mobile "More")
@@ -1229,6 +1230,7 @@ async function boot() {
   heldFor = null;
   holdDialogs(false);
   route(resuming ? { keepScroll: true } : undefined);
+  tellFiles();
   if (nativeNav) {
     sendSections();
     sendPreferences();
@@ -1266,7 +1268,8 @@ onUnauthorized(async () => {
   const was = state.status?.account?.id ?? null;
   try { state.status = await get("/api/status", undefined, { fresh: true }); } catch { state.status = null; }
   signingIn = false;
-  if (state.status?.authenticated) return;
+  if (state.status?.authenticated) return tellFiles();
+  stopFiles();
   closePopover();
   // What's typed in an open dialog waits behind the sign-in screen rather than being lost.
   heldFor = was;

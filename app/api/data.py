@@ -69,6 +69,34 @@ async def import_apple_health(file: UploadFile = File(...), profile_id: Optional
     return {"job_id": job_id}
 
 
+@router.post("/imports/file")
+async def import_file(file: UploadFile = File(...), profile_id: Optional[str] = Form(None)) -> dict:
+    """An Apple Health export, a health summary or a FHIR file, whichever it is: the person isn't asked to know."""
+    prof = resolve_profile(profile_id)
+    name = file.filename or "file"
+    dest = imports.upload_dir() / f"{new_id('upload')}.zip"
+    imports.check_room(file.size)
+    await _keep_upload(file, dest)
+    handed_on = False
+    try:
+        kind = await run_in_threadpool(imports.kind_of, dest)
+        if kind == "apple_health":
+            job_id = await imports.start_apple_health_import(prof["id"], dest, name)
+            handed_on = True      # the import deletes it
+            return {"kind": kind, "job_id": job_id}
+        with private_files.open_read(dest) as fh:
+            raw = await run_in_threadpool(fh.read, MAX_FHIR_UPLOAD + 1)
+        if len(raw) > MAX_FHIR_UPLOAD:
+            raise HTTPException(413, "File is too large (max 200 MB).")
+        return {"kind": kind, **await run_in_threadpool(imports.import_fhir_file, prof["id"], name, raw)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    finally:
+        if not handed_on:
+            dest.unlink(missing_ok=True)
+            private_files.forget(dest)
+
+
 @router.get("/imports")
 def list_imports(profile: Optional[str] = None) -> dict:
     """This person's recent Apple Health imports, so a page can find one again after being left or after a restart."""

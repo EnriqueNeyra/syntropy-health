@@ -81,10 +81,10 @@ def test_alerts_panel_has_a_name_and_takes_focus(session):
 
 def test_a_person_can_import_a_file_from_the_keyboard(session):
     page = session.open("#/sources")
-    for selector in ("#imp-apple", "#imp-fhir"):
-        box = page.locator(selector)
-        if box.count():
-            assert box.evaluate("el => el.tabIndex === 0 && !el.hidden")
+    box = page.locator("#imp-file")
+    assert box.evaluate("el => el.tabIndex === 0 && !el.hidden")
+    box.focus()
+    assert page.evaluate("document.activeElement.id") == "imp-file"
 
 
 def test_choosing_a_mood_keeps_focus_and_the_arrows_move(session):

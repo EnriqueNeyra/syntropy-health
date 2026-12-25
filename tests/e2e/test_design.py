@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from tests.e2e.conftest import PASSWORD, Session, seed
+from tests.e2e.test_sources_settings import with_a_health_system
 
 
 def test_a_new_overview_starts_with_the_medical_record_and_a_saved_one_stays_put(session):
@@ -62,8 +63,11 @@ def test_the_visit_summary_stacks_on_a_phone_and_stays_a_table_elsewhere(browser
 
 
 def test_sources_lists_medical_records_first_and_offers_stay_quiet(session):
+    with_a_health_system(session.page)
     page = session.open("#/sources")
-    assert page.locator("#view h2, #view .src-group h3").first.inner_text() == "Medical records"
+    groups = page.locator(".src-connected .src-group :is(h2, h3)").all_inner_texts()
+    assert groups[:2] == ["Medical records", "Wearables"]
+    assert "Connect a health system" in page.locator(".src-offer").first.inner_text()
     assert page.locator(".src-offer .btn-primary").count() == 0
 
 
