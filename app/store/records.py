@@ -1328,14 +1328,15 @@ def _unit_series(rows: list[dict[str, Any]]) -> dict[str, Any]:
     reported = {units.unit_key(r.get("unit")) for r in rows}
     as_reported = len(reported) == 1 and all(r.get("category") == "labs" and _range_fits_reported_unit(r) for r in rows)
     points = []
-    ref_low = ref_high = ref_text = unit = None
+    ref_low = ref_high = ref_text = ref_text_at = unit = None
     for r in rows:
         source_range = (r.get("details") or {}).get("source_range") if as_reported else None
         low, high = (source_range["low"], source_range["high"]) if source_range else (r.get("ref_low"), r.get("ref_high"))
         unit = (r.get("unit") if as_reported and units.converted(r.get("unit"), r.get("unit_norm")) else r.get("unit_norm") or r.get("unit")) or unit
         if low is not None or high is not None:     # as a pair, from one lab: two labs' limits don't make a range
             ref_low, ref_high = low, high
-        ref_text = r.get("ref_text") or ref_text
+        if r.get("ref_text"):
+            ref_text, ref_text_at = r["ref_text"], r["effective_at"]
         value = r["value_num"] if as_reported else _row_value(r)
         point = {
             "t": r["effective_at"], "v": value, "interpretation": r.get("interpretation"),
@@ -1349,7 +1350,7 @@ def _unit_series(rows: list[dict[str, Any]]) -> dict[str, Any]:
         if not as_reported and units.converted(r.get("unit"), unit):
             point["converted"] = True
         points.append(point)
-    return {"unit": unit, "ref_low": ref_low, "ref_high": ref_high, "ref_text": ref_text, "points": points}
+    return {"unit": unit, "ref_low": ref_low, "ref_high": ref_high, "ref_text": ref_text, "ref_text_at": ref_text_at, "points": points}
 
 
 def _side(points: list[dict[str, Any]]) -> dict[str, Any]:

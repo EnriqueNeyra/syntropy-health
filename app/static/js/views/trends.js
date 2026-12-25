@@ -423,7 +423,7 @@ export async function render({ el, parts, params, state, navigate }) {
     // The ranges results came with, oldest first, each until the day it was last used. Labs change them, and don't all have the same ones.
     const ranges = [];
     for (const p of pts) { if (!p.ref) continue; const words = rangeWords(p.ref); if (ranges.at(-1)?.words === words) ranges.at(-1).until = p.t; else ranges.push({ words, until: p.t }); }
-    const earlier = ranges.length === 2 ? `${ranges[0].words} until ${fmtDate(ranges[0].until)}` : ranges.length > 2 ? "Earlier results came with others" : "";
+    const earlier = ref && !pts.at(-1)?.ref ? `With the result of ${fmtDate(ranges.at(-1)?.until)}` : ranges.length === 2 ? `${ranges[0].words} until ${fmtDate(ranges[0].until)}` : ranges.length > 2 ? "Earlier results came with others" : "";
     // The value at the top: the latest, until another is pointed at.
     const lastOfAll = rows[rows.length - 1];
     const headed = hasComponents ? { value: splitUnit(lastOfAll?.text), when: [fmtDate(lastOfAll?.t), lastOfAll?.source] }
@@ -436,7 +436,8 @@ export async function render({ el, parts, params, state, navigate }) {
       : [
         // The lab's words when they aren't numbers a chart can draw, and plain words when no range came at all.
         it.category !== "labs" ? "" : ref ? fact("Reference range", ref, earlier)
-          : s.ref_text ? fact(s.ref_text.startsWith("Several ranges") ? "Reference range" : "Range as the lab wrote it", s.ref_text) : fact("Reference range", "None given"),
+          : s.ref_text ? fact(s.ref_text.startsWith("Several ranges") ? "Reference range" : "Range as the lab wrote it", s.ref_text,
+            s.ref_text_at && s.ref_text_at !== pts.at(-1)?.t ? `With the result of ${fmtDate(s.ref_text_at)}` : "") : fact("Reference range", "None given"),
         change !== null ? fact(`Since ${fmtDate(measured[0].t)}`, Math.abs(change) < 1e-9 ? "No change"
           : amount(`${change > 0 ? "+" : "−"}${body ? fmtNum(Math.abs(change), 1) : num(Math.abs(change))}`, unit)) : "",
         measured.length > 2 ? fact("Lowest", shownValue(lowest)) : "",

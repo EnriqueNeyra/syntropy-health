@@ -249,7 +249,7 @@ function frame(container, { height, lo, hi, ticks, rules = [], rail = false, bot
   const grid = clear.map((t) => across(t.v, "grid-line")).join("");
   const numbers = clear.map((t) => number(y(t.v), t.label)).join("")
     + placed.map((r) => number(r.at, r.label, "strong")).join("");
-  return { width, height, plot, y, w: plot.right - plot.left,
+  return { width, height, plot, y, w: plot.right - plot.left, written: [...clear, ...rules].map((t) => t.v),
     axis: `<g class="axis" aria-hidden="true">${grid}${numbers}</g>`,
     rules: rules.filter((r) => r.kind !== "limit").map((r) => across(r.v, `rule ${r.kind}`)).join("") };
 }
@@ -465,49 +465,65 @@ function joining(pts, every) {
   };
 }
 
+/** How far down the plot a range goes: [top, bottom], as far as the axis does. */
+const rangeEdges = ({ low, high }, f, [lo, hi]) => [high != null && high < hi ? f.y(Math.max(high, lo)) : f.plot.top, low != null && low > lo ? f.y(Math.min(low, hi)) : f.plot.bottom];
+
+/** Room for a mark and its edge, beside green that isn't its own. */
+const CLEAR = 6;
+
 /**
  * Where each range holds along a chart. A result has the range it was reported with (`ref`), so an old one is never read against
  * today's: the range changes halfway between two results that came with different ones, and there's none around a result without.
+ * Where two are nearly on top of one another, another result's green stops short of one that's out of its own range.
  */
-function rangeSpans(pts, plot) {
+function rangeSpans(pts, f, axis) {
   const out = [], limit = (r, side) => r?.[side] ?? null;
   pts.forEach((p, i) => {
     const last = out.at(-1);
-    if (last && ["low", "high"].every((side) => limit(last.ref, side) === limit(p.ref, side))) return;
-    const from = last ? Math.round((pts[i - 1].px + p.px) / 2) : plot.left;
+    if (last && ["low", "high"].every((side) => limit(last.ref, side) === limit(p.ref, side))) { last.end = i; return; }
+    const from = last ? Math.round((pts[i - 1].px + p.px) / 2) : f.plot.left;
     if (last) last.to = from;
-    out.push({ ref: p.ref, from, to: plot.right });
+    out.push({ ref: p.ref, from, to: f.plot.right, start: i, end: i });
   });
-  return out.filter((s) => limit(s.ref, "low") != null || limit(s.ref, "high") != null);
+  const spans = out.filter((s) => limit(s.ref, "low") != null || limit(s.ref, "high") != null);
+  for (const s of spans) {
+    const { from, to } = s, [top, bottom] = rangeEdges(s.ref, f, axis);
+    const astray = (p) => (p.flag || beyond(p.v, p.ref).length) && p.py > top - CLEAR && p.py < bottom + CLEAR;
+    for (let i = s.end + 1; i < pts.length && pts[i].px < to + CLEAR; i++) if (astray(pts[i])) s.to = Math.min(s.to, pts[i].px - CLEAR);
+    for (let i = s.start - 1; i >= 0 && pts[i].px > from - CLEAR; i--) if (astray(pts[i])) s.from = Math.max(s.from, pts[i].px + CLEAR);
+  }
+  return spans.filter((s) => s.to > s.from);
 }
 
-/** A range over its stretch of the plot, as far as the axis goes, with a line at each limit. */
-function rangeArea({ ref: { low, high }, from, to }, f, [lo, hi]) {
-  const top = high != null && high < hi ? f.y(Math.max(high, lo)) : f.plot.top, bottom = low != null && low > lo ? f.y(Math.min(low, hi)) : f.plot.bottom;
-  const area = bottom > top && to > from ? `<rect class="band" x="${f1(from)}" width="${f1(to - from)}" y="${f1(top)}" height="${f1(bottom - top)}"/>` : "";
-  return area + [low, high].filter((v) => v != null && v >= lo && v <= hi)
+/** A range over its stretch of the plot, with a line at each limit. */
+function rangeArea({ ref, from, to }, f, axis) {
+  const [top, bottom] = rangeEdges(ref, f, axis);
+  const area = bottom > top ? `<rect class="band" x="${f1(from)}" width="${f1(to - from)}" y="${f1(top)}" height="${f1(bottom - top)}"/>` : "";
+  return area + [ref.low, ref.high].filter((v) => v != null && v >= axis[0] && v <= axis[1])
     .map((v) => `<line class="rule limit" x1="${f1(from)}" x2="${f1(to)}" y1="${crisp(f.y(v))}" y2="${crisp(f.y(v))}"/>`).join("");
 }
 
-/** The limits of an earlier range, whose numbers the axis hasn't got: written at their lines, where nothing's in the way. */
-function rangeNumbers({ ref, from, to }, f, [lo, hi], num, pts) {
+/** The limits whose numbers the axis hasn't got: each written once, at the first of its lines with room for it and nothing in the way. */
+function rangeNumbers(spans, f, [lo, hi], num, pts) {
   const lineAt = (x) => { const i = pts.findIndex((p) => p.px >= x); if (i < 1) return (pts[Math.max(i, 0)] || pts.at(-1)).py;
     const a = pts[i - 1], b = pts[i]; return a.py + (b.py - a.py) * (b.px > a.px ? (x - a.px) / (b.px - a.px) : 1); };
-  return [["high", 1], ["low", -1]].map(([side, inward]) => {
-    const v = ref[side];
-    if (v == null || v < lo || v > hi) return "";
-    const label = num(v), w = textWidth(label), y = f.y(v);
-    if (to - from < w + 16) return "";
-    for (const way of [inward, -inward]) {
-      const middle = y + way * 9;
-      if (middle < f.plot.top + 4 || middle > f.plot.bottom - 4) continue;
-      for (const x of [from + 6, to - w - 6]) {
-        if ([0, 0.25, 0.5, 0.75, 1].some((n) => Math.abs(lineAt(x - 4 + (w + 8) * n) - middle) < 13)) continue;
-        return `<text class="limit-number" x="${f1(x)}" y="${f1(middle + 3.8)}">${esc(label)}</text>`;
-      }
+  const written = [...f.written], out = [];
+  // Inside its own green if it fits there, or else centred on its line.
+  for (const { ref, from, to, edge } of [6, 2, null].flatMap((edge) => spans.map((s) => ({ ...s, edge })))) {
+    for (const [v, inward] of [[ref.high, 1], [ref.low, -1]]) {
+      if (v == null || v < lo || v > hi || written.some((w) => Math.abs(w - v) < (hi - lo) * 1e-6)) continue;
+      const label = num(v), w = textWidth(label), y = f.y(v);
+      if (edge && to - from < w + edge * 2) continue;
+      const across = edge ? [from + edge, to - w - edge] : [Math.max(f.plot.left + 2, Math.min((from + to - w) / 2, f.plot.right - w - 2))];
+      const spots = [inward, -inward].map((way) => y + way * 9).filter((middle) => middle >= f.plot.top + 4 && middle <= f.plot.bottom - 4)
+        .flatMap((middle) => across.map((x) => [x, middle]));
+      const clear = spots.find(([x, middle]) => [0, 0.25, 0.5, 0.75, 1].every((n) => Math.abs(lineAt(x - 4 + (w + 8) * n) - middle) >= 13));
+      if (!clear) continue;
+      written.push(v);
+      out.push(`<text class="limit-number" x="${f1(clear[0])}" y="${f1(clear[1] + 3.8)}">${esc(label)}</text>`);
     }
-    return "";
-  }).join("");
+  }
+  return out.join("");
 }
 
 /**
@@ -556,7 +572,7 @@ export function lineChart(container, series, opts = {}) {
   let body = f.axis;
   body += dateLabels(f, lone ? [{ t: all[0].time, label: fmtDate(all[0].t) }] : timeTicks(tmin, tmax, f.w), x);
   for (const s of lines) for (const p of s.pts) { p.px = x(p.time); p.py = f.y(p.v); }
-  const spans = band ? [{ ref: band, from: f.plot.left, to: f.plot.right }] : rangeSpans(lines[0].pts, f.plot);
+  const spans = band ? [{ ref: band, from: f.plot.left, to: f.plot.right }] : rangeSpans(lines[0].pts, f, [lo, hi]);
   body += spans.map((s) => rangeArea(s, f, [lo, hi])).join("");
   const events = eventRail(opts.markers, (m) => { const t = parseDate(m.t)?.getTime(); return t >= tmin - DAY_MS / 2 && t <= tmax + DAY_MS / 2 ? x(Math.max(tmin, Math.min(tmax, t))) : null; }, f);
   body += events.svg + f.rules;
@@ -571,25 +587,28 @@ export function lineChart(container, series, opts = {}) {
       body += pieces.map((piece) => `<path class="spread${cls}" d="${areaBetween(piece.map((p) => [p.px, f.y(p.high ?? p.v)]), piece.map((p) => [p.px, f.y(p.low ?? p.v)]))}"/>`).join("");
     }
     body += `<path class="line${cls}" d="${pieces.filter((piece) => piece.length > 1).map((piece) => pathThrough(piece.map((p) => [p.px, p.py]), f.w)).join("")}"/>`;
-    // The latest first, then what stands out, then the rest while there's room. One that would sit on another is left to the
-    // line, which still goes through it: two results days apart are one mark until they're pointed at.
+    // What's out of range on top, and never left out however close the next one is; then limits, the latest, and the rest while
+    // there's room. One of the rest that would sit on another is left to the line, which still goes through it: two results days
+    // apart are one mark until they're pointed at. A limit gives way only to another limit, whose mark says the same.
     const roomy = s.pts.length <= 26 && f.w / s.pts.length >= 14 && !s.faint;
     const alone = new Set(pieces.filter((piece) => piece.length === 1).map((piece) => piece[0]));
     const latest = s.pts.at(-1);
     const taken = new Map();
     const small = s.pts.length > 60 || s.faint;
-    const wanted = [s.faint ? null : latest, ...s.pts.filter((p) => p !== latest && (p.flag || p.bound)), ...(roomy ? s.pts.filter((p) => p !== latest && !p.flag && !p.bound) : alone)].filter(Boolean);
+    const newest = s.faint ? null : latest, rank = (p) => (p.flag ? 0 : p.bound ? 2 : 4) + (p === newest ? 0 : 1);
+    const wanted = s.pts.filter((p) => p === newest || p.flag || p.bound || roomy || alone.has(p)).reverse().sort((a, b) => rank(a) - rank(b));
     const dots = [];
     for (const p of wanted) {
       const column = Math.floor(p.px / 9);
-      if ([column - 1, column, column + 1].some((c) => (taken.get(c) || []).some((q) => q !== p && (q.px - p.px) ** 2 + (q.py - p.py) ** 2 < 81))) continue;
+      const near = () => [column - 1, column, column + 1].some((c) => (taken.get(c) || []).some((q) => (q.bound || !p.bound) && (q.px - p.px) ** 2 + (q.py - p.py) ** 2 < 81));
+      if (!p.flag && p !== newest && near()) continue;
       if (!taken.has(column)) taken.set(column, []);
       taken.get(column).push(p);
       dots.push(`<path class="pt${cls}${p.flag ? " flag" : ""}${p.bound ? " bound" : ""}" d="${mark(p.flag, p.px, p.py, p === latest && !s.faint ? 4.5 : small ? 2.5 : 3.25)}"/>`);
     }
     body += dots.reverse().join("");
   }
-  body += `<g class="axis" aria-hidden="true">${spans.filter((s) => s.to < f.plot.right).map((s) => rangeNumbers(s, f, [lo, hi], num, lines[0].pts)).join("")}</g>`;
+  body += `<g class="axis" aria-hidden="true">${rangeNumbers(spans, f, [lo, hi], num, lines[0].pts)}</g>`;
   if (lines.length === 1) body += farValue(lines[0].pts, f, num);
   body += `<line class="cursor" y1="${f.plot.top}" y2="${f.plot.bottom}" x1="-10" x2="-10"/>${lines.map((s) => `<path class="hover-dot${s.alt ? " alt" : ""}"/>`).join("")}`;
   body += `<rect class="hit" width="${f.width}" height="${f.height}"/>`;
