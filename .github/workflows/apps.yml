@@ -203,6 +203,8 @@ jobs:
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
           & $iscc "/DAppVersion=$version" desktop\installer.iss
+          # The name Windows shows in Task Manager and its firewall's question.
+          Get-Item "desktop\dist\Syntropy Health\*.exe" | ForEach-Object { if ($_.VersionInfo.FileDescription -ne "Syntropy Health" -or $_.VersionInfo.ProductVersion -ne $version) { throw "$($_.Name) says it's $($_.VersionInfo.FileDescription) $($_.VersionInfo.ProductVersion)" } }
       # Uninstalling removes a `service install` made from the app (its sign-in task or Run value) and stops what runs
       # from its folder, but leaves a server installed from elsewhere (install.ps1 -Server) alone.
       - name: Uninstaller

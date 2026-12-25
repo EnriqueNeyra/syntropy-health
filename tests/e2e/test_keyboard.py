@@ -274,3 +274,42 @@ def test_an_info_banner_is_as_wide_as_its_box(session):
       return w;
     }""")
     assert width > 300
+
+
+@pytest.fixture
+def windows_app(browser, server):
+    """The page in the Windows app's window: its name in the user agent, and WebView2's own way of sending messages."""
+    s = Session(browser, server, user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) SyntropyHealthDesktop/9.9.9 (Windows)")
+    s.ctx.add_init_script("window.__said = []; (window.chrome ??= {}).webview = { postMessage: (m) => window.__said.push(JSON.parse(m)) };")
+    yield s
+    s.close()
+
+
+@pytest.mark.parametrize("keys,to", [("Control+2", "#/ask"), ("Control+3", "#/trends"), ("Control+Shift+N", "#/sources"),
+                                     ("Control+Shift+P", "#/report"), ("Control+,", "#/settings"), ("Control+n", "#/ask")])
+def test_the_windows_app_has_the_macs_shortcuts(windows_app, keys, to):
+    page = windows_app.open("#/overview")
+    page.keyboard.press(keys)
+    page.wait_for_function("(to) => location.hash.startsWith(to)", arg=to)
+
+
+def test_ctrl_f_in_the_windows_app_goes_to_the_search(windows_app):
+    page = windows_app.open("#/records")
+    page.keyboard.press("Control+f")
+    assert page.evaluate("document.activeElement.type") == "search"
+    page.keyboard.type("n1")        # letters and digits are only text there
+    assert page.evaluate("location.hash").startswith("#/records") and page.evaluate("document.activeElement.value") == "n1"
+
+
+def test_the_windows_app_hears_which_theme_shows(windows_app):
+    page = windows_app.open("#/overview")
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'dark')")
+    page.wait_for_function("window.__said.at(-1)?.theme === 'dark'")
+    assert {m["type"] for m in page.evaluate("window.__said")} == {"theme"}
+
+
+def test_a_browser_keeps_its_own_ctrl_keys(session):
+    page = session.open("#/overview")
+    page.keyboard.press("Control+3")
+    page.wait_for_timeout(300)
+    assert page.evaluate("location.hash") == "#/overview"
