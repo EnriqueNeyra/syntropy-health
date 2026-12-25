@@ -3,7 +3,7 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
-## Unreleased
+## 1.9.6
 
 - **Updates have to be signed.** From this version on, the Mac and Windows apps and `syntropy-health update` install a release
   only if its list of files carries the signature of Syntropy Health's release key.
