@@ -3,10 +3,13 @@ behave as each server's documentation says (tests/local_ai.py)."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 
+import httpx
 import pytest
 
+from app.core import settings
 from app.services import ai, ai_local
 from tests.local_ai import LocalAI
 
@@ -18,6 +21,7 @@ def _events(resp):
 @pytest.fixture
 def server(monkeypatch):
     monkeypatch.setattr(ai_local, "_little_room", set())
+    monkeypatch.setattr(ai_local, "_not_ollama", set())
     made = []
 
     def start(kind="ollama", **kw):
@@ -210,7 +214,6 @@ def _copies_rows(messages, tools):
 
 @pytest.mark.parametrize("kind, chosen", [("ollama", None), ("ollama", 4096), ("lmstudio", None)])
 def test_a_long_page_is_read_whole_in_parts_that_fit(client, server, kind, chosen):
-    import asyncio
     s = server(kind, answer=_copies_rows)
     s.set_on_model = chosen
     connect(client, s)
@@ -220,7 +223,6 @@ def test_a_long_page_is_read_whole_in_parts_that_fit(client, server, kind, chose
 
 
 def test_a_model_that_cant_see_a_photo_reads_what_this_computer_made_of_it(client, server):
-    import asyncio
     s = server("llamacpp", default_context=16384, answer=_copies_rows)
     s.sees_pictures = False           # llama.cpp calls it trouble of its own: a 500
     connect(client, s)
@@ -279,7 +281,6 @@ def test_servers_that_arent_set_up_for_lookups_are_understood(message):
 
 def test_leaving_stops_the_model(chart, server):
     """Stop, or closing the page, ends the request to the model too, rather than leaving it writing to no one."""
-    import asyncio
     s = server(answer=lambda m, t: {"text": "word " * 4000})
     s.pause_s = 0.01
     connect(chart, s)
@@ -312,7 +313,7 @@ def test_a_cloud_model_leaves_the_network_and_is_asked_about(chart, server, name
     assert refused[-1]["code"] == "cloud_ack" and s.asked == []
     agreed = chart.put("/api/ai/config", json={"provider": "local", "model": name, "acknowledged": True, "vendor": "host:ollama.com"})
     assert agreed.status_code == 200 and agreed.json()["cloud_ack"]
-    assert "5.1" in answer(ask(chart)) and s.loads == [4096]      # it has room of its own: none is asked for here
+    assert "5.1" in answer(ask(chart)) and s.loads == []      # it has room of its own: none is asked for here
 
 
 def test_agreeing_to_a_home_server_isnt_agreeing_to_the_cloud(chart, server):
@@ -335,10 +336,132 @@ def test_local_and_cloud_models_are_listed_apart(chart, server, monkeypatch):
     assert not groups["local-cloud"]["private"] and [o["model"] for o in groups["local-cloud"]["options"]] == ["qwen3.5:cloud"]
 
 
-def test_a_cloud_model_under_another_name_is_sent_nothing(chart, server):
-    s = server("ollama", model="my-helper", answer=looks_up)
+def use(client, provider, server, **more):
+    """Connects a server as "A model on your computer" (local) or as any OpenAI-compatible service (custom)."""
+    r = client.put("/api/ai/config", json={"provider": provider, "base_url": f"{server.url}/v1", "model": server.model, "label": "Mine", **more})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def renamed(server, **kw):
+    s = server("ollama", model="my-helper", answer=looks_up, **kw)
     s.remote_host = "https://ollama.com:443"
-    connect(chart, s)
+    return s
+
+
+BOTH = pytest.mark.parametrize("provider", ["local", "custom"])
+
+
+@BOTH
+def test_a_cloud_model_under_another_name_is_asked_about_first(chart, server, provider):
+    s = renamed(server)
+    use(chart, provider, s)
+    asked = ask(chart)[-1]
+    assert (asked["code"], asked["vendor"], asked["vendor_name"]) == ("cloud_ack", "host:ollama.com", "Ollama Cloud")
+    assert "Ollama Cloud" in asked["message"] and s.asked == [] and s.loads == []
+    cfg = chart.get("/api/ai/config").json()        # what the pages say from now on
+    assert (cfg["cloud_model"], cfg["address"]["private"], cfg["vendor_name"]) == (True, False, "Ollama Cloud")
+    chart.post("/api/ai/acknowledge", json={"vendor": asked["vendor"], "name": asked["vendor_name"]})
+    assert "5.1" in answer(ask(chart))
+
+    s.remote_host, s.asked = None, []       # made again from a model that runs here
+    chart.delete("/api/ai/acknowledge", params={"vendor": "host:ollama.com"})
+    assert "5.1" in answer(ask(chart)) and chart.get("/api/ai/config").json()["address"]["private"]
+
+
+@BOTH
+def test_a_page_that_showed_the_home_server_is_told_before_anything_is_sent(chart, server, provider):
+    s = renamed(server)
+    shown = use(chart, provider, s)
+    assert shown["address"]["private"]
+    chart.post("/api/ai/acknowledge", json={"vendor": "host:ollama.com", "name": "Ollama Cloud"})       # for another model, say
+    expect = {"provider": provider, "model": "my-helper", "vendor": shown["vendor_key"]}
+    told = _events(chart.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "What is my A1c?"}], "expect": expect}))[-1]
+    assert told["code"] == "ai_changed" and "my-helper" in told["message"] and "Ollama Cloud" in told["message"] and s.asked == []
+    expect["vendor"] = told["config"]["vendor_key"]
+    assert "5.1" in answer(_events(chart.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "What is my A1c?"}], "expect": expect})))
+
+
+def test_a_cloud_model_on_any_server_at_home_goes_by_ollamas_name(chart, server):
+    s = server("ollama", model="qwen3.5:cloud", answer=looks_up)
+    cfg = use(chart, "custom", s)
+    assert (cfg["vendor_key"], cfg["vendor_name"], cfg["sends_elsewhere"]) == ("host:ollama.com", "Ollama Cloud", True)
+    assert ask(chart)[-1]["vendor_name"] == "Ollama Cloud" and s.asked == []
+
+
+@BOTH
+@pytest.mark.parametrize("how", ["hidden", "stuck", "silent"])
+def test_an_ollama_that_doesnt_say_where_a_model_runs_is_asked_about(chart, server, monkeypatch, provider, how):
+    monkeypatch.setattr(ai_local, "WHERE_TIMEOUT", 0.2)
+    s = renamed(server)
+    use(chart, provider, s)
+    setattr(s, how, {"/api/show", "/api/tags"})
+    asked = ask(chart)[-1]
+    assert (asked["code"], asked["vendor"]) == ("cloud_ack", "host:ollama.com") and s.asked == []
+    chart.post("/api/ai/acknowledge", json={"vendor": asked["vendor"], "name": asked["vendor_name"]})
+    assert "5.1" in answer(ask(chart))          # and someone who agrees gets their answer
+
+
+@BOTH
+@pytest.mark.parametrize("kind", ["lmstudio", "llamacpp", "vllm"])
+def test_servers_that_arent_ollama_are_never_asked_about(chart, server, monkeypatch, provider, kind):
+    monkeypatch.setattr(ai_local, "WHERE_TIMEOUT", 0.2)
+    s = server(kind, answer=looks_up, default_context=32768)
+    assert use(chart, provider, s)["address"]["private"]
+    assert answer(ask(chart)) == "It says 5.1."
+    s.silent = {"/api/show", "/api/tags", "/v1/models"}         # busy with something else: it's known not to be one by now
+    assert answer(ask(chart)) == "It says 5.1."
+
+
+@BOTH
+def test_nothing_is_sent_to_a_server_that_couldnt_be_asked(chart, server, monkeypatch, provider):
+    s = server(answer=looks_up)
+    use(chart, provider, s)
+
+    async def nobody_there(*_):
+        raise httpx.ConnectTimeout("asleep")        # and awake a moment later
+    monkeypatch.setattr(ai_local, "passes_on_to", nobody_there)
     said = [e["message"] for e in ask(chart) if e["type"] == "error"]
-    assert len(said) == 1 and "runs on ollama.com, not on your network" in said[0]
-    assert s.asked == [] and s.loads == []
+    assert len(said) == 1 and "Couldn't reach Mine" in said[0] and s.asked == []
+
+
+@BOTH
+def test_a_report_isnt_read_by_a_cloud_model_under_another_name_without_asking(chart, server, provider):
+    s = renamed(server)
+    use(chart, provider, s)
+    profile = chart.get("/api/profiles").json()["profiles"][0]["id"]
+    with pytest.raises(ai.AIError, match="Ollama Cloud"):
+        asyncio.run(ai.extract_lab_results([_page(1, 3)], profile))
+    assert s.asked == []
+
+
+@BOTH
+def test_a_cloud_model_under_another_name_is_listed_as_one(chart, server, provider):
+    s = renamed(server)
+    found = chart.post("/api/ai/local/check", json={"base_url": s.url}).json() if provider == "local" else \
+        chart.post("/api/ai/models", json={"provider": "custom", "base_url": s.url}).json()
+    assert [(m["id"], m["cloud"]) for m in found["models"]] == [("my-helper", True)]
+    # Connecting it agrees to Ollama Cloud, and never to the home server in its place.
+    body = {"provider": provider, "base_url": s.url, "model": "my-helper", "label": "Mine", "acknowledged": True}
+    assert chart.put("/api/ai/config", json={**body, "vendor": "host:127.0.0.1"}).json()["vendor_name"] == "Ollama Cloud"
+    cfg = chart.put("/api/ai/config", json={**body, "vendor": "host:ollama.com"}).json()
+    assert (cfg["cloud_ack"], cfg["address"]["private"]) == (True, False)
+    group, = [g for g in chart.get("/api/ai/choices").json()["groups"] if g["id"].startswith(provider)]
+    assert (group["id"], group["kind"], group["private"], group["vendor_name"]) == (f"{provider}-cloud", "cloud", False, "Ollama Cloud")
+    chart.delete(f"/api/ai/providers/{provider}")
+    assert settings.get("ai.passed_on") is None
+
+
+def test_the_menu_finds_out_too(chart, server):
+    """A model changed since it was connected: opening the menu is enough for the pages to stop calling it private."""
+    s = renamed(server)
+    use(chart, "local", s)
+    assert chart.get("/api/ai/config").json()["address"]["private"]
+    ai._local_found.clear()
+    assert [g["id"] for g in chart.get("/api/ai/choices").json()["groups"] if g["id"].startswith("local")] == ["local-cloud"]
+    assert not chart.get("/api/ai/config").json()["address"]["private"]
+
+
+def test_ollama_behind_a_path_is_asked_there():
+    assert ai_local._roots("http://nas.local/ollama/v1") == ["http://nas.local/ollama", "http://nas.local"]
+    assert ai_local._roots("http://localhost:11434/v1") == ["http://localhost:11434"]

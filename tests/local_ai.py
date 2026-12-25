@@ -25,7 +25,11 @@ class LocalAI:
         self.memory: Optional[int] = None           # the largest context there's memory for
         self.set_on_model: Optional[int] = None     # num_ctx in the model's own settings
         self.supports_tools, self.sees_pictures = True, True
-        self.remote_host: Optional[str] = None      # the model only passes questions on to one there (Ollama Cloud)
+        self.remote_host: Optional[str] = "https://ollama.com:443" if model.endswith("cloud") else None     # only passes questions on to there
+        self.owner: Optional[str] = None            # what it says of its models instead of its usual
+        self.hidden: set[str] = set()               # paths that a proxy in front of it doesn't let through
+        self.stuck: set[str] = set()                # paths that fail
+        self.silent: set[str] = set()               # paths that take their time to answer
         self.load_s = self.pause_s = 0.0
         self.loads: list[int] = []
         self.asked: list[tuple[str, dict[str, Any]]] = []       # (path, body) of every chat request
@@ -62,11 +66,14 @@ class LocalAI:
                 self.close_connection = True
 
             def do_GET(self):
+                outer.wait(self.path)
                 status, body = outer.get(self.path.partition("?")[0])
                 self.send(status, body)
 
             def do_POST(self):
-                outer.post(self, self.path, json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}"))
+                body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
+                outer.wait(self.path)
+                outer.post(self, self.path, body)
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
@@ -77,16 +84,23 @@ class LocalAI:
         self.server.shutdown()
         self.server.server_close()
 
+    def wait(self, path: str) -> None:
+        if path in self.silent:
+            time.sleep(1.0)
+
     # ---- what each server says about itself
     def get(self, path: str) -> tuple[int, Any]:
-        owner = {"ollama": "library", "lmstudio": "organization_owner", "llamacpp": "llamacpp", "vllm": "vllm"}[self.kind]
+        owner = self.owner or {"ollama": "library", "lmstudio": "organization_owner", "llamacpp": "llamacpp", "vllm": "vllm"}[self.kind]
+        if path in self.hidden or path in self.stuck:
+            return (404, {"error": "not found"}) if path in self.hidden else (500, {"error": "internal server error"})
         if path == "/v1/models":
             row = {"id": self.model, "object": "model", "owned_by": owner}
             if self.kind == "vllm":
                 row["max_model_len"] = self.default
             return 200, {"object": "list", "data": [{"id": "text-embedding-nomic-embed-text-v1.5", "object": "model", "owned_by": owner}, row]}
         if self.kind == "ollama" and path == "/api/tags":
-            return 200, {"models": [{"name": self.model, "size": 2_500_000_000}]}
+            return 200, {"models": [{"name": self.model, "model": self.model, "size": 2_500_000_000,
+                                     **({"remote_host": self.remote_host, "remote_model": "large"} if self.remote_host else {})}]}
         if self.kind == "ollama" and path == "/api/ps":
             return 200, {"models": [{"name": self.model, "model": self.model, "context_length": self.loaded}] if self.loaded else []}
         if self.kind == "lmstudio" and path == "/api/v1/models":
@@ -95,6 +109,8 @@ class LocalAI:
                                      "capabilities": {"vision": self.sees_pictures, "trained_for_tool_use": self.supports_tools}}]}
         if self.kind == "llamacpp" and path == "/props":
             return 200, {"default_generation_settings": {"n_ctx": self.default}, "total_slots": 1}
+        if self.kind == "lmstudio":
+            return 200, {"error": f"Unexpected endpoint or method. (GET {path})"}
         return 404, {"error": "not found"}
 
     def load(self, asked: Optional[int] = None) -> bool:
@@ -110,6 +126,8 @@ class LocalAI:
 
     # ---- answering
     def post(self, http, path: str, body: dict[str, Any]) -> None:
+        if path in self.hidden or path in self.stuck:
+            return http.send(404 if path in self.hidden else 500, {"error": "not found" if path in self.hidden else "internal server error"})
         if self.kind == "ollama" and path == "/api/show":
             if body.get("model") != self.model:
                 return http.send(404, {"error": f"model '{body.get('model')}' not found"})
@@ -137,9 +155,9 @@ class LocalAI:
             return http.send(400, {"error": message} if native else {"error": {"message": message}})
         if not self.sees_pictures and "base64," in json.dumps(messages) or (native and not self.sees_pictures and any(m.get("images") for m in messages)):
             return http.send(500, {"error": {"message": "image input is not supported - hint: you may need to provide the mmproj"}})
-        if not self.load(num_ctx):
+        if not self.remote_host and not self.load(num_ctx):
             return http.send(500, {"error": "model requires more system memory (11.2 GiB) than is available (6.0 GiB)"})
-        window = self.loaded if self.kind in ("ollama", "lmstudio") else self.default
+        window = 262_144 if self.remote_host else self.loaded if self.kind in ("ollama", "lmstudio") else self.default
         size = lambda sent: (len(json.dumps(sent)) + len(json.dumps(tools))) // CHARS
         if size(messages) > window:
             self.cut += 1

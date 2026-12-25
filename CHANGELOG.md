@@ -14,7 +14,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   Ask says so and what to do about it.
 - **oMLX is found by itself,** and so is llama.cpp on the port it uses now.
 - **Ollama Cloud's models count as leaving your network,** since your computer only passes your questions on to Ollama. Ask names
-  Ollama, and asks you before the first question. Until now it said nothing left your network.
+  Ollama, and asks you before the first question. Until now it said nothing left your network. It finds out from Ollama itself, so
+  this holds whatever the model is called and whichever way you connected Ollama.
 - While a model is loading, Ask says so. A question you stop before its answer no longer looks like an error.
 - Lists inside lists, and numbered lists with something in between, are shown as they were written.
 - OpenAI's newest models can look things up, and OpenAI is asked not to keep your questions or its answers.

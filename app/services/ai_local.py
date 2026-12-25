@@ -40,13 +40,16 @@ PRIVATE_SUFFIXES = (".local", ".lan", ".home", ".internal", ".home.arpa", ".ts.n
 # A model in Ollama's list that runs on Ollama's own servers: this computer only passes the question on to them.
 CLOUD_MODEL = re.compile(r":([\w.-]+-)?cloud$", re.I)
 CLOUD_HOST, CLOUD_NAME = "ollama.com", "Ollama Cloud"
+SHOWN_BY_OLLAMA = {"model_info", "details", "capabilities", "modelfile", "remote_host", "remote_model"}     # any of them in /api/show's answer
 
 DEFAULT_CONTEXT_TOKENS = 8192
 OLLAMA_DEFAULT_CONTEXT = 4096     # what Ollama uses when nothing sets it, on a computer with under 24 GB for the model
 OLLAMA_ROOM = 16_384              # what's asked for instead: every lookup and a few results, in about 1 GB more for a 4B model
 _little_room: set[str] = set()     # Ollama servers found to use that default: how much memory they have for models doesn't change
+_not_ollama: set[str] = set()      # servers that turned out to be something else, for when one is too busy to say
 ASK_TIMEOUT = httpx.Timeout(5.0)      # for what a server says about itself
 LOAD_TIMEOUT = httpx.Timeout(300.0, connect=5.0)      # a large model read from a slow disk
+WHERE_TIMEOUT = httpx.Timeout(15.0, connect=5.0)      # longer than for the rest, since no answer means asking the person
 
 
 def in_docker() -> bool:
@@ -81,6 +84,11 @@ def shown_address(base_url: str) -> str:
     if "@" not in parts.netloc:
         return base_url
     return urlunsplit((parts.scheme, "***@" + parts.netloc.rsplit("@", 1)[1], parts.path, parts.query, parts.fragment))
+
+
+def _roots(base_url: str) -> list[str]:
+    """Where the vendor's own endpoints can be: beside /v1, which isn't the server's root behind a proxy that gives it a path."""
+    return list(dict.fromkeys((base_url.removesuffix("/v1").rstrip("/"), root_url(base_url))))
 
 
 def root_url(base_url: str) -> str:
@@ -146,14 +154,104 @@ async def _models(client: httpx.AsyncClient, base_url: str, key: Optional[str] =
     return hint, models
 
 
-async def _ollama_sizes(client: httpx.AsyncClient, base_url: str) -> dict[str, int]:
-    try:
-        resp = await client.get(f"{root_url(base_url)}/api/tags")
-        if resp.status_code == 200:
-            return {m["name"]: m.get("size") or 0 for m in resp.json().get("models") or [] if m.get("name")}
-    except (httpx.HTTPError, ValueError):
-        pass
-    return {}
+def _elsewhere(described: dict[str, Any]) -> Optional[str]:
+    """The host that Ollama passes a model's questions on to, from what it says about the model. The name needn't show it."""
+    if not (described.get("remote_host") or described.get("remote_model")):
+        return None
+    host = str(described.get("remote_host") or "")
+    return urlsplit(host if "://" in host else f"//{host}").hostname or CLOUD_HOST
+
+
+def _same_model(listed: dict[str, Any], model: str) -> bool:
+    return model.lower().removesuffix(":latest") in {str(listed.get(k) or "").lower().removesuffix(":latest") for k in ("name", "model")}
+
+
+async def _tags(client: httpx.AsyncClient, base_url: str, key: Optional[str] = None) -> Optional[list[dict[str, Any]]]:
+    """Ollama's own list of its models, which says more than /v1/models does. None from a server that isn't Ollama."""
+    for root in _roots(base_url):
+        try:
+            resp = await client.get(f"{root}/api/tags", headers=_headers(key))
+            listed = resp.json().get("models") if resp.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, AttributeError):
+            continue
+        if isinstance(listed, list):
+            return [m for m in listed if isinstance(m, dict)]
+    return None
+
+
+async def _describe(client: httpx.AsyncClient, base_url: str, models: list[dict[str, Any]],
+                    key: Optional[str] = None) -> Optional[dict[str, Optional[str]]]:
+    """Adds to a server's models what Ollama says of them: their size, and which ones it only passes questions on for.
+    Returns where it passes each of them on to (None for one that runs there), or None if it doesn't say."""
+    listed = await _tags(client, base_url, key)
+    if listed is None:
+        return None
+    where: dict[str, Optional[str]] = {}
+    for m in models:
+        if row := next((r for r in listed if _same_model(r, m["id"])), None):
+            where[m["id"]] = _elsewhere(row)
+            if where[m["id"]]:
+                m["cloud"] = True
+            elif row.get("size") and not m.get("cloud"):
+                m["size"] = row["size"]
+    return where
+
+
+async def models_passed_on(base_url: str, models: list[dict[str, Any]], key: Optional[str] = None) -> Optional[dict[str, Optional[str]]]:
+    """_describe for a list of models that came from somewhere else."""
+    async with httpx.AsyncClient(timeout=ASK_TIMEOUT) as client:
+        return await _describe(client, base_url, models, key)
+
+
+async def passes_on_to(base_url: str, model: str, key: Optional[str] = None) -> Optional[str]:
+    """The host this server passes a model's questions on to, or None when the model runs on it, as the server says just now.
+
+    Ollama answers for its cloud models as if they ran on this computer, and they can have any name. When it's Ollama (or
+    a server at home that could be) and it doesn't say, the answer is Ollama's cloud: the person is asked once more than
+    needed, rather than having their records leave without knowing. Raises httpx.TransportError when nothing is there."""
+    private = await asyncio.to_thread(is_private_host, urlsplit(base_url).hostname or "")
+    if private and runs_in_cloud(model):
+        return CLOUD_HOST
+    if not private and base_url in _not_ollama:       # a hosted service, already agreed to as itself
+        return None
+    here = CLOUD_HOST if runs_in_cloud(model) else None
+    async with httpx.AsyncClient(timeout=WHERE_TIMEOUT) as client:
+        missing = quiet = False
+        for root in _roots(base_url):
+            try:
+                resp = await client.post(f"{root}/api/show", json={"model": model}, headers=_headers(key))
+                missing, quiet = missing or resp.status_code == 404, quiet or resp.status_code >= 500
+                shown = resp.json() if resp.status_code == 200 else None
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                raise
+            except httpx.HTTPError:
+                quiet = True
+                continue
+            except ValueError:
+                continue
+            if isinstance(shown, dict) and SHOWN_BY_OLLAMA & shown.keys():
+                return _elsewhere(shown) or here
+        listed = await _tags(client, base_url, key)
+        if listed is not None:
+            if row := next((r for r in listed if _same_model(r, model)), None):
+                return _elsewhere(row) or here
+            return here if missing else CLOUD_HOST      # one it doesn't have isn't passed on: it says so when asked
+        try:
+            resp = await client.get(f"{base_url}/models", headers=_headers(key))
+            rows = resp.json().get("data") if resp.status_code == 200 else None
+            quiet = quiet or resp.status_code >= 500
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            raise
+        except (httpx.HTTPError, ValueError, AttributeError) as exc:
+            rows, quiet = None, quiet or isinstance(exc, httpx.HTTPError)
+    owners = {str(r.get("owned_by") or "").lower() for r in rows if isinstance(r, dict)} if isinstance(rows, list) else set()
+    if "library" in owners:
+        return CLOUD_HOST
+    if quiet and not (owners and owners <= OWNER_NAMES.keys()):
+        return CLOUD_HOST if private and base_url not in _not_ollama else None
+    if isinstance(rows, list):
+        _not_ollama.add(base_url)
+    return None
 
 
 async def _probe(client: httpx.AsyncClient, host: str, port: int, name: str) -> Optional[dict[str, Any]]:
@@ -162,13 +260,9 @@ async def _probe(client: httpx.AsyncClient, host: str, port: int, name: str) -> 
         hint, models = await _models(client, base_url)
     except (httpx.HTTPError, ValueError):
         return None
-    if port == 11434:
-        sizes = await _ollama_sizes(client, base_url)
-        for m in models:
-            if m["id"] in sizes:
-                m["size"] = sizes[m["id"]]
+    where = None if hint else await _describe(client, base_url, models)
     shown_host = "this computer" if host in ("127.0.0.1", "localhost", "host.docker.internal") else host
-    return {"name": hint or name, "base_url": base_url, "where": shown_host, "models": models}
+    return {"name": hint or name, "base_url": base_url, "where": shown_host, "models": models, "passed_on": where}
 
 
 async def detect(skip_port: Optional[int] = None) -> list[dict[str, Any]]:
@@ -196,19 +290,14 @@ async def check(base_url: str, key: Optional[str] = None) -> dict[str, Any]:
                              "running and allows connections from other devices.") from exc
         except ValueError as exc:
             raise ValueError("Something answered, but it isn't an OpenAI-compatible AI server.") from exc
-        if urlsplit(base_url).port == 11434:
-            sizes = await _ollama_sizes(client, base_url)
-            for m in models:
-                if m["id"] in sizes:
-                    m["size"] = sizes[m["id"]]
-    return {"name": hint, "models": models, **(await asyncio.to_thread(describe_address, base_url)),
+        where = None if hint else await _describe(client, base_url, models, key)       # the others say who they are
+    return {"name": hint, "models": models, "passed_on": where, **(await asyncio.to_thread(describe_address, base_url)),
             "base_url": shown_address(base_url)}
 
 
 async def context_info(base_url: str, model: str, key: Optional[str] = None) -> dict[str, Any]:
     """{"tokens", "server": "ollama" | "lmstudio" | "llamacpp" | "openai" | None, "measured": whether the server said what
-    the model really has}. Otherwise tokens is a cautious guess, or None for a model that runs in a cloud, which has room.
-    "elsewhere" names the server a model runs on when its name doesn't say that it isn't this one."""
+    the model really has}. Otherwise tokens is a cautious guess, or None for a model that runs in a cloud, which has room."""
     if runs_in_cloud(model):
         return {"tokens": None, "server": "ollama", "measured": False}
     root = root_url(base_url)
@@ -232,7 +321,7 @@ async def make_room(base_url: str, model: str, key: Optional[str] = None) -> dic
     less than the instructions and one lookup. Left at that, it's loaded with more, and "num_ctx" says what each request
     has to ask for. A length the person chose, on the model or for Ollama, is theirs and stays."""
     info = await context_info(base_url, model, key)
-    if info.get("elsewhere") or info["tokens"] is None:
+    if info["tokens"] is None:
         return info
     known = info["server"] == "ollama" and base_url in _little_room       # so it isn't loaded twice, once to find that out
     if not info["measured"] and not known and info["server"] in ("ollama", "lmstudio") and await _load(info["server"], base_url, model, key):
@@ -281,8 +370,8 @@ async def _ollama_context(client: httpx.AsyncClient, headers: dict[str, str], ro
     if resp.status_code != 200:
         return None
     shown = resp.json()
-    if shown.get("remote_host"):        # a cloud model under a name that doesn't say so
-        return {"tokens": None, "server": "ollama", "measured": False, "elsewhere": urlsplit(str(shown["remote_host"])).hostname or CLOUD_HOST}
+    if _elsewhere(shown):       # a cloud model under a name that doesn't say so
+        return {"tokens": None, "server": "ollama", "measured": False}
     return (_room(shown.get("serving_context_length"), "ollama", True) or _room(_num_ctx(shown), "ollama", False)
             or _room(OLLAMA_DEFAULT_CONTEXT, "ollama", False))
 

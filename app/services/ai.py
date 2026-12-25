@@ -224,20 +224,75 @@ def _member_choice() -> Optional[dict[str, Any]]:
 
 def _vendor(provider: str, agent: Optional[str] = None, base_url: Optional[str] = None, label: Optional[str] = None,
             model: Optional[str] = None) -> tuple[str, str]:
-    """(key, name) of who receives what's sent: agreeing is per company, and per server for an address someone typed. A cloud
-    model of Ollama's goes to Ollama, whichever computer passes it on."""
+    """(key, name) of who receives what's sent: agreeing is per company, and per server for an address someone typed. A model
+    that a server only passes questions on for goes to whoever runs it, whichever computer that is."""
     if provider == "agent":
         spec = ai_agents.AGENTS.get(agent or "") or {}
         return f"agent:{agent}", spec.get("vendor") or "That AI app"
     if PROVIDERS[provider].get("custom_url"):
-        if provider == "local" and ai_local.runs_in_cloud(model):
-            return f"host:{ai_local.CLOUD_HOST}", ai_local.CLOUD_NAME
-        host = urlsplit(base_url or settings.get(f"ai.base_url.{provider}") or "").hostname or ""
+        base_url = base_url or settings.get(f"ai.base_url.{provider}") or ""
+        if further := _passed_on_to(base_url, model):
+            return f"host:{further}", _host_name(further)
+        host = urlsplit(base_url).hostname or ""
         with contextlib.suppress(UnicodeError):
             host = host.encode("idna").decode()     # bücher.example is xn--bcher-kva.example, as the page's own vendorKey has it
         label = (label or "").strip()[:60] or _label(provider)
         return f"host:{host}", f"{label} ({host})" if host else label
     return provider, _label(provider)
+
+
+def _host_name(host: str) -> str:
+    return ai_local.CLOUD_NAME if host == ai_local.CLOUD_HOST else host
+
+
+def _passed_on_to(base_url: str, model: Optional[str]) -> Optional[str]:
+    """The host a server passes this model's questions on to, as far as that's known without asking it: Ollama's cloud models
+    mostly say so in their name, and the rest is as the server last said. Before anything is sent, _settle asks it."""
+    if not model or not base_url:
+        return None
+    if host := (settings.get("ai.passed_on") or {}).get(base_url, {}).get(model):
+        return host
+    private = ai_local.runs_in_cloud(model) and ai_local.is_private_host(urlsplit(base_url).hostname or "")
+    return ai_local.CLOUD_HOST if private else None
+
+
+def note_passed_on(base_url: str, found: Optional[dict[str, Optional[str]]]) -> None:
+    """Keeps which of a server's models run somewhere else, as it just said ({model: host, or None for here})."""
+    saved = settings.get("ai.passed_on") or {}
+    before = saved.get(base_url) or {}
+    now = {m: host for m, host in {**before, **(found or {})}.items() if host}
+    if now != before:
+        others = [(k, v) for k, v in saved.items() if k != base_url]
+        settings.set("ai.passed_on", dict([*others, *([(base_url, now)] if now else [])][-20:]) or None)
+
+
+def _destination(provider: str, base_url: str, model: Optional[str]) -> dict[str, Any]:
+    """Where what's asked goes, and whether this person has agreed to that."""
+    out: dict[str, Any] = {}
+    if base_url and PROVIDERS[provider].get("custom_url"):
+        out["cloud_model"] = bool(_passed_on_to(base_url, model))
+        out["address"] = {"private": _stays_home(base_url, model)}
+    out["sends_elsewhere"] = not out.get("address", {}).get("private")     # a hosted provider, or a server on the internet
+    out["vendor_key"], out["vendor_name"] = _vendor(provider, base_url=base_url, model=model)
+    out["cloud_ack"] = cloud_acknowledged(out["vendor_key"])
+    out["summary_ack"] = cloud_acknowledged(out["vendor_key"], summary=True)
+    return out
+
+
+async def _settle(cfg: dict[str, Any]) -> dict[str, Any]:
+    """The same settings with where this question would really go, for asking whether the person agrees to it. Only the server
+    knows, and it can have changed since it was last asked."""
+    if not PROVIDERS.get(cfg["provider"], {}).get("custom_url"):
+        return cfg
+    try:
+        further = await ai_local.passes_on_to(cfg["base_url"], cfg["model"], cfg.get("key"))
+    except httpx.TransportError as exc:
+        raise _unreachable(cfg, exc) from exc
+
+    def note() -> dict[str, Any]:
+        note_passed_on(cfg["base_url"], {cfg["model"]: further})
+        return {**cfg, **_destination(cfg["provider"], cfg["base_url"], cfg["model"])}
+    return await asyncio.to_thread(note)
 
 
 def config(include_key: bool = False, chat: bool = False) -> dict[str, Any]:
@@ -269,13 +324,7 @@ def config(include_key: bool = False, chat: bool = False) -> dict[str, Any]:
            "model_name": next((m["name"] for m in cached_models(provider) if m["id"] == cfg["model"]), cfg["model"])}
     if not include_key:                  # what everyone sees: never a password saved in an address
         out["base_url"] = ai_local.shown_address(cfg["base_url"])
-    if cfg["base_url"] and PROVIDERS[provider].get("custom_url"):
-        out["address"] = {"private": _stays_home(cfg["base_url"], cfg["model"])}
-        out["cloud_model"] = ai_local.runs_in_cloud(cfg["model"])
-    out["sends_elsewhere"] = not out.get("address", {}).get("private")     # a hosted provider, or a server on the internet
-    out["vendor_key"], out["vendor_name"] = _vendor(provider, base_url=cfg["base_url"], model=cfg["model"])
-    out["cloud_ack"] = cloud_acknowledged(out["vendor_key"])
-    out["summary_ack"] = cloud_acknowledged(out["vendor_key"], summary=True)
+    out.update(_destination(provider, cfg["base_url"], cfg["model"]))
     if include_key:
         out["key"] = key
     return out
@@ -283,7 +332,7 @@ def config(include_key: bool = False, chat: bool = False) -> dict[str, Any]:
 
 def _stays_home(base_url: str, model: Optional[str]) -> bool:
     """Whether what's sent to this model stays on the home network: Ollama can pass a question on to its own servers."""
-    return ai_local.is_private_host(urlsplit(base_url).hostname or "") and not ai_local.runs_in_cloud(model)
+    return ai_local.is_private_host(urlsplit(base_url).hostname or "") and not _passed_on_to(base_url, model)
 
 
 def _provider_list() -> list[dict[str, Any]]:
@@ -448,6 +497,8 @@ def disconnect(provider: str) -> dict[str, Any]:
     """Forgets a provider's key, address and models. If it was the default, another connected one takes over."""
     if provider not in PROVIDERS:
         raise AIError("Unknown provider.")
+    if address := settings.get(f"ai.base_url.{provider}"):
+        note_passed_on(address, dict.fromkeys((settings.get("ai.passed_on") or {}).get(address, {})))
     for key in ("key", "model", "base_url", "label", "models", "recent", "tools", "tools_checked"):
         settings.set(f"ai.{key}.{provider}", None)
     if settings.get("ai.provider") == provider:
@@ -609,7 +660,9 @@ def _in_background(coro: Any) -> None:
 
 async def _check_local(base_url: str, key: Optional[str]) -> list[dict[str, Any]]:
     try:
-        found = [{"id": m["id"], "name": m["id"]} for m in (await ai_local.check(base_url, key))["models"]]
+        checked = await ai_local.check(base_url, key)
+        found = [{"id": m["id"], "name": m["id"]} for m in checked["models"]]
+        await asyncio.to_thread(note_passed_on, base_url, checked.get("passed_on"))
     except ValueError:
         found = []
     _local_found[base_url] = (time.time(), found)
@@ -635,6 +688,18 @@ async def _agents() -> dict[str, Any]:
 def _group_vendor(provider: str, agent: Optional[str], base_url: Optional[str], model: Optional[str] = None) -> dict[str, Any]:
     key, name = _vendor(provider, agent, base_url, model=model)
     return {"vendor_key": key, "vendor_name": name, "cloud_ack": cloud_acknowledged(key)}
+
+
+def _server_groups(group: dict[str, Any], base_url: str, offered: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A server's models for the menu, with the ones it only passes questions on for in a group of their own."""
+    further = {o["model"]: _passed_on_to(base_url, o["model"]) for o in offered}
+    here = [o for o in offered if not further[o["model"]]]
+    out = [{**group, **_group_vendor(group["id"], None, base_url), "options": here}] if here or not offered else []
+    for host in dict.fromkeys(h for h in further.values() if h):
+        there = [o for o in offered if further[o["model"]] == host]
+        out.append({**group, "id": f"{group['id']}-cloud" if host == ai_local.CLOUD_HOST else f"{group['id']}-{host}", "kind": "cloud",
+                    "label": _host_name(host), "private": False, **_group_vendor(group["id"], None, base_url, there[0]["model"]), "options": there})
+    return out
 
 
 async def choices() -> dict[str, Any]:
@@ -663,19 +728,14 @@ async def choices() -> dict[str, Any]:
         private = await asyncio.to_thread(ai_local.is_private_host, urlsplit(local["base_url"]).hostname or "")
         offered = options("local", found, [local["model"]] if not found else
                           [m for m in [local["model"], *(settings.get("ai.recent.local") or [])] if m in {f["id"] for f in found}])
-        here = [o for o in offered if not ai_local.runs_in_cloud(o["model"])]
-        cloud = [o for o in offered if ai_local.runs_in_cloud(o["model"])]
-        if here or not cloud:
-            groups.append({"id": "local", "kind": "local", "label": local["label"], "private": private, "reachable": bool(found),
-                           **_group_vendor("local", None, local["base_url"]), "options": here})
-        if cloud:
-            groups.append({"id": "local-cloud", "kind": "cloud", "label": ai_local.CLOUD_NAME, "private": False, "reachable": bool(found),
-                           **_group_vendor("local", None, local["base_url"], cloud[0]["model"]), "options": cloud})
+        groups += await asyncio.to_thread(_server_groups, {"id": "local", "kind": "local", "label": local["label"], "private": private,
+                                                           "reachable": bool(found)}, local["base_url"], offered)
     for provider, models in zip(key_providers, listed):
         spec = _resolve(provider)
-        groups.append({"id": provider, "kind": "key", "label": spec["label"], "private": False,
-                       **_group_vendor(provider, None, spec["base_url"]),
-                       "options": options(provider, models, [spec["model"], *(settings.get(f"ai.recent.{provider}") or [])])})
+        group = {"id": provider, "kind": "key", "label": spec["label"], "private": False}
+        offered = options(provider, models, [spec["model"], *(settings.get(f"ai.recent.{provider}") or [])])
+        groups += (await asyncio.to_thread(_server_groups, group, spec["base_url"], offered) if PROVIDERS[provider].get("custom_url")
+                   else [{**group, **_group_vendor(provider, None, spec["base_url"]), "options": offered}])
     for agent in agents.get("agents", []):
         if not agent["installed"] or agent["signed_in"] is False:
             continue
@@ -736,9 +796,6 @@ async def _make_room(cfg: dict[str, Any]) -> dict[str, Any]:
     if "room" not in cfg:
         cfg["room"] = (await ai_local.make_room(cfg["base_url"], cfg["model"], cfg.get("key")) if cfg["provider"] == "local"
                        else {"tokens": None, "measured": False})
-        if cfg["room"].get("elsewhere") and not cfg.get("sends_elsewhere", True):
-            raise AIError(f"'{cfg['model']}' runs on {cfg['room']['elsewhere']}, not on your network, so nothing was sent. Choose a "
-                          "model that runs here, or that one by its own name, in Settings → AI.")
     return cfg["room"]
 
 
@@ -1577,6 +1634,8 @@ async def list_models(provider: Optional[str] = None, api_key: Optional[str] = N
                                   headers={"authorization": f"Bearer {cfg['key']}"} if cfg["key"] else {})
     items = data.get("data") if isinstance(data, dict) else data
     models = _chat_models(provider, items or [])
+    if provider == "custom":        # it can be an Ollama, which lists models that run on its own servers beside the rest
+        await asyncio.to_thread(note_passed_on, cfg["base_url"], await ai_local.models_passed_on(cfg["base_url"], models, cfg["key"]))
     if not base_url or base_url == _resolve(provider)["base_url"]:
         await asyncio.to_thread(settings.set, f"ai.models.{provider}", {"at": time.time(), "models": models[:500]})
     return {"models": models, "suggested": suggest_model(provider, models)}
@@ -2107,9 +2166,17 @@ async def chat(profile_id: str, history: list[dict[str, Any]],
     if not cfg.get("configured"):
         yield {"type": "error", "message": "Choose an AI for the assistant in Settings → AI first."}
         return
+    shown = cfg["vendor_key"]
+    try:
+        cfg = await _settle(cfg)
+    except AIError as exc:
+        yield {"type": "error", "message": str(exc)}
+        return
     if _changed_since_page_drew(expect, cfg):
-        yield {"type": "error", "code": "ai_changed", "config": await asyncio.to_thread(config, chat=True),
-               "message": f"Ask now uses {_byline(cfg)}. Your question wasn't sent. Try again to send it there, or choose another AI."}
+        yield {"type": "error", "code": "ai_changed", "config": await asyncio.to_thread(config, chat=True), "message": (
+            f"Questions for {cfg['model']} can go on to {cfg['vendor_name']}, so yours wasn't sent. Try again to send it, or choose another AI."
+            if cfg.get("cloud_model") and cfg["vendor_key"] != shown else
+            f"Ask now uses {_byline(cfg)}. Your question wasn't sent. Try again to send it there, or choose another AI.")}
         return
     profile = next((p for p in profiles.list_profiles() if p["id"] == profile_id), None)
     if not profile:
@@ -2226,20 +2293,21 @@ _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _FLAGS = {"h": "H", "high": "H", "l": "L", "low": "L", "hh": "HH", "ll": "LL", "a": "A", "abnormal": "A"}
 
 
-def _reading_cfg(profile_id: Optional[str]) -> dict[str, Any]:
-    cfg = config(include_key=True)
-    if not cfg.get("configured"):
-        raise AIError("Reading reports uses your AI provider. Choose one in Settings → AI, or enter results by hand.")
+def _check_may_read(cfg: dict[str, Any], profile_id: Optional[str]) -> None:
     if cfg.get("sends_elsewhere") and not profile_id:
         raise AIError("Say whose report this is: whoever it's about agrees before it goes to an AI outside your network.")
     if cfg.get("sends_elsewhere") and not cloud_acknowledged(cfg["vendor_key"], profile_id):
         raise AIError(_someone_elses_agreement(profile_id, cfg["vendor_name"]) or CLOUD_ACK_NEEDED.format(name=cfg["vendor_name"]))
-    return cfg
 
 
 async def ready_to_read_reports(profile_id: Optional[str] = None) -> dict[str, Any]:
     """The AI a report would be read with, or why it can't be: none chosen, or the person it's about hasn't agreed."""
-    return await asyncio.to_thread(_reading_cfg, profile_id)
+    cfg = await asyncio.to_thread(config, include_key=True)
+    if not cfg.get("configured"):
+        raise AIError("Reading reports uses your AI provider. Choose one in Settings → AI, or enter results by hand.")
+    cfg = await _settle(cfg)
+    await asyncio.to_thread(_check_may_read, cfg, profile_id)
+    return cfg
 
 
 def _sees_pictures(cfg: dict[str, Any]) -> bool:

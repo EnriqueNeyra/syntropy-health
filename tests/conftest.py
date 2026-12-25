@@ -135,6 +135,25 @@ def network_guard():
 
 
 @pytest.fixture(autouse=True)
+def pretend_ai_servers_run_their_own_models(monkeypatch):
+    """Most tests stand in for an AI server inside the assistant's own client, so nobody is at its address to say where a
+    model runs. The ones that do listen on this computer (tests/local_ai.py) are really asked."""
+    from app.services import ai_local
+
+    def unless_nobody_is_there(ask):
+        async def asked(base_url, *args):
+            if not _is_this_computer(urlparse(base_url).hostname):
+                return None
+            try:
+                return await ask(base_url, *args)
+            except ai_local.httpx.TransportError:
+                return None
+        return asked
+    for name in ("passes_on_to", "models_passed_on"):
+        monkeypatch.setattr(ai_local, name, unless_nobody_is_there(getattr(ai_local, name)))
+
+
+@pytest.fixture(autouse=True)
 def writes_stay_off_the_event_loop(monkeypatch):
     """Waiting for the write lock on the event loop stops every request, so no test may reach db() from there."""
     from app.core import db

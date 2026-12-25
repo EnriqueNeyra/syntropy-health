@@ -440,8 +440,9 @@ function connectKey({ id, cfg, providers, consent, done }) {
   form.addEventListener("input", (e) => { if (e.target.id === "ai-key" && models) { models = null; draw(); $("#ai-key", form).focus(); } });
   connectBtn.addEventListener("click", async () => {
     const label = custom ? ($("#custom-label", form).value.trim() || "That service") : name;
-    const vendor = vendorKey(id, null, custom ? $("#custom-url", form).value : "");
-    const agreed = await consent(custom ? `${label} (${vendor.slice(5)})` : label, vendor);
+    const cloud = models.find((x) => x.id === $("#ai-model", form).value)?.cloud;      // an Ollama's, which only passes it on
+    const vendor = cloud ? "host:ollama.com" : vendorKey(id, null, custom ? $("#custom-url", form).value : "");
+    const agreed = await consent(cloud ? "Ollama Cloud" : custom ? `${label} (${vendor.slice(5)})` : label, vendor);
     if (!agreed) return;
     const key = $("#ai-key", form).value.trim();
     const password = key || (custom && $("#custom-url", form).value.trim() !== (p.base_url || ""))
