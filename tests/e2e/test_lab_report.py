@@ -232,9 +232,9 @@ def test_a_server_that_can_be_a_gateway_is_asked_about_before_it_reads_a_report(
     page.wait_for_selector(".lab-panes.lab-both")
     with page.expect_response(lambda r: r.request.method == "GET" and "/api/ai/config" in r.url):
         page.locator("[data-read=ai]").click()
-    page.wait_for_selector("#toasts .toast:has-text('Gateway (127.0.0.1)')")
+    page.wait_for_selector(f"#toasts .toast:has-text('Gateway ({model.host})')")
     page.locator("[data-read=ai]").click()
-    page.wait_for_selector(".modal:has-text('Send your questions to Gateway (127.0.0.1)?')")
+    page.wait_for_selector(f".modal:has-text('Send your questions to Gateway ({model.host})?')")
     assert model.bodies == []
     assert not [e for e in s.errors if "400" not in e], s.errors
     s.close()
@@ -301,6 +301,23 @@ def test_pages_can_be_added_to_what_was_read(browser, fresh_server):
     page.locator(".lab-pages-head", has_text="page 2.pdf").wait_for()
     assert "Sodium" not in shown(page)
     assert s.errors == []
+    s.close()
+    c.close()
+
+
+def test_pages_that_cant_be_read_leave_the_report_thats_open(browser, fresh_server):
+    c, s, page = open_report_dialog(browser, fresh_server, ("page 1.pdf", PAGE_ONE))
+    row = page.locator(".lab-row", has=page.locator("[data-k=test][value='Glucose']")).locator("[data-k=value]")
+    row.fill("93")
+    row.press("Tab")
+    before = shown(page)
+    page.locator("#lab-more").set_input_files({"name": "notes.txt", "mimeType": "text/plain", "buffer": b"hello"})
+    page.wait_for_selector("#toasts .toast:has-text('PDF or a photo')")
+    assert shown(page) == before and row.input_value() == "93"
+    assert page.locator(".lab-page").count() == 1 and "page 1.pdf" in page.locator(".lab-pages-head").inner_text()
+    page.locator("[data-save]").click()
+    page.wait_for_selector("#rec-added")
+    assert not [e for e in s.errors if "400" not in e], s.errors        # the browser logs the 400 it was told
     s.close()
     c.close()
 

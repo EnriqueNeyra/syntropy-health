@@ -237,6 +237,10 @@ def _own_server(client, vendor, name):
     assert r.status_code == 200, r.text
 
 
+def _at(vendor, name):
+    return f"{name}:{vendor.server.server_address[1]}"
+
+
 def _agreed(client) -> list[tuple[str, str]]:
     return [(a["vendor"], a["name"]) for a in client.get("/api/ai/config").json()["cloud_acks"]]
 
@@ -251,7 +255,7 @@ def test_agreeing_is_only_ever_to_the_address_the_page_showed(raw_client, vendor
     pick = {"provider": "custom", "model": "m", "acknowledged": True}
 
     r = maria.put("/api/ai/config", json={**pick, "vendor": shown})
-    assert r.status_code == 409 and (r.json()["vendor_key"], r.json()["vendor_name"]) == ("host:localhost", "Study (localhost)")
+    assert r.status_code == 409 and (r.json()["vendor_key"], r.json()["vendor_name"]) == (f"host:{_at(vendor, 'localhost')}", f"Study ({_at(vendor, 'localhost')})")
     assert _agreed(maria) == [] and maria.get("/api/ai/config", params={"chat": True}).json()["provider"] == "openai"
 
     # Without saying who it showed, her choice is saved, but only the saved address says where that is: Ask asks first.
@@ -259,8 +263,8 @@ def test_agreeing_is_only_ever_to_the_address_the_page_showed(raw_client, vendor
     assert r.status_code == 200 and r.json()["provider"] == "custom" and not r.json()["cloud_ack"] and _agreed(maria) == []
     assert _chat(maria)[0]["code"] == "cloud_ack" and vendor.bodies == []
 
-    r = maria.put("/api/ai/config", json={**pick, "vendor": "host:localhost"})
-    assert r.status_code == 200 and r.json()["cloud_ack"] and _agreed(maria) == [("host:localhost", "Study (localhost)")]
+    r = maria.put("/api/ai/config", json={**pick, "vendor": f"host:{_at(vendor, 'localhost')}"})
+    assert r.status_code == 200 and r.json()["cloud_ack"] and _agreed(maria) == [(f"host:{_at(vendor, 'localhost')}", f"Study ({_at(vendor, 'localhost')})")]
     vendor.script.append(_text("Fine."))
     assert _kinds(_chat(maria))[-1] == "done"
 
@@ -277,9 +281,9 @@ def test_an_address_changed_while_a_choice_is_saved_isnt_agreed_to(raw_client, v
         settings.set("ai.base_url.custom", "http://localhost:1/v1")
         return saved
     monkeypatch.setattr(ai, "save_config", meanwhile)
-    r = maria.put("/api/ai/config", json={"provider": "custom", "model": "m", "acknowledged": True, "vendor": "host:127.0.0.1"})
+    r = maria.put("/api/ai/config", json={"provider": "custom", "model": "m", "acknowledged": True, "vendor": f"host:{_at(vendor, '127.0.0.1')}"})
     assert r.status_code == 200 and not r.json()["cloud_ack"]
-    assert _agreed(maria) == [("host:127.0.0.1", "Study (127.0.0.1)")]
+    assert _agreed(maria) == [(f"host:{_at(vendor, '127.0.0.1')}", f"Study ({_at(vendor, '127.0.0.1')})")]
     assert _chat(maria)[0]["code"] == "cloud_ack"
 
 

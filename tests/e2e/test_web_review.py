@@ -292,10 +292,10 @@ def test_only_a_model_known_to_run_at_home_is_said_to_stay_there(browser, fresh_
     assert lead.inner_text().endswith("Nothing leaves your network.")
     model.owner = "openai"
     look()
-    assert lead.inner_text() == "Your questions and the records Ask looks up go to Model server (127.0.0.1)."
+    assert lead.inner_text() == f"Your questions and the records Ask looks up go to Model server ({model.host})."
 
     page.click(".modal [data-connect]:not([disabled])")
-    page.wait_for_selector(".modal:has-text('Send your questions to Model server (127.0.0.1)?')")
+    page.wait_for_selector(f".modal:has-text('Send your questions to Model server ({model.host})?')")
     asked = page.locator(".modal", has=page.locator("[data-yes]")).inner_text()
     assert "If it passes them on to a company" in asked and "or a summary of the record" in " ".join(asked.split())
     if os.environ.get("E2E_SCREENSHOTS"):
@@ -303,12 +303,12 @@ def test_only_a_model_known_to_run_at_home_is_said_to_stay_there(browser, fresh_
         page.screenshot(path=os.path.join(os.environ["E2E_SCREENSHOTS"], "ai-gateway-asked.png"))
     page.click("button:has-text('I understand')")
     page.wait_for_selector(".ai-default .set-hint:has-text('Model server')")
-    assert page.inner_text(".ai-default .set-hint").startswith("Questions and the records it looks up go to Model server (127.0.0.1).")
+    assert page.inner_text(".ai-default .set-hint").startswith(f"Questions and the records it looks up go to Model server ({model.host}).")
     assert page.locator(".ai-conn .tag").all_inner_texts() == ["Default"] and "Nothing leaves" not in page.inner_text("body")
 
     page = s.open("#/ask?new=1")
     page.wait_for_selector("#chat-text")
-    assert page.inner_text("#ask-privacy") == "Your questions and what it looks up go to Model server (127.0.0.1)."
+    assert page.inner_text("#ask-privacy") == f"Your questions and what it looks up go to Model server ({model.host})."
     page.fill("#chat-text", "How did I sleep?")
     page.press("#chat-text", "Enter")
     page.wait_for_selector(".msg-ai .msg-body:has-text('Fine.')")       # and nothing was asked again

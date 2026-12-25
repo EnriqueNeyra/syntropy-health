@@ -20,10 +20,13 @@ export function termsCheckbox(id = "s-terms") {
 export function vendorKey(provider, agent, address) {
   if (provider === "agent") return `agent:${agent}`;
   if (provider !== "local" && provider !== "custom") return provider;
-  try { return `host:${new URL(address.includes("://") ? address : `http://${address}`).hostname.replace(/^\[|\]$/g, "")}`; } catch { return "host:"; }
+  try {
+    const at = new URL(address.includes("://") ? address : `http://${address}`), port = at.port || (at.protocol === "http:" ? "80" : "443");
+    return `host:${port === "443" ? at.hostname.replace(/^\[|\]$/g, "") : `${at.hostname}:${port}`}`;      // another port is another server
+  } catch { return "host:"; }
 }
 
-/** Who a model at an address someone typed sends to, as {vendor, name}. `to` is the host its server passes questions on to:
+/** Who a model at an address someone typed sends to, as {vendor, name}. `to` is the server its questions are passed on to:
  * its own when it can't tell, and nothing when the model runs there. */
 export function whoGets(label, address, to) {
   const own = vendorKey("local", null, address);

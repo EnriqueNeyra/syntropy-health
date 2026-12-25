@@ -174,13 +174,12 @@ export async function render({ el, state, params, navigate }) {
   const drawHeader = () => {
     const c = current;
     const home = c.kind === "local" && c.address?.private;      // only when the server has said so
+    const typed = c.kind === "local" || c.cloud_model;
+    const to = c.kind === "agent" ? c.vendor : typed ? c.vendor_name : c.label;
+    const what = c.tools === false ? "a summary of your data" : c.kind === "agent" || typed ? "what it looks up" : "the data it looks up";
     mount($("#ask-privacy", el), home
       ? html`${icon("shieldCheck")}<span>Nothing leaves your network.${c.tools === false ? " It answers from a summary of your data." : ""}</span>`
-      : c.kind === "agent" || c.cloud_model || (c.kind === "local" && c.tools !== false)
-        ? html`${icon("globe")}<span>Your questions and what it looks up go to ${c.vendor || c.vendor_name}.</span>`
-        : c.tools === false
-          ? html`${icon("globe")}<span>Your questions and a summary of your data go to ${c.kind === "local" ? c.vendor_name : c.label}.</span>`
-          : html`${icon("globe")}<span>Your questions and the data it looks up go to ${c.label}.</span>`);
+      : html`${icon("globe")}<span>Your questions and ${what} go to ${to}.</span>`);
     $("#ask-privacy", el).classList.toggle("private", !!home);
     if (!modelBtn) return drawToolbar();
     mount(modelBtn, html`<span class="model-btn-kind">${logo(logoId({ provider: c.provider, agent: c.agent_id, label: c.label }), c.label, "", c.kind === "local" ? "monitor" : "globe")}</span>
@@ -521,7 +520,11 @@ export async function render({ el, state, params, navigate }) {
           if (ev.type === "delta") { draft += ev.text; setTarget(reply, draft.trimStart()); }
           else if (ev.type === "reset") { draft = ""; setTarget(reply, ""); }
           else if (ev.type === "tool") { reply.steps.push(ev.label); patch(reply); }
-          else if (ev.type === "note") { reply.note = reply.note ? `${reply.note} ${ev.text}` : ev.text; patch(reply); }
+          else if (ev.type === "note") {
+            reply.note = reply.note ? `${reply.note} ${ev.text}` : ev.text;
+            patch(reply);
+            if (ev.tools === false) { current = { ...current, tools: false }; drawHeader(); }
+          }
           else if (ev.type === "retry") { reply.note = ev.text; reply.waiting = true; patch(reply); }
           else if (ev.type === "cut_short") { reply.note = ev.text; reply.cut = true; patch(reply); }
           else if (ev.type === "answer") { answer = ev.text; setTarget(reply, answer); }
@@ -529,8 +532,12 @@ export async function render({ el, state, params, navigate }) {
             reply.error = ev.message;
             // Asked again when the person retries: the AI in use has changed, or they haven't agreed to it yet.
             if (ev.config) { current = ev.config; drawHeader(); choicesReady = loadChoices().then(() => drawToolbar(), () => null); }
-            if (ev.code === "cloud_ack") current = { ...current, cloud_ack: false };
-            if (ev.code === "summary_ack") current = { ...current, tools: false, summary_ack: false };
+            if (["cloud_ack", "summary_ack", "cloud_ack_other"].includes(ev.code)) {
+              // Only asked for what may leave the network, whatever was known when this page was drawn.
+              current = { ...current, sends_elsewhere: true, address: { ...current.address, private: false },
+                ...(ev.code === "cloud_ack" ? { cloud_ack: false } : ev.code === "summary_ack" ? { tools: false, summary_ack: false } : {}) };
+              drawHeader();
+            }
           } else if (ev.type === "done") reply.by = ev.by || byline(current);
         }
       }

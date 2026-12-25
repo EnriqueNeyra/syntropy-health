@@ -108,6 +108,17 @@ def host_of(base_url: str) -> str:
     return host
 
 
+def server_of(base_url: str) -> str:
+    """The server at an address, as it's named to people and in what they agree to: its host, and its port unless that's
+    HTTPS's own. Another port of the same computer is another server. The page's own vendorKey has it the same way."""
+    parts, host = urlsplit(base_url), host_of(base_url)
+    port = None
+    with contextlib.suppress(ValueError):
+        port = parts.port
+    port = port or (80 if parts.scheme == "http" else 443)
+    return host if port == 443 else f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+
+
 def _private_ip(ip: str) -> bool:
     try:
         addr = ipaddress.ip_address(ip)
@@ -119,6 +130,18 @@ def _private_ip(ip: str) -> bool:
 def is_private_host(host: str) -> bool:
     """True for this computer, the home network and Tailscale; false for anything reachable from the internet."""
     host = (host or "").strip("[]").lower()
+    if (known := private_by_name(host)) is not None:
+        return known
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return False
+    addresses = {info[4][0] for info in infos}
+    return bool(addresses) and all(_private_ip(a) for a in addresses)
+
+
+def private_by_name(host: str) -> Optional[bool]:
+    """is_private_host as far as the name says it, or None when only looking it up would."""
     if not host:
         return False
     try:
@@ -126,14 +149,7 @@ def is_private_host(host: str) -> bool:
         return _private_ip(host)        # an address, not a name: nothing to look up
     except ValueError:
         pass
-    if host in ("localhost", "host.docker.internal") or host.endswith(PRIVATE_SUFFIXES) or "." not in host:
-        return True
-    try:
-        infos = socket.getaddrinfo(host, None)
-    except OSError:
-        return False
-    addresses = {info[4][0] for info in infos}
-    return bool(addresses) and all(_private_ip(a) for a in addresses)
+    return True if host in ("localhost", "host.docker.internal") or host.endswith(PRIVATE_SUFFIXES) or "." not in host else None
 
 
 def runs_in_cloud(model: Optional[str]) -> bool:
@@ -190,11 +206,12 @@ def _by_label(rows: list[dict[str, Any]], model: str, itself: Optional[str]) -> 
 
 
 def _elsewhere(described: dict[str, Any]) -> Optional[str]:
-    """The host that Ollama passes a model's questions on to, from what it says about the model. The name needn't show it."""
+    """The server that Ollama passes a model's questions on to, from what it says about the model. The name needn't show it."""
     if not (described.get("remote_host") or described.get("remote_model")):
         return None
-    host = str(described.get("remote_host") or "")
-    return urlsplit(host if "://" in host else f"//{host}").hostname or CLOUD_HOST
+    address = str(described.get("remote_host") or "")
+    address = address if "://" in address else f"https://{address}"
+    return CLOUD_HOST if host_of(address) in ("", CLOUD_HOST) else server_of(address)
 
 
 def _same_model(listed: dict[str, Any], model: str) -> bool:
@@ -243,7 +260,7 @@ async def _describe(client: httpx.AsyncClient, base_url: str, models: list[dict[
             return await client.get(url, headers=_headers(key))
         except httpx.HTTPError:
             return None
-    itself = host_of(base_url) if await _at_home(base_url) else None
+    itself = server_of(base_url) if await _at_home(base_url) else None
     where = {m["id"]: _by_label(rows, m["id"], itself) for m in models}
     listed = None if {_label(r) for r in rows} <= RUNS_ITS_OWN else await _tags(get, base_url)
     for m in models if listed is not None else []:
@@ -265,7 +282,7 @@ async def models_passed_on(base_url: str, models: list[dict[str, Any]], rows: li
 
 
 async def passes_on_to(base_url: str, model: str, key: Optional[str] = None) -> Optional[str]:
-    """The host this server passes a model's questions on to, or None when the model runs on it, as the server says just now.
+    """The server that this one passes a model's questions on to, or None when the model runs on it, as the server says just now.
 
     Ollama answers for its cloud models as if they ran on this computer, and they can have any name; a gateway such as LiteLLM
     does for every company's. When a server at home doesn't say, the answer is Ollama's cloud if it's an Ollama, and otherwise
@@ -276,7 +293,7 @@ async def passes_on_to(base_url: str, model: str, key: Optional[str] = None) -> 
         return CLOUD_HOST
     if not private and base_url in _not_ollama:       # a hosted service, already agreed to as itself
         return None
-    itself = host_of(base_url) if private else None
+    itself = server_of(base_url) if private else None
     named_cloud = CLOUD_HOST if runs_in_cloud(model) else None
     quiet = missing = here = False
     async with httpx.AsyncClient() as client:

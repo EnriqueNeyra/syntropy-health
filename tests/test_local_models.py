@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
 
-from app.core import settings
+from app.core import data_fixes, settings
+from app.core.db import db
 from app.services import ai, ai_local
 from tests.local_ai import LocalAI
 
@@ -42,6 +44,18 @@ def chart(client):
     client.post("/api/labs", json={"collected": "2026-09-01", "results": [
         {"test": "Hemoglobin A1C", "loinc": "4548-4", "value": 5.1, "unit": "%"}]})
     return client
+
+
+def gateway(server, owner="openai"):
+    """A server that can run its models itself or pass every question on, and says "openai" either way, as LiteLLM does."""
+    s = server("vllm", answer=looks_up, default_context=32768)
+    s.kind, s.owner = "gateway", owner
+    return s
+
+
+def at(s):
+    """How an agreement to a stand-in names it."""
+    return f"127.0.0.1:{s.port}"
 
 
 def connect(client, server, label="Ollama"):
@@ -110,7 +124,7 @@ def test_a_gateway_at_home_can_have_a_hosted_model_behind_it_and_isnt_limited(ch
     s = server("vllm", answer=lambda messages, tools: {"text": f"{len(tools)} lookups"}, default_context=262_144)
     s.kind, s.owner = "gateway", "acme"         # it says nothing about room
     use(chart, "custom", s)
-    chart.post("/api/ai/acknowledge", json={"vendor": "host:127.0.0.1", "name": "Mine (127.0.0.1)"})
+    chart.post("/api/ai/acknowledge", json={"vendor": f"host:{at(s)}", "name": f"Mine ({at(s)})"})
     assert answer(ask(chart)) == f"{len(ai._tools())} lookups"
     cfg = ai.config(include_key=True)
     assert asyncio.run(ai._make_room(cfg)) == {"tokens": None, "measured": False} and not ai._own_model(cfg)
@@ -401,7 +415,7 @@ def test_a_cloud_model_leaves_the_network_and_is_asked_about(chart, server, name
 def test_agreeing_to_a_home_server_isnt_agreeing_to_the_cloud(chart, server):
     s = server("ollama", model="qwen3.5:cloud")
     shown = chart.put("/api/ai/config", json={"provider": "local", "base_url": f"{s.url}/v1", "model": "qwen3.5:cloud",
-                                              "acknowledged": True, "vendor": "host:127.0.0.1"})
+                                              "acknowledged": True, "vendor": f"host:{at(s)}"})
     assert shown.status_code == 409 and shown.json()["vendor_key"] == "host:ollama.com"
 
 
@@ -481,7 +495,7 @@ def test_a_cloud_model_on_any_server_at_home_goes_by_ollamas_name(chart, server)
 @BOTH
 @pytest.mark.parametrize("how", ["hidden", "stuck", "silent", "garbled"])
 @pytest.mark.parametrize("labelled, vendor", [("library", "host:ollama.com"), ("ollama", "host:ollama.com"),      # by Ollama, by Open WebUI in front of it,
-                                              ("someone", "host:127.0.0.1"), (None, "host:127.0.0.1")])     # a model's maker, and not at all
+                                              ("someone", None), (None, None)])     # a model's maker, and not at all
 def test_an_ollama_that_doesnt_say_where_a_model_runs_is_asked_about(chart, server, monkeypatch, provider, how, labelled, vendor):
     monkeypatch.setattr(ai_local, "WHERE_WAIT", (0.2, 0.2))
     s = renamed(server)
@@ -491,7 +505,7 @@ def test_an_ollama_that_doesnt_say_where_a_model_runs_is_asked_about(chart, serv
     use(chart, provider, s)
     setattr(s, how, {"/api/show", "/api/tags", *([] if labelled else ["/v1/models"])})
     asked = ask(chart)[-1]
-    assert (asked["code"], asked["vendor"]) == ("cloud_ack", vendor) and s.asked == []
+    assert (asked["code"], asked["vendor"]) == ("cloud_ack", vendor or f"host:{at(s)}") and s.asked == []
     assert not chart.get("/api/ai/config").json()["address"]["private"]
     chart.post("/api/ai/acknowledge", json={"vendor": asked["vendor"], "name": asked["vendor_name"]})
     assert "5.1" in answer(ask(chart))          # and someone who agrees gets their answer
@@ -518,7 +532,7 @@ def test_what_a_server_was_before_isnt_taken_for_what_it_is_now(chart, server, m
     s.kind, s.remote_host, s.asked = "ollama", "https://ollama.com:443", []       # another one is at that address now
     setattr(s, how, {"/api/show", "/api/tags", "/v1/models"})
     asked = ask(chart)[-1]
-    assert (asked["code"], asked["vendor"], asked["vendor_name"]) == ("cloud_ack", "host:127.0.0.1", "Mine (127.0.0.1)") and s.asked == []
+    assert (asked["code"], asked["vendor"], asked["vendor_name"]) == ("cloud_ack", f"host:{at(s)}", f"Mine ({at(s)})") and s.asked == []
     chart.post("/api/ai/acknowledge", json={"vendor": asked["vendor"], "name": asked["vendor_name"]})
     assert "5.1" in answer(ask(chart))
 
@@ -531,12 +545,12 @@ def test_a_server_that_can_be_a_gateway_is_asked_about_once_by_its_own_name(char
     s = server("vllm", answer=looks_up, default_context=32768)
     s.kind, s.owner = "gateway", labelled
     cfg = use(chart, provider, s)
-    assert (cfg["address"]["private"], cfg["cloud_model"], cfg["vendor_name"]) == (False, False, "Mine (127.0.0.1)")
+    assert (cfg["address"]["private"], cfg["cloud_model"], cfg["vendor_name"]) == (False, False, f"Mine ({at(s)})")
     assert not [p for p in cfg["providers"] if p.get("private")]
     group, = [g for g in chart.get("/api/ai/choices").json()["groups"] if g["id"].startswith(provider)]
-    assert (group["id"], group["private"], group["sends_elsewhere"], group["vendor_key"]) == (provider, False, True, "host:127.0.0.1")
+    assert (group["id"], group["private"], group["sends_elsewhere"], group["vendor_key"]) == (provider, False, True, f"host:{at(s)}")
     asked = ask(chart)[-1]
-    assert (asked["code"], asked["vendor"], asked["vendor_name"]) == ("cloud_ack", "host:127.0.0.1", "Mine (127.0.0.1)") and s.asked == []
+    assert (asked["code"], asked["vendor"], asked["vendor_name"]) == ("cloud_ack", f"host:{at(s)}", f"Mine ({at(s)})") and s.asked == []
     chart.post("/api/ai/acknowledge", json={"vendor": asked["vendor"], "name": asked["vendor_name"]})
     assert answer(ask(chart)) == "It says 5.1."
 
@@ -546,16 +560,71 @@ def test_a_server_that_can_be_a_gateway_is_asked_about_once_by_its_own_name(char
 
 
 @BOTH
+def test_an_agreement_holds_for_the_one_address_it_was_given_for(chart, server, provider):
+    """Two servers on one computer: having agreed to one of them says nothing of the other."""
+    first, second = gateway(server), gateway(server)
+    use(chart, provider, first)
+    asked = ask(chart)[-1]
+    chart.post("/api/ai/acknowledge", json={"vendor": asked["vendor"], "name": asked["vendor_name"]})
+    assert answer(ask(chart)) == "It says 5.1."
+    assert not use(chart, provider, second)["cloud_ack"]
+    asked = ask(chart)[-1]
+    assert (asked["code"], asked["vendor"], asked["vendor_name"]) == ("cloud_ack", f"host:{at(second)}", f"Mine ({at(second)})")
+    assert second.asked == []
+    use(chart, provider, first)
+    assert answer(ask(chart)) == "It says 5.1."
+
+
+def as_agreed_before(chart, addresses, **entry):
+    """What a server up to 1.9.6 kept when someone agreed to each computer, by name alone, and what's kept after its update."""
+    account = chart.get("/api/status").json()["account"]["id"]
+    for provider, address in addresses.items():
+        settings.set(f"ai.base_url.{provider}", address)
+    agreed = {f"host:{urlsplit(a).hostname}": {"at": 123.0, "name": f"Mine ({urlsplit(a).hostname})", **entry} for a in addresses.values()}
+    settings.set(f"ai.cloud_acks.{account}", {"openai": {"at": 1.0, "name": "OpenAI"}, **agreed})
+    cursor = None
+    with db() as conn:
+        while (cursor := data_fixes._fixes["ai-agreements-per-address"](conn, cursor, 1)) is not None:
+            pass
+    return settings.get(f"ai.cloud_acks.{account}")
+
+
+def test_an_agreement_from_before_the_port_counted_still_holds_for_its_address(chart, server):
+    study, other = gateway(server), gateway(server)
+    kept = as_agreed_before(chart, {"custom": f"{study.url}/v1", "local": f"{other.url}/v1"})
+    assert kept == {"openai": {"at": 1.0, "name": "OpenAI"}, f"host:{at(study)}": {"at": 123.0, "name": f"Mine ({at(study)})"}}
+    use(chart, "custom", study)
+    assert answer(ask(chart)) == "It says 5.1."
+    use(chart, "local", other)          # at home it wasn't asked about then, so that agreement can't have been to this one
+    assert ask(chart)[-1]["vendor"] == f"host:{at(other)}" and other.asked == []
+
+
+@pytest.mark.parametrize("addresses, vendors", [
+    ({"custom": "https://ai.example/v1"}, ["host:ai.example"]),
+    ({"custom": "https://ai.example:8443/v1"}, ["host:ai.example:8443"]),
+    ({"local": "http://ai.example:8000/v1"}, ["host:ai.example:8000"]),          # on the internet it was asked about either way
+    ({"custom": "https://ai.example/v1", "local": "https://ai.example:8443/v1"}, ["host:ai.example", "host:ai.example:8443"]),
+    ({"custom": "http://[fd00::20]:4000/v1"}, ["host:[fd00::20]:4000"]),
+])
+def test_older_agreements_are_kept_for_every_address_they_covered(chart, addresses, vendors):
+    kept = as_agreed_before(chart, addresses, summary=5.0)
+    assert list(kept) == ["openai", *vendors] and all(kept[v]["summary"] == 5.0 for v in vendors)
+    assert [a["vendor"] for a in chart.get("/api/ai/config").json()["cloud_acks"]] == ["openai", *vendors]
+    for vendor in vendors:
+        assert ai.VENDOR_KEY.match(vendor)
+
+
+@BOTH
 @pytest.mark.parametrize("hidden", [set(), {"/api/show"}])
 def test_a_gateway_that_answers_as_ollama_does_is_asked_about_too(chart, server, provider, hidden):
     """LocalAI has Ollama's addresses, and describes a model it passes on to a company there as if it ran on it."""
     s = server("ollama", answer=looks_up, default_context=32768)
     s.owner, s.hidden = "", hidden
     found = chart.post("/api/ai/local/check", json={"base_url": f"{s.url}/v1"}).json()
-    assert found["passed_on"] == {s.model: "127.0.0.1"}
+    assert found["passed_on"] == {s.model: at(s)}
     assert not use(chart, provider, s)["address"]["private"]
     asked = ask(chart)[-1]
-    assert (asked["code"], asked["vendor"], asked["vendor_name"]) == ("cloud_ack", "host:127.0.0.1", "Mine (127.0.0.1)") and s.asked == []
+    assert (asked["code"], asked["vendor"], asked["vendor_name"]) == ("cloud_ack", f"host:{at(s)}", f"Mine ({at(s)})") and s.asked == []
     chart.post("/api/ai/acknowledge", json={"vendor": asked["vendor"], "name": asked["vendor_name"]})
     assert answer(ask(chart)) == "It says 5.1."
 
@@ -576,17 +645,17 @@ def test_an_empty_list_of_models_isnt_a_cloud(chart, server, provider, kind, ask
     s.kind, s.lists_nothing = kind, True        # LM Studio's own list has them, loaded or not
     use(chart, provider, s)
     last = ask(chart)[-1]
-    assert last.get("vendor") == ("host:127.0.0.1" if asks else None) and bool(s.asked) is not asks
+    assert last.get("vendor") == (f"host:{at(s)}" if asks else None) and bool(s.asked) is not asks
 
 
 @pytest.mark.parametrize("there, passed_on", [
     ({"/v1/models": {"data": None}, "/api/v0/models": {"data": [{"id": "m", "max_context_length": 4096}]}}, None),      # an older LM Studio
-    ({"/v1/models": {"data": []}}, "nas.local"),
+    ({"/v1/models": {"data": []}}, "nas.local:80"),
     ({"/v1/models": {"data": None}, "/api/tags": {"models": []}}, None),        # an Ollama with nothing in it, which says so when asked
-    ({"/v1/models": {"data": [{"id": "m", "owned_by": "openai"}, {"id": "small:4b", "owned_by": "ollama"}]}}, "nas.local"),     # Open WebUI with both
+    ({"/v1/models": {"data": [{"id": "m", "owned_by": "openai"}, {"id": "small:4b", "owned_by": "ollama"}]}}, "nas.local:80"),     # Open WebUI with both
     ({"/v1/models": {"data": [{"id": "gpt", "owned_by": "openai"}, {"id": "m", "owned_by": "ollama"}]}}, "ollama.com"),
     ({"/v1/models": {"data": [{"id": "gpt", "owned_by": "remote"}, {"id": "m", "owned_by": "llama.cpp"}]}}, None),      # Jan with both
-    ({"/v1/models": {"data": [{"id": "gpt", "owned_by": "remote"}, {"id": "other", "owned_by": "llama.cpp"}]}}, "nas.local"),
+    ({"/v1/models": {"data": [{"id": "gpt", "owned_by": "remote"}, {"id": "other", "owned_by": "llama.cpp"}]}}, "nas.local:80"),
     ({"/v1/models": {"data": [{"id": "m", "owned_by": "someone"}, {"id": "small:4b", "owned_by": "library"}]}}, "ollama.com"),
 ])
 def test_it_goes_by_the_chosen_models_own_row(monkeypatch, there, passed_on):
@@ -642,7 +711,7 @@ def test_a_silent_server_isnt_waited_for_long(monkeypatch, address, most):
         waited.append(request.extensions["timeout"]["read"])
         raise httpx.ReadTimeout("silent")
     through(monkeypatch, silent)
-    assert asyncio.run(ai_local.passes_on_to(address, "my-helper")) == ai_local.host_of(address) and sum(waited) <= most
+    assert asyncio.run(ai_local.passes_on_to(address, "my-helper")) == ai_local.server_of(address) and sum(waited) <= most
 
 
 @BOTH
@@ -698,7 +767,7 @@ def test_a_cloud_model_under_another_name_is_listed_as_one(chart, server, provid
     assert [(m["id"], m["cloud"]) for m in found["models"]] == [("my-helper", True)]
     # Connecting it agrees to Ollama Cloud, and never to the home server in its place.
     body = {"provider": provider, "base_url": s.url, "model": "my-helper", "label": "Mine", "acknowledged": True}
-    assert chart.put("/api/ai/config", json={**body, "vendor": "host:127.0.0.1"}).json()["vendor_name"] == "Ollama Cloud"
+    assert chart.put("/api/ai/config", json={**body, "vendor": f"host:{at(s)}"}).json()["vendor_name"] == "Ollama Cloud"
     cfg = chart.put("/api/ai/config", json={**body, "vendor": "host:ollama.com"}).json()
     assert (cfg["cloud_ack"], cfg["address"]["private"]) == (True, False)
     group, = [g for g in chart.get("/api/ai/choices").json()["groups"] if g["id"].startswith(provider)]

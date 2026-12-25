@@ -238,11 +238,11 @@ def _vendor(provider: str, agent: Optional[str] = None, base_url: Optional[str] 
 def _server_vendor(provider: str, base_url: str, further: Optional[str], label: Optional[str] = None) -> tuple[str, str]:
     """_vendor for a server at an address someone typed, which passes this model's questions on to ``further``, if anywhere. When
     that's the server itself, nobody can tell whether it runs the model or passes them on."""
-    host = ai_local.host_of(base_url)
-    if further and further != host:
+    itself = ai_local.server_of(base_url)
+    if further and further != itself:
         return f"host:{further}", _host_name(further)
     label = (label or "").strip()[:60] or _label(provider)
-    return f"host:{host}", f"{label} ({host})" if host else label
+    return f"host:{itself}", f"{label} ({itself})" if itself else label
 
 
 def _host_name(host: str) -> str:
@@ -285,7 +285,7 @@ def _destination(provider: str, base_url: str, further: Optional[str], known: bo
     out: dict[str, Any] = {}
     home = False
     if base_url and PROVIDERS[provider].get("custom_url"):
-        itself = not further or further == ai_local.host_of(base_url)
+        itself = not further or further == ai_local.server_of(base_url)
         home = itself and ai_local.is_private_host(urlsplit(base_url).hostname or "")
         out["cloud_model"] = not itself
         out["address"] = {"private": home and not further and known, "home": home}
@@ -570,7 +570,7 @@ def agreements() -> list[dict[str, Any]]:
     return [{"vendor": k, "name": v.get("name") or k, "at": v.get("at"), "summary": bool(v.get("summary"))} for k, v in saved.items()]
 
 
-VENDOR_KEY = re.compile(r"^(?:[a-z]{2,20}|agent:[a-z]{2,20}|host:[A-Za-z0-9._:\-]{1,255})$")
+VENDOR_KEY = re.compile(r"^(?:[a-z]{2,20}|agent:[a-z]{2,20}|host:[A-Za-z0-9._:\-\[\]]{1,263})$")
 
 
 def acknowledge_cloud(vendor: str, name: Optional[str] = None, summary: bool = False) -> None:
@@ -634,10 +634,9 @@ def _move_older_agreements(conn: Any, cursor: Any, size: int) -> Any:
         vendor = f"agent:{setting('ai.agent')}"
         name = ai_agents.AGENTS[setting("ai.agent")]["vendor"]
     elif provider in PROVIDERS and PROVIDERS[provider].get("custom_url"):
-        host = urlsplit(setting(f"ai.base_url.{provider}") or "").hostname
-        if host:
-            vendor = f"host:{host}"
-            name = f"{setting(f'ai.label.{provider}') or PROVIDERS[provider]['label']} ({host})"
+        if server := ai_local.server_of(setting(f"ai.base_url.{provider}") or ""):
+            vendor = f"host:{server}"
+            name = f"{setting(f'ai.label.{provider}') or PROVIDERS[provider]['label']} ({server})"
     elif provider in PROVIDERS:
         vendor, name = provider, PROVIDERS[provider]["label"]
     for row in rows:
@@ -653,6 +652,35 @@ def _move_older_agreements(conn: Any, cursor: Any, size: int) -> Any:
 
 
 data_fixes.register("ai-agreements-per-vendor", _move_older_agreements)
+
+
+def _name_ports_in_agreements(conn: Any, cursor: Any, size: int) -> Any:
+    """An agreement to a server used to name its computer alone. It stays good for the address that's saved when this runs."""
+    rows = conn.execute("SELECT key, value FROM app_settings WHERE (key = 'ai.cloud_acks' OR key LIKE 'ai.cloud_acks.%') AND key > ? "
+                        "ORDER BY key LIMIT ?", (cursor or "", size)).fetchall()
+    addresses = []
+    for provider in ("custom", "local"):
+        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (f"ai.base_url.{provider}",)).fetchone()
+        host = ai_local.host_of(address := json.loads(row[0]) if row else "")
+        # Nobody was asked about "A model on your computer" at home, so what they agreed to was something else there.
+        if host and not (provider == "local" and ai_local.private_by_name(host)):
+            addresses.append((host, ai_local.server_of(address)))
+    for key, value in rows:
+        saved = json.loads(value)
+        now: dict[str, Any] = {}
+        for vendor, entry in saved.items():
+            computer = vendor.removeprefix("host:")
+            servers = [server for host, server in addresses if vendor == f"host:{host}"]
+            for server in servers:
+                now[f"host:{server}"] = {**entry, "name": str(entry.get("name") or vendor).replace(f"({computer})", f"({server})")}
+            if not servers:
+                now[vendor] = entry
+        if now != saved:
+            conn.execute("UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?", (json.dumps(now), time.time(), key))
+    return rows[-1][0] if rows else None
+
+
+data_fixes.register("ai-agreements-per-address", _name_ports_in_agreements)
 
 
 def _remember_model(provider: str, model: Optional[str]) -> None:
@@ -2308,7 +2336,7 @@ async def chat(profile_id: str, history: list[dict[str, Any]],
                             yield _summary_ack_event(cfg, profile_id)
                             return
                         mode = "snapshot"
-                        yield {"type": "note", "text": f"{cfg['model']} can't look things up, so it's answering from a "
+                        yield {"type": "note", "tools": False, "text": f"{cfg['model']} can't look things up, so it's answering from a "
                                                        "summary of your data."}
                 if mode == "snapshot":
                     async for event in _answer_from_snapshot(client, cfg, profile, turns):
