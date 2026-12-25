@@ -21,6 +21,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - While a model is loading, Ask says so. A question you stop before its answer no longer looks like an error.
 - Lists inside lists, and numbered lists with something in between, are shown as they were written.
 - OpenAI's newest models can look things up, and OpenAI is asked not to keep your questions or its answers, whichever model you use.
+- On a phone, a wide table in an answer scrolls instead of breaking its words apart.
 - With your own Anthropic key, Ask starts with Claude Sonnet 5.6.
 
 ### Lookups, in Ask and in the AI apps you connect

@@ -1453,6 +1453,7 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .md-rule { margin: 12px 0; border: 0; border-top: 1px solid var(--border); }
 .md-code { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; overflow-x: auto; font-size: 12.5px; }
 .md-table { margin: 4px 0 10px; font-size: 13px; }
+.md-table :is(th, td) { overflow-wrap: normal; }      /* a wide one scrolls, rather than breaking inside words as the rest of an answer may */
 .typing { display: inline-flex; gap: 4px; padding: 6px 0; }
 .typing span { width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); animation: blink 1.2s infinite ease-in-out; }
 .typing span:nth-child(2) { animation-delay: .2s; }

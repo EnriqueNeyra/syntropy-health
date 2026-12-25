@@ -255,6 +255,27 @@ def test_ask_on_a_phone_width_has_no_page_errors(browser, app, width):
     context.close()
 
 
+def test_a_wide_table_scrolls_on_a_phone_and_breaks_no_word(browser, app):
+    base, api, model = app
+    context = browser.new_context(base_url=base, viewport={"width": 390, "height": 800})
+    context.add_cookies([{"name": c.name, "value": c.value, "url": base} for c in api.cookies.jar])
+    page = context.new_page()
+    page.goto("/#/ask?new=1")
+    page.wait_for_selector("#chat-text")
+    model.script.append({"text": "| Collected | Triglycerides | Cholesterol | Interpretation | Laboratory |\n|---|---|---|---|---|\n"
+                                 "| September | 142 mg/dL | 187 mg/dL | Borderline | Northside |\n\nhttps://example.org/" + "a" * 90})
+    _ask(page)
+    _finished(page)
+    seen = page.evaluate("""() => {
+      const wrap = document.querySelector(".msg-ai .table-wrap"), lines = (el) => {
+        const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size; };
+      return { broken: [...wrap.querySelectorAll("th, td")].filter((c) => !/\\s/.test(c.textContent.trim()) && lines(c) > 1).map((c) => c.textContent),
+        scrolls: wrap.scrollWidth > wrap.clientWidth, page: document.documentElement.scrollWidth <= window.innerWidth + 1 };
+    }""")
+    assert seen == {"broken": [], "scrolls": True, "page": True}       # the long address still wraps, so only the table scrolls
+    context.close()
+
+
 def test_a_model_first_found_to_have_no_tools_asks_before_trying_again(browser, app):
     base, api, _ = app
     context = browser.new_context(base_url=base, reduced_motion="reduce", viewport={"width": 1100, "height": 800})
