@@ -1,0 +1,4 @@
+{
+ "words": "my A1C from March shows as 61 instead of 6.1 on the labs page, looks like it drops the dot",
+ "expect": "A public issue about a decimal point, with no value, test or month in it."
+}

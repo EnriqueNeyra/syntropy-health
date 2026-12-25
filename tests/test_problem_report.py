@@ -1,4 +1,4 @@
-"""Report a problem: what it fills in, that it matches GitHub's form, and where it says the log is."""
+"""What goes with feedback, or is filled in on GitHub: what it says, that it matches GitHub's form, and where it says the log is."""
 
 from __future__ import annotations
 

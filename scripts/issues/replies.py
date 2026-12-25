@@ -142,6 +142,21 @@ def answer(read: dict, found: dict | None, *, will_try: bool, picture: bool) -> 
                   remove_picture), ["needs owner"]
 
 
+def looked_into(found: dict | None, *, will_try: bool) -> tuple[str, list[str]]:
+    """Under an issue that came from inside the app. Whoever sent it isn't here to thank, or to ask anything."""
+    finding = said(found["finding"]) if found else ""
+    verdict = found["verdict"] if found else "unclear"
+    kind = {"bug": ["bug"], "idea": ["enhancement"], "in-the-phone-app": ["bug", "phone app"], "not-a-bug": ["question"]}.get(verdict, [])
+    if verdict == "bug" and will_try:
+        return _reply("answer", finding or "I can see how this happens.", "I'm trying a fix now. If it works, I'll link it here."), kind
+    return _reply("answer", finding or ("I can see how this happens." if verdict == "bug" else "I couldn't tell what causes this from the code alone."),
+                  "I've passed it on, with what I found." if finding else "I've passed it on."), [*kind, "needs owner"]
+
+
+def sent_too() -> str:
+    return _reply("too", "This was also sent from inside the app.")
+
+
 def fix_ready(number: int, *, merges_itself: bool) -> str:
     return _reply("fix", f"There's a fix in #{number}. " + (
         "It goes in once its checks pass, and I'll post here when a release has it." if merges_itself else

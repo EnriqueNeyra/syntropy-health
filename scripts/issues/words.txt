@@ -1,0 +1,36 @@
+# Ordinary words for saying what's wrong with an app, or what would be nice to have. scripts/issues/feedback.py lets these, and
+# the words the project's own pages use, into a public issue. Anything else someone's feedback says is left out, so a name, a
+# place or a condition never belongs here.
+ability aligned alignment animation annoyed annoying appearance archive archived arrow attach attached attachment
+attachments audio awkward axes axis backwards badge battery beside bigger biggest blinking blurry bold bottom brief
+brightness broken bug bugs bullet bullets button buttons calculator calendar cannot capital caption center centre
+charging charts choppy clearer clipboard clumsy clunky collapse collapsed colon colored coloured combine comma commas
+compact complicated confusing confusion contrast convert converted copying corner cosmetic countdown crash crashed
+crashes crashing crowded cursor customise customize cut daily decimal decimals default delay delayed delays desktop
+difficult digit digits disappear disappeared disappearing disappears discover distracting double dragging dropdown
+duplicate duplicated duplicates earliest easier edge empty enlarge entirely everywhere expand expanded faint faster
+feature features fit flash flashes flashing flicker flickering flickers folder folders font fonts footer forever
+formatting forward freeze freezes freezing french froze frozen fully german glitch glitches graph graphs gray grey
+hang hanging hangs header heading headphones helpful hidden highlight highlighted hint hourly hover huge icon icons
+illegible image inaccurate inconsistent incorrect incorrectly indent instant instantly intermittent intermittently
+invert inverted invisible italian jerky jump jumping jumps jumpy keyboard keyboards kilograms labels lagging laggy
+lags landscape language languages laptop larger largest late launch launched launches launching layout legend legends
+legible lengthen letters lists logged lost louder magnify maker makers margin margins maximize medicines mentions menu
+merge merged minimize minimum misaligned mislabeled misplaced misspelled mixed monitor monthly mouse moving narrow
+navigate navigation negative nicer nightly noisy nonsense normally notification notifications nowhere numerals obvious
+occasionally odd offset option options orientation outdated overheating overheats overlap overlapping overlaps
+oversized pages pan paragraph paragraphs paste personalize pixelated pixels placeholder plotted poor popup portal
+portals portrait portuguese pounds prescription prescriptions prettier printed printing printout prints prompt prompts
+quick quicker random randomly readable reads rearrange reboot rebooted reboots redraw reinstall reinstalled
+reinstalling remembers reminder reminders rename renamed reopen reopened reopening reorder reordered repeated
+repeatedly replaced replaces resize resized resizing responsive restart restarted restarting rotate rotated rotating
+rounded rounding rows scan scans screens scroll scrollbar scrolled scrolling scrolls shortcut shortcuts shorten
+shorter sideways signed silent silently simpler simplify slower slowly sluggish smaller smallest smoother sometimes
+sorted sorting sound sounds spacing spanish speed spelling spinner spins split spreadsheet spreadsheets squashed
+squished storage strange stretched struggle stuck stutter stutters suddenly suggestion swap swapped swipe swiped
+swiping tables tablet taller tapped tapping taps template thank thanks timer tiny toggle toggles tooltip tooltips
+touch touchscreen translate translated translation translations transparent truncated twice typed typing typo typos
+ugly unable unclear underline undo unexpected unexpectedly unhelpful unreadable unreliable unresponsive unsorted
+unusable unusual upside usable useful vanish vanished vanishes vertical vertically vibration video visible visually
+voice weekly weird whenever white wider widget widgets wish wishes workaround wrap wraps wrongly yearly zero zoom
+zoomed zooming zooms

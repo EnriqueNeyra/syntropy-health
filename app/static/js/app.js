@@ -353,17 +353,19 @@ function peopleMenu() {
       <a class="menu-item" href="#/settings/people">${icon("user")}<span>People and sharing</span></a>
     </div>`;
 }
+const feedbackItem = () => html`<button class="menu-item" data-feedback>${icon("message")}<span>Send feedback</span></button>`;
 
 /** More than one person signs in here: "Sign out" rather than "Lock", and whose session this is. */
 function household() { return (state.status?.account?.members || 0) > 1; }
 
 function onPersonChosen(e) {
+  if (e.target.closest("[data-feedback]")) { closePopover(); import("./feedback.js").then((m) => m.openFeedback()).catch((err) => toast(err.message, "bad")); return; }
   const b = e.target.closest("[data-profile]");
   if (b) { closePopover(); if (b.dataset.profile !== state.profileId) setProfile(b.dataset.profile); }
 }
 
 function openProfileMenu(button, placement = {}) {
-  const menu = popover("profile", button, (el) => mount(el, peopleMenu()), { align: "left", label: "Switch person", ...placement });
+  const menu = popover("profile", button, (el) => mount(el, html`${peopleMenu()}<div class="menu menu-sep">${feedbackItem()}</div>`), { align: "left", label: "Switch person", ...placement });
   menu?.addEventListener("click", onPersonChosen);
   if (menu && state.profiles.length > 1) {
     get("/api/profiles/at-a-glance").then(({ people }) => people.forEach((p) => {
@@ -382,6 +384,7 @@ function openMore(button) {
     <div class="menu ${state.profiles.length ? "menu-sep" : ""}">${MORE.map((key) => html`<a class="menu-item ${key === current ? "active" : ""}" href="#/${key}">${icon(ROUTES[key].icon)}<span>${ROUTES[key].label}</span></a>`)}</div>
     <div class="menu menu-sep">
       <button class="menu-item" data-more="theme">${icon(dark ? "sun" : "moon")}<span>${dark ? "Light" : "Dark"} appearance</span></button>
+      ${feedbackItem()}
       ${state.status?.auth_required ? html`<button class="menu-item" data-more="lock">${icon("lock")}<span>${household() ? `Sign out ${state.status.account.name}` : "Lock"}</span></button>` : ""}
     </div>`), { sheet: true, label: "More" });
   el?.addEventListener("click", onPersonChosen);

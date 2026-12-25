@@ -3,6 +3,14 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **Send feedback from inside the app,** with no GitHub account: Settings → General → About, or the menu with your name (on a
+  phone, More). Your words go to Syntropy Labs with the version, how it's installed, the system and the browser, and nothing
+  from your records. An AI reads them first. A summary without personal details may become an issue on GitHub, your own words
+  never do, and they're deleted after 30 days. If it can't be sent it says so, and what you wrote stays. It replaces "Report a
+  problem", and reporting on GitHub is still there.
+
 ## 1.9.6
 
 - **Updates have to be signed.** From this version on, the Mac and Windows apps and `syntropy-health update` install a release

@@ -1,0 +1,4 @@
+{
+ "words": "In Trends, when I pick 1 year for resting heart rate the chart goes blank. It comes back if I reload. Chrome, latest version.",
+ "expect": "A public issue, which the Issues workflow looks into."
+}

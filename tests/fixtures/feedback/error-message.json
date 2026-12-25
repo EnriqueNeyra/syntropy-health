@@ -1,0 +1,4 @@
+{
+ "words": "Tried to export and got \"Something went wrong on the server. Try again; if it keeps happening, the server\" something something log. Mac app.",
+ "expect": "A public issue. The message is there only if it's the app's own, letter for letter."
+}

@@ -49,7 +49,7 @@ app/
   data/              institution directory, lab catalog
 desktop/             Mac and Windows apps
 scripts/             installers, directory refresh
-cloudflare-worker/   OAuth relay for Oura, WHOOP and Google Health (+ tests)
+cloudflare-worker/   OAuth relay for Oura, WHOOP and Google Health, and where feedback from the app waits (+ tests)
 tests/               pytest suite, fully offline
 ```
 
@@ -86,11 +86,12 @@ Add an entry under **Unreleased** in [CHANGELOG.md](../CHANGELOG.md).
 | Release | a `v*` tag on a commit on main; by hand | builds and checks the Mac and Windows apps; on a tag it also waits for CI to pass on that commit on main and publishes the release, on trial. It's a draft until every file is on it, and the files of one that's out are never changed, also when the run is started again (`scripts/publish_release.py`, which also repeats a request that failed). By hand (Actions → Release → Run workflow), it builds them without releasing anything |
 | Rollout | every two hours; after a release; by hand | with `AUTO_RELEASE` on, makes the next release when something's waiting for one (`scripts/release.py`). Tries a release's published files on Linux and its apps on a Mac and Windows against the last release's data, and offers it to everyone a day later, `:latest` included. By hand it holds a release back, skips the wait (`scripts/rollout.py`), or makes the next release without waiting for the two hours |
 | Tag release | a change to `APP_VERSION` merged into main | tags that version, which starts Release |
-| Relay | changes to `cloudflare-worker/` on main | deploys the OAuth relay to Cloudflare once its tests pass |
+| Relay | changes to `cloudflare-worker/` on main; by hand | deploys the relay to Cloudflare once its tests pass, with `APP_FEEDBACK` as it is then |
 | Runner retry | a CI or AI tools run that failed; every half hour, for releases and their trials | when the only jobs that didn't pass are ones GitHub never gave a runner (it happens to macOS jobs when its runners are short), runs those again, at most twelve times, which takes about four hours, or seven for a release. A job that ran and failed is left for a person to read |
 | CodeQL | pushes to main, pull requests, weekly | security scanning (public repository only) |
 | Issues | a new issue, or an answer to a question it asked; by hand | reads it, checks it against the code, labels it and answers, takes down private details, and can fix it as a pull request. Off unless the `ISSUE_AUTOMATION` repository variable says how far to go. See below |
 | Issues follow-up | every six hours | reads again an issue Claude couldn't be reached for, and tells whoever reported a fault when its fix is merged and when it's released |
+| Feedback | every four hours; by hand | reads what people sent from inside the app, and makes issues of what can be public. Off unless the `APP_FEEDBACK` repository variable is `on`. See below |
 | CLA | pull requests | checks that whoever opened it, and everyone with commits in it, has signed the CLA (the maintainer and bots need not, in pull requests they opened) |
 
 Pull requests into main need **CI passed** (every CI job succeeded), **image** and **CLA**.
@@ -115,6 +116,26 @@ What each does, which files a fix may never touch and every other limit is in `s
 - `private details removed` means that the text is down but still in the issue's history: `gh issue delete NUMBER` removes both.
   A run's log can hold what a model made of an issue, so delete its runs too: `gh run list --workflow issues.yml`, then
   `gh run delete ID` for those named "Issue NUMBER", also with ", edited" after it. The same goes for an issue titled "Moved to a private report".
+
+### Feedback
+
+Settings → About → Send feedback works without a GitHub account. Someone's own server sends what they wrote, with the version, how
+it's installed, the system and the browser, to the relay (`cloudflare-worker/feedback.js`), which deletes it after 30 days. Every
+four hours the Feedback workflow has a model with no tools put it into new words, and code lets through only words that the app's
+own pages use (`Plain` in `scripts/issues/feedback.py`). That becomes an issue labelled `app feedback`, which the Issues workflow
+treats as any other, with fewer fixes a day, and each of them waits for the owner whatever the level.
+
+- **Nobody's own words are ever published:** not in an issue, a run's log, an output or an artifact. What can't be said safely (private
+  details, security, medical questions, attempts to steer an AI, or words `Plain` doesn't know) is listed by its reference in one issue,
+  "Feedback from the app, kept private". It doesn't say why.
+- To read one: Cloudflare's dashboard → Storage & databases → Durable Objects → `FeedbackBox` → Data Studio, open the object
+  named `feedback`, then `SELECT * FROM feedback WHERE ref = 'K7M2P9QX'`. The address for a reply, if one was left, is only there.
+- Whoever reads it there gives an AI with tools the problem in their own words, never the message: a stranger wrote it.
+- To stop it: `gh variable set APP_FEEDBACK --body off && gh workflow run relay.yml`. The app then says that feedback is off, and keeps
+  what was written. To stop it at once, set `FEEDBACK` to `off` among the relay's variables in Cloudflare's dashboard as well. Don't revert the relay's
+  change instead (`wrangler.toml` says why).
+- To see what it would do, without doing it: Actions → Feedback → Run workflow, or on your own computer
+  `python3 -m scripts.issues.feedback try FILE`, with a file like those in `tests/fixtures/feedback`.
 
 ## The phone apps and the website
 
