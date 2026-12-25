@@ -1,7 +1,7 @@
 // Files on their way into someone's record, kept apart from the page that shows them: leaving Sources loses none of those still
 // waiting, one that can't be read doesn't hold up the rest, and coming back says how each one went.
 import { api, get } from "./api.js";
-import { state as appState } from "./app.js";
+import { embedded, state as appState } from "./app.js";
 import { sourceMark } from "./brands.js";
 import { html, icon, plural, toast } from "./ui.js";
 
@@ -23,13 +23,22 @@ export function filesFor(profile) {
 const unsent = () => [...queues.values()].some((q) => q.rows().some((r) => ["waiting", "sending"].includes(r.state)));
 window.addEventListener("beforeunload", (e) => { if (unsent()) e.preventDefault(); });
 
+/** The session has ended: what's still waiting is never sent, whoever signs in next, and doesn't hold up the page going. */
+export function stopFiles() { for (const q of queues.values()) q.stop(); }
+/** Reloads because someone is signed out, or may no longer see the same things: at once, with nothing asked. */
+export function startAgain() { stopFiles(); location.reload(); }
+/** Signed in after all, or again: how it went is said now, to the one whose files they were. */
+export function tellFiles() { for (const q of queues.values()) q.tell(); }
+
 function queue(profile, owner) {
   let rows = [];          // { id, name, state, say, notes, job }: the last batch, until it has been seen
   let page = null;        // { draw, refresh, visible } of Sources, while it's open
   let sending = false;
-  let unseen = false;     // how it went was only drawn under a dialog, or under the sign-in screen
+  let ended = false;      // the session these came in has ended, and its owner isn't back yet
+  let unseen = false;     // how it went was only drawn under a dialog, or came while they were signed out
   let lastId = 0;
   let put = null;         // the interrupted import someone has already closed
+  const signedOut = () => ended || signedInAs() !== owner;
   const busy = () => rows.some((r) => WORKING.includes(r.state));
   const add = (more) => {
     if (!busy()) rows = [];
@@ -38,22 +47,28 @@ function queue(profile, owner) {
     return added;
   };
   const set = (row, change) => { Object.assign(row, change); page?.draw(); };
+  const stop = () => { ended = true; for (const r of rows) if (["waiting", "sending"].includes(r.state)) set(r, { state: "failed", say: SIGNED_OUT_FIRST, file: null }); };
 
   /** Once nothing is under way: said on the page if there's something to read, and otherwise in passing. */
   const settle = () => {
     if (busy() || !rows.length) { page?.draw(); return; }
+    // The names of someone's files are for them alone, not for the sign-in screen or whoever signs in next.
+    if (signedOut()) { unseen = true; return; }
+    const other = appState.profile?.id !== profile.id;       // someone else is on screen now
+    const to = other ? ` to ${profile.name}'s records` : "";
+    const sources = other ? `${profile.name}'s Sources` : "Sources";
     const missed = rows.filter((r) => NOT_ADDED.includes(r.state));
     const toRead = missed.length || rows.some((r) => r.keep) || (rows.length > 1 && rows.some((r) => r.state === "same"));
     if (!toRead) {
       const [only] = rows;
-      if (rows.length > 1) toast(`${plural(rows.length, "file")} added.`, "good");
-      else toast(only.say, only.state === "same" ? "" : "good");
+      if (rows.length > 1 || (other && only.state !== "same")) toast(`${rows.length > 1 ? plural(rows.length, "file") : only.name} added${to}.`, "good");
+      else toast(other ? `${only.name} was already in ${profile.name}'s records.` : only.say, only.state === "same" ? "" : "good");
       rows = [];
-    } else if (!page) {
+    } else if (!page || other) {
       const cutOff = rows.find((r) => r.head);
-      if (missed.length) toast(`${missed.length > 1 ? `${missed.length} files weren't` : `${missed[0].name} wasn't`} added. Sources says why.`, "bad");
-      else if (cutOff) toast(`${cutOff.head}. Sources says more.`, "bad");
-      else toast(`${rows.length > 1 ? plural(rows.length, "file") : rows[0].name} added. Sources says more.`, "good");
+      if (missed.length) toast(`${missed.length > 1 ? `${missed.length} files weren't` : `${missed[0].name} wasn't`} added${to}. ${sources} says why.`, "bad");
+      else if (cutOff) toast(`${cutOff.head}. ${sources} says more.`, "bad");
+      else toast(`${rows.length > 1 ? plural(rows.length, "file") : rows[0].name} added${to}. ${sources} says more.`, "good");
     } else unseen = !page.visible();
     page?.draw();
   };
@@ -67,7 +82,7 @@ function queue(profile, owner) {
       try { job = await get(`/api/imports/${row.job}`, undefined, { fresh: true }); misses = 0; }
       catch (err) {
         // The server carries on without us, and the page finds the import again after signing in.
-        if (err.status === 401) { rows = rows.filter((r) => r !== row); return; }
+        if (err.status === 401) { rows = rows.filter((r) => r !== row); stop(); return; }
         // A moment without an answer (the server busy with a big import) isn't a failure; a lasting one is.
         if (err.status || ++misses > 10) { set(row, { state: "stopped", keep: true, head: "Lost touch with an import", say: `It may still be running. ${err.message}` }); return; }
         continue;
@@ -108,11 +123,11 @@ function queue(profile, owner) {
     sending = true;
     for (let row; (row = rows.find((r) => r.state === "waiting"));) {
       try {
-        if (signedInAs() !== owner) throw Object.assign(new Error(SIGNED_OUT_FIRST), { status: 401 });
+        if (signedOut()) throw Object.assign(new Error(SIGNED_OUT_FIRST), { status: 401 });
         await sendOne(row);
       } catch (err) {
-        const out = err.status === 401;
-        for (const r of out ? rows.filter((x) => ["waiting", "sending"].includes(x.state)) : [row]) set(r, { state: "failed", say: out ? SIGNED_OUT_FIRST : err.message, file: null });
+        if (err.status === 401) stop();
+        else set(row, { state: "failed", say: err.message, file: null });
       }
       if (["added", "warned", "same", "stopped"].includes(row.state)) page?.refresh();
     }
@@ -150,6 +165,12 @@ function queue(profile, owner) {
         page?.draw();
       }
     },
+    stop,
+    tell() {
+      if (signedInAs() !== owner) return;
+      ended = false;
+      if (unseen && !page) { unseen = false; settle(); }
+    },
     clear() { put = rows.find((r) => r.state === "stopped")?.job || put; rows = []; page?.draw(); },
     /** Sources is open: it draws what's here, until the function this returns is called. */
     show(shown) {
@@ -159,8 +180,9 @@ function queue(profile, owner) {
         page = null;
         // Read, and the person has gone elsewhere. The same page drawn afresh (back in the window, signed in again) still shows it.
         if (busy()) return;
-        if (unseen) settle(); else if (!location.hash.startsWith("#/sources")) rows = [];
+        const untold = unseen;
         unseen = false;
+        if (untold) settle(); else if (!location.hash.startsWith("#/sources")) rows = [];
       };
     },
   };
@@ -193,8 +215,11 @@ export function filesHeading(rows) {
 export function filesList(rows) {
   if (!rows.length) return "";
   const working = rows.some((r) => WORKING.includes(r.state));
+  // In the phone apps a page opened from the menu ends when it's closed, and what it hasn't sent goes with it.
+  const stay = embedded && rows.some((r) => ["waiting", "sending"].includes(r.state));
   return html`<section class="src-group"><header><h2>${filesHeading(rows)}</h2>
       ${working ? "" : html`<button type="button" class="btn btn-ghost btn-icon btn-sm" data-action="files-seen" aria-label="Dismiss" title="Dismiss">${icon("x")}</button>`}</header>
+    ${stay ? html`<p class="src-stay">Stay on Sources until they've been sent.</p>` : ""}
     <div class="src-rows">${rows.map((r) => html`<div class="src-row src-file" data-file="${r.id}">${sourceMark({ iconName: "records" })}
       <div class="src-main"><div class="src-title"><span class="src-name">${r.name}</span></div>
         <div class="${{ failed: "src-problem bad", stopped: "src-problem" }[r.state] || "src-line"}" data-say>${r.say || (r.state === "waiting" ? "Waiting" : "")}</div>

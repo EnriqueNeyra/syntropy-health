@@ -1,5 +1,6 @@
 // Backups in Settings, and restoring one, in Settings and on the first-run screen.
 import { api, get } from "./api.js";
+import { startAgain } from "./incoming.js";
 import { $, fmtDateTime, html, icon, info as infoTip, modal, mount, plural, toast } from "./ui.js";
 
 const fmtSize = (bytes) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round((bytes || 0) / 1024 ** 2))} MB`);
@@ -227,7 +228,7 @@ export function restoreSteps(root, { onCancel, onRestored, needsPassword = false
 
 export function openRestoreDialog({ needsPassword = false } = {}) {
   const m = modal({ title: "Restore from a backup", body: html`<div id="rs-steps"></div>` });
-  restoreSteps($("#rs-steps", m.el), { onCancel: m.close, onRestored: () => location.reload(), needsPassword });
+  restoreSteps($("#rs-steps", m.el), { onCancel: m.close, onRestored: startAgain, needsPassword });
 }
 
 // ------------------------------------------------------------------ an archive coming in
