@@ -10,6 +10,7 @@ import { renderUpdates } from "../updates.js";
 import { PHONE_ASKS, askPassword, confirmRemoval, confirmsWithPassword, phonePasswordField } from "../phone-password.js";
 import { importArchive, openBackupDialog, openRestoreDialog, openScheduleDialog, scheduleText } from "../backup.js";
 import { PRIVACY_URL, SOURCE_URL, TERMS_URL } from "../consent.js";
+import { startAgain } from "../incoming.js";
 import { isSample, removeSample } from "../sample.js";
 import { sortable } from "../sortable.js";
 import {
@@ -476,7 +477,7 @@ async function renderData(body, { state, redraw, at }) {
     ${!manages || (p.signs_in && !p.is_self) || limited() ? "" : section("Delete", row(`Delete all of ${p.name}'s data`, "Permanent. Backups already made still contain it.",
       html`<button class="btn btn-sm btn-danger" data-action="wipe">Delete…</button>`))}`);
   if (backup && at === "backup") reveal($("[data-action=backup]", body).closest("section"));
-  $("#csv-kind", body).addEventListener("change", (e) => { e.target.parentElement.querySelector("a[download]").href = sheet(e.target.value); });
+  $("#csv-kind", body).addEventListener("change", (e) => { e.target.parentElement.querySelector("a[download]").href = sheet(SHEETS[e.target.selectedIndex][0]); });
   $("#ar-file", body)?.addEventListener("change", (e) => {
     if (e.target.files[0]) importArchive(e.target.files[0], p.id, $("#ar-status", body), null);
   });
@@ -906,7 +907,7 @@ function openRoleChange(a, role, redraw) {
     try {
       await put(`/api/accounts/${a.id}/role`, { role, step_down: stepDown, password: $("#role-pass", m.el)?.value });
       m.close();
-      if (a.is_self || stepDown) location.reload();     // what this person may see and change has just changed
+      if (a.is_self || stepDown) startAgain();     // what this person may see and change has just changed
       else { toast("Saved"); redraw(); }
     } catch (err) { toast(err.message, "bad"); }
   });
@@ -925,7 +926,7 @@ function openDeleteAccount(me) {
       await post("/api/accounts/me/delete", { password: $("#del-pass", m.el)?.value });
       try { localStorage.removeItem("syntropy-account"); localStorage.removeItem("syntropy-profile"); } catch {}
       history.replaceState(null, "", "#/");
-      location.reload();
+      startAgain();
     } catch (err) { toast(err.message, "bad"); }
   });
 }

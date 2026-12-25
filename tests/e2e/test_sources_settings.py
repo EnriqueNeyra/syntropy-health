@@ -252,7 +252,210 @@ def test_closing_one_of_several_documents_goes_on_to_the_next(browser, fresh_ser
     c.close()
 
 
+def _held_back(page) -> list:
+    """The first file sent stays on its way until it's let go: page.route's handler keeps the request here."""
+    sent = []
+    page.route("**/api/imports/file", lambda route: sent.append(route) if not sent else (sent.append(route), route.continue_()))
+    return sent
+
+
+def _asked(page) -> list[str]:
+    """The browser's own "Leave site?", answered with staying."""
+    asked = []
+    page.on("dialog", lambda d: (asked.append(d.type), d.dismiss()))
+    return asked
+
+
+def _until(page, true) -> None:
+    for _ in range(100):
+        if true():
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError("It never came")
+
+
+def _with_sam(server) -> tuple:
+    """A second person here, who signs in with a password of their own."""
+    c = seed(server, simulated=False)
+    sam = c.post("/api/profiles", json={"name": "Sam", "relationship": "partner"}).json()["id"]
+    code = c.post(f"/api/profiles/{sam}/invite").json()["code"]
+    theirs = server.client()
+    assert theirs.post("/api/invites/accept", json={"code": code, "password": SAMS, "accept_terms": True}).status_code == 200
+    for seen in ("/api/onboarding/done", "/api/accounts/me/join-review/seen"):
+        assert theirs.post(seen).status_code == 200
+    return c, theirs
+
+
+SAMS = "sam's own password"
+
+
+def _session_of(browser, server, name: str, password: str) -> Session:
+    s = Session(browser, server, sign_in=False)
+    r = s.ctx.request.post(f"{server.url}/api/auth/login", data={"password": password, "account": name}, headers=CSRF)
+    assert r.ok, r.text()
+    s.signed_in = True
+    return s
+
+
+def _sign_in(page, name: str, password: str) -> None:
+    if page.locator("[data-switch]").count():
+        page.click("[data-switch]")
+    if page.locator(".who-list").count():
+        page.locator(".who-list [data-who]", has_text=name).click()
+    page.fill("#l-pass", password)
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#view:not([aria-busy]) h1")
+
+
+def test_files_go_to_the_person_they_were_added_for_and_are_said_to_be_theirs(browser, fresh_server):
+    c = seed(fresh_server, simulated=False)
+    robin = c.post("/api/profiles", json={"name": "Robin", "relationship": "child"}).json()["id"]
+    alex = next(x["id"] for x in c.get("/api/profiles").json()["profiles"] if x["name"] == "Alex")
+    s = Session(browser, fresh_server)
+    page = s.open("#/sources")
+    sent = _held_back(page)
+    _drop(page, ("one.json", "application/json", _condition("one")), ("bad.csv", "text/csv", b"a,b\n1,2"), ("three.json", "application/json", _condition("three")))
+    _until(page, lambda: sent)
+    page.click(".sidebar [data-action=profile]")
+    page.click(f".popover [data-profile='{robin}']")
+    page.wait_for_function("(id) => localStorage.getItem('syntropy-profile') === id", arg=robin)
+    page.wait_for_selector("#view:not([aria-busy]) h1")
+    sent[0].continue_()
+    # Someone else's Sources is open, and says nothing of them: whose they were is said.
+    page.locator(".toast", has_text="bad.csv wasn't added to Alex's records. Alex's Sources says why.").wait_for()
+    assert page.locator("#imp-status").inner_text() == ""
+
+    def theirs(who: str) -> set[str]:
+        found = c.get("/api/connections", params={"profile": who}).json()["connections"]
+        return {x["display_name"].removeprefix("Imported · ") for x in found} & {"one.json", "three.json"}
+    assert theirs(alex) == {"one.json", "three.json"} and theirs(robin) == set()
+    page.click(".sidebar [data-action=profile]")
+    page.click(f".popover [data-profile='{alex}']")
+    page.locator("#imp-status h2", has_text="1 of 3 files wasn't added").wait_for()
+    s.close()
+    c.close()
+
+
+def test_locking_with_files_waiting_is_never_held_up_and_sends_no_more(browser, fresh_server):
+    c = seed(fresh_server, simulated=False)
+    s = Session(browser, fresh_server)
+    page = s.open("#/sources")
+    asked, sent = _asked(page), _held_back(page)
+    page.click("#view h1")            # a browser only asks on a page someone has used
+    _drop(page, *[(f"{n}.json", "application/json", _condition(n)) for n in ("one", "two", "three")])
+    _until(page, lambda: sent)
+    # Reloading by hand would lose them, so the browser asks.
+    page.evaluate("setTimeout(() => location.reload())")
+    _until(page, lambda: asked)
+    assert asked == ["beforeunload"] and page.locator("#imp-status .src-file").count() == 3
+    page.click("[data-action=logout]")
+    page.wait_for_selector("#login-form")
+    assert asked == ["beforeunload"] and page.locator("#view").count() == 0 and "one.json" not in page.inner_text("body")
+    page.wait_for_timeout(500)
+    assert len(sent) == 1
+    _sign_in(page, "Alex", PASSWORD)
+    page.wait_for_timeout(500)
+    assert len(sent) == 1 and not {"two.json", "three.json"} & _sources(c)
+    s.close()
+    c.close()
+
+
+def test_a_session_that_ends_takes_its_waiting_files_and_their_names_with_it(browser, fresh_server):
+    c, theirs = _with_sam(fresh_server)
+    s = _session_of(browser, fresh_server, "Alex", PASSWORD)
+    page = s.page
+    sent = []
+    page.on("request", lambda r: sent.append(r.url) if r.url.endswith("/api/imports/file") else None)
+    held = {"on": True}
+    page.route(re.compile(r".*/api/imports/[^/?]+$"), lambda route: route.fulfill(json={"id": "made-up", "status": "running", "processed": 1500})
+               if route.request.method == "GET" and held["on"] else route.fallback())
+    page = s.open("#/sources")
+    asked = _asked(page)
+    page.click("#view h1")
+    _drop(page, ("export.xml", "text/xml", EXPORT_XML.encode()), ("later.json", "application/json", _condition("later")))
+    page.locator("#imp-status", has_text="1,500 samples processed").wait_for()
+    # Signed out somewhere else while one waits. The next request finds out.
+    s.ctx.clear_cookies()
+    held["on"] = False
+    page.wait_for_selector(".who-list, #login-form")
+    page.evaluate("setTimeout(() => location.reload())")      # as the phone apps do, to sign in again
+    page.wait_for_load_state("load")
+    page.wait_for_selector(".who-list, #login-form")
+    assert asked == [] and len(sent) == 1       # the export, before
+    # And without a reload: whoever signs in next isn't told of someone else's files, nor sends them.
+    _sign_in(page, "Alex", PASSWORD)
+    page = s.open("#/sources")
+    held["on"] = True
+    _drop(page, ("export.xml", "text/xml", EXPORT_XML.replace("72", "73").encode()), ("private.json", "application/json", _condition("private")))
+    page.locator("#imp-status", has_text="1,500 samples processed").wait_for()
+    before = len(sent)
+    s.ctx.clear_cookies()
+    held["on"] = False
+    page.wait_for_selector(".who-list, #login-form")
+    page.wait_for_timeout(300)
+    _sign_in(page, "Sam", SAMS)
+    page.wait_for_timeout(1500)
+    assert "private.json" not in page.inner_text("body") and len(sent) == before
+    # The one who added them is told, once they're back.
+    s.ctx.clear_cookies()
+    page.evaluate("location.hash = '#/records'")
+    page.wait_for_selector(".who-list, #login-form")
+    _sign_in(page, "Alex", PASSWORD)
+    page.locator(".toast", has_text="private.json wasn't added. Sources says why.").wait_for()
+    page = s.open("#/sources")
+    assert "You were signed out before it was added" in page.locator("#imp-status").inner_text()
+    page.wait_for_timeout(500)
+    assert len(sent) == before and "private.json" not in _sources(c)
+    s.close()
+    theirs.close()
+    c.close()
+
+
+def test_deleting_an_account_with_files_waiting_asks_nothing(browser, fresh_server):
+    c, theirs = _with_sam(fresh_server)
+    s = _session_of(browser, fresh_server, "Sam", SAMS)
+    page = s.open("#/sources")
+    asked, sent = _asked(page), _held_back(page)
+    page.click("#view h1")
+    _drop(page, *[(f"{n}.json", "application/json", _condition(n)) for n in ("one", "two")])
+    _until(page, lambda: sent)
+    page = s.open("#/settings/people")
+    page.click("[data-action=delete-me]")
+    page.fill("#del-pass", SAMS)
+    page.click(".modal [data-save]")
+    page.wait_for_selector(".who-list, #login-form")
+    assert asked == [] and page.locator("#view").count() == 0 and len(sent) == 1
+    s.close()
+    theirs.close()
+    c.close()
+
+
+def test_a_phone_app_says_to_stay_while_files_are_on_their_way(browser, fresh_server):
+    """Each of its pages opened from the menu ends when it's closed. In a browser they go on, so there's nothing to say."""
+    c = seed(fresh_server, simulated=False)
+    for agent, says in ((UA, 1), (None, 0)):
+        s = Session(browser, fresh_server, width="phone", **({"user_agent": agent} if agent else {}))
+        s.ctx.add_init_script(STAND_IN if agent else "")
+        page = s.open("#/sources")
+        sent = _held_back(page)
+        _drop(page, (f"{says}.json", "application/json", _condition(f"n{says}")), ("bad.csv", "text/csv", b"a,b\n1,2"))
+        _until(page, lambda sent=sent: sent)
+        assert page.locator("#imp-status .src-stay").count() == says
+        sent[0].continue_()
+        page.locator("#imp-status h2", has_text="1 of 2 files wasn't added").wait_for()
+        assert page.locator("#imp-status .src-stay").count() == 0
+        s.close()
+    c.close()
+
+
 # ---------------------------------------------------------------- Settings
+def test_the_spreadsheet_is_the_one_chosen(session):
+    page = session.open("#/settings/data")
+    for name, kind in (("Workouts", "workouts"), ("Health journal", "events"), ("Records", "records")):
+        page.select_option("#csv-kind", label=name)
+        assert f"/api/export/csv?kind={kind}&" in page.locator("#csv-kind + a[download]").get_attribute("href")
+
+
 def test_settings_on_a_phone_is_a_list_and_back_returns_to_it(browser, server):
     s = Session(browser, server, width="phone")
     s.open("#/overview")

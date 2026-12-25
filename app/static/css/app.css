@@ -1257,6 +1257,7 @@ label.set-row, summary.set-row { cursor: pointer; }
 .src-problem { margin-top: 3px; max-width: 58ch; font-size: 13px; color: var(--warn); overflow-wrap: anywhere; }
 .src-problem.bad { color: var(--bad); }
 .src-notes { margin-top: 3px; max-width: 58ch; font-size: 12.5px; color: var(--text-3); }
+.src-stay { margin: 0 0 8px; font-size: 13px; color: var(--text-2); }
 .src-notes .link-btn { font-weight: 500; text-decoration: underline; text-underline-offset: 2px; color: inherit; }
 .src-when { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .src-when .spinner { width: 13px; height: 13px; }
