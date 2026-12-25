@@ -478,3 +478,27 @@ def test_the_chosen_topic_stays_marked_when_a_phone_is_turned(browser, server):
             assert page.evaluate(off) < 1, size
     finally:
         s.close()
+
+
+def test_workouts_are_charted_the_way_they_are_listed(session):
+    """The chart said 9.25 min/mi where the list said 9:15, and the weekly average passed over the weeks without a workout."""
+    weeks = [f"2026-{m:02d}-{d:02d}" for m, d in ((3, 30), (4, 6), (4, 13), (4, 20), (4, 27), (5, 4), (5, 11), (5, 18), (5, 25), (6, 1), (6, 8), (6, 15))]
+    minutes = {"2026-05-04": 120, "2026-05-25": 60, "2026-06-15": 30}
+    run = {"distance_m": 5000, "avg_hr": 150}
+
+    def training(route):
+        real = route.fetch().json()
+        route.fulfill(json={**real, "since": "2026-05-06", "weeks": [{**real["weeks"][0], "week": w, "count": int(w in minutes), "minutes": minutes.get(w, 0), "load": 0, "distance_m": 0} for w in weeks],
+                            "progress": [{**run, "t": f"2026-{m:02d}-10T12:00:00Z", "duration_s": 1725 + 60 * m, "pace_s_per_km": pace, "id": f"w{m}", "name": "Running"}
+                                         for m, pace in ((3, 372.6), (4, 360.3), (5, 345))], "bests": []})
+    session.ctx.route("**/api/biometrics/training?*", training)
+    page = session.open("#/workouts?type=Running")
+    page.wait_for_selector("[data-chart=progress] svg")
+    # Six full weeks since the first run, two of them with one: three hours over six weeks.
+    assert "Average of 6 full weeks" in page.locator("[data-chart=weeks] .chart-keys").inner_text()
+    assert "30 min" in page.locator("[data-chart=weeks] .axis .strong").first.text_content()
+    page.locator("[data-chart=progress] summary").click()
+    said = page.locator("[data-chart=progress] table").text_content()
+    axis = page.locator("[data-chart=progress] .axis").first.text_content()
+    assert "9:15 /mi" in said and "10:00 /mi" in said and "min/mi" not in said and "9:60" not in said, said
+    assert re.search(r"\d:[0-5]\d", axis) and "." not in axis, axis

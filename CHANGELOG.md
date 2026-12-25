@@ -24,6 +24,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **Results are shown with the digits they were reported with.** 1180.75 was listed as 1181 and 123.45 as 123.5. Saved records
   aren't changed. Limits and changes smaller than 0.001 have their digits too.
 - In Compare, "The next day" and "The day before" give the second measure's own date.
+- **Workouts writes pace and time in its charts as it does in its list,** 9:15 /mi rather than 9.25 min/mi, and swims by 100 yards
+  or meters. The weekly average counts the weeks without a workout, and says how many weeks it covers.
 
 ## 1.9.6
 

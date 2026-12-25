@@ -360,7 +360,8 @@ def training_summary(profile: Optional[str] = None, weeks: int = Query(12, ge=1,
     """Weekly volume and load, this week's load against the four before, heart-rate zones, and for one kind of workout
     its progress and best efforts."""
     prof = resolve_profile(profile)
-    return training.summary(prof["id"], weeks, type)
+    since = training.first_day(prof["id"], type)
+    return {**training.summary(prof["id"], weeks, type), "since": since.isoformat() if since else None}
 
 
 @router.get("/api/biometrics/events", dependencies=[user])
