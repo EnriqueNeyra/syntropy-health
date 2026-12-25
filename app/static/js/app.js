@@ -49,6 +49,16 @@ const MORE = ["records", "workouts", "timeline", "sources", "settings"];
 // Old addresses (bookmarks, links from earlier versions) and where they live now.
 const MOVED = { activity: "journal" };
 const phoneWidth = window.matchMedia("(max-width: 820px)");
+// Text much larger than the page's own sizes: a phone's text size, which its app applies to pages. What stands side by side
+// at the usual size then goes one under the other (app.css, data-large-text).
+{
+  const probe = document.createElement("span");
+  probe.className = "text-probe";
+  probe.setAttribute("aria-hidden", "true");
+  probe.textContent = "0";
+  document.body.append(probe);
+  new ResizeObserver(() => document.documentElement.toggleAttribute("data-large-text", probe.offsetHeight >= 30)).observe(probe);
+}
 /** No sidebar here: the sections are in a bar and a menu. */
 export const noSidebar = () => embedded || phoneWidth.matches;
 

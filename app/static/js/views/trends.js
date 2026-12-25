@@ -286,7 +286,7 @@ export async function render({ el, parts, params, state, navigate }) {
 
   const tabs = $("#tr-tabs", el);
   const drawTabs = ({ still = false } = {}) => {
-    $("#tr-add-report", el).hidden = topic !== "labs" || cannotPickFiles() || Boolean(detailScreen);
+    $("#tr-add-report", el).hidden = topic !== "labs" || profile.access === "view" || cannotPickFiles() || Boolean(detailScreen);
     let chosen = null;
     for (const t of $$(".topic", tabs)) {
       const on = t.dataset.topic === topic;

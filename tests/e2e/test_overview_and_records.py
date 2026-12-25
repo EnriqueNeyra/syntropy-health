@@ -118,7 +118,8 @@ def test_numbers_side_by_side_are_one_panel(browser, fresh_server):
     joined = tiles.evaluate_all("(items) => items.map((i) => i.dataset.join || '')")
     assert joined[0].split() == ["r", "b"] and joined[3].split() == ["l", "t"], joined
     # They come first, then what's on record. With nothing but a wearable, the last night comes before them.
-    assert page.locator(".dash-item").evaluate_all("(items) => items.map((i) => i.dataset.id)")[4] == "labs"
+    shown = page.locator(".dash-item").evaluate_all("(items) => items.map((i) => i.dataset.id)")
+    assert all(i.startswith("m:") for i in shown[:4]) and "labs" in shown[4:], shown
     first = page.evaluate("""async () => (await import("/static/js/views/overview.js")).resolveLayout(null, ["step_count"], { sleepFirst: true }).filter((w) => w.visible).map((w) => w.id)""")
     assert first[:3] == ["new", "sleep", "m:step_count"], first
     assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 1

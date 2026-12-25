@@ -61,6 +61,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   at the end.
 - **"See history" on a result opens its history.** In a browser and in the Mac and Windows apps it went straight back to the page
   the result was opened from.
+- **With a phone's larger text sizes, Overview, Records and the timeline give names and values a line each** rather than cutting words
+  in two or running off the side, and the note about sample data keeps its button under it. In the iPhone app that note no longer
+  touches what's below it.
 - While you arrange Overview, a card you hold stays exactly under the pointer, and the outline of one you resize stays with it.
 - **The timeline's entries line up as in Records,** with results in the same column.
 - Facts about a record, a workout, a journal entry or a source stand apart on their line rather than strung together with dots,
