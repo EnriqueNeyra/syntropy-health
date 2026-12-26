@@ -24,7 +24,7 @@ charts.js: innerHTML = `<summary><span class="when-shut">Show as table</span><sp
 charts.js: insertAdjacentHTML("beforeend", `<div class="table-wrap" tabindex="0"><table class="table"
 charts.js: innerHTML = `<svg class="${cls}${first ? " intro" : ""}" viewBox="0 0 ${f.width} ${f.heigh
 charts.js: innerHTML = `<div class="empty small">${esc(words)}</div>`;
-charts.js: innerHTML = w.html;
+charts.js: innerHTML = brief ? w.brief : w.html;
 model-picker.js: innerHTML = `<div class="model-menu-loading">Finding your models…</div>`;
 ui.js: raw(out);
 ui.js: innerHTML = render(content);
@@ -38,6 +38,8 @@ ui.js: innerHTML || "";
 ui.js: innerHTML = render(html`<div class="menu">${items.map((it, i) => it === "-" ? html`<div cl
 views/journal.js: raw(`<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2
 views/overview.js: raw(sparkline(m.spark))}
+views/overview.js: raw(listLine(m.spark.map((v, i) => [day(m.spark.length - 1 - i), v])))}</span>`;
+views/overview.js: raw(listLine(it.spark || [], isFlagged(it.latest?.interpretation))));
 views/overview.js: raw(w.rows ? `data-rows="${w.rows}" style="--rows:${w.rows}"` : "")}>
 views/settings.js: raw(inv.qr) : "";
 views/sources.js: insertAdjacentHTML("beforeend", res.results.map((i) => institutionButton(i).value).join(""

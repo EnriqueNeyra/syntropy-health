@@ -2,7 +2,7 @@
 // (Settings → General → Units), and picks friendlier metric units too (km rather than thousands of metres).
 // Lab results keep the units the lab reported.
 
-import { fmtNum } from "./ui.js";
+import { fmtNum, signed } from "./ui.js";
 
 let preference = null;   // "metric", "us", or null to follow the browser's region
 
@@ -30,6 +30,9 @@ const LONG_DISTANCE = new Set(["distance_walking_running", "distance_cycling", "
 
 // UCUM codes (from health records) to the plain symbols used below.
 const UCUM = { "[lb_av]": "lb", "[in_i]": "in", "[in_us]": "in", "[ft_i]": "ft", Cel: "°C", "[degF]": "°F", "kg/m2": "kg/m²", "/min": "/min" };
+
+/** Words from a source with its units as people write them: "130/80 mm[Hg]" is 130/80 mmHg. */
+export const plainUnits = (text) => String(text ?? "").replace(/mm\[Hg\]/g, "mmHg").replace(/\[(lb_av|in_i|in_us|ft_i|degF)\]/g, (code) => UCUM[code]);
 
 /**
  * A value in the units to show: { value, unit, digits }. `metric` is the wearable metric id when known (some
@@ -72,14 +75,16 @@ function fmtLitres(mL) {
   return (mL / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 });
 }
 
+/** 70 inches as 5′ 10″. */
+export function feet(inches) { const total = Math.round(inches); return `${Math.floor(total / 12)}′ ${total % 12}″`; }
+
 /** A converted value as text, e.g. "154.3 lb" or 5′ 9″ for heights in US units. */
 export function fmtMeasure(value, unit, metric = "", { withUnit = true, digits } = {}) {
   if (value === null || value === undefined || value === "" || isNaN(value)) return "—";
   const c = convert(value, unit, metric);
   if (withUnit && unit === "mL" && c.unit === "mL" && value >= 1000 && digits === undefined) return `${fmtLitres(value)} L`;
   if (c.height && unitSystem() === "us") {
-    const total = Math.round(c.value);
-    return `${Math.floor(total / 12)}′ ${total % 12}″`;
+    return feet(c.value);
   }
   const n = fmtNum(c.value, digits ?? c.digits);
   return withUnit && c.unit ? `${n} ${c.unit}` : n;
@@ -90,8 +95,8 @@ export function fmtMeasure(value, unit, metric = "", { withUnit = true, digits }
  * unit they were recorded with; anything that isn't a body measurement is returned as recorded.
  */
 export function recordValue(rec) {
-  if (rec?.value_num == null || !rec.unit) return rec?.value_text || "—";
+  if (rec?.value_num == null || !rec.unit) return signed(rec?.value_text) || "—";
   const u = UCUM[rec.unit] || rec.unit;
-  if (!["kg", "lb", "°C", "°F", "cm", "in"].includes(u)) return rec.value_text || `${fmtNum(rec.value_num)} ${rec.unit}`;
+  if (!["kg", "lb", "°C", "°F", "cm", "in"].includes(u)) return signed(rec.value_text) || `${fmtNum(rec.value_num)} ${rec.unit}`;
   return fmtMeasure(rec.value_num, u, /height|length/i.test(rec.title || "") ? "height" : "");
 }

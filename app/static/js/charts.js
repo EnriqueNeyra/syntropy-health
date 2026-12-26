@@ -7,7 +7,8 @@
 //   own number there, in bold, and its name under the chart.
 // - The line bends but never passes a value that wasn't measured, and stops where there's nothing to join.
 // - Every point has a dot only while there's room for them. The latest always does.
-// - Green is where a range holds, for as long as it did: a result out of its range is never on it.
+// - Green is where a lab's range holds, for as long as it did: a result out of its range is never on it. What's usual for the
+//   person is gray: it says nothing about good or bad.
 // - The pointer only has to be near a value: a chart snaps to the closest one, by mouse, finger or the arrow keys.
 
 import { esc, fmtDate, fmtDateTime, fmtNum, parseDate } from "./ui.js";
@@ -15,6 +16,8 @@ import { esc, fmtDate, fmtDateTime, fmtNum, parseDate } from "./ui.js";
 const TOP = 12, BOTTOM = 26;   // room above the plot, and for the dates under it
 const SIDE = 7;                // so the first and last points aren't cut by the edge of the plot
 const RAIL = 24;               // the row above the plot where events (a medication, a diagnosis) sit
+const CALLOUT = 32;            // room above that for the value being read with a mouse, on a chart whose heading follows it
+const above = (opts) => (opts.read && matchMedia("(hover: hover)").matches ? CALLOUT : TOP);
 const DAY_MS = 86400000;
 
 // ------------------------------------------------------------------ words
@@ -85,7 +88,7 @@ function axisTicks(lo, hi, count, { write, least = 0, full = false, steps } = {}
   for (let n = Math.ceil(lo / step - 1e-9); n * step <= hi + step * 1e-9; n++) {
     const v = Number((n * step).toFixed(10)) || 0;     // "|| 0": counting up to zero from below stops at -0, which would print "-0"
     out.push({ v, label: write ? write(v) : !full && biggest >= 10000 && step >= 100 ? COMPACT.format(v)
-      : v.toLocaleString(undefined, { minimumFractionDigits: places, maximumFractionDigits: places }) });
+      : v.toLocaleString(undefined, { minimumFractionDigits: places, maximumFractionDigits: places }).replace("-", "−") });
   }
   return out;
 }
@@ -111,7 +114,8 @@ function fit([lo, hi], limits, passed = []) {
   // A few grams of difference shouldn't fill the plot like a landslide, nor one value have an axis of its own hundredths.
   const least = Math.abs((a + b) / 2) * (b > a ? 0.02 : 0.2);
   if (b - a < least) { const mid = (a + b) / 2; a = mid - least / 2; b = mid + least / 2; }
-  const air = (b - a) * 0.07 || 1;
+  // Where a range reaches past everything measured, a little more, so it still reads as a band and not as the background.
+  const air = (b - a) * (a < lo || b > hi ? 0.12 : 0.07) || 1;
   // Values that can't go below zero (steps, minutes) never get a negative axis from the air around them.
   return [lo >= 0 && a >= 0 ? Math.max(0, a - air) : a - air, b + air];
 }
@@ -236,10 +240,10 @@ const mark = (diamond, x, y, r) => (diamond
  * The plot every chart is drawn on. rules: [{ v, label, kind }] are the lines with a meaning. The room at the right is as
  * wide as its widest number, and a rule's number takes the place of an axis number it would sit on.
  */
-function frame(container, { height, lo, hi, ticks, rules = [], rail = false, bottom = BOTTOM, left = 0 }) {
+function frame(container, { height, lo, hi, ticks, rules = [], rail = false, bottom = BOTTOM, left = 0, top = TOP }) {
   const width = Math.max(container.clientWidth || 600, 240);
   const gutter = Math.ceil(Math.max(0, ...[...ticks, ...rules].map((t) => textWidth(t.label || "")))) + 12;
-  const plot = { left, top: TOP + (rail ? RAIL : 0), right: width - gutter, bottom: height - bottom };
+  const plot = { left, top: top + (rail ? RAIL : 0), right: width - gutter, bottom: height - bottom };
   const y = (v) => plot.bottom - ((v - lo) / (hi - lo)) * (plot.bottom - plot.top);
   const placed = [];
   for (const r of rules.filter((q) => q.label).sort((a, b) => y(a.v) - y(b.v))) if (r.label !== placed.at(-1)?.label) placed.push({ ...r, at: Math.max(y(r.v), (placed.at(-1)?.at ?? -Infinity) + 13) });
@@ -255,7 +259,7 @@ function frame(container, { height, lo, hi, ticks, rules = [], rail = false, bot
 }
 
 /** The dates under a plot. One that would touch the last is left out. */
-function dateLabels(f, ticks, x, { marks = true } = {}) {
+function dateLabels(f, ticks, x) {
   let out = "", end = -Infinity;
   for (const t of ticks) {
     const at = x(t.t);
@@ -263,8 +267,7 @@ function dateLabels(f, ticks, x, { marks = true } = {}) {
     const w = textWidth(t.label), from = Math.max(0, Math.min(f.width - w, at - w / 2));
     if (from < end + 12) continue;
     end = from + w;
-    if (marks) out += `<line class="tick" x1="${crisp(at)}" x2="${crisp(at)}" y1="${f.plot.bottom + 3}" y2="${f.plot.bottom + 7}"/>`;
-    out += `<text class="${t.year ? "strong" : ""}" x="${f1(from)}" y="${f.plot.bottom + 20}">${esc(t.label)}</text>`;
+    out += `<text class="date${t.year ? " strong" : ""}" x="${f1(from)}" y="${f.plot.bottom + 20}">${esc(t.label)}</text>`;
   }
   return `<g class="axis" aria-hidden="true">${out}</g>`;
 }
@@ -289,8 +292,9 @@ const tableOpen = (container) => container.querySelector(":scope > .chart-table"
  * What every chart answers a pointer, a finger and the keyboard with. `at(x, y)` is given a place in the chart's own units
  * and says what's nearest, or null; `draw(found)` marks it, `clear()` unmarks it. `words(found)` is its tooltip: { x, html,
  * said }. `step(found, by)` is where the arrow keys go. `read(found or null)` tells the page, whose heading can follow along.
- * With `read`, a finger gets no tooltip: it would be under the hand, and the heading says the same. `onScrub` is told the same
- * things, for another chart to follow. `level` is how far down the tooltip sits.
+ * With `read`, a finger gets no tooltip: it would be under the hand, and the heading says the same. A mouse gets a line above
+ * the plot (`brief`, where there's nothing the heading leaves out), so what's being read never hides what's around it.
+ * `onScrub` is told the same things, for another chart to follow. `level` is how far down any other tooltip sits.
  *
  * A finger scrubs sideways and scrolls up and down: nothing is shown until it's clear which, so a chart scrolled past
  * doesn't flicker. What was tapped stays until something else is. On a touch screen the first tap only shows the value,
@@ -320,11 +324,24 @@ function interact(container, svg, f, { at, draw, clear, words, step, read, onScr
     draw(found);
     const w = words(found);
     if (quiet || (touch && read && !found.event)) { tip.hidden = true; return; }
-    tip.innerHTML = w.html;
-    // Beside the value being read, never over it, and inside the chart. It stays level, so along the chart it glides rather than hops.
-    const glides = !tip.hidden;
+    let brief = Boolean(read && w.brief);
+    const was = !tip.hidden && tip.classList.contains("above") === brief;
+    const say = () => {
+      tip.innerHTML = brief ? w.brief : w.html;
+      tip.classList.toggle("above", brief);
+    };
     tip.hidden = false;
-    const across = (w.x / f.width) * svg.clientWidth, wide = tip.offsetWidth;
+    say();
+    // More than fits on a line of this chart goes in the box beside the value.
+    if (brief && tip.offsetWidth > svg.clientWidth) { brief = false; say(); }
+    const glides = was && brief === tip.classList.contains("above");
+    const across = (((brief && w.middle) || w.x) / f.width) * svg.clientWidth, wide = tip.offsetWidth;
+    if (brief) {
+      tip.classList.toggle("moving", glides);
+      tip.style.transform = `translate(${Math.round(Math.max(0, Math.min(svg.clientWidth - wide, across - wide / 2)))}px, 0)`;
+      return;
+    }
+    // Beside the value being read, never over it, and inside the chart. It stays level, so along the chart it glides rather than hops.
     const down = Math.max(0, Math.min(level, f.plot.bottom - tip.offsetHeight));      // a tall one goes higher rather than over the dates
     tip.classList.toggle("moving", glides);
     tip.style.transform = `translate(${Math.round(across + 14 + wide <= svg.clientWidth ? across + 14 : Math.max(0, across - 14 - wide))}px, ${Math.round(down)}px)`;
@@ -391,6 +408,10 @@ function stepped(from, by, count) {
 const tipHtml = (values, when, notes = []) => `${values.map((v) => `<div class="tip-value">${v.color ? `<i style="background:${esc(v.color)}"></i>` : ""}<b>${esc(v.text)}</b>${v.name ? ` <span>${esc(v.name)}</span>` : ""}</div>`).join("")}<div class="tip-when">${esc(when)}</div>${
   notes.filter(Boolean).map((n) => `<div class="tip-note">${esc(n)}</div>`).join("")}`;
 
+/** The same on one line, above the plot. */
+const briefHtml = (values, when, notes = []) => `${values.map((v) => `<span class="tip-value">${v.color ? `<i style="background:${esc(v.color)}"></i>` : ""}<b>${esc(v.text)}</b></span>`).join("")}${
+  [when, ...notes].filter(Boolean).map((n) => `<span class="tip-when">${esc(n)}</span>`).join("")}`;
+
 /** The lowest and highest day behind an average, when it has more than one day behind it. */
 const between = ({ low, high }, num) => (low != null && high > low ? `${num(low)} to ${num(high)}` : "");
 
@@ -431,7 +452,7 @@ function eventRail(markers, xOf, f) {
     if (last && e.x - last.x < 22) last.items.push(e.m);
     else groups.push({ key: `e${e.x}`, x: e.x, items: [e.m] });
   }
-  const row = 11, few = groups.length <= 12;
+  const row = f.plot.top - 25, few = groups.length <= 12;
   const at = (g) => Math.max(10, Math.min(f.width - 10, g.x));
   let nodes = [];
   return {
@@ -495,10 +516,11 @@ function rangeSpans(pts, f, axis) {
   return spans.filter((s) => s.to > s.from);
 }
 
-/** A range over its stretch of the plot, with a line at each limit. */
-function rangeArea({ ref, from, to }, f, axis) {
+/** A range over its stretch of the plot, with a line at each limit a lab gave. */
+function rangeArea({ ref, from, to, usual }, f, axis) {
   const [top, bottom] = rangeEdges(ref, f, axis);
-  const area = bottom > top ? `<rect class="band" x="${f1(from)}" width="${f1(to - from)}" y="${f1(top)}" height="${f1(bottom - top)}"/>` : "";
+  const area = bottom > top ? `<rect class="band${usual ? " usual" : ""}" x="${f1(from)}" width="${f1(to - from)}" y="${f1(top)}" height="${f1(bottom - top)}"/>` : "";
+  if (usual) return area;
   return area + [ref.low, ref.high].filter((v) => v != null && v >= axis[0] && v <= axis[1])
     .map((v) => `<line class="rule limit" x1="${f1(from)}" x2="${f1(to)}" y1="${crisp(f.y(v))}" y2="${crisp(f.y(v))}"/>`).join("");
 }
@@ -555,8 +577,8 @@ export function lineChart(container, series, opts = {}) {
     ...[current?.low, current?.high].filter(inside).map((v) => ({ v, label: num(v), kind: "limit" })),
     ...(inside(opts.goal) ? [{ v: opts.goal, label: opts.goalText || num(opts.goal), kind: "goal" }] : []),
   ];
-  const height = opts.height || 240, rail = Boolean(opts.markers?.length);
-  const f = frame(container, { height, lo, hi, rules, rail, ticks: axisTicks(lo, hi, Math.max(2, Math.round((height - TOP - BOTTOM) / 62)), { write: opts.tick, least: opts.places, full: rules.length > 0, steps: opts.tickSteps }) });
+  const height = opts.height || 240, rail = Boolean(opts.markers?.length), top = above(opts);
+  const f = frame(container, { height, lo, hi, rules, rail, top, ticks: axisTicks(lo, hi, Math.max(2, Math.round((height - top - BOTTOM) / 62)), { write: opts.tick, least: opts.places, full: rules.length > 0, steps: opts.tickSteps }) });
   let [tmin, tmax] = extent(all.map((p) => p.time));
   if (opts.range) { tmin = Math.min(tmin, parseDate(opts.range[0]).getTime()); tmax = Math.max(tmax, parseDate(opts.range[1]).getTime()); }
   const lone = tmin === tmax;
@@ -572,7 +594,7 @@ export function lineChart(container, series, opts = {}) {
   let body = f.axis;
   body += dateLabels(f, lone ? [{ t: all[0].time, label: fmtDate(all[0].t) }] : timeTicks(tmin, tmax, f.w), x);
   for (const s of lines) for (const p of s.pts) { p.px = x(p.time); p.py = f.y(p.v); }
-  const spans = band ? [{ ref: band, from: f.plot.left, to: f.plot.right }] : rangeSpans(lines[0].pts, f, [lo, hi]);
+  const spans = band ? [{ ref: band, from: f.plot.left, to: f.plot.right, usual: band.usual }] : rangeSpans(lines[0].pts, f, [lo, hi]);
   body += spans.map((s) => rangeArea(s, f, [lo, hi])).join("");
   const events = eventRail(opts.markers, (m) => { const t = parseDate(m.t)?.getTime(); return t >= tmin - DAY_MS / 2 && t <= tmax + DAY_MS / 2 ? x(Math.max(tmin, Math.min(tmax, t))) : null; }, f);
   body += events.svg + f.rules;
@@ -604,13 +626,13 @@ export function lineChart(container, series, opts = {}) {
       if (!p.flag && p !== newest && near()) continue;
       if (!taken.has(column)) taken.set(column, []);
       taken.get(column).push(p);
-      dots.push(`<path class="pt${cls}${p.flag ? " flag" : ""}${p.bound ? " bound" : ""}" d="${mark(p.flag, p.px, p.py, p === latest && !s.faint ? 4.5 : small ? 2.5 : 3.25)}"/>`);
+      dots.push(`<path class="pt${cls}${p === newest ? " now" : ""}${p.flag ? " flag" : ""}${p.bound ? " bound" : ""}" d="${mark(p.flag, p.px, p.py, p === latest && !s.faint ? 4.5 : small ? 2.5 : 3.25)}"/>`);
     }
     body += dots.reverse().join("");
   }
   body += `<g class="axis" aria-hidden="true">${rangeNumbers(spans, f, [lo, hi], num, lines[0].pts)}</g>`;
   if (lines.length === 1) body += farValue(lines[0].pts, f, num);
-  body += `<line class="cursor" y1="${f.plot.top}" y2="${f.plot.bottom}" x1="-10" x2="-10"/>${lines.map((s) => `<path class="hover-dot${s.alt ? " alt" : ""}"/>`).join("")}`;
+  body += `<line class="cursor" y1="${top === CALLOUT ? CALLOUT - 5 : f.plot.top}" y2="${f.plot.bottom}" x1="-10" x2="-10"/>${lines.map((s) => `<path class="hover-dot${s.alt ? " alt" : ""}"/>`).join("")}`;
   body += `<rect class="hit" width="${f.width}" height="${f.height}"/>`;
 
   // Oldest first, and of one moment's values the first series last: the table under the chart is the other way up.
@@ -622,7 +644,7 @@ export function lineChart(container, series, opts = {}) {
   const keys = [
     ...(opts.keys || []),
     ...(series.length > 1 ? series.filter((s) => s.key !== null).map((s) => [s.faint ? "line faint" : s.alt ? "line alt" : "line", s.key || s.name]) : []),
-    ...(spans.length ? [["band", band?.name || "Reference range"]] : []),
+    ...(spans.length ? [[band?.usual ? "band usual" : "band", band?.name || "Reference range"]] : []),
     ...(flagged ? [["flag", "Out of range"]] : []),
     ...(bounded ? [["bound", "A limit, like “<5”"]] : []),
     ...(opts.goal != null ? [["goal", inside(opts.goal) ? "Goal" : `Goal ${opts.goalText || num(opts.goal)}`]] : []),
@@ -668,8 +690,10 @@ export function lineChart(container, series, opts = {}) {
       const values = here.map(({ p, name: which }) => ({ text: `${p.prefix || ""}${text(p.v)}`, name: series.length > 1 ? which : "" }));
       const first = here[0].p;
       const days = between(first, num);
-      const notes = [days && `Days from ${days}`, ...new Set(here.flatMap(({ p }) => [...(p.notes || []), p.label])), ...eventsOn(opts.markers, time)];
-      return { x: first.px, html: tipHtml(values, when, notes), said: `${when}: ${values.map((v) => `${v.name} ${v.text}`.trim()).join(", ")}${first.flag ? ", out of range" : ""}${days ? `, days from ${days}` : ""}` };
+      const own = [days && `Days from ${days}`, ...new Set(here.flatMap(({ p }) => p.notes || []))], onDay = eventsOn(opts.markers, time);
+      const notes = [...own, ...new Set(here.map(({ p }) => p.label)), ...onDay];
+      const colors = here.map(({ p, series: i }) => ({ text: `${p.prefix || ""}${text(p.v)}`, color: series.length > 1 ? `var(--series-${series[i].alt ? 2 : 1})` : "" }));
+      return { x: first.px, html: tipHtml(values, when, notes), brief: onDay.length ? "" : briefHtml(colors, when, own), said: `${when}: ${values.map((v) => `${v.name} ${v.text}`.trim()).join(", ")}${first.flag ? ", out of range" : ""}${days ? `, days from ${days}` : ""}` };
     },
     step: (current, by) => found(times[stepped(current?.time ? times.indexOf(current.time) : null, by, times.length)]),
     read: opts.read,
@@ -749,12 +773,12 @@ function calendarSlots(points, range, every = rhythm(points.map((p) => p.day))) 
 
 /** Where bars go: a slot each, thinner than it, with a gap that stays visible for as long as it can. */
 function slotting(slots, f) {
-  const slot = f.w / slots.length, bar = Math.max(1, Math.min(32, slot >= 9 ? slot * 0.7 : slot >= 4 ? slot - 1.6 : slot * 0.75));
+  const slot = f.w / slots.length, bar = Math.max(1, Math.min(24, slot >= 9 ? slot * 0.64 : slot >= 4 ? slot - 1.6 : slot * 0.75));
   const centre = (i) => f.plot.left + slot * (i + 0.5), times = slots.map((s) => s.t);
   const span = times.at(-1) - times[0];
   return { slot, bar, centre, left: (i) => centre(i) - bar / 2, index: (px) => Math.max(0, Math.min(slots.length - 1, Math.floor((px - f.plot.left) / slot))),
     dates: () => dateLabels(f, slots.length === 1 ? [{ t: times[0], label: fmtDate(slots[0].day) }] : timeTicks(times[0], times.at(-1), f.w),
-      (t) => (t < times[0] - DAY_MS / 2 || t > times.at(-1) + DAY_MS / 2 ? null : span ? centre(closest(times, t)) : centre(0)), { marks: false }) };
+      (t) => (t < times[0] - DAY_MS / 2 || t > times.at(-1) + DAY_MS / 2 ? null : span ? centre(closest(times, t)) : centre(0))) };
 }
 
 /**
@@ -770,9 +794,9 @@ export function barChart(container, points, opts = {}) {
   const text = opts.format || ((v) => `${fmtNum(v, opts.digits)}${opts.unit ? ` ${opts.unit}` : ""}`);
   const bare = (v) => (opts.format ? opts.format(v) : fmtNum(v, opts.digits));
   const hi = Math.max(extent(has.map((p) => p.value))[1], opts.avg || 0, opts.goal || 0) * 1.06 || 1;
-  const height = opts.height || 220;
+  const height = opts.height || 220, top = above(opts);
   const rules = [...(opts.avg ? [{ v: opts.avg, label: bare(opts.avg), kind: "avg" }] : []), ...(opts.goal != null ? [{ v: opts.goal, label: bare(opts.goal), kind: "goal" }] : [])];
-  const f = frame(container, { height, lo: 0, hi, rules, rail: Boolean(opts.markers?.length), ticks: axisTicks(0, hi, Math.max(2, Math.round((height - TOP - BOTTOM) / 62)), { write: opts.tick, full: rules.length > 0 }) });
+  const f = frame(container, { height, lo: 0, hi, rules, rail: Boolean(opts.markers?.length), top, ticks: axisTicks(0, hi, Math.max(2, Math.round((height - top - BOTTOM) / 62)), { write: opts.tick, full: rules.length > 0 }) });
   const slots = calendarSlots(has, opts.range, opts.every), s = slotting(slots, f), base = f.plot.bottom;
   const events = eventRail(opts.markers, (m) => {
     const t = noon(m.t).getTime();
@@ -820,7 +844,9 @@ export function barChart(container, points, opts = {}) {
       if (event) return events.words(event);
       const parts = opts.stack && p.parts ? opts.stack.filter((st) => p.parts[st.key] > 0).map((st) => ({ text: text(p.parts[st.key]), name: st.name, color: st.color })) : [];
       const days = between(p, text);
-      return { x: s.centre(i) + s.bar / 2 - 6, html: tipHtml([{ text: text(p.value) }], when, [days && `Days from ${days}`, ...(p.notes || []), p.source, ...eventsOn(opts.markers, p.day)])
+      const own = [days && `Days from ${days}`, ...(p.notes || [])], onDay = eventsOn(opts.markers, p.day);
+      return { x: s.centre(i) + s.bar / 2 - 6, middle: s.centre(i), brief: onDay.length ? "" : briefHtml([{ text: text(p.value) }], when, own),
+        html: tipHtml([{ text: text(p.value) }], when, [...own, p.source, ...onDay])
           + (parts.length ? `<div class="tip-parts">${tipHtml(parts.reverse(), "").replace('<div class="tip-when"></div>', "")}</div>` : ""),
         said: `${when}: ${text(p.value)}${days ? `, days from ${days}` : ""}${parts.length ? `, ${parts.map((q) => `${q.name} ${q.text}`).join(", ")}` : ""}` };
     },
@@ -975,13 +1001,28 @@ export function sparkline(values) {
     + `<i style="left:${f1((last[0] / w) * 100)}%;top:${f1((last[1] / h) * 100)}%"></i></span>`;
 }
 
+/**
+ * A month of days, or twenty results, in the width of a word is a scribble. More than fit are averaged over even stretches of
+ * time, which leaves which way they've gone. The latest is always itself.
+ */
+const GIST = 7;
+function gist(pts, t0, t1) {
+  if (pts.length <= GIST + 2) return pts;
+  const last = pts.at(-1), parts = Array.from({ length: GIST }, () => []);
+  for (const p of pts.slice(0, -1)) parts[Math.min(GIST - 1, Math.floor(((p[0] - t0) / (t1 - t0 || 1)) * GIST))].push(p);
+  const mean = (list, i) => list.reduce((a, p) => a + p[i], 0) / list.length;
+  const folded = parts.filter((list) => list.length).map((list, i) => [i ? mean(list, 0) : t0, mean(list, 1)]);
+  return [...folded, last];
+}
+
 /** The line beside a name in a list (returns SVG markup): points: [[date, value]], oldest first. `flag` for a latest that's out of range. */
 export function listLine(points, flag = false) {
   const pts = points.map(([t, v]) => [parseDate(t)?.getTime(), v]).filter(([t, v]) => t && Number.isFinite(v));
   if (pts.length < 2) return "";
   const w = 52, h = 24, edge = 4;
+  // Its height is still the lowest to highest of them all, so what only goes up and down comes out nearly level.
   const [t0, t1] = extent(pts.map((p) => p[0])), [min, max] = smallSpan(pts.map((p) => p[1]));
-  const at = pts.map(([t, v]) => [edge + ((t - t0) / (t1 - t0 || 1)) * (w - edge * 2), max === min ? h / 2 : h - edge - ((v - min) / (max - min)) * (h - edge * 2)]);
+  const at = gist(pts, t0, t1).map(([t, v]) => [edge + ((t - t0) / (t1 - t0 || 1)) * (w - edge * 2), max === min ? h / 2 : h - edge - ((v - min) / (max - min)) * (h - edge * 2)]);
   const [x, y] = at.at(-1);
   return `<svg class="list-line" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path class="line" d="${pathThrough(at, w * 4)}"/><path class="pt${flag ? " flag" : ""}" d="${mark(flag, x, y, 2.5)}"/></svg>`;
 }

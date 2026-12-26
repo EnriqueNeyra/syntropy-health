@@ -176,7 +176,18 @@ export function fmtNum(v, digits) {
   if (v === null || v === undefined || isNaN(v)) return "—";
   const n = Number(v);
   const d = digits ?? (Math.abs(n) >= 100 ? 0 : Math.abs(n) >= 10 ? 1 : 2);
-  return n.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: 0 });
+  return minus(n.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: 0 }), n.toFixed(d));
+}
+/** A number's text with a real minus sign, and none on a zero: −0.04 to one place is 0. `rounded` is the number as it's shown. */
+export const minus = (text, rounded) => text.replace("-", Number(rounded) === 0 ? "" : "−");
+/** "70–99", and "−8 to −4" where a dash would read as another minus. */
+export const fromTo = (low, high) => ([low, high].some((n) => /^\P{N}*−/u.test(n)) ? `${low} to ${high}` : `${low}–${high}`);     // some languages put a mark before the minus
+/** A number as a lab wrote it, with a real minus sign. */
+export const signed = (text) => String(text ?? "").replace(/^([<>≤≥]=?\s*)?-(?=[\d.])/, "$1−");
+/** A reference range as the server says it ("-8–-4 mmol/L"), written as the ranges on a chart are. */
+export function rangeSaid(text) {
+  const m = String(text ?? "").match(/^(-?[\d.,]+)–(-?[\d.,]+)(?![\d–-])([^]*)$/);
+  return m ? `${fromTo(signed(m[1]), signed(m[2]))}${m[3]}` : signed(text);
 }
 export function age(birthDate) {
   const d = parseDate(birthDate);
@@ -333,6 +344,22 @@ export const CATEGORY_ICON = {
   immunizations: "syringe", encounters: "building", procedures: "scissors", notes: "note", reports: "image",
   care_team: "user", care_plans: "records", goals: "check", devices: "watch", coverage: "shield", observations: "records", other: "records",
 };
+const RECORD_KIND = {
+  conditions: "Condition", medications: "Medication", allergies: "Allergy", labs: "Lab result", vitals: "Vital sign", immunizations: "Immunization",
+  encounters: "Visit", procedures: "Procedure", notes: "Note", reports: "Report", care_team: "Care team", care_plans: "Care plan", goals: "Goal",
+  devices: "Device", coverage: "Insurance", observations: "Observation", other: "Other record",
+};
+/** What one record is, in a word or two. */
+export function recordKind(r) {
+  if (r.category === "reports") return { lab: "Lab report", imaging: "Imaging report" }[r.details?.kind] || "Report";
+  return RECORD_KIND[r.category] || capitalize(String(r.category || "record").replace(/_/g, " "));
+}
+
+/** A source as it's shown: an imported file is kept as "Imported · chart.json", a phone's data as "Apple Health · Alex's iPhone". */
+export const sourceName = (name) => String(name || "").replace(/^Imported · /, "Imported ").replaceAll(" · ", ", ");
+
+/** A line of facts under a name, told apart by space. Nothing when there are none. */
+export const facts = (...list) => { const said = list.filter(Boolean); return said.length ? html`<div class="meta facts">${said.map((f) => html`<span>${f}</span>`)}</div>` : ""; };
 
 // ---------------------------------------------------------------- markdown (assistant replies)
 /** Small, safe Markdown subset: everything is escaped first, then headings, lists, tables, bold, italics,
@@ -607,6 +634,18 @@ export function modal({ title, body, footer = "", wide = false, drawer = false, 
     history.pushState({ drawer: entry }, "");
     window.addEventListener("popstate", onBack);
   };
+  // A link in a drawer opens its page in the drawer's place, so Back from there is the page the drawer was over. (Closing
+  // the drawer first would go back once the link had been followed, and undo it.)
+  overlay.addEventListener("click", (e) => {
+    const link = e.target.closest?.('a[href^="#/"]');
+    if (!link || link.target || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !entry || history.state?.drawer !== entry) return;
+    e.preventDefault();
+    if (link.hash === location.hash) return close();
+    // The entry stops being the drawer's first: Safari and the phones' web views keep what an entry holds when its address is
+    // replaced, and closing the drawer would take it for its own and go back.
+    history.replaceState(null, "");
+    location.replace(link.hash);
+  });
   if (entry) {
     if (afterLeaving) afterLeaving.push(takeEntry);
     else takeEntry();
@@ -664,14 +703,6 @@ export function confirmDialog(title, message, { confirmLabel = "Confirm", danger
 
 export function loading(lines = 3) {
   return html`<div class="stack">${Array.from({ length: lines }, () => html`<div class="skeleton" style="height:64px"></div>`)}</div>`;
-}
-
-/** On a phone a line of chips scrolls: this brings the chosen one into view without moving the page. */
-export function showActiveChip(strip) {
-  const chip = strip.querySelector(".chip.active");
-  if (!chip || strip.scrollWidth <= strip.clientWidth) return;
-  const [s, c] = [strip.getBoundingClientRect(), chip.getBoundingClientRect()];
-  strip.scrollLeft += c.left - s.left - (s.width - c.width) / 2;
 }
 
 export function emptyState(title, text, action = "") {

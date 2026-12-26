@@ -224,3 +224,13 @@ def test_insights_read_only_what_they_need_from_labs(client, monkeypatch):
         found = client.get("/api/insights").json()["insights"]
     assert [i["title"] for i in found if i["kind"] == "lab"] == ["A1c moving further out of range"]
     assert [l["title"] for l in records.summary(prof)["flagged_labs"]] == [l["title"] for l in records.flagged_labs(prof)] == ["A1c"]
+
+
+@pytest.mark.parametrize("said, shown", [
+    ("Base excess was -3.2 mmol/L, up from -9.0, below the reference range (-8–-4)", "Base excess was −3.2 mmol/L, up from −9.0, below the reference range (−8 to −4)"),
+    ("within the range (-2–2 mmol/L)", "within the range (−2 to 2 mmol/L)"),
+    ("Glucose is above the reference range (70–99) since 2026-01-02", "Glucose is above the reference range (70–99) since 2026-01-02"),
+    ("HPV 16-18, IL-6 and Vitamin D, 25-hydroxy, 1–5", "HPV 16-18, IL-6 and Vitamin D, 25-hydroxy, 1–5"),
+])
+def test_a_sentence_has_the_minus_its_page_has(said, shown):
+    assert insights.with_minus(said) == shown

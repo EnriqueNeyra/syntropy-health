@@ -22,7 +22,9 @@ export function masonry(grid) {
     const tallest = Math.max(0, ...tiles.map((t) => t.getBoundingClientRect().height));
     tiles.forEach((t) => { t.style.minHeight = `${tallest}px`; });
     const rows = items.map((i) => Math.max(1, Math.ceil((i.firstElementChild.offsetHeight + GAP) / ROW)));
+    const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").length;
     items.forEach((item, i) => { item.style.gridRowEnd = `span ${rows[i]}`; });
+    joinTiles(items, pack(items.map((item, i) => ({ cols: spanOf(SIZES.find((s) => item.classList.contains(`size-${s}`)) || "m", cols), rows: rows[i] })), cols));
   };
   // The page is built before it's on screen, when nothing has a height yet: measured then, every item would span a
   // sliver and the first frame shown would be a pile of collapsed cards. So the first layout runs the moment it arrives,
@@ -38,6 +40,17 @@ export function masonry(grid) {
   });
   $$(".dash-item", grid).forEach((item) => ro.observe(item.firstElementChild));
   return { layout, stop: () => ro.disconnect(), hold: (on) => { held = on; if (!on) layout(); } };
+}
+
+/**
+ * Numbers side by side are one panel rather than a box each: every tile says which of its neighbours it touches, and the
+ * styles close the gap to them (app.css, data-join). Only tiles that line up exactly, so a panel's edges stay straight.
+ */
+function joinTiles(items, places) {
+  const tiles = items.map((item, i) => ({ item, p: places[i] })).filter(({ item }) => item.classList.contains("is-tile"));
+  const touches = (a, b, side) => (side === "l" ? b.col + b.cols === a.col : side === "r" ? a.col + a.cols === b.col : side === "t" ? b.row + b.rows === a.row : a.row + a.rows === b.row)
+    && (side === "l" || side === "r" ? a.row === b.row && a.rows === b.rows : a.col === b.col && a.cols === b.cols);
+  for (const { item, p } of tiles) item.dataset.join = ["l", "r", "t", "b"].filter((side) => tiles.some((o) => o.item !== item && touches(p, o.p, side))).join(" ");
 }
 
 /**
@@ -215,7 +228,8 @@ export function arrange(root, { isEditing, glide, haptic, item, moved, resized, 
       const origin = grid.getBoundingClientRect();
       held.x = last.x - grab.x - origin.left;
       held.y = last.y - grab.y - origin.top;
-      slide(inner, { x: held.x - home[at].x, y: held.y - home[at].y });
+      // Not a transform: the held card is drawn slightly larger (scale), and that would take it further than the pointer went.
+      inner.style.translate = `${held.x - home[at].x}px ${held.y - home[at].y}px`;
       // The place nearest to where the card is held. It has to be clearly nearer than the one it has, or a card held
       // between two would have everything going back and forth.
       const far = layouts.map((l) => Math.hypot(l[at].x - held.x, l[at].y - held.y));
@@ -245,6 +259,7 @@ export function arrange(root, { isEditing, glide, haptic, item, moved, resized, 
         document.documentElement.classList.remove("dash-arranging");
         slot.remove();
         nodes.forEach((n) => { n.firstElementChild.style.transform = ""; });
+        inner.style.translate = "";
         if (changed) {
           grid.insertBefore(node, k < others.length ? nodes[others[k]] : null);
           scrolled.forEach(([n, y]) => { n.scrollTop = y; });
@@ -256,7 +271,7 @@ export function arrange(root, { isEditing, glide, haptic, item, moved, resized, 
         node.classList.remove("landing");
         if (!node.classList.contains("dragging")) inner.style.transformOrigin = "";      // not if it's been picked up again
       });
-      if (changed) moved(ids());
+      if (changed) moved(ids(), node.dataset.id);
     };
     const move = (ev) => {
       if (ev.pointerId !== pointer) return;
@@ -310,11 +325,13 @@ export function arrange(root, { isEditing, glide, haptic, item, moved, resized, 
     const label = document.createElement("span");
     outline.append(label);
     document.body.append(outline);
-    const describe = () => { label.textContent = `${span} wide${rows ? ` · ${rows} tall` : ""}`; };
+    const describe = () => { label.textContent = `${span} wide${rows ? `, ${rows} tall` : ""}`; };
     const scroller = pageScroller();
     const scrollStart = scroller.scrollTop;
     const scrolled = () => scroller.scrollTop - scrollStart;
+    let drawnAt = 0;
     const draw = (width, height) => {
+      drawnAt = scrolled();
       Object.assign(outline.style, { width: `${width}px`, height: `${height}px`,
         left: `${side[1] === "r" ? box.left : box.right - width}px`, top: `${(side[0] === "b" ? box.top : box.bottom - height) - scrolled()}px` });
     };
@@ -349,7 +366,9 @@ export function arrange(root, { isEditing, glide, haptic, item, moved, resized, 
     let time = performance.now();
     const edgeScroll = (now) => {
       const speed = edgeSpeed(last.clientY);
-      if (speed) { scroller.scrollTop += speed * Math.min(0.05, (now - time) / 1000); apply(); }
+      if (speed) scroller.scrollTop += speed * Math.min(0.05, (now - time) / 1000);
+      // A card made smaller can leave the page too short for where it was scrolled to: the outline goes with it then too.
+      if (speed || scrolled() !== drawnAt) apply();
       time = now;
       raf = requestAnimationFrame(edgeScroll);
     };
@@ -402,7 +421,7 @@ export function arrange(root, { isEditing, glide, haptic, item, moved, resized, 
       if (!sibling) return;
       glide(() => grid.insertBefore(node, back ? sibling : sibling.nextElementSibling));
       handle.focus();
-      moved(ids());
+      moved(ids(), node.dataset.id);
     } else if (corner) {
       e.preventDefault();
       const node = corner.closest(".dash-item");

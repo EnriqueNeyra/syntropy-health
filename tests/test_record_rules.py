@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app.core.db import read
+from app.core.db import db, read
 from app.services import insights, sync
 from app.store import lab_catalog, records
 from tests.conftest import connect_institution
@@ -74,6 +74,20 @@ def test_a_known_conversion_joins_the_series(prof):
     assert s["unit"] == "ng/mL" and [p["v"] for p in s["points"]] == [30, 30.0] and not s["other_units"]
     assert s["points"][1]["converted"] is True and s["points"][1]["text"] == "74.88 nmol/L"
     assert records.observation_catalog(prof, "labs")[0]["trend"] == "flat"
+
+
+@pytest.mark.parametrize("newer", ["a", "b"])
+def test_two_results_of_one_moment_have_one_latest_wherever_its_said(prof, newer):
+    """The one that came in last, whichever row it has."""
+    limits = [{"low": {"value": 3.5}, "high": {"value": 5.2}}]
+    load(prof, "A", *(lab(rid, value, "mmol/L", "2026-02-01", code="2823-3", title="Potassium", ranges=limits) for rid, value in (("a", 6.8), ("b", 7.1))))
+    value = {"a": 6.8, "b": 7.1}[newer]
+    with db() as conn:
+        conn.execute("UPDATE clinical_records SET updated_at = updated_at + 60 WHERE value_num = ?", (value,))
+    assert records.list_records(prof, category="labs")["items"][0]["value_num"] == value
+    assert [r["value_num"] for r in records.flagged_labs(prof)] == [value]
+    assert records.observation_catalog(prof, "labs")[0]["latest"]["value_num"] == value
+    assert records.observation_series(prof, "2823-3", "labs")["points"][-1]["v"] == value
 
 
 def test_the_list_can_have_each_tests_history_in_the_unit_of_its_latest_result(prof):
@@ -773,3 +787,17 @@ def test_a_simulated_connection_reads_as_a_real_chart(client):
     assert s["active_medications"] and s["active_conditions"] and s["allergies"]
     for m in s["active_medications"]:
         assert m["med_tier"] == "current" and m["last_prescribed"]
+
+
+def test_a_record_opens_without_its_history_when_that_cant_be_read(client, monkeypatch, caplog):
+    results = [{"test": "Ferritin", "value": 80, "unit": "ng/mL"}]
+    assert client.post("/api/labs", json={"collected": "2026-01-10", "results": results}).status_code == 200
+    record = client.get("/api/records?category=labs").json()["items"][0]
+    assert client.get(f"/api/records/{record['id']}").json()["series"]["points"]
+
+    def broken(*_: object, **__: object) -> None:
+        raise ValueError("80 ng/mL")
+    monkeypatch.setattr(records, "observation_series", broken)
+    said = client.get(f"/api/records/{record['id']}")
+    assert said.status_code == 200 and said.json()["title"] == "Ferritin" and "series" not in said.json()
+    assert "ValueError" in caplog.text and "80 ng/mL" not in caplog.text

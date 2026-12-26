@@ -105,7 +105,7 @@ def test_a_record_opened_shows_markup_as_it_was_written(session, server):
     assert len({r["category"] for r in items}) >= 6
     for record in items:
         page = session.open(f"#/_record/{record['id']}")
-        page.wait_for_selector(".kv")
+        page.wait_for_selector(".record-lead")
         assert page.evaluate(DRAWN) == [], record["title"]
         assert MARKUP in page.locator("body").inner_text() or record["title"] == "Glucose", record["title"]
     assert session.errors == []
@@ -134,7 +134,9 @@ def test_a_charts_tooltip_and_table_show_markup_as_it_was_written(session):
         said = set()
         for part in range(1, 20):
             page.mouse.move(box["x"] + box["width"] * part / 20, box["y"] + box["height"] / 2)
-            said.add(page.locator("#tr-chart .chart-tip").inner_text() if page.locator("#tr-chart .chart-tip").is_visible() else "")
+            # What a reading is from is said in the heading; the chart itself says its value and date.
+            said.add(page.locator(".trend-head").inner_text())
+            assert page.locator("#tr-chart .chart-tip").is_visible()
             assert page.evaluate(DRAWN) == []
         assert any(MARKUP in text for text in said), said
         page.locator("#tr-chart .chart-table summary").click()

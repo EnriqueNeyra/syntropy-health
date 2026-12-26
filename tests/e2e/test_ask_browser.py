@@ -199,7 +199,7 @@ def test_when_the_ai_changed_nothing_is_sent_and_try_again_goes_to_the_new_one(p
     assert len(model.bodies) == sent
     assert page.input_value("#chat-text") == "Is this private?"
     page.click("[data-retry]")
-    page.wait_for_selector(".msg-ai:last-child .msg-by:has-text('n ·')")
+    page.wait_for_selector(".msg-ai:last-child .msg-by:has-text('n,')")
     assert model.bodies[-1]["model"] == "n"
     assert "n" in page.locator(".msg-ai .msg-by").last.inner_text()
     api.put("/api/ai/config", json={"provider": "local", "model": "m"})
