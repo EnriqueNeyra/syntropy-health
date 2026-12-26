@@ -118,7 +118,8 @@ jobs:
 
   app-windows:
     # The same suite on Windows. Without Tesseract, the photo-OCR tests skip; Linux covers them. It takes twice as long as
-    # elsewhere and nearly all of it is the tests, so it runs in parts side by side, each with every third file.
+    # elsewhere and nearly all of it is the tests, so it runs in parts side by side, which take about as long as each other
+    # (scripts/ci_parts.py).
     strategy:
       fail-fast: false
       matrix:
@@ -140,7 +141,8 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: |
-          mapfile -t files < <(printf '%s\n' tests/test_*.py | awk -v part="$PART" 'NR % 3 == part')
+          mapfile -t files < <(python scripts/ci_parts.py "$PART" 3)
+          test "${#files[@]}" -gt 0
           uv run --frozen --no-sync python scripts/ci_tests.py -q -n auto "${files[@]}"
 
   app-mac:

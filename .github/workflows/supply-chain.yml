@@ -58,7 +58,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 tesseract-ocr
       - run: uv lock --upgrade          # for this run only: nothing is committed
       - run: uv sync --locked --python 3.12 --group dev
-      - run: uv run --locked --no-sync python -m pytest -q tests
+      - run: uv run --locked --no-sync python -m pytest -q --durations=25 tests
 
   report:
     needs: [locked-versions, published-image, newest-versions]

@@ -10,6 +10,9 @@ which is something broken rather than a slow machine.
 
 Everything given is passed to pytest for the first run. The second runs only the tests that failed, one process, without
 coverage (the first run's figures stand).
+
+The log ends with the slowest tests. One still running after five minutes has where it is written there meanwhile, and
+isn't stopped.
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+SLOW = ["--durations=25", "-o", "faulthandler_timeout=300"]
 MOST = 5      # more failing than this at once isn't a slow machine, so they aren't run again
 LAST_FAILED = Path(".pytest_cache/v/cache/lastfailed")      # pytest's record of what failed in the last run
 
@@ -39,7 +43,7 @@ def to_summary(lines: list[str]) -> None:
 
 def main(args: list[str]) -> int:
     LAST_FAILED.unlink(missing_ok=True)
-    first = subprocess.run([sys.executable, "-m", "pytest", *args]).returncode
+    first = subprocess.run([sys.executable, "-m", "pytest", *SLOW, *args]).returncode
     if first != 1:      # 0 is a pass; 2 to 5 are an interruption, pytest's own error, a bad argument, no tests
         return first
     tests = failed()

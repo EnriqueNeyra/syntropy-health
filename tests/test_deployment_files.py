@@ -267,7 +267,8 @@ def _parts(name: str, step: dict) -> list[list[str]]:
     job = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"][name]
     assert step["env"]["PART"] == "${{ matrix.part }}"
     chooses = re.search(r"mapfile -t files < <\((.+)\)$", step["run"], re.M)[1]
-    return [subprocess.run(["bash", "-c", chooses], cwd=ROOT, env={**os.environ, "PART": str(part)}, capture_output=True, text=True,
+    path = os.pathsep.join([str(Path(sys.executable).parent), os.environ["PATH"]])      # its `python` is this one
+    return [subprocess.run(["bash", "-c", chooses], cwd=ROOT, env={**os.environ, "PATH": path, "PART": str(part)}, capture_output=True, text=True,
                            check=True).stdout.split() for part in job["strategy"]["matrix"]["part"]]
 
 
@@ -280,6 +281,7 @@ def test_the_windows_jobs_parts_leave_no_test_out():
     step = _suite("app-windows")
     assert step["shell"] == "bash" and step["run"].rstrip().endswith('ci_tests.py -q -n auto "${files[@]}"')
     parts = _parts("app-windows", step)
+    assert 'test "${#files[@]}" -gt 0' in step["run"]      # given no files, pytest would run whatever it finds
     # All but the browser's (tests/e2e), which have a job of their own.
     everything = [p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").rglob("test_*.py") if (ROOT / "tests" / "e2e") not in p.parents]
     assert all(parts) and sorted(sum(parts, [])) == sorted(everything)
