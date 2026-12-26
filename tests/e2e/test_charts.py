@@ -46,6 +46,32 @@ def test_a_line_never_passes_what_was_measured(board):
     assert low >= top - 0.2 and high <= bottom + 0.2
 
 
+def test_charts_are_in_the_accent_and_a_result_out_of_range_still_stands_out(board):
+    """With every accent, light and dark: the line is the accent, and a second line and a result out of range are another color."""
+    found = board.evaluate("""() => {
+      const root = document.documentElement, was = [root.dataset.accent, root.dataset.theme], out = [];
+      const rgb = (c) => { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+      const of = (el, prop) => rgb(getComputedStyle(el)[prop]);
+      for (const accent of ['heart', 'orange', 'green', 'teal', 'blue', 'indigo', 'purple', 'graphite']) for (const theme of ['light', 'dark']) {
+        if (accent === 'heart') delete root.dataset.accent; else root.dataset.accent = accent;
+        root.dataset.theme = theme;
+        const points = [5, 6, 9].map((v, i) => ({ t: day(300 - i * 100), v, flag: v > 8 ? 'high' : null }));
+        C.lineChart(document.querySelector('#chart'), [{ name: 'A', points }, { name: 'B', alt: true, points: points.map((p) => ({ t: p.t, v: p.v - 3 })) }], { label: 'Test', unit: 'mg/L' });
+        const chart = document.querySelector('#chart');
+        chart.querySelectorAll('*').forEach((n) => { n.style.transition = 'none'; });
+        out.push({ accent, theme, chosen: rgb(getComputedStyle(root).getPropertyValue('--accent').trim()), line: of(chart.querySelector('.line:not(.alt)'), 'stroke'),
+          second: of(chart.querySelector('.line.alt'), 'stroke'), flag: of(chart.querySelector('.pt.flag'), 'fill') });
+      }
+      if (was[0]) root.dataset.accent = was[0]; else delete root.dataset.accent;
+      if (was[1]) root.dataset.theme = was[1]; else delete root.dataset.theme;
+      return out;
+    }""")
+    assert len(found) == 16
+    for f in found:
+        apart = {k: sum((a - b) ** 2 for a, b in zip(f["line"], f[k])) ** 0.5 for k in ("second", "flag")}
+        assert f["line"] == f["chosen"] and min(apart.values()) > 80, (f, apart)
+
+
 def test_days_without_readings_are_a_gap_in_the_line_and_between_bars(board):
     pieces = board.evaluate("""() => {
       const points = [...Array(40)].map((_, i) => ({ t: day(40 - i), v: 60 + (i % 5) })).filter((_, i) => i < 15 || i > 24);

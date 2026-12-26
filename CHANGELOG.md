@@ -3,6 +3,11 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **Charts are in your accent color again.** 1.9.7 had made them all blue. A result out of range is still a diamond, and it's dark (white in
+  dark mode) where the accent is red or orange, so it stands out from the line.
+
 ## 1.10.0
 
 - **Ask checks with you before a server at home that can pass your questions on.** LiteLLM, Open WebUI, LocalAI and Jan can have a
