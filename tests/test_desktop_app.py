@@ -851,7 +851,7 @@ def test_a_new_version_that_cant_use_the_data_goes_back(desktop, monkeypatch, tm
     quit_called = []
     monkeypatch.setattr(desktop, "quit", lambda: quit_called.append(True))
     desktop.bring_up_own_server()
-    assert quit_called and (folder / updater.BAD_MARK).read_text() == "It couldn't upgrade."
+    assert quit_called and (folder / updater.BAD_MARK).read_text() == (updater.NOT_YET if kind == "too_new" else "It couldn't upgrade.")
     assert desktop.window.pages == []
 
 

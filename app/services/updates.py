@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import json
 import logging
@@ -288,6 +289,8 @@ def check() -> dict[str, Any]:
     else:
         settings.set("updates.latest", latest)
         settings.set("updates.error", None)
+        if _progress.get("state") == "failed" and (failed := _taking or (failed_update() or {}).get("version")) and overtaken(failed):
+            set_progress(None)      # what went wrong was about another version
     settings.set("updates.checked_at", time.time())
     return status()
 
@@ -299,13 +302,21 @@ def check() -> dict[str, Any]:
 Installer = Callable[[dict[str, Any], bool], None]     # (release, automatic) → downloads, installs, reopens
 _installer: Optional[Installer] = None
 _progress: dict[str, Any] = {}
+_taking: Optional[str] = None       # the version that _progress is about
+_asked = False                      # the owner pressed Install while one was waiting for the window to close
 _lock = threading.Lock()
+
+
+def overtaken(version: str) -> bool:
+    """A check since then found another release in its place: a newer one, or the one before it when it was taken back."""
+    latest = settings.get("updates.latest")
+    return bool(latest) and latest["version"] != version
 
 
 def set_installer(fn: Optional[Installer]) -> None:
     """The Mac and Windows apps install updates themselves."""
-    global _installer
-    _installer = fn
+    global _installer, _taking
+    _installer, _taking = fn, None
 
 
 _on_working: Optional[Callable[[], None]] = None
@@ -364,7 +375,8 @@ def status() -> dict[str, Any]:
         "check_allowed": checks_allowed(),
         "auto": auto_on(),
         "method": method(),
-        "progress": _progress or None,
+        # One that's downloaded and waiting is dropped once another is out (desktop/updater.py), within half a minute.
+        "progress": None if not _progress or (_progress["state"] == "waiting" and _taking and overtaken(_taking)) else _progress,
         "releases_url": RELEASES_URL,
     }
 
@@ -372,7 +384,8 @@ def status() -> dict[str, Any]:
 def install(automatic: bool = False) -> dict[str, Any]:
     """Starts installing the latest release in the Mac or Windows app. The app closes and opens again when done. It asks GitHub
     first, since the release found by the daily check may have been followed by another, or taken back."""
-    if (_installer and checks_allowed() and _progress.get("state") in (None, "failed")
+    global _taking, _asked
+    if (_installer and checks_allowed() and (_progress.get("state") in (None, "failed") or not automatic and _progress["state"] == "waiting")
             and time.time() - float(settings.get("updates.checked_at") or 0) >= ASK_AGAIN_AFTER):
         check()
     latest = settings.get("updates.latest")
@@ -382,11 +395,13 @@ def install(automatic: bool = False) -> dict[str, Any]:
         raise RuntimeError("This installation doesn't install updates itself.")
     with _lock:
         if not automatic and _progress.get("state") == "waiting" and hasattr(_installer, "install_now"):
+            _asked = True
             _installer.install_now()      # downloaded and waiting for the window to close: the owner says now
             return status()
         if _progress.get("state") not in (None, "failed"):
             return status()
         set_progress("downloading")
+        _taking, _asked = latest["version"], False
     if not automatic:
         clear_failed_update()
     threading.Thread(target=_run_installer, args=(_installer, latest, automatic), daemon=True, name="update").start()
@@ -394,8 +409,19 @@ def install(automatic: bool = False) -> dict[str, Any]:
 
 
 def _run_installer(installer: Installer, release: dict[str, Any], automatic: bool) -> None:
+    global _taking, _asked
     try:
-        installer(release, automatic)
+        while True:
+            installer(release, automatic)
+            latest = settings.get("updates.latest")
+            with _lock:
+                automatic = automatic and not _asked
+                # Done, or turned off. If another release came out while this one waited, it was dropped, and that one's next.
+                if _progress or not overtaken(release["version"]) or not is_newer(latest["version"]) or automatic and not auto_on():
+                    return
+                set_progress("downloading")
+                release = latest
+                _taking, _asked = release["version"], False
     except Exception as exc:  # noqa: BLE001 - shown in Settings; the app keeps running the version it has
         log.exception("Couldn't install Syntropy Health %s", release.get("version"))
         detail = str(exc) if isinstance(exc, InstallFailed) else "Something went wrong; the log has the details."
@@ -418,7 +444,8 @@ async def tick() -> None:
         set_progress(None)
     update = status()
     if auto_on() and _installer and not _progress and update["available"] and not failed_lately(update["latest"]["version"]):
-        await asyncio.to_thread(install, True)
+        with contextlib.suppress(ValueError):       # taken back since the last check
+            await asyncio.to_thread(install, True)
 
 
 async def _loop() -> None:

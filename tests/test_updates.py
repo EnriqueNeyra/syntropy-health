@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 
 import pytest
@@ -159,6 +160,75 @@ def test_install_when_the_release_was_taken_back_or_github_is_out_of_reach(clien
         assert answer.status_code == 409 and "up to date" in answer.json()["detail"] and not got
     else:       # the one that's known: downloading it says what's wrong, if anything is
         assert answer.status_code == 200 and answer.json()["latest"]["version"] == "9.1.0"
+
+
+def test_install_while_an_older_one_waits_takes_the_newest(client, latest):
+    """The one that's downloaded waits for the window to close. A newer one comes out, and then the owner presses Install."""
+    got, pressed = [], threading.Event()
+
+    class Installer:
+        def __call__(self, release, automatic):
+            got.append((release["version"], automatic))
+            if len(got) == 1:
+                updates.set_progress("waiting")
+                assert pressed.wait(5)
+                assert updates.overtaken(release["version"])
+                updates.set_progress(None)      # as the app's installer drops it
+            else:
+                updates.set_progress("installing")
+
+        def install_now(self):
+            pressed.set()
+
+    updates.set_installer(Installer())
+    client.post("/api/system/updates/check")
+    updates.install(automatic=True)
+    for _ in range(100):
+        if updates.status()["progress"]["state"] == "waiting":
+            break
+        time.sleep(0.02)
+    latest["release"] = {**latest["release"], "version": "9.2.0", "tag": "v9.2.0"}
+    u = client.post("/api/system/updates/check").json()
+    assert u["latest"]["version"] == "9.2.0" and u["progress"] is None      # nothing says that the older one installs
+    client.post("/api/system/updates/install")
+    for _ in range(100):
+        if len(got) == 2:
+            break
+        time.sleep(0.02)
+    assert got == [("9.1.0", True), ("9.2.0", False)]
+
+
+@pytest.mark.parametrize("why", ["turned off", "taken up already"])
+def test_the_next_one_isnt_taken_when_its_turned_off_or_already_being_installed(client, latest, why):
+    got = []
+    client.post("/api/system/updates/check")
+    settings.set("updates.auto", why != "turned off")
+
+    def installer(release, automatic):
+        got.append(release["version"])
+        settings.set("updates.latest", {**release, "version": "9.2.0"})
+        updates.set_progress(None if why == "turned off" else "downloading")      # the second: another press got there first
+
+    updates._run_installer(installer, settings.get("updates.latest"), True)
+    assert got == ["9.1.0"]
+
+
+def test_what_went_wrong_with_one_version_isnt_said_of_the_next(client, latest):
+    _failed_detail(client, updates.InstallFailed("It didn't fit."))
+    assert client.post("/api/system/updates/check").json()["progress"]["state"] == "failed"     # still the same one
+    latest["release"] = {**latest["release"], "version": "9.2.0", "tag": "v9.2.0"}
+    assert client.post("/api/system/updates/check").json()["progress"] is None
+
+
+async def test_automatic_updates_do_nothing_when_the_release_was_taken_back(client, latest):
+    got = []
+    updates.set_installer(lambda release, automatic: got.append(release))
+    await asyncio.to_thread(settings.set, "updates.auto", True)
+    await asyncio.to_thread(updates.check)
+    await asyncio.to_thread(settings.set, "updates.checked_at", time.time() - 3600)
+    latest["release"] = {**latest["release"], "version": config.APP_VERSION, "tag": f"v{config.APP_VERSION}"}
+    await updates.tick()
+    assert not got and not updates.status()["progress"]
 
 
 def _failed_detail(client, error):

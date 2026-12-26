@@ -162,6 +162,23 @@ def test_reopening_and_turning_it_off_throws_the_prepared_copy_away(mac, monkeyp
     assert state.discarded == [True] and not state.swapped and not state.quit.is_set()
 
 
+@pytest.mark.parametrize("press", [True, False])
+def test_a_download_waiting_for_the_window_is_dropped_once_another_release_is_out(mac, fresh_state, press):
+    """A newer one, or the one before when this was taken back: neither closing the window nor Install puts it in."""
+    from app.core import settings
+    u, state = mac
+    release = _release()
+    settings.set("updates.latest", release)
+
+    def another_comes_out():
+        settings.set("updates.latest", {**release, "version": "99.9.9"})
+        u.install_now() if press else setattr(state, "hidden", True)
+
+    _once_waiting(state, another_comes_out)
+    u(release, True)
+    assert state.progress == ["downloading", "waiting", None] and not state.swapped and not state.quit.is_set()
+
+
 def test_refuses_a_download_that_doesnt_match(mac):
     u, state = mac
     with pytest.raises(updater.UpdateError, match="checksum"):
@@ -1064,22 +1081,22 @@ def test_the_new_version_leaves_the_attempt_for_itself(fresh_state):
 def test_a_new_version_that_cant_work_asks_to_go_back(fresh_state):
     folder = fresh_state
     _attempt(folder, version="0.0.1")
-    assert updater.started_badly(folder, "It couldn't upgrade") is True
+    assert updater.started_badly(folder, "upgrade_failed", "It couldn't upgrade") is True
     assert (folder / updater.BAD_MARK).read_text() == "It couldn't upgrade"
 
 
 def test_with_nobody_to_go_back_to_it_stays_and_explains(fresh_state):
     folder = fresh_state
-    assert updater.started_badly(folder, "x") is False                     # no attempt at all
+    assert updater.started_badly(folder, "other", "x") is False                     # no attempt at all
     _attempt(folder, version="0.0.1", at=time.time() - updater.WATCH_SECONDS - 1)
-    assert updater.started_badly(folder, "x") is False                     # its script has given up
+    assert updater.started_badly(folder, "other", "x") is False                     # its script has given up
     assert not (folder / updater.BAD_MARK).exists()
 
 
 def test_an_old_version_cant_ask_to_go_back(fresh_state):
     folder = fresh_state
     _attempt(folder, version="99.0.0")
-    assert updater.started_badly(folder, "x") is False
+    assert updater.started_badly(folder, "other", "x") is False
 
 
 def test_installing_while_waiting_wakes_the_installer(fresh_state):
@@ -1094,6 +1111,7 @@ def test_installing_while_waiting_wakes_the_installer(fresh_state):
         def install_now(self):
             woken.append(True)
 
+    settings.set("updates.checked_at", time.time())
     updates.set_installer(Installer())
     updates.set_progress("waiting")
     updates.install(automatic=True)

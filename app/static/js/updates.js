@@ -2,7 +2,7 @@
 // it, and the choices to check for updates and to install them automatically. See app/services/updates.py.
 
 import { get, post, put } from "./api.js";
-import { fmtSince, html, icon, mount, toast } from "./ui.js";
+import { busy as working, fmtSince, html, icon, mount, toast } from "./ui.js";
 
 const PROGRESS = {
   downloading: "Downloading the update…",
@@ -69,22 +69,23 @@ function draw(el, u) {
   el.onclick = async (e) => {
     const b = e.target.closest("[data-upd]");
     if (!b) return;
-    b.disabled = true;
     try {
       if (b.dataset.upd === "check") {
-        const next = await post("/api/system/updates/check");
+        const next = await working(b, () => post("/api/system/updates/check"));
         toast(next.available ? `Syntropy Health ${next.latest.version} is available` : next.error ? next.error : "You have the latest version", next.error && !next.available ? "bad" : undefined);
         draw(el, next);
+        el.querySelector("[data-upd=check]")?.focus({ preventScroll: true });      // the one pressed has been drawn again
       } else {
         const password = el._askPassword ? await el._askPassword() : undefined;
-        if (password === null) { b.disabled = false; return; }
-        draw(el, await post("/api/system/updates/install", password ? { password } : {}));
+        if (password === null) return;
+        draw(el, await working(b, () => post("/api/system/updates/install", password ? { password } : {})));      // it asks GitHub first
         follow(el);
       }
     } catch (err) {
-      toast(err.message, "bad");
-      b.disabled = false;
-      if (b.dataset.upd === "install") renderUpdates(el, { askPassword: el._askPassword });      // what's out may have changed since the page opened
+      // What's out may have changed since the page opened. If this can't be asked either, the card stays as it was.
+      const now = b.dataset.upd === "install" ? await get("/api/system/updates", {}, { fresh: true }).catch(() => null) : null;
+      if (now) draw(el, now);
+      toast(err.message, now && !now.available ? undefined : "bad");
     }
   };
   el.onchange = async (e) => {
