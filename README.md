@@ -35,8 +35,9 @@ MyChart and other patient portals, Apple Health, Oura, WHOOP and Garmin. Free, o
   <img src=".github/images/connects.webp" alt="Patient portals: MyChart, Oracle Health, athenahealth and healow. Phone and wearables: Apple Health, Oura, WHOOP and Garmin. Files: lab reports, medical records, CTs, MRIs and X-rays, and an Apple Health export. AI: Claude, OpenAI, Gemini and Ollama." width="1120">
 </picture>
 
-Sign in with the login you already have, and new data keeps coming in. There's no developer account to register. Patient portals
-work with hospitals and clinics in the United States. [What each one brings in](https://health.syntropylabs.io/#integrations)
+Sign in with the login you already have, and new data keeps coming in. There's no developer account to register. Garmin
+takes a key you make in Garmin Connect, and healow asks you to sign in for each update. Patient portals work with hospitals and
+clinics in the United States. [What each one brings in](https://health.syntropylabs.io/#integrations)
 
 ## See it all together
 
@@ -68,8 +69,9 @@ work with hospitals and clinics in the United States. [What each one brings in](
 ## Private by design
 
 - **It stays with you.** Records go straight from the hospital or device to your computer. There's no account to make with us.
-- **Encrypted.** Everything is encrypted on disk with AES-256, and opens with your password. A phone or another computer
-  connects only after you pair it with a code.
+- **Encrypted.** Your records are encrypted on disk with AES-256, and opening the app takes your password. A phone or another
+  computer connects only after you pair it with a code. On Linux and Docker,
+  [keep the key apart from the data](.github/SECURITY-MODEL.md#where-the-key-lives).
 - **AI is optional.** It can read your records but never change them. With a model on your own computer, nothing leaves your
   network. With an online one, such as Claude, what it looks up goes to that company, and the app asks you first.
 - **Yours to take.** Back it up on a schedule, print a summary for a visit, or export everything as FHIR or CSV.

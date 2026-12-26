@@ -337,11 +337,12 @@ async function openAddHealthSystem(profileId) {
     const seq = ++searchSeq;
     if (!q) { query = { q: "", state: "" }; return showPopular(); }
     if (q !== query.q) query = { q, state: "" };
+    const { state } = query;
     let res;
-    try { res = await get("/api/directory", { q, limit: PAGE, ...(query.state ? { state: query.state } : {}) }); }
+    try { res = await get("/api/directory", { q, limit: PAGE, ...(state ? { state } : {}) }); }
     catch (err) { if (seq === searchSeq) toast(err.message, "bad"); return; }
     if (seq !== searchSeq || !part("dir-q")) return;     // the search changed while this one was answering
-    showResults({ ...res, q });
+    showResults({ ...res, q, state });
     part("dir-results").scrollTop = 0;
   };
   const typed = debounce(run, 200);
@@ -357,8 +358,8 @@ async function openAddHealthSystem(profileId) {
     wasAt = part("dir-results").scrollTop;
     searchSeq++;
     const q = part("dir-q").value.trim();
-    if (q !== query.q) { query = { q, state: "" }; found = null; }
-    else if (found && found.q !== q) found = null;
+    if (q !== query.q) query = { q, state: "" };
+    if (found && (found.q !== query.q || found.state !== query.state)) found = null;
   };
   onAction(m.el, {
     choose: async ({ id }) => {

@@ -693,7 +693,7 @@ label.btn:has(input[type="file"]):focus-within { outline: 2px solid var(--accent
   .widget-panel .list-item:has(> .row-word, > .row-when, > .row-figure, > .row-date, > .value) > .grow { flex: 1 0 100%; }
   .widget-panel .meta.facts { flex-wrap: wrap; }
   .widget-panel :is(.row-word, .row-when, .row-figure, .row-date, .value) { flex: none; min-width: 0; max-width: 100%; text-align: left; }
-  .widget-panel :is(.row-figure:empty, .value ~ .row-line, .row-line:has(~ .value)) { display: none; }
+  .widget-panel :is(.row-figure:empty, .row-line) { display: none; }
   .widget-panel .value :is(.out-of-range, .badge) { display: inline-block; margin-left: 8px; }
 }
 .row-date { flex: 0 0 96px; font-size: 13px; color: var(--text-3); font-variant-numeric: tabular-nums; }

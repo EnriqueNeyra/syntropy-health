@@ -201,6 +201,14 @@ def test_a_result_that_came_with_no_range_doesnt_look_in_or_out_of_one(board):
     assert found["keys"] == ["Reference range", "Out of range", "No range given"]
 
 
+def test_a_result_a_lab_called_high_stands_out_in_a_test_that_never_came_with_a_range(board):
+    fills = board.evaluate("""() => {
+      line([{ t: day(400), v: 88 }, { t: day(200), v: 130, flag: true }, { t: day(5), v: 90 }]);
+      return ['.flag', ':not(.flag)'].map((cls) => getComputedStyle(document.querySelector('#chart .pt' + cls)).fill);
+    }""")
+    assert fills[0] != fills[1]
+
+
 @pytest.mark.parametrize("values, opts", [([97, 100, 96], "{ unit: '%' }"), ([40, 100, 66], "{ most: 100 }")])
 def test_a_score_or_a_percentage_has_no_scale_past_a_hundred(board, values, opts):
     top = board.evaluate(f"""() => {{ line({values}.map((v, i) => ({{ t: day(900 - i * 300), v }})), {opts});

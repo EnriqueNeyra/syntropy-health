@@ -290,6 +290,33 @@ def test_the_popular_list_has_each_one_once_and_back_keeps_what_was_typed(browse
     s.close()
 
 
+def test_back_shows_the_state_that_was_chosen_even_before_its_answer_came(browser, server):
+    s = Session(browser, server)
+    one = lambda name: {"id": name, "name": name, "platform": "epic", "platform_label": "Epic", "portal": "MyChart", "available": True, "mode": "live"}  # noqa: E731
+    waiting = []
+
+    def answer(route, held=True):
+        texas = "state=TX" in route.request.url
+        if texas and held:
+            return waiting.append(route)
+        route.fulfill(json={"results": [one("Austin Clinic")] if texas else [one("Salem Clinic"), one("Austin Clinic")], "total": 1 if texas else 2, "states": {"OR": 1, "TX": 1}})
+    s.page.route(re.compile(r".*/api/directory\?.*"), answer)
+    page = s.open("#/sources")
+    page.locator("[data-action=add-ehr]").first.click()
+    page.locator("#dir-q").fill("clinic")
+    page.locator("#dir-state").select_option("TX")
+    page.locator(".inst", has_text="Salem").click()
+    page.locator(".dir-step h2").wait_for()
+    page.locator("[data-action=back]").click()
+    page.wait_for_timeout(100)
+    for route in waiting:
+        answer(route, held=False)
+    page.wait_for_function("() => document.querySelectorAll('.inst').length === 1")
+    assert page.locator("#dir-state").input_value() == "TX" and page.locator(".inst-name").inner_text() == "Austin Clinic"
+    assert s.errors == []
+    s.close()
+
+
 def test_a_window_whose_contents_are_coming_opens_at_its_own_size(browser, server):
     """Add to Overview (and others) opened as a small box and grew once its list had come."""
     s = Session(browser, server)

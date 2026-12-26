@@ -588,9 +588,11 @@ export function lineChart(container, series, opts = {}) {
   body += events.svg + f.rules;
 
   const ranged = refs.length > 0 && !band?.usual;
-  // Filled is out of range and hollow is in it. A result that came with no range is neither.
+  // Filled is out of range and hollow is in it. A result that came with no range is neither, and with none that did, those a lab
+  // called high or low still stand out.
+  const judged = ranged || lines.some((s) => s.pts.some((p) => p.flag));
   const compared = (p) => Boolean(band) || p.ref?.low != null || p.ref?.high != null;
-  const look = (p) => (p.flag ? " flag" : p.bound ? " open" : !ranged ? "" : compared(p) ? " open" : " unsure");
+  const look = (p) => (p.flag ? " flag" : p.bound ? " open" : !judged ? "" : compared(p) ? " open" : " unsure");
   let flagged = false, bounded = false, unsure = false;
   for (const s of lines) {
     // Pieces with nothing missing in them. Where days are missing, so is the line.
