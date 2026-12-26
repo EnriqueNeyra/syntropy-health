@@ -4,12 +4,12 @@
 abbreviated abbreviation ability absent accidentally accomplish accordingly accurate accurately achieve acknowledge
 adapt adequate adequately adjacent adjustment adjustments advance advanced advantage affect affected affecting affects
 aggregate aggregated aim aims aligned alignment alphabet alphabetical alphabetically alter altered alternate
-alternative alternatively alternatives altogether ambiguous ample analog analogue animation annotate announce annoyed
+alternative alternatively alternatives although altogether ambiguous ample analog analogue animation annotate announce annoyed
 annoying anticipated anybody anymore apparent apparently appearance applicable applied approach appropriate approval
 approximate approximately archive archived arrow aspect aspects assign assigned assume assumed assumes assuming attach
 attached attachment attachments attribute attributed audible audio automate awkward axes axis backdate backwards badge
 barcode basic basis battery beep beeping beeps began beginning begun behalf behaviour beneath benefit beside beyond
-bigger biggest blend blinking blurred blurry bold bother bottom bounces bracket brackets brief briefer brightness
+bigger biggest blend blinking blurred blurry bold bother bottom bounces bracket brackets brief briefer bright brightness
 broad broader broadly broken browse browsing bug bugged bugs builtin bulk bullet bullets bumps burden busier button
 buttons cable calculate calculates calculation calculator calendar cannot capital capped caption categories cause
 caused causes causing cautious center centre certain challenge challenging chance chances characteristics charger
@@ -25,7 +25,7 @@ counterpart couple crash crashed crashes crashing creation crop cropped crops cr
 customise customize cut cutoff daily deal deals dealt decimal decimals decrease decreased dedicated default defective
 define defined delay delayed delays deliberate deliberately deliver delivered demand denied density descending
 description deselect desirable desired desktop despite destination detects determine determined determines deviate
-diagram dictate dictation difference differences difficult digit digital digits dimmer direct disable disables
+diagram dictate dictation difference differences difficult digit digital digits dim dimmer direct disable disables
 disabling disagreement disappear disappeared disappearing disappears disappoint disappointing disconnect disconnecting
 disconnection disconnects discover discrepancies discrepancy displaced disregard disregarded disregards distinct
 distinction distinguish distinguishable distinguished distort distorted distracting distribute distributed double
@@ -47,7 +47,7 @@ generate generates generating generic genuine genuinely german gesture gestures 
 glossary gradual gradually grant grants graph graphic graphical graphics graphs gray greater greatly greeted grey
 guidance guide guided halts hang hanging hangs haphazard happen hardcoded harmless header heading headphones
 healthcare heavily heavy helpful hesitates hidden highlight highlighted hint historical homepage hopefully horizontal
-horizontally hotkey hotkeys hourly hover huge icon icons idea ideal ideally identical idle illegible illegibly
+horizontally hotkey hotkeys hourly hover huge hung icon icons idea ideal ideally identical idle illegible illegibly
 illustrate illustrated image imagine immediate immense imperial implement implies imply impractical impression
 improper improperly improve improved inability inaccessible inaccuracy inaccurate inadequate inadvertently
 inappropriate inclusion incoming incompatible inconsistencies inconsistency inconsistent inconvenient incorporate
@@ -73,7 +73,7 @@ neatly necessarily necessary necessity negative neighboring neighbouring nested 
 nonetheless nonsense nonsensical normality normally notably noticeable noticeably notification notifications notified
 notifies notify notifying novice novices nowhere nuisance numerals numerical numerous obscured obscures observed
 obsolete obstructed obstructs obtain obtained obtaining obvious occasional occasionally occupied occupies occur
-occurred occurring occurs odd offset omit omits omitted onward onwards operate operates operating opportunity oppose
+occurred occurring occurs odd offset omit omits omitted onto onward onwards operate operates operating opportunity oppose
 opted option options ordinarily orientation originate originates outcome outdated overall overheating overheats
 overlap overlapped overlapping overlaps overlong overlook overlooked oversized overwhelm overwhelming overwrites
 overwriting pages pan paragraph paragraphs participate passcode paste pause paused pauses pausing peculiar perceived
@@ -123,14 +123,14 @@ transferred transferring transfers transition transitions translate translated t
 transmitted transparent traverse treat treating tricky trigger triggered trim trimmed trims trivial troublesome
 truncated truncation tuck tucked tutorial tutorials tweak twice typed typing typo typos ugly ultimate ultimately
 unable unacceptable unaffected unaltered unanswered unattractive unavoidable unaware uncertain unclear uncommon
-unconnected underline undesirable undesired undetected undo uneven unevenly unexpected unexpectedly unfamiliar
+unconnected underline underneath undesirable undesired undetected undo uneven unevenly unexpected unexpectedly unfamiliar
 unfiltered unfortunately unhandled unhelpful unimportant unintended unintentional unintentionally uninterrupted
 unintuitive unknowingly unlabeled unlabelled unlike unlikely unlimited unlinked unmarked unmatched unmute
 unnecessarily unnecessary unneeded unnoticed unpolished unpredictable unpredictably unprompted unreadable unrecognised
 unrecognized unreliable unresolved unresponsive unsatisfactory unselected unsorted unstable unsuccessful
-unsuccessfully unsuitable unsupported unsynced untidy untouched unusable unused unusual unwanted unwieldy unzip upper
+unsuccessfully unsuitable unsupported unsynced untidy untouched unusable unused unusual unwanted unwieldy unzip upon upper
 uppermost upside upsized upward upwards urgent usability usable usage useable useful useless utility utterly vague
-vaguely valuable vanish vanished vanishes variation various vast vastly vertical vertically vibration video viewer
+vaguely valuable vanish vanished vanishes variation various vast vastly vertical vertically via vibration video viewer
 virtually visible visibly visually voice wallpaper wander wasted wasteful wastes weaker webpage webpages weekend
 weekend's weekends weekly weird whatsoever whenever whereas whilst white widen widened widens wider widescreen widget
 widgets wireless wise wish wishes wizard wonder wondering wore workable workaround worn worthwhile wrap wrapping wraps
