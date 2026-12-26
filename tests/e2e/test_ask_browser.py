@@ -16,6 +16,9 @@ import httpx
 import pytest
 from playwright import sync_api as playwright_api
 
+from app.services import ai, ai_local
+from tests.local_ai import LocalAI
+
 CSRF = {"X-Requested-With": "syntropy"}
 TABLE = "| Test | Value |\n|---|---|\n| A1c | 6.1 % |\n| Glucose | 114 mg/dL |\n| LDL | 162 mg/dL |"
 
@@ -32,6 +35,8 @@ class Model:
     def __init__(self):
         self.script = []
         self.bodies = []
+        self.owner = "llamacpp"         # what it says of its models, as llama.cpp does
+        self.lists = True               # or it fails when it's asked for them
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -47,7 +52,7 @@ class Model:
                 self.wfile.write(data)
 
             def do_GET(self):
-                self._json(200, {"data": [{"id": "m"}, {"id": "n"}]})
+                self._json(200 if outer.lists else 500, {"data": [{"id": m, "owned_by": outer.owner} for m in ("m", "n")]})
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
@@ -72,7 +77,8 @@ class Model:
                 self.wfile.write(data.encode())
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/v1"
+        self.host = f"127.0.0.1:{self.server.server_address[1]}"
+        self.url = f"http://{self.host}/v1"
         threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
 
 
@@ -111,6 +117,7 @@ def app(tmp_path_factory):
                 time.sleep(0.1)
         assert api.post("/api/setup", json={"passphrase": "correct horse battery", "profile_name": "Alex", "accept_terms": True}).status_code == 200
         api.post("/api/onboarding/done")
+        assert api.post("/api/ai/local/check", json={"base_url": model.url}).status_code == 200        # as Settings does first
         assert api.put("/api/ai/config", json={"provider": "local", "base_url": model.url, "model": "m"}).status_code == 200
         yield base, api, model
     finally:
@@ -139,6 +146,14 @@ def _ask(page, question="What are my labs?"):
 
 def _finished(page, n=1):
     page.wait_for_function("n => document.querySelectorAll('.msg-ai').length >= n && !document.querySelector('.msg-ai.streaming') && !document.querySelector('#chat-send.stop')", arg=n)
+
+
+def _afresh(page):
+    """The page loaded anew, in a new chat: loading it on Ask opens the last conversation."""
+    page.goto("/#/overview")
+    page.reload()
+    page.goto("/#/ask?new=1")
+    page.wait_for_selector("#chat-text")
 
 
 def test_an_answer_ending_in_a_table_keeps_its_last_row(page, app):
@@ -305,6 +320,84 @@ def test_a_model_first_found_to_have_no_tools_asks_before_trying_again(browser, 
     page.wait_for_selector("text=Send a summary of the record to OpenRouter?")
     assert len(chats) == 1
     context.close()
+
+
+@pytest.fixture
+def another(app):
+    """Connects another server for one test."""
+    _, api, model = app
+
+    def connect(url, name, label="Mine"):
+        assert api.put("/api/ai/config", json={"provider": "local", "base_url": url, "model": name, "label": label}).status_code == 200
+    yield connect
+    connect(model.url, "m", "Local model")
+    for a in api.get("/api/ai/config").json()["cloud_acks"]:
+        api.delete("/api/ai/acknowledge", params={"vendor": a["vendor"]})
+
+
+@pytest.mark.parametrize("before", ["not asked yet", "ran at home"])
+def test_try_again_asks_about_a_server_that_turns_out_to_need_it(page, app, another, before):
+    """One that was connected before Ask asked servers where their models run, and one that could say and now can't."""
+    _, api, _ = app
+    server = Model()
+    server.owner = "openai" if before == "not asked yet" else "organization_owner"
+    if before == "ran at home":
+        api.post("/api/ai/local/check", json={"base_url": server.url})
+    another(server.url, "m")
+    if before == "ran at home":
+        api.post("/api/ai/local/check", json={"base_url": server.url})
+    _afresh(page)
+    assert ("Nothing leaves your network" in page.inner_text("#ask-privacy")) is (before == "ran at home")
+    server.lists = before == "not asked yet"
+    server.script.append({"text": f"It {before}."})
+    _ask(page, "A question")
+    page.wait_for_selector("[data-retry]")
+    assert page.inner_text("#ask-privacy") == f"Your questions and what it looks up go to Mine ({server.host})."
+    assert not page.locator("#ask-privacy.private").count()
+    page.click("[data-retry]")
+    page.wait_for_selector(f".modal:has-text('Send your questions to Mine ({server.host})?')")
+    assert server.bodies == []
+    page.click("button:has-text('I understand')")
+    page.wait_for_selector(f".msg-ai:has-text('It {before}.')")
+    assert len(server.bodies) == 1 and page.errors == []
+
+
+@pytest.mark.parametrize("address, vendor", [
+    ("nas.local:4000", "host:nas.local:4000"), ("http://NAS.local:4000/v1", "host:nas.local:4000"), ("http://nas.local/v1", "host:nas.local:80"),
+    ("https://ai.example/v1", "host:ai.example"), ("https://ai.example:443/v1", "host:ai.example"), ("https://ai.example:8443/v1", "host:ai.example:8443"),
+    ("https://bücher.example/v1", "host:xn--bcher-kva.example"), ("http://[::1]:4000/v1", "host:[::1]:4000"), ("https://[::1]/v1", "host:::1")])
+def test_the_page_and_the_server_name_an_address_alike(page, address, vendor):
+    assert page.evaluate("async (a) => (await import('/static/js/consent.js')).vendorKey('local', null, a)", address) == vendor
+    assert ai._server_vendor("local", ai_local.normalize_base_url(address), None)[0] == vendor and ai.VENDOR_KEY.match(vendor)
+
+
+def test_a_cloud_model_that_cant_look_things_up_is_said_to_get_a_summary(page, app, another):
+    server = LocalAI("ollama", model="small-helper", answer=lambda messages, tools: {"text": "From the summary."})
+    server.remote_host, server.supports_tools = "https://ollama.com:443", False
+    another(f"{server.url}/v1", server.model)
+    _afresh(page)
+    _ask(page, "A question")
+    page.wait_for_selector("[data-retry]")          # it's Ollama Cloud, which nobody had asked yet
+    page.click("[data-retry]")
+    page.click("button:has-text('I understand')")
+    page.wait_for_selector(".msg-ai .banner:has-text('a summary of the record')")
+    summary = "Your questions and a summary of your data go to Ollama Cloud."
+    assert page.inner_text("#ask-privacy") == summary
+    page.click("[data-retry]")
+    page.click("button:has-text('Send a summary')")
+    page.wait_for_selector(".msg-ai:has-text('From the summary.')")
+    _afresh(page)
+    assert page.inner_text("#ask-privacy") == summary
+
+    # Another one of theirs, agreed to already: said as soon as it's found out.
+    server.model = "other-helper"
+    another(f"{server.url}/v1", server.model)
+    app[1].post("/api/ai/local/check", json={"base_url": server.url})
+    _afresh(page)
+    _ask(page, "Another question")
+    page.wait_for_selector(".msg-ai:has-text(\"other-helper can't look things up\")")
+    assert page.inner_text("#ask-privacy") == summary and page.errors == []
+    server.close()
 
 
 # ---------------------------------------------------------------------------

@@ -20,13 +20,30 @@ export function termsCheckbox(id = "s-terms") {
 export function vendorKey(provider, agent, address) {
   if (provider === "agent") return `agent:${agent}`;
   if (provider !== "local" && provider !== "custom") return provider;
-  try { return `host:${new URL(address.includes("://") ? address : `http://${address}`).hostname.replace(/^\[|\]$/g, "")}`; } catch { return "host:"; }
+  try {
+    const at = new URL(address.includes("://") ? address : `http://${address}`), port = at.port || (at.protocol === "http:" ? "80" : "443");
+    return `host:${port === "443" ? at.hostname.replace(/^\[|\]$/g, "") : `${at.hostname}:${port}`}`;      // another port is another server
+  } catch { return "host:"; }
 }
 
-/** Only the question. Settings saves the answer together with the AI's settings, so nobody has agreed to one that was never connected. */
-export function askAiProvider(name) {
-  return confirmDialog(`Send your questions to ${name}?`, html`${name} will see your questions, your name and birth date, and the health records Ask looks
-    up to answer them. ${name}'s own terms and privacy policy apply. You can take this back in Settings → AI.`, { confirmLabel: "I understand" });
+/** Who a model at an address someone typed sends to, as {vendor, name}. `to` is the server its questions are passed on to:
+ * its own when it can't tell, and nothing when the model runs there. */
+export function whoGets(label, address, to) {
+  const own = vendorKey("local", null, address);
+  const vendor = to ? `host:${to}` : own;
+  return { vendor, name: vendor === own ? `${label} (${own.slice(5)})` : vendor === "host:ollama.com" ? "Ollama Cloud" : to };
+}
+
+/** Only the question. Settings saves the answer together with the AI's settings, so nobody has agreed to one that was never connected.
+ * A server at an address someone typed can run the model itself or pass the questions on, so what's said is true of both. */
+export function askAiProvider(name, vendor) {
+  const typed = vendor.startsWith("host:") && vendor !== "host:ollama.com";
+  return confirmDialog(`Send your questions to ${name}?`, typed
+    ? html`${name} will see your questions, your name and birth date, and the health records Ask looks up to answer them, or a summary of
+      the record if the model can't look things up. If it passes them on to a company that runs the model, that company's own terms and
+      privacy policy apply. You can take this back in Settings → AI.`
+    : html`${name} will see your questions, your name and birth date, and the health records Ask looks
+      up to answer them. ${name}'s own terms and privacy policy apply. You can take this back in Settings → AI.`, { confirmLabel: "I understand" });
 }
 
 /** Saves an AI's settings, and with `acknowledged` the agreement to `vendor`. If its address has changed since this page
@@ -34,14 +51,14 @@ export function askAiProvider(name) {
 export async function saveAi(settings) {
   try { await put("/api/ai/config", settings); } catch (err) {
     if (err.status !== 409 || !err.body?.vendor_key) throw err;
-    return (await askAiProvider(err.body.vendor_name)) && saveAi({ ...settings, vendor: err.body.vendor_key });
+    return (await askAiProvider(err.body.vendor_name, err.body.vendor_key)) && saveAi({ ...settings, vendor: err.body.vendor_key });
   }
   return true;
 }
 
 /** Asked once for each company or server, before Ask first uses it. Resolves true once confirmed. */
 export async function confirmAiProvider(name, vendor) {
-  const ok = await askAiProvider(name);
+  const ok = await askAiProvider(name, vendor);
   if (ok) await post("/api/ai/acknowledge", { vendor, name });
   return ok;
 }

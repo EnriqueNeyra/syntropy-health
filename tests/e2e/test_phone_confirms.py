@@ -331,7 +331,7 @@ def test_an_ai_that_was_never_connected_isnt_listed_as_agreed_to(browser, fresh_
     connect()
     with page.expect_response(lambda r: r.request.method == "PUT" and "/api/ai/config" in r.url):
         _asked(page, "Connect Another service")
-    assert state() == (True, ["Study (127.0.0.1)"])
+    assert state() == (True, [f"Study ({model.host})"])
     assert not [e for e in s.errors if "400" not in e]        # the stand-in for a model fails the check that follows
     s.close()
     c.close()
@@ -339,6 +339,7 @@ def test_an_ai_that_was_never_connected_isnt_listed_as_agreed_to(browser, fresh_
 
 def test_an_address_changed_while_someone_is_asked_is_asked_about_too(browser, fresh_server):
     model = Model()
+    local = model.host.replace("127.0.0.1", "localhost")
     c = seed(fresh_server, simulated=False)
 
     def connect(provider, address, **more):
@@ -355,17 +356,17 @@ def test_an_address_changed_while_someone_is_asked_is_asked_about_too(browser, f
     def pick_the_other():
         page.click("#default-pick")
         page.click(".model-group[aria-label=Study] .model-option >> nth=0")
-        page.wait_for_selector(".modal:has-text('Send your questions to Study (127.0.0.1)?')")
+        page.wait_for_selector(f".modal:has-text('Send your questions to Study ({model.host})?')")
         connect("custom", model.url.replace("127.0.0.1", "localhost"), label="Study", make_default=False)
         page.click(".modal button:has-text('I understand')")
-        page.wait_for_selector(".modal:has-text('Send your questions to Study (localhost)?')")
+        page.wait_for_selector(f".modal:has-text('Send your questions to Study ({local})?')")
         assert state() == ("local", [])
         if os.environ.get("E2E_SCREENSHOTS"):
             s.settle()
             page.screenshot(path=os.path.join(os.environ["E2E_SCREENSHOTS"], "ai-address-changed.png"))
     page = s.open("#/settings/ai")
     pick_the_other()
-    page.locator(".modal", has_text="(localhost)").locator("[data-no]").click()
+    page.locator(".modal", has_text=f"({local})").locator("[data-no]").click()
     page.wait_for_selector(".modal", state="detached")
     s.settle()
     assert state() == ("local", []) and page.locator("#toasts .toast").count() == 0
@@ -375,8 +376,8 @@ def test_an_address_changed_while_someone_is_asked_is_asked_about_too(browser, f
     page = s.open("#/settings/ai")
     pick_the_other()
     with page.expect_response(lambda r: r.request.method == "PUT" and "/api/ai/config" in r.url):
-        page.locator(".modal", has_text="(localhost)").locator("[data-yes]").click()
-    assert state() == ("custom", ["Study (localhost)"])
+        page.locator(".modal", has_text=f"({local})").locator("[data-yes]").click()
+    assert state() == ("custom", [f"Study ({local})"])
     assert not [e for e in s.errors if "409" not in e], s.errors
     s.close()
     c.close()

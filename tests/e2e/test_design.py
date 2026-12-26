@@ -135,3 +135,22 @@ def test_a_toast_sits_above_the_phones_bottom_nav(browser, server):
     toast, nav = page.locator(".toast").bounding_box(), page.locator(".mobile-nav").bounding_box()
     assert toast["y"] + toast["height"] <= nav["y"]
     s.close()
+
+
+def test_a_dialogs_title_takes_a_second_line_on_a_phone(browser, server):
+    s = Session(browser, server, width="phone")
+    page = s.open("#/settings/general")
+    whole = """async ([title, drawer]) => {
+      const { modal } = await import("/static/js/ui.js");
+      const m = modal({ title, drawer, body: "Text" }), h = m.el.querySelector(".modal-head h2"), close = m.el.querySelector("[data-close]");
+      const at = { lines: Math.round(h.clientHeight / parseFloat(getComputedStyle(h).lineHeight)), cut: h.scrollHeight > h.clientHeight || h.scrollWidth > h.clientWidth,
+        beside: h.getBoundingClientRect().right <= close.getBoundingClientRect().left };
+      m.close();
+      return at;
+    }"""
+    for drawer in (False, True):
+        assert page.evaluate(whole, ["Send your questions to Model server (192.168.1.20)?", drawer]) == {"lines": 2, "cut": False, "beside": True}
+        assert page.evaluate(whole, ["Rename", drawer]) == {"lines": 1, "cut": False, "beside": True}
+        assert page.evaluate(whole, ["A long title " * 20, drawer])["lines"] == 2       # and never more than two
+    assert s.errors == []
+    s.close()

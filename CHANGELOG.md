@@ -5,6 +5,10 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Ask checks with you before a server at home that can pass your questions on.** LiteLLM, Open WebUI, LocalAI and Jan can have a
+  company's models behind them, and not every server says where its models run. Ask checks with you once, by the server's name and
+  address, and says that nothing leaves your network only when the server has said that the model runs on it. Another server on the
+  same computer is asked about by itself.
 - **Overview is easier to take in.** Your numbers are one panel, and under it each part of your record is a heading and a short
   list instead of a box around boxes. A part with nothing in it takes no room. A result your lab marked critical comes first,
   and with only a wearable, last night does.
@@ -39,6 +43,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - While you arrange Overview, a card you hold stays exactly under the pointer, and the outline of one you resize stays with it.
 - Facts about a record, a workout, a journal entry or a source stand apart on their line rather than strung together with dots,
   and an imported file is "Imported chart.json" wherever it's named.
+- A dialog's title takes a second line on a phone rather than being cut short.
 
 ## 1.9.7
 

@@ -588,7 +588,7 @@ export function modal({ title, body, footer = "", wide = false, drawer = false, 
   overlay.className = `overlay${drawer ? " drawer-overlay" : ""}`;
   overlay.innerHTML = render(html`
     <div class="${drawer ? "drawer" : `modal${wide ? " wide" : ""}`}" role="dialog" aria-modal="true" aria-label="${title}">
-      <div class="modal-head">${title ? html`<h2 class="grow truncate">${title}</h2>` : html`<span class="grow"></span>`}
+      <div class="modal-head">${title ? html`<h2 class="grow">${title}</h2>` : html`<span class="grow"></span>`}
         <button class="btn btn-ghost btn-icon" data-close aria-label="Close">${icon("x")}</button></div>
       <div class="modal-body">${body}</div>
       ${footer ? html`<div class="modal-foot">${footer}</div>` : ""}
