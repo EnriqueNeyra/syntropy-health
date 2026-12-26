@@ -42,7 +42,9 @@ jobs:
           load: true
           tags: syntropy-health:test
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Only main's builds are kept, which every branch can read. A pull request's could be read by nothing else, and
+          # together they filled most of the 10 GB GitHub gives.
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max' || '' }}
       - name: Smoke test
         run: sh scripts/docker_smoke.sh syntropy-health:test
       # Compose 2.21, which some NAS systems ship.
