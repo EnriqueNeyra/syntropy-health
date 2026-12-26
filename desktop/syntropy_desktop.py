@@ -918,7 +918,7 @@ class DesktopApp:
         if problem:
             log.error("Can't start: %s", problem[1])
             # A new version that can't work with this data: its update script goes back to the one that can.
-            if problem[0] in updater.GO_BACK_KINDS and updater.started_badly(self.data / "updates", problem[1]):
+            if updater.started_badly(self.data / "updates", *problem):
                 return self.quit()
             self.show_problem(*problem)
         else:
@@ -1304,7 +1304,7 @@ class DesktopApp:
         problem = self.server.problem()
         if not problem:
             updater.started_fine(self.data / "updates")
-        elif problem[0] in updater.GO_BACK_KINDS and updater.started_badly(self.data / "updates", problem[1]):
+        elif updater.started_badly(self.data / "updates", *problem):
             self.server.stop()
             return
         if problem:     # the browser shows the same explanation, from the server

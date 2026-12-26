@@ -56,6 +56,11 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - While you arrange Overview, a card you hold stays exactly under the pointer, and the outline of one you resize stays with it.
 - Facts about a record, a workout, a journal entry or a source stand apart on their line rather than strung together with dots,
   and an imported file is "Imported chart.json" wherever it's named.
+- **Install gets the version that's out now.** It took the one the daily check had found, even if a newer one had come out since.
+  Settings also keeps Check now beside a version it has found, and says when it last looked. A download that waits for the window
+  to close is dropped once another version is out.
+- **An update that can't use your data puts the version from before back at once.** It showed that it can't start, and only went
+  back after 25 minutes. On a Mac it isn't installed to begin with.
 - A dialog's title takes a second line on a phone rather than being cut short.
 - A source that couldn't be removed no longer goes on saying "Removing…" until you leave the page.
 - If removing a source with its data is cut off, its days leave Trends too once that's finished. They stayed.

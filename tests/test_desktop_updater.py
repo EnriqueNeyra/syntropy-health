@@ -162,6 +162,34 @@ def test_reopening_and_turning_it_off_throws_the_prepared_copy_away(mac, monkeyp
     assert state.discarded == [True] and not state.swapped and not state.quit.is_set()
 
 
+@pytest.mark.parametrize("press", [True, False])
+def test_a_download_waiting_for_the_window_is_dropped_once_another_release_is_out(mac, fresh_state, monkeypatch, press):
+    """A newer one, or the one before when this was taken back: neither closing the window nor Install puts it in."""
+    from app.core import settings
+    u, state = mac
+    release = _release()
+    settings.set("updates.latest", release)
+    monkeypatch.setattr(updates, "_taking", release["version"])
+
+    def another_comes_out():
+        settings.set("updates.latest", {**release, "version": "99.9.9"})
+        u.install_now() if press else setattr(state, "hidden", True)
+
+    _once_waiting(state, another_comes_out)
+    u(release, True)
+    assert state.progress == ["downloading", "waiting", None] and not state.swapped and not state.quit.is_set()
+
+
+def test_the_menus_update_goes_in_whatever_this_computers_own_database_remembers(mac, fresh_state):
+    """An app that opens another computer's server asks GitHub itself. Its own database still has what was out before it joined."""
+    from app.core import settings
+    u, state = mac
+    release = _release()
+    settings.set("updates.latest", {**release, "version": "1.0.0"})
+    u(release, False)
+    assert state.progress == ["downloading", "installing"] and state.swapped == [False]
+
+
 def test_refuses_a_download_that_doesnt_match(mac):
     u, state = mac
     with pytest.raises(updater.UpdateError, match="checksum"):
@@ -490,6 +518,24 @@ def test_a_broken_signature_is_refused(stage):
     stage.answers["verify"] = 1
     with pytest.raises(updater.UpdateError, match="isn't valid"):
         stage.u._stage_mac(stage.dmg)
+
+
+@pytest.mark.parametrize("newest, installs", [(-1, False), (0, True), (1, True)])
+def test_a_release_that_doesnt_know_the_database_yet_is_refused_before_anything_is_replaced(stage, newest, installs):
+    """The version here is a build from before its own release, and has upgraded the database further than the release can read."""
+    from app.core import db
+    folder = stage.mount / updater.APP_BUNDLE / "Contents/Resources/app/core/migrations"
+    folder.mkdir(parents=True)
+    for number in (1, db.newest_schema() + newest):
+        (folder / f"{number:03d}_something.sql").write_text("")
+    if installs:
+        stage.u._stage_mac(stage.dmg)
+        assert stage.u.staged
+        return
+    with pytest.raises(updater.UpdateError, match="can't open your records yet"):
+        stage.u._stage_mac(stage.dmg)
+    assert stage.u.staged is None and not any(cmd[0] == "ditto" for cmd in stage.ran)
+    assert any(cmd[:2] == ["hdiutil", "detach"] for cmd in stage.ran)
 
 
 def test_a_download_without_the_app_is_refused(stage):
@@ -1046,22 +1092,22 @@ def test_the_new_version_leaves_the_attempt_for_itself(fresh_state):
 def test_a_new_version_that_cant_work_asks_to_go_back(fresh_state):
     folder = fresh_state
     _attempt(folder, version="0.0.1")
-    assert updater.started_badly(folder, "It couldn't upgrade") is True
+    assert updater.started_badly(folder, "upgrade_failed", "It couldn't upgrade") is True
     assert (folder / updater.BAD_MARK).read_text() == "It couldn't upgrade"
 
 
 def test_with_nobody_to_go_back_to_it_stays_and_explains(fresh_state):
     folder = fresh_state
-    assert updater.started_badly(folder, "x") is False                     # no attempt at all
+    assert updater.started_badly(folder, "other", "x") is False                     # no attempt at all
     _attempt(folder, version="0.0.1", at=time.time() - updater.WATCH_SECONDS - 1)
-    assert updater.started_badly(folder, "x") is False                     # its script has given up
+    assert updater.started_badly(folder, "other", "x") is False                     # its script has given up
     assert not (folder / updater.BAD_MARK).exists()
 
 
 def test_an_old_version_cant_ask_to_go_back(fresh_state):
     folder = fresh_state
     _attempt(folder, version="99.0.0")
-    assert updater.started_badly(folder, "x") is False
+    assert updater.started_badly(folder, "other", "x") is False
 
 
 def test_installing_while_waiting_wakes_the_installer(fresh_state):
@@ -1076,17 +1122,22 @@ def test_installing_while_waiting_wakes_the_installer(fresh_state):
         def install_now(self):
             woken.append(True)
 
+    settings.set("updates.checked_at", time.time())
     updates.set_installer(Installer())
     updates.set_progress("waiting")
     updates.install(automatic=True)
     assert not woken
     updates.install()
     assert woken == [True]
+    updates.set_progress("downloading")      # by itself: once it's here, it doesn't wait for the window
+    updates.install()
+    assert woken == [True, True]
 
 
 def test_asking_clears_the_failure(fresh_state):
     from app.core import settings
     settings.set("updates.latest", {"version": "99.0.0", "url": "x", "notes": "", "published_at": None, "assets": {}})
+    settings.set("updates.checked_at", time.time())
     updates.note_failed_update("99.0.0", "x")
     updates.set_installer(lambda release, automatic: None)
     updates.install()

@@ -59,8 +59,10 @@ SCRIPT_WAIT = 60.0                         # seconds it gets to say so (an antiv
 # How long the script waits for the new version, which may be copying and upgrading a database of several GB first.
 WATCH_SECONDS = 1500
 GONE_SECONDS = 20
-# Kinds of start-up trouble that going back fixes: the old version still works with data this one couldn't upgrade.
-GO_BACK_KINDS = {"upgrade_failed", "no_copy", "other"}
+# Kinds of start-up trouble that going back fixes: the old version still works with data this one couldn't upgrade, or that
+# the old one had already changed in a way this one doesn't know (a build from before its release).
+GO_BACK_KINDS = {"upgrade_failed", "no_copy", "other", "too_new"}
+NOT_YET = "It can't open your records yet, because the version you have is a newer build. Wait for the next release."
 
 
 class UpdateError(InstallFailed):
@@ -223,12 +225,13 @@ def started_fine(folder: Path) -> None:
         updates.clear_failed_update()
 
 
-def started_badly(folder: Path, detail: str) -> bool:
+def started_badly(folder: Path, kind: str, detail: str) -> bool:
     """Whether this is a new version that its update script will replace with the old one (the caller should then quit)."""
-    if not _trying(folder):
+    if kind not in GO_BACK_KINDS or not _trying(folder):
         return False
     try:
-        (folder / BAD_MARK).write_text(detail)
+        # What the server says of data that's too new is to get the latest version, which this is.
+        (folder / BAD_MARK).write_text(NOT_YET if kind == "too_new" else detail)
     except OSError:
         log.exception("Couldn't tell the update script to go back")
         return False
@@ -313,6 +316,15 @@ Go-Back 'The new version took too long to start.'
 """
 
 
+def _refuse_if_older_than_the_data(app: Path) -> None:
+    """The version here can have changed the database in a way that a release doesn't know yet, when it's a build from before its
+    own release. The release would open, say so and stop there."""
+    from app.core import db
+    known = [int(f.name[:3]) for f in (app / "Contents/Resources/app/core/migrations").glob("[0-9][0-9][0-9]_*.sql")]
+    if known and max(known) < db.newest_schema():
+        raise UpdateError(NOT_YET)
+
+
 class Updater:
     """Registered with the server (updates.set_installer) by the desktop app."""
 
@@ -345,7 +357,7 @@ class Updater:
         self._say("downloading")
         self._check_checksums(release, assets, name, file)
 
-        if not self._go_ahead(automatic):
+        if not self._go_ahead(release["version"], automatic):
             return
         self._say("installing")
         if sys.platform == "darwin":
@@ -355,7 +367,7 @@ class Updater:
         else:
             raise UpdateError("Updates install themselves only in the Mac and Windows apps.")
         # Staging takes a while, long enough for someone to open the window again.
-        if not self._go_ahead(automatic):
+        if not self._go_ahead(release["version"], automatic):
             self._discard_staged()
             return
         self._say("installing")
@@ -393,20 +405,23 @@ class Updater:
             file.unlink(missing_ok=True)
             raise UpdateError("The download didn't match the release's checksum, so it wasn't installed.")
 
-    def _go_ahead(self, automatic: bool) -> bool:
+    def _go_ahead(self, version: str, automatic: bool) -> bool:
         """True when it's time to go on: the owner asked, or the window is closed. False if automatic updates have been
-        turned off since this started, including while it downloaded with the window closed."""
-        if not automatic:
-            return True
-        while not self.now.is_set():
+        turned off since this started, including while it downloaded with the window closed, or if another release is out by
+        now in place of this one."""
+        while automatic and not self.now.is_set() and not updates.overtaken(version):
             if not updates.auto_on():
                 log.info("Automatic updates were turned off, so the update isn't installing")
                 self._say(None)
                 return False
             if self.window_hidden():
-                return True
+                break
             self._say("waiting")
             self.now.wait(WAIT_TICK)
+        if updates.overtaken(version):
+            log.info("Another release is out in place of %s, so it isn't installed", version)
+            self._say(None)
+            return False
         return True
 
     def _say(self, state: Optional[str]) -> None:
@@ -463,6 +478,7 @@ class Updater:
                 requirement = f'anchor apple generic and identifier "{BUNDLE_ID}" and certificate leaf[subject.OU] = "{team}"'
                 if _run(["codesign", "--verify", "--deep", "--strict", f"-R={requirement}", str(new)]).returncode != 0:
                     raise UpdateError("The new app isn't signed by the same developer, so it wasn't installed.")
+            _refuse_if_older_than_the_data(new)
             _run(["rm", "-rf", str(staged)])
             copy = _run(["ditto", str(new), str(staged)])
             if copy.returncode != 0:
