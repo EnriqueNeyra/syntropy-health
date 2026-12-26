@@ -1,7 +1,7 @@
 // The search box at the top of the page: records appear as you type, the arrow keys move through them, and Enter opens the
 // chosen one, or all the results in Records when none is chosen.
 import { get } from "./api.js";
-import { closeAnimated, debounce, facts, html, icon, mount, recordDate, recordKind, sourceName } from "./ui.js";
+import { closeAnimated, debounce, facts, html, icon, mount, recordDate, recordKind, signed, sourceName } from "./ui.js";
 
 const SHOWN = 8;
 
@@ -83,7 +83,7 @@ export function searchBox(form, { profileId, navigate }) {
     mount(menu, rows.length ? html`
       <div class="search-rows">${rows.map((r, i) => html`<div class="search-row" role="option" id="search-${i}" data-id="${r.id}" aria-selected="false">
         <div class="grow"><div class="title truncate">${r.title}</div>${facts(recordKind(r), recordDate(r), sourceName(r.source_name))}</div>
-        ${r.value_text ? html`<span class="search-value truncate">${r.value_text}</span>` : ""}</div>`)}</div>
+        ${r.value_text ? html`<span class="search-value truncate">${signed(r.value_text)}</span>` : ""}</div>`)}</div>
       <button class="search-all" type="button" data-all>See all ${res.total > SHOWN ? res.total.toLocaleString() : ""} results in Records ${icon("arrowRight")}</button>`
       : html`<div class="small muted" style="padding:14px 16px">Nothing on record matches “${q}”.</div>`);
     options = [...menu.querySelectorAll(".search-row")];

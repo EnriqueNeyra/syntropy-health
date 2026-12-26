@@ -2,7 +2,7 @@
 // (Settings → General → Units), and picks friendlier metric units too (km rather than thousands of metres).
 // Lab results keep the units the lab reported.
 
-import { fmtNum } from "./ui.js";
+import { fmtNum, signed } from "./ui.js";
 
 let preference = null;   // "metric", "us", or null to follow the browser's region
 
@@ -95,8 +95,8 @@ export function fmtMeasure(value, unit, metric = "", { withUnit = true, digits }
  * unit they were recorded with; anything that isn't a body measurement is returned as recorded.
  */
 export function recordValue(rec) {
-  if (rec?.value_num == null || !rec.unit) return rec?.value_text || "—";
+  if (rec?.value_num == null || !rec.unit) return signed(rec?.value_text) || "—";
   const u = UCUM[rec.unit] || rec.unit;
-  if (!["kg", "lb", "°C", "°F", "cm", "in"].includes(u)) return rec.value_text || `${fmtNum(rec.value_num)} ${rec.unit}`;
+  if (!["kg", "lb", "°C", "°F", "cm", "in"].includes(u)) return signed(rec.value_text) || `${fmtNum(rec.value_num)} ${rec.unit}`;
   return fmtMeasure(rec.value_num, u, /height|length/i.test(rec.title || "") ? "height" : "");
 }

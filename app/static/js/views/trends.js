@@ -9,14 +9,14 @@ import { metricUnit, metricValue } from "./overview.js";
 import { drawSleep } from "./sleep-view.js";
 import {
   amount, bucket, bucketWord, chartHeight, chartNotes, compareCard, count, fact, flagWord, follow, goalText, hoursTick, isFlagged, loadGoals, loadMarkers, markerList, markerToggle, markersOn,
-  decimals, meets, openGoal, orderedParts as ordered, periodShown, pressureName, resultFormat, ALL_DAYS, rangeButtons, saveDays, savedDays, setMarkersOn, signed, splitUnit, trendHead, trendNotes, trendSection,
+  decimals, meets, openGoal, orderedParts as ordered, periodShown, pressureName, resultFormat, ALL_DAYS, rangeButtons, saveDays, savedDays, setMarkersOn, splitUnit, trendHead, trendNotes, trendSection,
 } from "./trend-tools.js";
 import { convert, displayUnit, feet, recordValue } from "../units.js";
 import { openRecord } from "./record-detail.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import {
   scrollToTop,
-  $, $$, confirmDialog, emptyState, facts, fmtDate, fmtNum, fromTo, html, icon, info, loading, modal, mount, onAction, plural, prefersStill, raw, resultStatus, sourceName, toast,
+  $, $$, confirmDialog, emptyState, facts, fmtDate, fmtNum, fromTo, html, icon, info, loading, modal, mount, onAction, plural, prefersStill, raw, resultStatus, signed, sourceName, toast,
 } from "../ui.js";
 
 const LEFT_OUT_REASON = { range: "Outside what's possible", unit: "In a unit Syntropy Health doesn't know", date: "The date can't be right" };

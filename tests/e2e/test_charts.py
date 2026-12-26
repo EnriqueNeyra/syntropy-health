@@ -485,6 +485,45 @@ def test_a_long_unit_leaves_room_for_the_name_and_one_minus_is_written_everywher
         s.close()
 
 
+@pytest.mark.parametrize("language", ["en-US", "sv-SE", "he-IL", "ar-EG", "fa-IR"])
+def test_a_result_below_zero_reads_the_same_on_every_page_in_every_language(browser, fresh_server, language):
+    """Some languages have digits of their own, or put a mark before the minus. A change of theirs read "No change"."""
+    c = fresh_server.client()
+    assert c.post("/api/setup", json={"password": PASSWORD, "profile_name": "Alex", "accept_terms": True}).status_code == 200
+    assert c.post("/api/onboarding/done").status_code == 200
+    ago = [(date.today() - timedelta(days=days)).isoformat() for days in (40, 5)]
+    for when, value in zip(ago, (-7.2, -8.6)):
+        results = [{"test": "Base excess", "value": value, "unit": "mmol/L", "ref_low": -4.5, "ref_high": -1}, {"test": "Ferritin", "value": 80, "unit": "ng/mL"}]
+        assert c.post("/api/labs", json={"collected": when, "results": results}).status_code == 200
+    s = Session(browser, fresh_server, locale=language)
+    try:
+        number = lambda v, places: s.page.evaluate("([v, d]) => Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: d })", [v, places])
+        page = s.open("#/trends?title=Base excess")
+        page.wait_for_selector("#tr-chart svg[role=img]")
+        figures = page.locator(".stat-row").inner_text()
+        assert f"\u2212{number(1.4, 1)}" in figures and "No change" not in figures, figures
+        assert re.search(rf"\u2212{number(4.5, 1)} to \W*\u2212{number(1, 1)}", figures), figures
+        page = s.open("#/trends?title=Ferritin")
+        page.locator(".trend-head h2", has_text="Ferritin").wait_for()
+        page.wait_for_selector("#tr-chart svg[role=img]")
+        assert "No change" in page.locator(".stat-row").inner_text()
+        # The lab's own words elsewhere, with the same minus.
+        page = s.open("#/overview")
+        row = page.locator("[data-action=lab]", has_text="Base excess").first
+        row.wait_for()
+        assert "\u22128.6" in row.inner_text() and "Range \u22124.5 to \u22121" in row.inner_text(), row.inner_text()
+        page = s.open("#/records")
+        page.locator("#rec-list .list-item", has_text="Base excess").first.click()
+        page.wait_for_selector(".drawer h2:text-is('Base excess')")
+        s.settle()
+        said = page.locator(".drawer").inner_text()
+        assert "\u22128.6" in said and "\u22124.5 to \u22121" in said and "\u22127.2" in said, said
+        assert not re.search(r"(?<![\d\w-])-\d", said), said
+        assert s.errors == []
+    finally:
+        s.close()
+
+
 @pytest.mark.parametrize("wide", [1360, 390, 320])
 def test_compare_keeps_its_name_beside_what_it_compares(browser, server, wide):
     s = Session(browser, server)

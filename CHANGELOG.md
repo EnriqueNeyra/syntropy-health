@@ -50,6 +50,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **In a narrow window the list and the chart in Trends take turns,** as on a phone, rather than squeezing in side by side.
 - **Two results of one test from the same moment have the same latest one everywhere.** Overview could show one of them and Trends
   the other.
+- **Results below zero have a real minus sign on every page,** and their range reads "−8 to −4" rather than "-8–-4".
 - **Weight, height and changes in temperature read the same on a chart as above it,** such as 5′ 10″ rather than 70 in.
 - "Show as table" is still under every chart, and thousands of days draw without a wait.
 - **Each lab result is drawn against the reference range it came with.** Where a lab changed its range, the green changes with

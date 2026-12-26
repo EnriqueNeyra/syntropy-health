@@ -2,7 +2,7 @@
 import { get, put } from "../api.js";
 import { appBridge, nativeNav, setToolbar } from "../app.js";
 import { recordValue } from "../units.js";
-import { $, busy, capitalize, emptyState, facts, fmtDate, html, icon, loadInto, loading, mount, plural, sourceName, toast } from "../ui.js";
+import { $, busy, capitalize, emptyState, facts, fmtDate, html, icon, loadInto, loading, mount, plural, rangeSaid, sourceName, toast } from "../ui.js";
 import { flagWord, splitUnit } from "./trend-tools.js";
 
 // Said on the row only when it changes how the row reads: a visit that was cancelled, an allergy that's resolved.
@@ -16,7 +16,7 @@ const row = (r, extra = "") => html`<div class="list-item"><div class="grow" sty
 const visitRow = (v) => row(v, v.clinician ? html`<span class="small muted">${v.clinician}</span>` : "");
 const resultRow = (r) => html`<div class="list-item"><div class="grow" style="min-width:0"><div class="title">${r.title}</div>
   ${facts(fmtDate(r.effective_at), sourceName(r.source_name), r.count > 1 && plural(r.count, "result"))}
-  ${facts(r.before ? `Before this period: ${recordValue(r.before)} on ${fmtDate(r.before.effective_at)}` : "No earlier result on record", r.ref_text && `Range ${r.ref_text}`)}${saidOf(r)}</div>
+  ${facts(r.before ? `Before this period: ${recordValue(r.before)} on ${fmtDate(r.before.effective_at)}` : "No earlier result on record", r.ref_text && `Range ${rangeSaid(r.ref_text)}`)}${saidOf(r)}</div>
   <div class="rec-value">${flagWord(r.interpretation) ? html`<span class="out-of-range">${flagWord(r.interpretation)}</span>` : ""}<b>${r.value_num != null || r.value_text ? splitUnit(recordValue(r)) : ""}</b></div></div>`;
 
 function block(title, count, items, draw) {

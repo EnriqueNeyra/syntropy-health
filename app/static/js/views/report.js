@@ -4,7 +4,7 @@ import { appBridge, nativeNav, setToolbar } from "../app.js";
 import { labStatusText, metricUnit, metricValue } from "./overview.js";
 import { fmtMeasure, recordValue } from "../units.js";
 import { isSample } from "../sample.js";
-import { ageText, capitalize, fmtDate, fmtDateTime, html, icon, loading, mount, plural, recordDate, resultStatus, sourceName, toast } from "../ui.js";
+import { ageText, capitalize, fmtDate, fmtDateTime, html, icon, loading, mount, plural, rangeSaid, recordDate, resultStatus, signed, sourceName, toast } from "../ui.js";
 
 const STALE_METRIC_DAYS = 14;   // a measure with nothing newer than this isn't shown as if it were current
 
@@ -32,8 +32,8 @@ function conclusion(p) {
   return html`${text.slice(0, space > 200 ? space : CONCLUSION_SHOWN)}… <span class="small muted">The report continues in <a href="#/records/reports">Records</a>.</span>`;
 }
 const dated = (date, r) => html`${date}<div class="small muted">${sourcesOf(r)}</div>`;
-const previous = (l) => (l.previous ? html`${l.previous.value_text}<div class="small muted">${fmtDate(l.previous.effective_at)}</div>` : "—");
-const flaggedRow = (l) => [html`${l.title}${saidOf(l)}`, l.value_text, flagWord(l.interpretation), l.ref_text || "—", previous(l), dated(fmtDate(l.effective_at), l)];
+const previous = (l) => (l.previous ? html`${signed(l.previous.value_text)}<div class="small muted">${fmtDate(l.previous.effective_at)}</div>` : "—");
+const flaggedRow = (l) => [html`${l.title}${saidOf(l)}`, signed(l.value_text), flagWord(l.interpretation), rangeSaid(l.ref_text) || "—", previous(l), dated(fmtDate(l.effective_at), l)];
 const FLAGGED_HEAD = ["Test", "Result", "Flag", "Range", "Previous", "Date and source"];
 const more = (n, what = "more") => (n > 0 ? html`<p class="small muted" style="margin-top:6px">and ${n} ${what}.</p>` : "");
 
@@ -147,7 +147,7 @@ export async function render({ el, state }) {
 
       ${section("labs", "Other latest lab results", html`${table(["Test", "Result", "Flag", "Range", "Previous", "Date and source"],
         r.recent_labs.filter((l) => !["high", "low", "critical_high", "critical_low", "abnormal"].includes(l.interpretation)).map((l) =>
-          [html`${l.title} ${resultStatus(l.status)}${saidOf(l)}`, l.value_text, assessedWord(l.interpretation), l.ref_text || "—", previous(l), dated(fmtDate(l.effective_at), l)]),
+          [html`${l.title} ${resultStatus(l.status)}${saidOf(l)}`, signed(l.value_text), assessedWord(l.interpretation), rangeSaid(l.ref_text) || "—", previous(l), dated(fmtDate(l.effective_at), l)]),
         r.lab_status?.total ? "Every latest result is listed above." : "No lab results on record.")}${more(r.labs_more, "more tests, in Records")}`)}
 
       ${prefs.questions?.length ? section("questions", "My questions", questionsBlock(prefs.questions)) : ""}

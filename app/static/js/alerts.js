@@ -3,7 +3,7 @@
 
 import { api, get } from "./api.js";
 import { isSample } from "./sample.js";
-import { fmtDate, html, icon, mount, plural } from "./ui.js";
+import { fmtDate, html, icon, mount, plural, rangeSaid, signed } from "./ui.js";
 
 // Earlier versions kept what was seen and dismissed in each browser; the server keeps it now, so clearing alerts on
 // the computer also clears them in the iPhone app. Anything still in this browser is handed over once.
@@ -140,7 +140,7 @@ function collect({ profile, summary, connections, status }) {
     const word = /low/.test(l.interpretation) ? "low" : /high/.test(l.interpretation) ? "high" : "out of range";
     const critical = /^critical/.test(l.interpretation) ? ". The lab marked this critical" : "";
     out.push({ id: `lab:${l.id}`, level: "lab", icon: "flask", title: `${l.title} is ${word}`,
-               text: `${l.value_text}${l.ref_text ? ` (range ${l.ref_text})` : ""}, ${fmtDate(l.effective_at)}${["preliminary", "registered"].includes(String(l.status).toLowerCase()) ? ", preliminary, may change" : ""}${critical}`,
+               text: `${signed(l.value_text)}${l.ref_text ? ` (range ${rangeSaid(l.ref_text)})` : ""}, ${fmtDate(l.effective_at)}${["preliminary", "registered"].includes(String(l.status).toLowerCase()) ? ", preliminary, may change" : ""}${critical}`,
                href: `#/trends/labs?${l.code ? `code=${encodeURIComponent(l.code)}` : `title=${encodeURIComponent(l.title)}`}`, action: "See trend" });
   }
   return out;

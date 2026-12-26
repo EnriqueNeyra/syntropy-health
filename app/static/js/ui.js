@@ -181,7 +181,14 @@ export function fmtNum(v, digits) {
 /** A number's text with a real minus sign, and none on a zero: −0.04 to one place is 0. `rounded` is the number as it's shown. */
 export const minus = (text, rounded) => text.replace("-", Number(rounded) === 0 ? "" : "−");
 /** "70–99", and "−8 to −4" where a dash would read as another minus. */
-export const fromTo = (low, high) => (/^−/.test(low) || /^−/.test(high) ? `${low} to ${high}` : `${low}–${high}`);
+export const fromTo = (low, high) => ([low, high].some((n) => /^\P{N}*−/u.test(n)) ? `${low} to ${high}` : `${low}–${high}`);     // some languages put a mark before the minus
+/** A number as a lab wrote it, with a real minus sign. */
+export const signed = (text) => String(text ?? "").replace(/^([<>≤≥]=?\s*)?-(?=[\d.])/, "$1−");
+/** A reference range as the server says it ("-8–-4 mmol/L"), written as the ranges on a chart are. */
+export function rangeSaid(text) {
+  const m = String(text ?? "").match(/^(-?[\d.,]+)–(-?[\d.,]+)(?![\d–-])([^]*)$/);
+  return m ? `${fromTo(signed(m[1]), signed(m[2]))}${m[3]}` : signed(text);
+}
 export function age(birthDate) {
   const d = parseDate(birthDate);
   if (!d) return null;

@@ -5,7 +5,7 @@ import { api, get } from "../api.js";
 import { barChart, lineChart, responsive, scatterChart } from "../charts.js";
 import { hoursText, metricUnit, metricValue } from "./overview.js";
 import { convert, displayUnit, feet, fmtMeasure } from "../units.js";
-import { fmtDate, fmtNum, fromTo, html, icon, minus, modal, mount, plural, toast } from "../ui.js";
+import { fmtDate, fmtNum, fromTo, html, icon, minus, modal, mount, plural, signed, toast } from "../ui.js";
 
 // Periods, the same words as Workouts and the Journal. "All" asks for ten years; the chart starts at the first day.
 export const ALL_DAYS = 3650;
@@ -52,8 +52,6 @@ export function follow(card, latest, of) {
 export const trendSection = (title, body, { beside = "", padded = false } = {}) => html`<section class="widget">
   <div class="widget-head"><h2>${title}</h2>${beside}</div><div class="widget-panel ${padded ? "card-pad" : ""}">${body}</div></section>`;
 
-/** A number as a lab wrote it, with a real minus sign. */
-export const signed = (text) => String(text ?? "").replace(/^-(?=[\d.])/, "−");
 /** A value with its unit beside it, lighter. */
 export const amount = (value, unit) => (unit ? html`${value}${unit.startsWith("/") ? "" : " "}<small>${unit}</small>` : value);
 /** How many of something, written the same way: "3 nights". */
@@ -118,7 +116,8 @@ export function resultFormat(s, category) {
   const refNum = (v) => (body ? num(v) : fmtFixed(v, Math.max(places, decimals(v))));
   const chart = { num: refNum, unit: mixed ? "" : unit, ...(mixed ? { tick: (v) => `${fmtNum(v, 1)}″` } : {}) };     // how its chart says a value
   // How far apart two values are, with its sign, or nothing where they're shown as the same.
-  const apart = (d) => { const shown = mixed ? fmtNum(Math.abs(d), 0) : num(Math.abs(d)); return Number(shown.replace(/[^\d]/g, "")) ? amount(`${d > 0 ? "+" : "−"}${shown}`, unit) : ""; };
+  const far = (v) => (mixed ? fmtNum(v, 0) : num(v));
+  const apart = (d) => (far(Math.abs(d)) === far(0) ? "" : amount(`${d > 0 ? "+" : "−"}${far(Math.abs(d))}`, unit));
   const rangeWords = ({ low, high }) => (low != null && high != null ? fromTo(refNum(low), refNum(high)) : high != null ? `≤ ${refNum(high)}` : `≥ ${refNum(low)}`);
   return { body, chart, apart, unit, places, finest, wide, num, text, refNum, rangeWords, bound, shownValue, pts, ref_low: cv(s.ref_low), ref_high: cv(s.ref_high) };
 }

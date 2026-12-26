@@ -1498,9 +1498,9 @@ label.set-row, summary.set-row { cursor: pointer; }
 .stat-row > div:last-child:nth-child(odd) { grid-column: 1 / -1; }
 @container (min-width: 580px) {
   .stat-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .stat-row:has(> :last-child:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat-row:has(> :last-child:nth-child(2)), .stat-row:has(> :last-child:nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat-row > div:last-child:nth-child(3n) { grid-column: auto; }
-  .stat-row > div:last-child:nth-child(3n + 2) { grid-column: span 2; }
+  .stat-row > div:last-child:nth-child(3n + 5) { grid-column: span 2; }
 }
 @container (min-width: 620px) {
   .stat-row:has(> :last-child:nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }

@@ -8,7 +8,7 @@ import { printLetter } from "./records-request.js";
 import { lineChart, rangeStrip, responsive } from "../charts.js";
 import { decimals, flagWord, isFlagged, orderedParts, pressureName, resultFormat, splitUnit } from "./trend-tools.js";
 import {
-  capitalize, confirmDialog, fmtDate, fmtDateTime, html, icon, loading, modal, mount, recordDate, recordKind, resultStatus, sourceName, toast,
+  capitalize, confirmDialog, fmtDate, fmtDateTime, html, icon, loading, modal, mount, rangeSaid, recordDate, recordKind, resultStatus, signed, sourceName, toast,
 } from "../ui.js";
 
 const some = (v) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.filter(Boolean).length);
@@ -70,9 +70,9 @@ function detailRows(r) {
     case "labs": case "vitals": case "observations":
       return [
         ...(d.components || []).map((c) => [capitalize(pressureName(c.name || "")), partValue(c)]),
-        ["Reference range", r.ref_text], ["All ranges reported", (d.ranges || []).map((x) => `${x.text || "—"}${x.for ? ` (${x.for})` : ""}`)],
+        ["Reference range", r.ref_text && rangeSaid(r.ref_text)], ["All ranges reported", (d.ranges || []).map((x) => `${rangeSaid(x.text) || "—"}${x.for ? ` (${x.for})` : ""}`)],
         ["Interpretation", isFlagged(r.interpretation) ? null : r.interpretation ? capitalize(r.interpretation) : null],
-        ["Previous result", r.previous ? html`${(r.category === "vitals" ? recordValue(r.previous) : oneLine(r.previous.value_text, 240)) || "—"}<div class="muted">${[fmtDate(r.previous.effective_at), sourceName(r.previous.source_name)].filter(Boolean).join(", ")}</div>` : null],
+        ["Previous result", r.previous ? html`${(r.category === "vitals" ? recordValue(r.previous) : signed(oneLine(r.previous.value_text, 240))) || "—"}<div class="muted">${[fmtDate(r.previous.effective_at), sourceName(r.previous.source_name)].filter(Boolean).join(", ")}</div>` : null],
         ["In standard units", r.category === "vitals" ? null : d.converted_value], ["As reported", d.original_value], ["Panel", d.panel],
       ];
     case "medications":
@@ -134,8 +134,8 @@ const VISIT_GROUPS = [["notes", "Notes"], ["labs", "Results"], ["vitals", "Vital
 
 /** A result's value, for a line of its own. One that's a page of text says so; its text is read by opening it. */
 /** A result as its source gave it, however long. A list has room for a line of it (shownValue). */
-const wholeValue = (x) => (x.details?.document || x.text ? "" : x.category === "vitals" ? recordValue(x) : plainNote(x.value_text).trim());
-const shownValue = (x) => (x.details?.document || x.text ? "" : x.category === "vitals" ? recordValue(x) : oneLine(x.value_text));
+const wholeValue = (x) => (x.details?.document || x.text ? "" : x.category === "vitals" ? recordValue(x) : signed(plainNote(x.value_text).trim()));
+const shownValue = (x) => (x.details?.document || x.text ? "" : x.category === "vitals" ? recordValue(x) : signed(oneLine(x.value_text)));
 /** Sources name such a result "REPORT" or "NARRATIVE": what it's a report of says more. */
 export const recordTitle = (r) => (r.details?.document && r.details.panel ? r.details.panel : r.title);
 
