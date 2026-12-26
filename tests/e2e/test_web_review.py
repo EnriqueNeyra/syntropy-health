@@ -268,6 +268,27 @@ def test_connecting_a_health_system_never_moves_the_window(browser, server):
     s.close()
 
 
+def test_the_popular_list_has_each_one_once_and_back_keeps_what_was_typed(browser, server):
+    s = Session(browser, server)
+    one = lambda i, name: {"id": i, "name": name, "platform": "epic", "platform_label": "Epic", "portal": "MyChart", "available": True, "mode": "live"}  # noqa: E731
+    athena = one("athenahealth", "athenahealth")
+    s.page.route("**/api/directory/featured", lambda route: route.fulfill(json={"results": [one("a", "Example Health"), athena], "total": 2, "athena": athena}))
+    s.page.route(re.compile(r".*/api/directory\?.*"), lambda route: route.fulfill(json={"results": [one("b", "Lakeside Clinic")], "total": 1, "states": {}}))
+    page = s.open("#/sources")
+    page.locator("[data-action=add-ehr]").first.click()
+    page.locator(".inst").first.wait_for()
+    assert page.locator(".inst-name").all_inner_texts() == ["Example Health", "athenahealth"]
+    # Chosen from the list before the search has begun: going back is to the search.
+    page.evaluate("""() => { const q = document.querySelector('#dir-q'); q.value = 'lakeside'; q.dispatchEvent(new Event('input', { bubbles: true }));
+      document.querySelector('.inst').click(); }""")
+    page.locator(".dir-step h2").wait_for()
+    page.locator("[data-action=back]").click()
+    page.locator(".inst-name", has_text="Lakeside Clinic").wait_for()
+    assert page.input_value("#dir-q") == "lakeside" and page.locator(".inst-name").count() == 1
+    assert s.errors == []
+    s.close()
+
+
 def test_a_window_whose_contents_are_coming_opens_at_its_own_size(browser, server):
     """Add to Overview (and others) opened as a small box and grew once its list had come."""
     s = Session(browser, server)

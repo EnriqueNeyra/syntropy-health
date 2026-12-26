@@ -185,6 +185,29 @@ def test_a_result_out_of_range_is_filled_and_a_limit_has_a_shape_of_its_own(boar
     assert found["keys"] == ["Reference range", "Out of range", "A limit, like “<5”"]
 
 
+def test_a_result_that_came_with_no_range_doesnt_look_in_or_out_of_one(board):
+    """130 against a range of 70 to 99 was an open dot, as if in range. And pointing at an open dot filled it: out of range, to the key."""
+    found = board.evaluate("""async () => {
+      const ref = { low: 70, high: 99 };
+      line([{ t: day(400), v: 88, ref }, { t: day(200), v: 130 }, { t: day(5), v: 108, flag: true, ref }]);
+      const fill = (n) => getComputedStyle(n).fill, at = (cls) => document.querySelector('#chart .pt' + cls);
+      const hit = document.querySelector('#chart .hit'), box = hit.getBoundingClientRect(), r = at('.open').getBoundingClientRect();
+      hit.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: r.x + r.width / 2, clientY: box.y + 60 }));
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      return { fills: [fill(at('.open')), fill(at('.unsure')), fill(at('.flag'))], pointed: fill(document.querySelector('#chart .hover-dot')),
+        keys: [...document.querySelectorAll('#chart .chart-keys span')].map((s) => s.textContent) };
+    }""")
+    assert len(set(found["fills"])) == 3 and found["pointed"] == found["fills"][0], found
+    assert found["keys"] == ["Reference range", "Out of range", "No range given"]
+
+
+@pytest.mark.parametrize("values, opts", [([97, 100, 96], "{ unit: '%' }"), ([40, 100, 66], "{ most: 100 }")])
+def test_a_score_or_a_percentage_has_no_scale_past_a_hundred(board, values, opts):
+    top = board.evaluate(f"""() => {{ line({values}.map((v, i) => ({{ t: day(900 - i * 300), v }})), {opts});
+      return Math.max(...[...document.querySelectorAll('#chart .axis text')].map((t) => t.textContent).filter((t) => /^\\d+$/.test(t) && t < 1900).map(Number)); }}""")
+    assert top == 100
+
+
 @pytest.mark.parametrize("values", ["[62, 71, 88]", "[2.6, 4.6, 5.1]", "[140, 141]", "[0, 3, 9]", "[-0.4, 0.2]", "[11450, 9020, 4345]", "[98.6, 98.6]"])
 def test_the_axis_runs_from_a_number_below_every_reading_to_one_above(board, values):
     """The top number was 85 with a reading of 88 above it: how high that was had to be guessed. And the line is straight between

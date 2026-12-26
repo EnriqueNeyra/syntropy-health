@@ -7,7 +7,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 - **Charts are calmer and easier to read.** The line goes straight from one reading to the next, the scale runs from a number below
   every reading to one above, and the average or goal is named under the chart rather than over its scale. In a lab chart, a filled
-  dot is out of range and an open one is in range. Sleep stages have the colors they had until 1.9.6 again.
+  dot is out of range, an open one is in range and a gray one came with no range. A score or a percentage never has a scale past 100. Sleep stages have the colors they had until 1.9.6 again.
 - **A lab test's results are one line when labs spell the unit differently.** Blood counts in "x1000/mcL" and "K/uL" are the same,
   but were charted apart, so a reference range could stop years before the results did. Past the last result that came with a
   range, the range goes on as a dashed one.
@@ -16,7 +16,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **A window opens at its own size,** rather than small and then growing once what's in it has loaded.
 - **Sources uses the whole width** of a large window.
 - **The list of workouts fits beside what's next to it.** In a window as wide as a laptop's, dates ran over five lines and names were
-  cut short. In a narrow card on Overview, a name is no longer cut in the middle of a word.
+  cut short. In a card a quarter of the page wide on Overview, words are no longer broken into letters.
+- **Sources offers what you can add today.** The Android app isn't listed until it's out.
 
 ## 1.10.1
 

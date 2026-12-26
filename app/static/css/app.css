@@ -685,11 +685,16 @@ label.btn:has(input[type="file"]):focus-within { outline: 2px solid var(--accent
 .row-word, .row-when { flex: none; max-width: 46%; font-size: 13px; color: var(--text-3); text-align: right; }
 .row-word.out-of-range { color: var(--bad); } .row-word.warn-text { color: var(--warn); }
 /* In a card a quarter of the page wide, what's beside a name goes under it, so that the name isn't cut in the middle of a word. */
-.dash-item .widget-panel { container-type: inline-size; }
-@container (max-width: 320px) {
-  .widget-panel .list-item:has(> .row-word, > .row-when) { flex-wrap: wrap; row-gap: 1px; }
-  .widget-panel .list-item:has(> .row-word, > .row-when) > .grow { flex: 1 0 100%; }
-  .widget-panel :is(.row-word, .row-when) { max-width: 100%; text-align: left; }
+.dash-item .widget { container: widget / inline-size; }
+@container widget (max-width: 320px) {
+  .widget-head { flex-wrap: wrap; }
+  .widget-head h2 { flex: 1 1 auto; overflow-wrap: break-word; }
+  .widget-panel .list-item:has(> .row-word, > .row-when, > .row-figure, > .row-date, > .value) { flex-wrap: wrap; gap: 1px 14px; }
+  .widget-panel .list-item:has(> .row-word, > .row-when, > .row-figure, > .row-date, > .value) > .grow { flex: 1 0 100%; }
+  .widget-panel .meta.facts { flex-wrap: wrap; }
+  .widget-panel :is(.row-word, .row-when, .row-figure, .row-date, .value) { flex: none; min-width: 0; max-width: 100%; text-align: left; }
+  .widget-panel :is(.row-figure:empty, .value ~ .row-line, .row-line:has(~ .value)) { display: none; }
+  .widget-panel .value :is(.out-of-range, .badge) { display: inline-block; margin-left: 8px; }
 }
 .row-date { flex: 0 0 96px; font-size: 13px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 /* On the narrowest phones a name beside both a date and a word would be cut in two. */
@@ -1107,7 +1112,6 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .chart .axis .tick { stroke: var(--border-strong); stroke-width: 1; }
 .chart .band { fill: var(--band); }
 .chart .band.usual { fill: var(--band-usual); }
-.chart .band.held { opacity: .5; }
 .chart .rule { stroke-width: 1; pointer-events: none; }
 .chart .rule.limit { stroke: color-mix(in srgb, var(--good) 40%, transparent); }
 .chart .rule.limit.held { stroke-dasharray: 3 3; }
@@ -1123,6 +1127,7 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .chart .pt.alt { fill: var(--series-2); }
 .chart .pt.faint { opacity: .5; }
 .chart .pt.open { fill: var(--surface); stroke: var(--series-1); stroke-width: 1.75; }
+.chart .pt.unsure { fill: var(--text-4); }
 .chart .pt.bound { stroke-linejoin: round; }
 .chart .far { fill: var(--text-2); font: 650 12px var(--font-body); font-variant-numeric: tabular-nums; }
 .chart .strip { stroke: var(--surface-3); stroke-width: 6; stroke-linecap: round; }
@@ -1138,6 +1143,8 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .chart .reading .cursor { opacity: .7; }
 .chart .hover-dot { fill: var(--series-1); stroke: var(--surface); stroke-width: 2; pointer-events: none; }
 .chart .hover-dot.alt { fill: var(--series-2); }
+.chart .hover-dot.open { fill: var(--surface); stroke: var(--series-1); }
+.chart .hover-dot.unsure { fill: var(--text-4); }
 .chart .dot { fill: var(--series-1); opacity: .5; }
 .chart .reading .dot { opacity: .28; }
 .chart .event { fill: none; stroke: var(--text-3); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
@@ -1177,7 +1184,9 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .chart-keys .key-avg { border-top: 1px dotted var(--text-3); border-top-width: 1.5px; }
 .chart-keys .key-goal { border-top: 1.5px dashed var(--good); }
 .chart-keys .key-flag { width: 8px; height: 8px; border: 0; border-radius: 50%; background: var(--series-1); }
-.chart-keys .key-bound { width: 10px; height: 9px; border: 0; background: var(--series-1); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.chart-keys .key-unsure { width: 8px; height: 8px; border: 0; border-radius: 50%; background: var(--text-4); }
+.chart-keys .key-bound { position: relative; width: 11px; height: 10px; border: 0; background: var(--series-1); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.chart-keys .key-bound::after { content: ""; position: absolute; inset: 1.5px 2.75px 3.25px; background: var(--surface); clip-path: inherit; }
 .chart-keys :is(.key-bar, .key-part, .key-partial) { width: 10px; height: 10px; border: 0; border-radius: 3px; background: var(--key, color-mix(in srgb, var(--series-1) 76%, var(--surface))); }
 .chart-keys .key-partial { border: 1.25px solid var(--series-1); background: color-mix(in srgb, var(--series-1) 12%, var(--surface)); }
 .chart-table { grid-row: 2; pointer-events: none; }
@@ -1335,13 +1344,11 @@ label.set-row, summary.set-row { cursor: pointer; }
 .src-add ul { list-style: none; margin: 0; padding: 0; }
 .src-add > h2 + ul { margin-top: 4px; }
 .src-offer { border-bottom: 1px solid var(--border); }
-.src-offer > button:not(.link-btn), .src-offer-later { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 4px 8px 0; border: 0; background: none; text-align: left; }
+.src-offer > button:not(.link-btn) { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 4px 8px 0; border: 0; background: none; text-align: left; }
 .src-offer > button:not(.link-btn) { cursor: pointer; }
 .src-offer b { font-weight: 550; }
-.src-offer .tag { margin-left: 8px; }
 .src-offer-text { display: block; font-size: 13px; color: var(--text-3); }
 .src-offer svg { width: 16px; height: 16px; color: var(--text-3); }
-.src-offer-later b { color: var(--text-3); }
 @media (hover: hover) { .src-offer > button:not(.link-btn):hover :is(b, svg) { color: var(--accent); } }
 .src-offer-more { display: block; margin: -4px 0 10px; font-size: 13px; font-weight: 500; }
 .src-files { margin-bottom: 30px; }
@@ -1393,13 +1400,20 @@ html.keyboard-up .modal.dir-modal { height: 100%; }
 .dir-search .input { height: 44px; font-size: 15px; }
 .dir-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 48px; padding: 0 18px; }
 .inst-head { margin: 0; font-family: var(--font-body); font-size: 13px; font-weight: 550; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.dir-state { width: auto; max-width: 200px; height: 32px; min-height: 0; padding-block: 0; font-size: 13px; }
+.dir-bar select.dir-state { width: auto; max-width: 200px; height: 32px; min-height: 0; padding-block: 0; font-size: 13px; line-height: 20px; }
 .dir-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 18px 16px; }
 .dir-step > .dir-list:first-child { padding-top: 20px; }
 .dir-list > .inst-list { animation: fade .16s ease; }
 .dir-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-height: 58px; padding: 10px 18px; border-top: 1px solid var(--border); font-size: 13.5px; color: var(--text-3); }
 .dir-foot:has(.btn) { gap: 8px; }
-@media (max-width: 480px) { .dir-foot:not(:has(.btn)) { column-gap: 12px; font-size: 13px; } }
+.dir-facts:not(:first-child) { margin-top: 8px; }
+@media (max-width: 480px) {
+  /* One line of links; and buttons share the width instead of leaving one alone on a line. */
+  .dir-foot:not(:has(.btn)) { justify-content: space-between; column-gap: 10px; font-size: 13px; }
+  .dir-foot:not(:has(.btn)) > span:first-child { display: none; }
+  .dir-foot > .btn { flex: 1 0 auto; }
+  .dir-foot:has(.btn) > .grow { display: none; }
+}
 .dir-more { display: flex; justify-content: center; margin-top: 12px; }
 .dir-prompt { padding: 56px 0; text-align: center; color: var(--text-3); }
 .dir-where { margin: 2px 0 18px; color: var(--text-3); }

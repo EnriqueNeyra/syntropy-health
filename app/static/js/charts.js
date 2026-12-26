@@ -122,8 +122,10 @@ function fit([lo, hi], limits, passed = [], little = 0.07) {
   return [lo >= 0 && a >= 0 ? Math.max(0, a - air) : a - air, b + air];
 }
 
-/** An axis from the round number below a span to the one above it, so nothing is drawn past the last number: [lo, hi, step]. */
-function rounded([lo, hi], count, steps) {
+/** An axis from the round number below a span to the one above it, so nothing is drawn past the last number: [lo, hi, step]. It
+ * stops at `most`, when what's measured can't be more. */
+function rounded([lo, hi], count, steps, most = Infinity) {
+  hi = Math.min(hi, most);
   const step = axisStep(lo, hi, count, steps), to = (way, v) => Number((way(Number((v / step).toFixed(6))) * step).toFixed(10));
   return [to(Math.floor, lo), to(Math.ceil, hi), step];
 }
@@ -544,6 +546,7 @@ function rangeNumbers(spans, f, [lo, hi], num, pts) {
  * opts: { unit, digits, num(v), band: { low, high, name } (one range for the whole chart), goal, goalText, markers: [{ t, label,
  * kind }], range: [first, last], every: "day" | "week" | "month" (breaks the line where readings are missing; without it, all are
  * joined), keys: [[kind, words]] put first, height, noTable, tick(v), tickSteps, places (the fewest decimals on the axis),
+ * most (what a value can't be more than, like 100 of a score),
  * read(found), onScrub(found), onPointClick(p), onEvent(marker) }
  */
 export function lineChart(container, series, opts = {}) {
@@ -559,7 +562,8 @@ export function lineChart(container, series, opts = {}) {
   const refs = band ? [band] : [...new Map(lines[0].pts.filter((p) => p.ref).map((p) => [`${p.ref.low}/${p.ref.high}`, p.ref])).values()];
   const passed = lines[0].pts.flatMap((p) => beyond(p.v, band || p.ref));
   const height = opts.height || 240, rail = Boolean(opts.markers?.length), top = above(opts), count = Math.max(2, Math.round((height - top - BOTTOM) / 62));
-  const [lo, hi, step] = rounded(fit(measured, [...refs.flatMap((r) => [r.low, r.high]), opts.goal], passed, 0.02), count, opts.tickSteps);
+  const most = opts.unit === "%" && measured[1] <= 100 ? 100 : opts.most;
+  const [lo, hi, step] = rounded(fit(measured, [...refs.flatMap((r) => [r.low, r.high]), opts.goal], passed, 0.02), count, opts.tickSteps, most);
   const inside = (v) => v != null && v >= lo && v <= hi;
   const rules = inside(opts.goal) ? [{ v: opts.goal, label: opts.noKeys ? opts.goalText || num(opts.goal) : "", kind: "goal" }] : [];
   const f = frame(container, { height, lo, hi, rules, rail, top, ticks: axisTicks(lo, hi, count, { write: opts.tick, least: opts.places, full: rules.length > 0, step }) });
@@ -584,11 +588,14 @@ export function lineChart(container, series, opts = {}) {
   body += events.svg + f.rules;
 
   const ranged = refs.length > 0 && !band?.usual;
-  let flagged = false, bounded = false;
+  // Filled is out of range and hollow is in it. A result that came with no range is neither.
+  const compared = (p) => Boolean(band) || p.ref?.low != null || p.ref?.high != null;
+  const look = (p) => (p.flag ? " flag" : p.bound ? " open" : !ranged ? "" : compared(p) ? " open" : " unsure");
+  let flagged = false, bounded = false, unsure = false;
   for (const s of lines) {
     // Pieces with nothing missing in them. Where days are missing, so is the line.
     const pieces = [], goesOn = joining(s.pts, opts.every);
-    s.pts.forEach((p, i) => { flagged ||= Boolean(p.flag); bounded ||= Boolean(p.bound); if (i && goesOn(i - 1)) pieces.at(-1).push(p); else pieces.push([p]); });
+    s.pts.forEach((p, i) => { flagged ||= Boolean(p.flag); bounded ||= Boolean(p.bound); unsure ||= look(p) === " unsure"; if (i && goesOn(i - 1)) pieces.at(-1).push(p); else pieces.push([p]); });
     const cls = `${s.alt ? " alt" : ""}${s.faint ? " faint" : ""}`;
     if (spread) {
       body += pieces.map((piece) => `<path class="spread${cls}" d="${areaBetween(piece.map((p) => [p.px, f.y(p.high ?? p.v)]), piece.map((p) => [p.px, f.y(p.low ?? p.v)]))}"/>`).join("");
@@ -611,7 +618,7 @@ export function lineChart(container, series, opts = {}) {
       if (!p.flag && p !== newest && near()) continue;
       if (!taken.has(column)) taken.set(column, []);
       taken.get(column).push(p);
-      dots.push(`<path class="pt${cls}${p === newest ? " now" : ""}${p.flag ? " flag" : ranged || p.bound ? " open" : ""}${p.bound ? " bound" : ""}" d="${mark(p, p.px, p.py, p === latest && !s.faint ? 4.5 : small ? 2.5 : 3.25)}"/>`);
+      dots.push(`<path class="pt${cls}${p === newest ? " now" : ""}${look(p)}${p.bound ? " bound" : ""}" d="${mark(p, p.px, p.py, p === latest && !s.faint ? 4.5 : small ? 2.5 : 3.25)}"/>`);
     }
     body += dots.reverse().join("");
   }
@@ -631,6 +638,7 @@ export function lineChart(container, series, opts = {}) {
     ...(series.length > 1 ? series.filter((s) => s.key !== null).map((s) => [s.faint ? "line faint" : s.alt ? "line alt" : "line", s.key || s.name]) : []),
     ...(spans.length ? [[band?.usual ? "band usual" : "band", band?.name || "Reference range"]] : []),
     ...(flagged ? [["flag", "Out of range"]] : []),
+    ...(unsure ? [["unsure", "No range given"]] : []),
     ...(bounded ? [["bound", "A limit, like “<5”"]] : []),
     ...(opts.goal != null ? [["goal", `Goal ${opts.goalText || num(opts.goal)}`]] : []),
   ];
@@ -665,6 +673,7 @@ export function lineChart(container, series, opts = {}) {
       dots.forEach((d, i) => {
         const hit = here?.find((h) => h.series === i)?.p;
         d.setAttribute("d", hit ? mark(hit, hit.px, hit.py, 5) : "");
+        d.setAttribute("class", `hover-dot${lines[i].alt ? " alt" : ""}${hit ? look(hit) : ""}`);
       });
     },
     clear: () => { svg.classList.remove("reading"); dots.forEach((d) => d.setAttribute("d", "")); events.highlight(null); },

@@ -6,7 +6,7 @@ import { plainUnits, recordValue } from "../units.js";
 import { noteHtml, oneLine, plainNote } from "../note-text.js";
 import { printLetter } from "./records-request.js";
 import { lineChart, rangeStrip, responsive } from "../charts.js";
-import { decimals, flagWord, isFlagged, orderedParts, pressureName, resultFormat, splitUnit } from "./trend-tools.js";
+import { flagWord, isFlagged, orderedParts, pressureName, resultFormat, splitUnit } from "./trend-tools.js";
 import {
   capitalize, confirmDialog, fmtDate, fmtDateTime, html, icon, loading, modal, mount, rangeSaid, recordDate, recordKind, resultStatus, signed, sourceName, toast,
 } from "../ui.js";

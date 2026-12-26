@@ -9,7 +9,7 @@ import { metricUnit, metricValue } from "./overview.js";
 import { drawSleep } from "./sleep-view.js";
 import {
   amount, bucket, bucketWord, chartHeight, chartNotes, compareCard, count, fact, flagWord, follow, goalText, hoursTick, isFlagged, loadGoals, loadMarkers, markerList, markerToggle, markersOn,
-  decimals, meets, openGoal, orderedParts as ordered, periodShown, pressureName, resultFormat, ALL_DAYS, rangeButtons, saveDays, savedDays, setMarkersOn, splitUnit, trendHead, trendNotes, trendSection,
+  meets, openGoal, orderedParts as ordered, periodShown, pressureName, resultFormat, ALL_DAYS, rangeButtons, saveDays, savedDays, setMarkersOn, splitUnit, trendHead, trendNotes, trendSection,
 } from "./trend-tools.js";
 import { convert, displayUnit, feet, recordValue } from "../units.js";
 import { openRecord } from "./record-detail.js";
@@ -581,7 +581,7 @@ export async function render({ el, parts, params, state, navigate }) {
       } else {
         lineChart(chartEl, [{ name: s.label, points: points.map((p) => ({ t: p.day, v: p.value, when: p.tipLabel, low: p.low, high: p.high,
             label: p.count ? `Average of ${plural(p.count, "day")}` : p.source, of: p })) }],
-          { ...shared, height: chartHeight(chartEl), unit: labelUnit, num: chartNum, digits, band: usualBand && { ...usualBand, name: "Your usual range", usual: true }, every: size,
+          { ...shared, height: chartHeight(chartEl), unit: labelUnit, most: s.unit === "score" ? 100 : undefined, num: chartNum, digits, band: usualBand && { ...usualBand, name: "Your usual range", usual: true }, every: size,
             keys: word ? [["line", word], ["spread", "Lowest to highest day"]] : [] });
       }
     };

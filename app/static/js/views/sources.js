@@ -187,10 +187,9 @@ function sourceMenu(c, devices, act) {
 }
 
 /** Something that could be added: a line in the list beside what's connected, with no mark or status of its own. */
-function offer(title, text, { action = "", data = {}, tag = "", extra = "" } = {}) {
-  const inside = html`<span class="grow"><b>${title}</b>${tag ? html`<span class="tag">${tag}</span>` : ""}<span class="src-offer-text">${text}</span></span>`;
-  return html`<li class="src-offer">${action ? html`<button type="button" data-action="${action}" ${data.provider ? html`data-provider="${data.provider}" data-mode="${data.mode}"` : ""}>${inside}${icon("plus")}</button>`
-    : html`<div class="src-offer-later">${inside}</div>`}${extra}</li>`;
+function offer(title, text, { action, data = {}, extra = "" }) {
+  const inside = html`<span class="grow"><b>${title}</b><span class="src-offer-text">${text}</span></span>`;
+  return html`<li class="src-offer"><button type="button" data-action="${action}" ${data.provider ? html`data-provider="${data.provider}" data-mode="${data.mode}"` : ""}>${inside}${icon("plus")}</button>${extra}</li>`;
 }
 
 function offers(wear) {
@@ -202,8 +201,7 @@ function offers(wear) {
     <h3>Phones & watches</h3>
     <ul>${offer("Pair iPhone", "Apple Health, through the iPhone app", { action: "pair",
       extra: embedded ? "" : html`<a class="link-btn src-offer-more" href="${IPHONE_APP}" target="_blank" rel="noopener">Get the iPhone app</a>` })}
-      ${androidAppHere() ? offer("Pair Android phone", "Health Connect, through the Android app", { action: "pair" })
-        : offer("Pair Android phone", "Health Connect, through the Android app", { tag: "Coming soon" })}</ul>
+      ${androidAppHere() ? offer("Pair Android phone", "Health Connect, through the Android app", { action: "pair" }) : ""}</ul>
     ${wearables.length ? html`<h3>Wearables${info("These update from their own cloud every few hours. Signing in to Oura or WHOOP passes through Syntropy Labs' sign-in relay, which keeps nothing; Garmin connects with a key of your own.", "wearables")}</h3>
     <ul>${wearables.map(([provider, label, blurb]) => offer(label, blurb, { action: "wearable", data: { provider, mode: "live" },
       extra: appState.status?.developer_mode && !wear.some((c) => c.provider === provider && c.mode === "simulated")
@@ -218,7 +216,7 @@ const institutionPortal = (inst) => (inst.portal && !/portal|sign-in/i.test(inst
 
 function institutionButton(inst) {
   const problem = inst.sign_in_problem;
-  const later = !inst.available ? (inst.needs_release_build ? "Not in this copy" : "Not yet")
+  const later = !inst.available ? (inst.needs_release_build ? "Not in this copy" : "Can't connect yet")
     : problem ? (problem.stale ? "Sign-in had trouble" : "Sign-in is down") : "";
   return html`<button class="inst ${inst.available ? "" : "unavailable"}" data-action="choose" data-id="${inst.id}">
     <span class="grow"><span class="inst-name">${inst.name}</span>
@@ -308,7 +306,7 @@ async function openAddHealthSystem(profileId) {
   const say = (words) => { part("dir-said").textContent = words; };
   const showPopular = () => {
     found = null;
-    shown = [...featured.results, ...(featured.athena?.available ? [featured.athena] : [])];
+    shown = [...featured.results, ...(featured.athena?.available && !featured.results.some((i) => i.id === featured.athena.id) ? [featured.athena] : [])];
     say("");
     mount(part("dir-narrow"), "");
     part("dir-count").textContent = shown.length ? "Popular" : "";
@@ -343,7 +341,7 @@ async function openAddHealthSystem(profileId) {
     try { res = await get("/api/directory", { q, limit: PAGE, ...(query.state ? { state: query.state } : {}) }); }
     catch (err) { if (seq === searchSeq) toast(err.message, "bad"); return; }
     if (seq !== searchSeq || !part("dir-q")) return;     // the search changed while this one was answering
-    showResults(res);
+    showResults({ ...res, q });
     part("dir-results").scrollTop = 0;
   };
   const typed = debounce(run, 200);
@@ -353,9 +351,18 @@ async function openAddHealthSystem(profileId) {
   });
 
   let wasAt = 0;
+  /** The list as it is, for Back: how far down, and what's in the box even if its answer hasn't come. */
+  const leaveList = () => {
+    if (!part("dir-q")) return;       // already on a step
+    wasAt = part("dir-results").scrollTop;
+    searchSeq++;
+    const q = part("dir-q").value.trim();
+    if (q !== query.q) { query = { q, state: "" }; found = null; }
+    else if (found && found.q !== q) found = null;
+  };
   onAction(m.el, {
     choose: async ({ id }) => {
-      wasAt = part("dir-results")?.scrollTop ?? wasAt;
+      leaveList();
       if (!byId.has(id)) byId.set(id, await get(`/api/directory/${encodeURIComponent(id)}`));
       confirmInstitution(m, byId.get(id), profileId);
     },
@@ -373,14 +380,16 @@ async function openAddHealthSystem(profileId) {
       if (shown.length >= Number(total) || !res.results.length) btn.parentElement.remove();
       else btn.disabled = false;
     },
-    records: ({ name }) => openRecordsRequest(m, { facility: name ?? facility(), profileId }),
+    records: ({ name }) => (leaveList(), openRecordsRequest(m, { facility: name ?? facility(), profileId })),
     "print-letter": () => m.letter?.print(),
     "copy-letter": () => m.letter?.copy(),
-    custom: () => customServer(m, profileId),
+    custom: () => { leaveList(); customServer(m, profileId); },
     import: () => { m.close(); location.hash = "#/sources?add=import"; },
     back: () => {
       m.setBody(list(true));
-      if (found) showResults(found); else showPopular();
+      if (found) showResults(found);
+      else if (query.q) run();
+      else showPopular();
       part("dir-results").scrollTop = wasAt;
       part("dir-q").focus({ preventScroll: true });
     },
@@ -426,7 +435,7 @@ function confirmInstitution(m, inst, profileId) {
       <div class="dir-list">
         <h2>${inst.name}</h2>
         <p class="dir-where">${[institutionPortal(inst), institutionPlace(inst)].filter(Boolean).join(", ")}</p>
-        ${inst.available && inst.sign_in_problem ? signInProblem(inst) : modeExplainer(inst)}
+        ${inst.available && inst.sign_in_problem ? signInProblem(inst) : ""}${modeExplainer(inst)}
         ${inst.mode === "simulated" ? html`<p class="tiny faint">Change how ${inst.platform_label} connects in Settings → Developer.</p>` : ""}
       </div>
       <div class="dir-foot"><button class="btn" data-action="back">Back</button><span class="grow"></span>
