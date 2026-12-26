@@ -843,4 +843,4 @@ def insights(profile_id: str, limit: int = 12) -> list[dict[str, Any]]:
     critical = {i["data"]["code"] for i in found if i["kind"] == "critical" and i["data"].get("code")}
     found = [i for i in found if not (i["kind"] == "lab" and i["data"].get("code") in critical)]
     found.sort(key=lambda i: (TONE_ORDER[i["tone"]], KIND_ORDER.get(i["kind"], 9)))
-    return [{**i, "title": with_minus(i["title"]), "text": with_minus(i["text"])} for i in found[:limit]]
+    return [{**i, **{k: with_minus(i[k]) for k in ("title", "text") if k in i}} for i in found[:limit]]

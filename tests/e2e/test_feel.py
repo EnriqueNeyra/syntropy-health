@@ -352,6 +352,10 @@ def test_choosing_a_mood_changes_only_the_choice(session):
     assert page.locator('[data-action="save-checkin"]').is_enabled()
 
 
+# With less motion a move is still a transition, over by the next frame.
+MOVED = "async (e) => { await new Promise(requestAnimationFrame); await Promise.all(e.getAnimations().map((a) => a.finished)); }"
+
+
 def test_a_trend_chart_finds_the_nearest_value_and_says_it_above_the_plot(session):
     page = session.open("#/trends?metric=resting_heart_rate")
     page.wait_for_selector("#tr-chart svg[role=img]")
@@ -361,6 +365,7 @@ def test_a_trend_chart_finds_the_nearest_value_and_says_it_above_the_plot(sessio
     # Anywhere near will do, and the pointer can be nowhere near the line up or down.
     page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] - 40)
     tip = page.locator("#tr-chart .chart-tip")
+    tip.evaluate(MOVED)
     assert tip.is_visible() and "bpm" in tip.inner_text()
     # On one line over the day it's from, clear of everything that's drawn and of the heading.
     dot, drawn, head = page.evaluate("""(() => { const box = (q) => document.querySelector(q).getBoundingClientRect();
@@ -370,6 +375,7 @@ def test_a_trend_chart_finds_the_nearest_value_and_says_it_above_the_plot(sessio
     assert tipped["x"] + tipped["width"] / 2 == pytest.approx(dot, abs=1.5)
     # At the very edge it stays inside the chart.
     page.mouse.move(box["x"] + box["width"] - 2, box["y"] + 60)
+    tip.evaluate(MOVED)
     tipped = page.locator("#tr-chart .chart-tip").bounding_box()
     assert tipped["x"] >= box["x"] - 1 and tipped["x"] + tipped["width"] <= box["x"] + box["width"] + 1
     page.mouse.move(box["x"] - 200, box["y"])
