@@ -6,12 +6,8 @@ import json
 
 import pytest
 
-<<<<<<< HEAD
 from tests.e2e.conftest import CSRF, Session, add_record, seed
-=======
-from tests.e2e.conftest import CSRF, Session, seed
 from tests.e2e.test_ask_browser import Model
->>>>>>> origin/main
 from tests.test_lab_report import pdf, two_columns
 
 REPORT = two_columns()
@@ -230,7 +226,7 @@ def test_a_server_that_can_be_a_gateway_is_asked_about_before_it_reads_a_report(
     assert c.put("/api/ai/config", json={"provider": "local", "base_url": model.url, "model": "m", "label": "Gateway"}).status_code == 200
     s = Session(browser, fresh_server)
     page = s.open("#/records/labs")
-    page.locator("[data-action=add-report]").click()
+    add_record(page, "Lab report")
     page.wait_for_selector(".lab-modal[data-loaded]")
     page.locator("#lab-file").set_input_files([{"name": "page 1.pdf", "mimeType": "application/pdf", "buffer": PAGE_ONE}])
     page.wait_for_selector(".lab-panes.lab-both")
