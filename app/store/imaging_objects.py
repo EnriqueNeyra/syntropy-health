@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import os
 import secrets
 import struct
@@ -31,6 +32,8 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from app.core import config, security
+
+log = logging.getLogger("syntropy.imaging")
 
 MAGIC = b"SYNIMG1\n"
 PIECE = 256 * 1024
@@ -276,16 +279,19 @@ def whole(name: str) -> Iterable[bytes]:
     return read(name)
 
 
-def delete(names: Iterable[str]) -> int:
-    """Removes files. The caller has made sure nothing refers to them any more."""
-    gone = 0
+def delete(names: Iterable[str]) -> tuple[int, list[str]]:
+    """Removes files, and says how many went and which couldn't. The caller has made sure nothing refers to them any more."""
+    gone, left = 0, []
     for name in names:
         try:
             _path(name).unlink()
             gone += 1
         except (FileNotFoundError, ValueError):
             pass
-    return gone
+        except OSError as exc:              # Windows won't remove a file while anything has it open
+            log.info("A scan's file couldn't be removed yet: %s", exc.strerror)
+            left.append(name)
+    return gone, left
 
 
 def names() -> Iterator[str]:

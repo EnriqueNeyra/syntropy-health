@@ -7,15 +7,20 @@ names any more is deleted. The sweep is safe to run at any time and is run after
 
 from __future__ import annotations
 
+import contextvars
 import json
+import logging
+import sqlite3
 import threading
 import time
 from contextlib import contextmanager
 from typing import Any, Iterable, Iterator, Optional
 
 from app.core import alone
-from app.core.db import db, dumps, new_id, read, rows_to_dicts
+from app.core.db import StartupProblem, db, dumps, new_id, read, rows_to_dicts
 from app.store import imaging_objects
+
+log = logging.getLogger("syntropy.imaging")
 
 # Held while files are written and named by their rows, and while a sweep looks for files no row names: without it a
 # sweep could remove a file an import has stored and is about to name.
@@ -323,7 +328,49 @@ def sweep(candidates: Optional[Iterable[str]] = None) -> int:
             for start in range(0, len(names), 500):
                 part = names[start:start + 500]
                 kept.update(r[0] for r in conn.execute(f"SELECT DISTINCT object FROM imaging_objects WHERE object IN ({','.join('?' * len(part))})", part))
-        return imaging_objects.delete(n for n in names if n not in kept)
+        gone, left = imaging_objects.delete(n for n in names if n not in kept)
+        if left:
+            _again_later(left)
+        return gone
+
+
+# Windows won't remove a file while anything reads it, which a scan's 3D view being made can do for a minute. Those files
+# are tried again after each of these waits (seconds), and by the next start if they're still held then.
+_WAITS = (2, 10, 30, 60, 300, 900)
+_left: set[str] = set()
+_again_thread: Optional[threading.Thread] = None
+
+
+def _again_later(names: Iterable[str]) -> None:
+    """Call with store_lock held."""
+    global _again_thread
+    _left.update(names)
+    if _again_thread is None:
+        _again_thread = threading.Thread(target=contextvars.copy_context().run, args=(_until_removed,), daemon=True, name="scans-sweep")
+        _again_thread.start()
+
+
+def _until_removed() -> None:
+    from app.services import backups
+    global _again_thread
+    for wait in _WAITS:
+        time.sleep(wait)
+        with store_lock:
+            if backups.unfinished():        # what was here before a restore may need them
+                continue
+            names = set(_left)
+            _left.clear()
+            try:
+                sweep(names)                # the ones still held come back to _left
+            except (sqlite3.Error, StartupProblem, OSError):        # a restore has the database just now
+                _left.update(names)
+            if not _left:
+                _again_thread = None
+                return
+    with store_lock:
+        log.warning("%d files of deleted scans couldn't be removed. The next start tries again.", len(_left))
+        _again_thread = None
+        _left.clear()
 
 
 def objects_of_profile(profile_id: str) -> list[str]:

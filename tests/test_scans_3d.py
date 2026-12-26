@@ -4,6 +4,7 @@ import gzip
 import io
 import struct
 import threading
+import time
 
 import numpy as np
 import pytest
@@ -296,7 +297,10 @@ def test_a_ct_has_surfaces_of_skin_and_bone(client, thick_ct):
     names = [o["object"] for o in imaging.objects_of(study["id"])]
     assert client.delete(f"/api/scans/{study['id']}").status_code == 200
     from app.store import imaging_objects
-    assert not set(names) & set(imaging_objects.names())
+    until = time.monotonic() + 60       # on Windows one that's being read goes once it isn't (3D for a desktop is made meanwhile)
+    while (left := set(names) & set(imaging_objects.names())) and time.monotonic() < until:
+        time.sleep(0.1)
+    assert not left
 
 
 def test_only_a_ct_has_surfaces_and_only_a_volume_is_drawn_in_3d(client):

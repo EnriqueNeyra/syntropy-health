@@ -4,6 +4,7 @@ import io
 import json
 import time
 import zipfile
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -503,7 +504,37 @@ def test_nothing_readable_is_left_on_disk(client, disc, isolated_data):
     for f in files:
         data = f.read_bytes()
         assert data[:8] == b"SYNIMG1\n" and b"DICM" not in data and b"RIVERA" not in data and b"n+1\0" not in data[:400]
-    assert not list((isolated_data / "uploads").iterdir())
+    until = time.monotonic() + 20           # the zip goes just after the import says it's done
+    while (left := list((isolated_data / "uploads").iterdir())) and time.monotonic() < until:
+        time.sleep(0.05)
+    assert not left
+
+
+def test_a_scan_is_deleted_while_one_of_its_files_is_open(client, disc, monkeypatch):
+    """Windows won't remove a file while its 3D view is being made from it. The scan goes at once, and the file after."""
+    from app.core.db import db
+    from app.store import imaging, imaging_objects
+    study = _study_of(client, _bring_in(client, disc)["result"])
+    names = {o["object"] for o in imaging.objects_of(study["id"])}
+    held, real = [True], Path.unlink
+
+    def unlink(self, missing_ok=False):
+        if held and self.name in names:
+            raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+        return real(self, missing_ok=missing_ok)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    monkeypatch.setattr(imaging, "_WAITS", (0.05,) * 400)
+    assert client.delete(f"/api/scans/{study['id']}").status_code == 200
+    assert client.get(f"/api/scans/{study['id']}").status_code == 404
+    with db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'scan.deleted'").fetchone()[0] == 1
+    time.sleep(0.2)
+    assert names <= set(imaging_objects.names())
+    held.clear()
+    until = time.monotonic() + 15
+    while names & set(imaging_objects.names()) and time.monotonic() < until:
+        time.sleep(0.05)
+    assert not names & set(imaging_objects.names())
 
 
 # ---------------------------------------------------------------- who may see them

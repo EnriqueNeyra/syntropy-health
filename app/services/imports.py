@@ -404,8 +404,12 @@ def _run_imaging(job_id: str, profile_id: str, path: Path, filename: str, stop: 
             pass
         with _jobs_lock:
             _running.pop(threading.current_thread(), None)
-        path.unlink(missing_ok=True)
-        private_files.forget(path)
+        try:
+            path.unlink(missing_ok=True)
+            private_files.forget(path)
+        except OSError as exc:
+            # The next start tries again (sweep_uploads). It's encrypted, with a key that will be gone by then.
+            log.warning("Couldn't delete an uploaded scan: %s", exc)
     try:
         for study in result["studies"] if result else []:         # what 3D is drawn from takes a while to make, so it's begun now
             if study["series_added"] and study.get("cover_series_id"):
