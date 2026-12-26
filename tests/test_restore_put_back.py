@@ -484,9 +484,9 @@ def step_by_step(monkeypatch) -> Iterator[tuple[threading.Event, threading.Event
     go.set()
 
 
-def _background_work_done() -> None:
+def _background_work_done(*also: str) -> None:
     for t in threading.enumerate():
-        if t.name == "finish-deletes":
+        if t.name in ("finish-deletes", *also):
             t.join(20)
 
 
@@ -720,6 +720,8 @@ def test_a_copy_moved_back_by_hand_is_no_longer_waited_for(client, tmp_path, hel
     _restore(client, out)
     [original] = _kept()
     let_go()
+    # As with the app closed: Windows moves no file that's still open.
+    _background_work_done("data-fixes", "daily-rebuild", "sample-count", "sample-recount")
     maintenance.stop()
     db.close_readers()
     for name in ("syntropy.db", "syntropy.db-wal", "syntropy.db-shm", "uploads"):
