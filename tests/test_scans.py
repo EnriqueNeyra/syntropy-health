@@ -141,6 +141,52 @@ def test_a_scan_moved_to_someone_who_has_it_joins_theirs(client):
     assert client.get(f"/api/records/{mine['record_id']}").status_code == 404
 
 
+def test_bookmarks_stay_on_their_images_when_a_scan_joins_a_fuller_copy(client):
+    """The other copy has more slices before the marked ones, and its larger angle is this one's smaller."""
+    from tests.test_accounts import _person
+    sam = _person(client, "Sam")
+    st = phantom.study("MRI LUMBAR SPINE WO CONTRAST", "20250618", "ACC-MR-2")
+    files = phantom.angled_series(st, 7, "AX T2 TSE", stacks=((12, 0.0), (9, 18.0)))
+    _bring_in(client, phantom.disc(files[6:12] + files[13:], junk=False))              # six of the first angle, eight of the second
+    _bring_in(client, phantom.disc(files, junk=False), profile_id=sam)
+    mine = client.get("/api/scans").json()["studies"][0]
+    series = client.get(f"/api/scans/{mine['id']}").json()["series_list"]
+    assert [s["images"] for s in series] == [8, 6]
+    for s, note in zip(series, ("second angle", "first angle")):
+        client.post(f"/api/scans/{mine['id']}/marks", json={"series_id": s["id"], "position": 2, "note": note})
+    joined = client.patch(f"/api/scans/{mine['id']}", json={"profile_id": sam}).json()
+    theirs = {s["id"]: s["images"] for s in joined["series_list"]}
+    assert sorted(theirs.values()) == [9, 12] and joined["profile_id"] == sam
+    assert {m["note"]: (theirs[m["series_id"]], m["position"]) for m in joined["marks"]} == {"second angle": (9, 3), "first angle": (12, 8)}
+
+
+def test_a_bookmark_on_a_picture_or_a_slice_cut_another_way_joins_too(client):
+    from tests.test_accounts import _person
+    sam = _person(client, "Sam")
+    whole, _ = _ct_parts()
+    _bring_in(client, phantom.disc(whole[4:], phantom.chest_xray()[1], junk=False))
+    _bring_in(client, phantom.disc(whole, phantom.chest_xray()[1], junk=False), profile_id=sam)
+    marks = {}
+    for study in client.get("/api/scans").json()["studies"]:
+        s = client.get(f"/api/scans/{study['id']}").json()["series_list"][0]
+        for plane in ("coronal", None) if s["volume"] else (None,):
+            r = client.post(f"/api/scans/{study['id']}/marks", json={"series_id": s["id"], "position": 0 if not s["volume"] else 5, "plane": plane})
+            assert r.status_code == 200, r.text
+        marks[study["id"]] = s["images"]
+    for study in marks:
+        joined = client.patch(f"/api/scans/{study}", json={"profile_id": sam}).json()
+        there = {s["id"]: s for s in joined["series_list"]}
+        assert joined["marks"] and all(m["series_id"] in there for m in joined["marks"])
+        for m in joined["marks"]:
+            volume = there[m["series_id"]]["volume"]
+            assert m["position"] == (0 if not volume else 5 if m["plane"] == "coronal" else 5 + there[m["series_id"]]["images"] - marks[study])
+
+
+def test_what_a_scanner_calls_a_clip_keeps_its_short_words():
+    from app.services.imaging_dicom import _titled
+    assert [_titled(s) for s in ("us renal complete", "CT ABDOMEN W IV", "status post")] == ["US Renal Complete", "CT Abdomen W IV", "Status Post"]
+
+
 def test_a_damaged_zip_among_the_files_doesn_t_stop_the_rest(client):
     good = phantom.disc(phantom.back_mri()[1], junk=False)
     result = _bring_in(client, phantom.folder_zip({"disc/first.zip": good[:len(good) // 2], "disc/second.zip": good, "disc/letter.txt": b"Dear patient"}))["result"]
@@ -1881,7 +1927,7 @@ def test_one_damaged_file_doesn_t_keep_the_rest_out_of_an_archive(client, disc, 
     archive = client.get("/api/export/archive", params={"ask": "abc"})
     assert archive.status_code == 200
     said = client.get("/api/export/left-out/abc").json()
-    assert said["made"] and "Head CT, 2024-03-11 are damaged" in said["left_out"]
+    assert said["made"] and "Head CT, Mar 11, 2024 are damaged" in said["left_out"]
     with zipfile.ZipFile(io.BytesIO(archive.content)) as z:
         assert z.testzip() is None and said["left_out"] in z.read("README.txt").decode()
         assert sorted(i["missing"] for i in json.loads(z.read("scans.json"))) == [0, 0, 1]
@@ -1894,7 +1940,7 @@ def test_one_damaged_file_doesn_t_keep_the_rest_out_of_an_archive(client, disc, 
     own = client.get(f"/api/scans/{study['id']}/export", params={"ask": "own"})
     with zipfile.ZipFile(io.BytesIO(whole.content)) as before, zipfile.ZipFile(io.BytesIO(own.content)) as z:
         assert z.testzip() is None and len(set(z.namelist()) - {"NOT ALL HERE.txt"}) == len(before.namelist()) - 1
-        assert "Head CT, 2024-03-11" in z.read("NOT ALL HERE.txt").decode()
+        assert "Head CT, Mar 11, 2024" in z.read("NOT ALL HERE.txt").decode()
     assert client.get("/api/export/left-out/own").json()["left_out"]
     assert client.get("/api/export/left-out/another").json() == {"made": False, "left_out": None}
 
@@ -1910,11 +1956,11 @@ def test_a_backup_leaves_a_damaged_file_out_and_says_whose_scan_it_is(client, di
     assert client.post("/api/backups", json=asked).json()["left_out"] is None
     _damage(study["id"])
     made = client.post("/api/backups", json=asked).json()
-    assert "Some files of Head CT, 2024-03-11 are damaged" in made["left_out"]
+    assert "Some files of Head CT, Mar 11, 2024 are damaged" in made["left_out"]
     out = tmp_path / made["filename"]
     out.write_bytes(client.get(made["download"]).content)
     item = backups.check(out, None if plain else SECRET)
-    assert item.report["left_out"] == "Some files of Head CT, 2024-03-11 aren't in it."
+    assert item.report["left_out"] == "Some files of Head CT, Mar 11, 2024 aren't in it."
     backups.discard(item.id)
     # With more than one person here it says whose, and no more than that of someone who keeps their scans to themselves.
     sam, _ = _join(client, _person(client, "Sam"))
@@ -1922,7 +1968,7 @@ def test_a_backup_leaves_a_damaged_file_out_and_says_whose_scan_it_is(client, di
     assert client.post("/api/backups", json=asked).json()["left_out"] is None        # the same files, so the good copy took the damaged one's place
     _damage(study["id"])
     theirs = client.post("/api/backups", json=asked).json()["left_out"]
-    assert "Head CT, 2024-03-11 (Alex)" in theirs and "a scan of Sam's" in theirs and "(Sam)" not in theirs
+    assert "Head CT, Mar 11, 2024 (Alex)" in theirs and "a scan of Sam's" in theirs and "(Sam)" not in theirs
 
 
 def test_a_scan_with_a_damaged_file_is_whole_again_once_it_s_deleted_and_added(client, disc):

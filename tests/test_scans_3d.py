@@ -477,6 +477,31 @@ def test_a_try_at_3d_that_took_the_server_down_isnt_begun_again_and_again(client
     assert "tried_3d" not in details and details["shape"] == stack["shape"]
 
 
+def test_stopping_the_server_isnt_a_try_that_failed(client, thick_ct, monkeypatch):
+    from app.services import imaging as scans
+    from app.store import imaging
+    study, stack = thick_ct
+    scans.forget_3d(study["id"])
+    tried = lambda: imaging.get_series(study["id"], stack["id"])["details"].get("tried_3d")       # noqa: E731
+    real, seen = d3.volume_copy, []
+
+    def stopped_meanwhile(*args):
+        seen.append(tried())
+        scans.leave_3d()
+        seen.append(tried())
+        return real(*args)
+    monkeypatch.setattr(d3, "volume_copy", stopped_meanwhile)
+    try:
+        scans.volume_3d_of(study["id"], stack["id"], "desktop")
+        assert list(seen[0].values()) == [1] and not seen[1] and not tried()
+        scans.forget_3d(study["id"])
+        monkeypatch.setattr(d3, "volume_copy", lambda *_: seen.append(tried()) or real(*_))
+        scans.volume_3d_of(study["id"], stack["id"], "desktop")             # nor is one that's begun as it stops
+        assert not seen[2]
+    finally:
+        scans.begin_3d()
+
+
 def test_how_much_memory_is_free(monkeypatch, tmp_path):
     import sys
 

@@ -315,7 +315,7 @@ def test_a_backup_made_without_a_damaged_scan_counts_and_says_so(client, tmp_pat
     assert client.post("/api/backups/schedule/run").json()["schedule"]["state"]["left_out"] is None
     _damage(client.get("/api/scans").json()["studies"][0]["id"])
     state = client.post("/api/backups/schedule/run").json()["schedule"]["state"]
-    assert state["last_success_at"] and not state["last_error"] and "Head CT, 2024-03-11" in state["left_out"]
+    assert state["last_success_at"] and not state["last_error"] and "Head CT, Mar 11, 2024" in state["left_out"]
     [alert] = backup_schedule.problems()
     assert alert["title"] == "The last backup is missing part of a scan" and alert["text"] == state["left_out"]
 

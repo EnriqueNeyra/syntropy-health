@@ -21,10 +21,11 @@ import threading
 import time
 import zipfile
 import zlib
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
-from typing import Any, BinaryIO, Callable, Iterable, Iterator, Optional
+from typing import Any, BinaryIO, Callable, Iterable, Iterator, NamedTuple, Optional
 
 import numpy as np
 
@@ -450,20 +451,84 @@ def join(study: dict[str, Any], theirs: dict[str, Any]) -> None:
     """A study that's moved to someone who has it already: whatever this copy has that theirs lacks goes into theirs, with its
     bookmarks, and then the copy goes."""
     added = 0
+    places: dict[str, tuple[str, int]] = {}
+    marks = imaging.marks_of(study["id"])
     try:
         with imaging.store_lock:
             for series in imaging.series_of(study["id"]) if not study["study_uid"].startswith(FROM_FILES) else []:
                 source: dict[str, Entry] = {}
                 if PART not in series["series_uid"] and (instances := kept_instances(study["id"], series["id"], source)):
+                    marked = [m for m in marks if _whole(m["series_uid"]) == series["series_uid"]]
+                    before = _counted(study["id"], series["series_uid"]) if marked else []
                     added += _take_series(theirs, instances, source, lambda _: None)[0]
+                    if marked:
+                        places |= _places_in(before, _counted(theirs["id"], series["series_uid"]), marked)
     except _Passing as exc:
         raise exc.cause from None
-    imaging.move_marks(study["id"], theirs["id"])
+    imaging.move_marks(study["id"], theirs["id"], places)
     if study.get("record_id"):
         records.delete_record(study["record_id"])
     imaging.delete_study(study["id"])
     if added:
         file_record(theirs["id"])
+
+
+class _Angle(NamedTuple):
+    """One angle of a kept series, as its bookmarks count it: its id, the way it's cut, and its images in order."""
+    uid: str
+    plane: Optional[str]
+    images: list[tuple[tuple[str, Optional[int]], Optional[float]]]
+
+
+def _whole(series_uid: str) -> str:
+    """The scanner's id of the series an angle belongs to."""
+    return series_uid.split(PART)[0]
+
+
+def _counted(study_id: str, series_uid: str) -> list[_Angle]:
+    """Every angle of a kept series. Which stack of its images each one is, is told by how many it has and the way they lie."""
+    here = [s for s in imaging.series_of(study_id) if _whole(s["series_uid"]) == series_uid]
+    first = next((s for s in here if s["series_uid"] == series_uid), None)
+    instances = kept_instances(study_id, first["id"], {}) if first else []
+    if not instances:
+        return []
+    stacks = dicom.stacks_of(dicom.frames_of(instances))
+    out = []
+    for series in here:
+        stack = None
+        if series["kind"] in dicom.STACKS and stacks:
+            n = int(series["series_uid"].partition(PART)[2] or 1) - 1
+            like = [k for k, one in enumerate(stacks) if len(one.slices) == series["images"] and dicom.plane_of(one.slices[0].header) == series["plane"]]
+            n = n if n in like or not like else like[0]
+            if n >= len(stacks):
+                continue
+            stack = stacks[n]
+        out.append(_Angle(series["series_uid"], series["plane"], dicom.order_of(instances, stack)))
+    return out
+
+
+def _places_in(before: list[_Angle], after: list[_Angle], marks: list[dict[str, Any]]) -> dict[str, tuple[str, int]]:
+    """Where bookmarks on one copy of a series go on another: each to the same image, whichever angle it's in there and
+    however many come before it. One on an image that isn't drawn there goes to the slice nearest to it. A slice cut
+    another way is counted across the images, so that one only finds its angle. By the bookmark's id."""
+    at = {image: (angle, n) for angle in reversed(after) for n, (image, _) in enumerate(angle.images)}
+    places = {}
+    for angle in before:
+        homes = Counter(at[image][0].uid for image, _ in angle.images if image in at)
+        home = next((a for a in after if homes and a.uid == homes.most_common(1)[0][0]), None)
+        for mark in marks:
+            if mark["series_uid"] != angle.uid or home is None:
+                continue
+            if mark["plane"] not in (None, angle.plane) or not 0 <= mark["position"] < len(angle.images):
+                places[mark["id"]] = (home.uid, mark["position"])
+                continue
+            image, place = angle.images[mark["position"]]
+            if image in at:
+                places[mark["id"]] = (at[image][0].uid, at[image][1])
+            else:
+                near = [(abs(there - place), n) for n, (_, there) in enumerate(home.images) if there is not None and place is not None]
+                places[mark["id"]] = (home.uid, min(near)[1] if near else mark["position"])
+    return places
 
 
 def not_drawn(series: Optional[dict[str, Any]]) -> bool:
@@ -1138,7 +1203,11 @@ def called(series: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def name_and_day(study: dict[str, Any]) -> str:
-    return f"{mark_title(study)}, {study['study_date']}" if study.get("study_date") else mark_title(study)
+    try:
+        day = date.fromisoformat(study.get("study_date") or "")
+    except ValueError:
+        return mark_title(study)
+    return f"{mark_title(study)}, {day:%b} {day.day}, {day.year}"
 
 
 def listed(names: list[str]) -> str:
@@ -1341,6 +1410,29 @@ def memory_enough(study_id: str, series: dict[str, Any], what: str, level: str) 
     return free is None or found is None or imaging_3d.memory_for(*found, what, level) * 2 ** _tries(series, what, level)[1] <= free
 
 
+_trying: dict[tuple[str, str], int] = {}        # what's being made for 3D now, and how many tries at it were cut off before
+_trying_lock = threading.Lock()
+_leaving = False
+
+
+def begin_3d() -> None:
+    global _leaving
+    _leaving = False
+
+
+def leave_3d() -> None:
+    """The server is stopping because it was asked to: what's half made for 3D wasn't cut off for want of memory, so it
+    doesn't count as a try. Nothing more is made ahead."""
+    global _leaving
+    with _ahead_lock:
+        _ahead.clear()
+    with _trying_lock:
+        _leaving = True
+        for (series_id, note), before in _trying.items():
+            imaging.note_try(series_id, note, before)
+        _trying.clear()
+
+
 @contextlib.contextmanager
 def _memory_for(study_id: str, series_id: str, what: str, level: str) -> Iterator[None]:
     """Around making something for 3D: NoMemory instead of beginning, when there isn't the memory. Where the system stops a
@@ -1353,7 +1445,10 @@ def _memory_for(study_id: str, series_id: str, what: str, level: str) -> Iterato
     if not memory_enough(study_id, series, what, level):
         raise NoMemory()
     note, before = _tries(series, what, level)
-    imaging.note_try(series_id, note, before + 1)
+    with _trying_lock:
+        if not _leaving:
+            _trying[series_id, note] = before
+            imaging.note_try(series_id, note, before + 1)
     try:
         yield
     except MemoryError as exc:
@@ -1361,7 +1456,11 @@ def _memory_for(study_id: str, series_id: str, what: str, level: str) -> Iterato
     except BaseException:
         imaging.note_try(series_id, note, before)
         raise
-    imaging.note_try(series_id, note, 0)
+    else:
+        imaging.note_try(series_id, note, 0)
+    finally:
+        with _trying_lock:
+            _trying.pop((series_id, note), None)
 
 
 def _source(study_id: str, series_id: str, level: str) -> Optional[dict[str, Any]]:

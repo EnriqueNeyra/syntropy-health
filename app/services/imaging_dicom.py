@@ -416,6 +416,11 @@ MR_WORDS = [(r"stir", "STIR"), (r"t1\W*flair", "T1"), (r"flair", "FLAIR"), (r"dw
             (r"\bpd\b|proton", "PD"), (r"t1", "T1"), (r"t2", "T2")]
 
 
+def _titled(said: str) -> str:
+    """What a scanner wrote in capitals, as a name: "US RENAL COMPLETE" as "US Renal Complete"."""
+    return re.sub(r"\b(us|ct|mri?|ap|pa|iv|nm|pet)\b", lambda m: m[0].upper(), said.title(), flags=re.IGNORECASE)
+
+
 def _spelled(said: str) -> str:
     """What a scanner wrote, for finding words in: "Chest a.p." as "chest ap"."""
     return re.sub(r"\b([a-z])\.\s?([a-z])\b\.?", r"\1\2", (said or "").lower())
@@ -445,7 +450,7 @@ def plain_name(instances: list[Instance], kind: str) -> str:
         return "Viewer settings" if modality == "PR" else "Other file"
     if kind == CINE:
         clips = sum(1 for i in instances if is_clip(i.header))
-        return described.title() if described else f"{MODALITY_NAMES.get(modality, 'Image')} {'clips' if clips > 1 else 'clip'}"
+        return _titled(described) if described else f"{MODALITY_NAMES.get(modality, 'Image')} {'clips' if clips > 1 else 'clip'}"
     if kind == PROJECTION:
         said = " | ".join(dict.fromkeys([_spelled(described), *(_spelled(text(i.header, "ViewPosition")) for i in instances)]))
         views = [word for pattern, word in VIEW_WORDS if re.search(pattern, said)]
@@ -454,7 +459,7 @@ def plain_name(instances: list[Instance], kind: str) -> str:
         if views:
             return views[0]
         described = re.sub(r"^[A-Z] (?=\w{3})", "", described)         # the stand or table it was taken at: "W Chest"
-        return described.title() if described else MODALITY_NAMES.get(modality, "Image")
+        return _titled(described) if described else MODALITY_NAMES.get(modality, "Image")
     words = [PLANE_WORDS.get(plane_of(first) or "", "Images")]
     if modality == "MR":
         fat = "fat-suppressed" if re.search(r"fs\b|fat\s*sat|fatsat", low) and "stir" not in low else ""

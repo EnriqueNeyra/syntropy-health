@@ -328,6 +328,38 @@ def test_an_import_a_restart_cut_off_is_said_in_scans_until_it_s_put_away(open_s
     assert job["error"] not in page.locator("#view").inner_text()
 
 
+def test_what_went_wrong_with_one_disc_stays_while_the_next_comes_in(open_scan):
+    page = open_scan().page
+    page.route("**/api/imports/imaging", lambda route: route.fulfill(json={"job_id": "job_" + ("two" if page.evaluate("window.sent = (window.sent || 0) + 1") > 1 else "one")}))
+    ask = {"job_one": {"status": "error", "error": "No scans were found in the first."}, "job_two": {"status": "running", "processed": 3, "result": {"total": 9}}}
+    page.route("**/api/imports/job_*", lambda route: route.fulfill(json=ask[route.request.url.rsplit("/", 1)[1].split("?")[0]]))
+    box = page.locator("#scan-import")
+    for name in ("one.zip", "two.zip"):
+        page.set_input_files("#scan-files", {"name": name, "mimeType": "application/zip", "buffer": b"PK made up"})
+    box.get_by_text("Reading 3 of 9 images").wait_for()
+    assert "No scans were found in the first." in box.inner_text()
+    ask["job_two"] = {"status": "completed", "result": {"studies": [], "files": 9, "not_images": 0, "unreadable": 0, "already_here": 9}}
+    box.get_by_text("These scans are already here.").wait_for()
+    assert "No scans were found in the first." in box.inner_text() and not page.locator(".scan-progress").count()
+    page.locator("[data-action=said]").first.click()
+    page.wait_for_function("() => !document.querySelector('#scan-import').innerText.trim()")
+
+
+def test_a_disc_a_restart_cut_off_is_said_when_a_later_one_came_in(open_scan):
+    page = open_scan().page
+    ago = lambda n, **job: {"id": f"job_{n}", "kind": "imaging", "processed": 9, "finished_at": time.time() - n, **job}       # noqa: E731
+    cut = {"filename": "first.zip", "status": "interrupted", "error": "This import stopped when Syntropy Health was closed. Add the file again."}
+    jobs = [ago(60, filename="second.zip", status="completed"), ago(120, **cut)]
+    page.route("**/api/imports?*", lambda route: route.fulfill(json={"imports": jobs}))
+    page.reload()
+    page.locator("#scan-import", has_text=cut["error"]).wait_for()
+    jobs.insert(0, ago(30, filename="first.zip", status="completed"))           # added again since
+    page.reload()
+    page.wait_for_selector(".scan-tile")
+    page.wait_for_timeout(300)
+    assert cut["error"] not in page.locator("#view").inner_text()
+
+
 def test_a_download_missing_a_damaged_file_says_so_on_the_page(browser, tmp_path):
     from tests.e2e.conftest import Server
     server = Server(tmp_path)
@@ -342,7 +374,7 @@ def test_a_download_missing_a_damaged_file_says_so_on_the_page(browser, tmp_path
         page = s.open("#/settings/data")
         with page.expect_download():
             page.click("a[href*='/export/archive']")
-        said = page.locator(".modal", has_text="Some files of Head CT, 2024-03-11 are damaged")
+        said = page.locator(".modal", has_text="Some files of Head CT, Mar 11, 2024 are damaged")
         said.wait_for()
         said.locator("[data-ok]").click()
         # Beforehand, the dialog says what scheduled backups take; afterwards, the page says what they're missing.
@@ -356,7 +388,7 @@ def test_a_download_missing_a_damaged_file_says_so_on_the_page(browser, tmp_path
         page.fill("#bk-pass", "a long backup passphrase")
         page.fill("#bk-pass2", "a long backup passphrase")
         page.click("[data-save]")
-        page.locator(".warn-text", has_text="Some files of Head CT, 2024-03-11 are damaged").wait_for()
+        page.locator(".warn-text", has_text="Some files of Head CT, Mar 11, 2024 are damaged").wait_for()
         assert not s.errors
         s.close()
         c.close()

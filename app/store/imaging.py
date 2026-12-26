@@ -173,11 +173,12 @@ def add_series(study: dict[str, Any], facts: dict[str, Any], objects: list[dict[
     return series_id
 
 
-def move_marks(study_id: str, to: str) -> None:
-    """A study's bookmarks to another copy of it, where the series they're in are the same."""
+def move_marks(study_id: str, to: str, places: dict[str, tuple[str, int]]) -> None:
+    """A study's bookmarks to another copy of it. `places` says which series and image each is on there, by its id."""
     with db() as conn:
+        conn.executemany("UPDATE imaging_marks SET series_uid = ?, position = ? WHERE id = ? AND study_id = ?",
+                         [(uid, position, mark_id, study_id) for mark_id, (uid, position) in places.items()])
         conn.execute("UPDATE imaging_marks SET study_id = ?, updated_at = ? WHERE study_id = ?", (to, time.time(), study_id))
-
 
 def remove_series(study_id: str, series_id: str) -> None:
     with db() as conn:

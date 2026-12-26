@@ -1002,7 +1002,7 @@ html.keyboard-up .modal { max-height: 100%; }
 @keyframes slide { from { transform: translateX(30px); opacity: .5; } }
 .toasts { position: fixed; bottom: 18px; right: 18px; z-index: 80; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 36px)); }
 /* The scans coming in, over the same corner of the page, so nothing on it moves as this comes and goes. */
-#scan-import { position: fixed; right: 18px; bottom: 18px; z-index: 40; width: min(380px, calc(100vw - 36px)); }
+#scan-import { position: fixed; right: 18px; bottom: 18px; z-index: 40; width: min(380px, calc(100vw - 36px)); display: grid; gap: 8px; }
 .toast { background: var(--text); color: var(--bg); padding: 11px 14px; border-radius: 10px; box-shadow: var(--shadow-lg); font-size: 13px; animation: fade .2s ease; }
 .toast.bad { background: var(--bad); color: #fff; }
 .toast.good { background: var(--good); color: #fff; }

@@ -26,7 +26,7 @@ from app.api import scans, screens
 from app.core import auth, config, data_fixes, db, encryption, keystore, maintenance, security, settings as instance_settings
 from app.core import private_files, tls
 from app.core.uploads import DecompressUploads
-from app.services import backups as backups_service, imaging_again, imports, network, renormalize, scheduler, updates, wearable_fixes  # noqa: F401 - imaging_again, renormalize and wearable_fixes register data fixes
+from app.services import backups as backups_service, imaging as imaging_service, imaging_again, imports, network, renormalize, scheduler, updates, wearable_fixes  # noqa: F401 - imaging_again, renormalize and wearable_fixes register data fixes
 from app.services import door as door_module
 from app.services import ocr
 from app.services.door import door
@@ -196,6 +196,7 @@ def _problem_response(request: Request, problem: str) -> Response:
 def _begin_work(app: FastAPI) -> None:
     """On the event loop: the scheduler's tasks belong to it."""
     app.state.working = True
+    imaging_service.begin_3d()
     maintenance.start()
     data_fixes.start()
     finish_deletes()
@@ -231,6 +232,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
     if not getattr(app.state, "working", False):
         return
+    await asyncio.to_thread(imaging_service.leave_3d)
     opening = getattr(app.state, "door_opening", None)
     if opening is not None and opening.get_loop() is asyncio.get_running_loop():
         await asyncio.gather(opening, return_exceptions=True)

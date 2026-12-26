@@ -212,24 +212,28 @@ function arrivalsOf(profile) {
 }
 
 function arrival(profile, owner) {
-  let page = null;            // { show, say, finished } of Scans, while it's open on this person
+  let page = null;            // { show, finished } of Scans, while it's open on this person
   let now = "";               // what it's showing: how far it is
   const jobs = new Set();     // the server's imports already followed here
   let far = ["", null];       // the same in words, and how far
   let waiting = 0;            // how many more were added meanwhile
-  let cutOff = null;          // the one a restart cut off, while the page says so
-  const show = (content) => { now = content; page?.show(content); };
+  let cutOff = [];            // the ones a restart cut off, while the page says so
+  let said = [];              // how earlier ones went, [words, tone]: there until it's put away, whatever else is coming in
+  let underWay = 0;
+  const show = (content) => { now = content; page?.show(now, said); };
   const tell = (text, fraction) => { far = [text, fraction]; show(progress(text, fraction, waiting)); };
   const say = (words, tone = "bad") => {
     now = "";
     if (signedInAs() !== owner) return;         // how it went is only for the one who added them
-    if (page) page.say(words, tone); else toast(words, tone === "bad" ? "bad" : "");
+    if (!page) { toast(words, tone === "bad" ? "bad" : ""); return; }
+    if (!said.some(([before]) => before === words)) said.push([words, tone]);
+    show("");
   };
   const finished = async (result, leftOut) => {
     now = "";
     if (signedInAs() !== owner) return;
     const fresh = result.studies.filter((s) => s.series_added).length;
-    if (page) await page.finished(result, leftOut);
+    if (page) await page.finished(result, leftOut, (words, tone) => { if (words) say(words, tone); else show(""); });
     else toast(fresh ? `${plural(fresh, "scan")} added.` : "These scans are already here.", fresh ? "good" : "");
   };
 
@@ -242,7 +246,8 @@ function arrival(profile, owner) {
       try { job = await get(`/api/imports/${jobId}`, undefined, { fresh: true }); misses = 0; }
       catch (err) {
         if (err.status) throw err;
-        if (++misses === 10) say(err.message);         // until it answers again: what's coming in carries on there
+        // Until it answers again: what's coming in carries on there.
+        if (++misses === 10) { if (page) show(outcome(err.message)); else say(err.message); }
         continue;
       }
       if (job.status === "error" || job.status === "interrupted") { say(job.error); return; }
@@ -281,7 +286,6 @@ function arrival(profile, owner) {
   };
   // One at a time: more chosen or dropped while some are coming in wait their turn.
   let turn = Promise.resolve();
-  let underWay = 0;
   const inTurn = (work) => {
     if (underWay++) { waiting++; if (now) tell(...far); }
     turn = turn.then(() => { waiting = Math.max(0, underWay - 1); return work(); }).catch(() => {}).then(() => { underWay--; });
@@ -291,20 +295,36 @@ function arrival(profile, owner) {
     add(entries) {
       if (!entries.length) return;
       const sending = scansUnsent();
+      if (!underWay) said = [];
       inTurn(() => bringIn(entries, sending));
     },
     /** An import started in another window, or before this page was loaded: it carries on at the server. One a restart cut
      * off in the last day is said until it's put away. */
     async resume() {
       const { imports = [] } = await get("/api/imports", { profile: profile.id }, { fresh: true }).catch(() => ({}));
-      const last = imports.find((job) => job.kind === "imaging");
-      if (!last || now || jobs.has(last.id)) return;
-      if (["queued", "running"].includes(last.status)) inTurn(() => follow(last.id));
-      else if (last.status === "interrupted" && last.finished_at > Date.now() / 1000 - 86400 && page) { cutOff = last.id; say(last.error); }
+      const scans = imports.filter((job) => job.kind === "imaging");           // the newest first
+      const last = scans[0];
+      if (last && !now && !jobs.has(last.id) && ["queued", "running"].includes(last.status)) inTurn(() => follow(last.id));
+      const cut = scans.filter((job, n) => job.status === "interrupted" && job.finished_at > Date.now() / 1000 - 86400 && !jobs.has(job.id)
+        && !scans.slice(0, n).some((later) => later.status === "completed" && later.filename === job.filename));
+      if (cut.length && page) {
+        cutOff = cut.map((job) => job.id);
+        const still = now;
+        say(cut[0].error);
+        if (still) show(still);
+      }
     },
-    seen() { if (cutOff) jobs.add(cutOff); },
+    /** What was said is put away. */
+    seen() { cutOff.forEach((id) => jobs.add(id)); cutOff = []; said = []; show(now); },
     /** Scans is open: it shows what's here, until the function this returns is called. */
-    show(shown) { page = shown; if (now) page.show(now); return () => { if (page === shown) page = null; }; },
+    show(shown) {
+      page = shown;
+      if (now || said.length) page.show(now, said);
+      return () => {
+        if (page === shown) page = null;
+        if (!underWay) said = [];
+      };
+    },
   };
 }
 
@@ -330,9 +350,7 @@ async function renderList({ el, state }) {
       <div class="scan-right"></div></div></div>`);
   const list = el.querySelector("#scan-list");
   const box = el.querySelector("#scan-import");
-  const show = (content) => { if (!left) mount(box, content); };
-  const say = (words, tone = "bad") => show(html`<div class="banner ${tone} scan-said">${tone === "bad" ? "" : icon("check")}<div class="grow">${words}</div>
-    <button class="btn btn-ghost btn-icon btn-sm" type="button" data-action="said" aria-label="Dismiss">${icon("x")}</button></div>`);
+  const show = (content, said = []) => { if (!left) mount(box, html`${content}${said.map(([words, tone]) => outcome(words, tone))}`); };
 
   const visible = () => {
     const words = chosen.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -543,9 +561,8 @@ async function renderList({ el, state }) {
   });
 
   const coming = arrivalsOf(profile);
-  const letGo = coming.show({ show, say, finished: async (result, leftOut) => {
-    const [words, tone] = howItWent(result, profile, state);
-    if (words) say(words, tone); else show("");
+  const letGo = coming.show({ show, finished: async (result, leftOut, tell) => {
+    tell(...howItWent(result, profile, state));
     full.clear();
     await draw();
     const toCheck = result.studies.filter((s) => !s.confirmed);
@@ -583,7 +600,7 @@ async function renderList({ el, state }) {
           ...years.map((y) => pickOne(y, chosen.year === y, () => { chosen.year = y; }))] : [])]);
     },
     "read-report": ({ id }) => openRecord(id),
-    said: () => { coming.seen(); show(""); },
+    said: () => coming.seen(),
     check: () => openCheck(unchecked(), data, state, { asked: true, after: () => { full.clear(); return draw(); } }),
   });
   for (const input of el.querySelectorAll("#scan-files, #scan-folder")) {
@@ -648,6 +665,12 @@ function howItWent(result, profile, state) {
   }
   if (result.unreadable) return [`${plural(result.unreadable, "file")} couldn't be read: damaged or cut short. ${fresh.length ? "The rest was added." : "The rest is already here."}`, "warn"];
   return fresh.length ? ["", ""] : ["These scans are already here.", "info"];
+}
+
+/** How bringing scans in went, on the page until it's put away. */
+function outcome(words, tone = "bad") {
+  return html`<div class="banner ${tone} scan-said">${tone === "bad" ? "" : icon("check")}<div class="grow">${words}</div>
+    <button class="btn btn-ghost btn-icon btn-sm" type="button" data-action="said" aria-label="Dismiss">${icon("x")}</button></div>`;
 }
 
 function progress(text, fraction, waiting = 0) {
