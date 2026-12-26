@@ -5,6 +5,14 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Ask checks with you before a server at home that can pass your questions on.** LiteLLM, Open WebUI, LocalAI and Jan can have a
+  company's models behind them, and not every server says where its models run. Ask checks with you once, by the server's name and
+  address, and says that nothing leaves your network only when the server has said that the model runs on it. Another server on the
+  same computer is asked about by itself.
+- A dialog's title takes a second line on a phone rather than being cut short.
+
+## 1.9.7
+
 - **On Windows 11, updates install.** Puts right v1.9.6: Install and restart closed the app and nothing opened again, since
   Windows ended the installing part before it began. Every version so far did this, so **on Windows, install this one by hand once:**
   [download it](https://health.syntropylabs.io/) and run it over the one you have, which keeps your records. The app you have now
@@ -85,7 +93,6 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **Journal, Your people and the lists in dialogs** use the same controls and headings as the rest of the app.
 - **A damaged zip is refused with the reason** however it was compressed. Some kinds only gave an error.
 - **Connecting another AI service** no longer moves you to the key box while you're typing its address.
-- A dialog's title takes a second line on a phone rather than being cut short.
 
 ### Ask
 
@@ -100,11 +107,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **oMLX is found by itself,** and so is llama.cpp on the port it uses now.
 - **Ollama Cloud's models count as leaving your network,** since your computer only passes your questions on to Ollama. Ask names
   Ollama, and asks you before the first question. Until now it said nothing left your network. It finds out from Ollama itself, so
-  this holds whatever the model is called and whichever way you connected Ollama.
-- **A server at home that can pass your questions on is asked about too.** LiteLLM, Open WebUI, LocalAI and Jan can have a
-  company's models behind them, and not every server says where its models run. Ask checks with you once, by the server's name and
-  address, and says that nothing leaves your network only when the server has said that the model runs on it. Another server on the
-  same computer is asked about by itself.
+  this holds whatever the model is called and whichever way you connected Ollama. When a server at home doesn't say, Ask asks you too.
 - While a model is loading, or a server takes its time to say where it runs, Ask says so. A question you stop before its answer no
   longer looks like an error.
 - Lists inside lists, and numbered lists with something in between, are shown as they were written.
