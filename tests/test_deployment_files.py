@@ -285,11 +285,41 @@ def test_the_windows_jobs_parts_leave_no_test_out():
     assert all(parts) and sorted(sum(parts, [])) == sorted(everything)
 
 
+def test_only_a_releases_own_commit_leaves_its_mac_app_to_the_release(tmp_path):
+    ci, apps, release = (yaml.safe_load(_read(f".github/workflows/{name}.yml")) for name in ("ci", "apps", "desktop"))
+    assert apps[True]["workflow_call"]["inputs"]["mac"]["default"] is True
+    assert ci["jobs"]["apps"]["with"] == {"mac": "${{ needs.is-release.outputs.release != 'true' }}"}
+    # The release builds it, and isn't published without it.
+    assert "with" not in release["jobs"]["apps"] and "apps" in release["jobs"]["release"]["needs"]
+    if os.name == "nt":
+        return
+    step = next(s for s in ci["jobs"]["is-release"]["steps"] if s.get("id") == "version")
+    config = tmp_path / "app/core/config.py"
+    config.parent.mkdir(parents=True)
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    def says(event: str) -> str:
+        out = tmp_path / "out"
+        out.unlink(missing_ok=True)
+        subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp_path, check=True, env={**os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_OUTPUT": str(out)})
+        return out.read_text().strip()
+    git("init", "-q")
+    for version, note in (("1.9.7", "a"), ("1.9.7", "b"), ("1.10.0", "c")):
+        config.write_text(f'APP_VERSION = "{version}"\n# {note}\n')
+        git("add", "app")
+        git("commit", "-q", "-m", note)
+        if note == "b":
+            assert says("push") == "release=false"
+    assert says("push") == "release=true" and says("pull_request") == says("workflow_dispatch") == "release=false"
+
+
 def test_only_a_pull_request_is_checked_without_a_mac():
     """GitHub is often short of Macs, so a pull request doesn't wait for one. Main does, and a release waits for main."""
     ci, apps = (yaml.safe_load(_read(f".github/workflows/{name}.yml"))["jobs"] for name in ("ci", "apps"))
     without = "github.event_name != 'pull_request'"
-    assert ci["app-mac"]["if"] == apps["mac"]["if"] == without and "if" not in ci["apps"] and "if" not in apps["windows"]
+    assert ci["app-mac"]["if"] == without and apps["mac"]["if"] == f"{without} and inputs.mac".replace(" and ", " && ") and "if" not in ci["apps"] and "if" not in apps["windows"]
     assert {"app-mac", "app-windows", "apps"} <= set(ci["ci-passed"]["needs"])
     check = ci["ci-passed"]["steps"][0]["run"]
 

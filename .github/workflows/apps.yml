@@ -8,14 +8,20 @@ name: Apps
 # (desktop.yml lists them); other builds are ad-hoc signed. Only a tag's apps carry the relay key (scripts/release_key.py).
 on:
   workflow_call:
+    inputs:
+      mac:
+        description: Whether to build the Mac app too
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
   mac:
-    # Not on a pull request, which would wait for one of GitHub's Macs (ci.yml, app-mac): on main, and for a release.
-    if: github.event_name != 'pull_request'
+    # Not on a pull request, which would wait for one of GitHub's Macs (ci.yml, app-mac), nor where CI says so: on the
+    # commit of a release, whose own build is this same job.
+    if: github.event_name != 'pull_request' && inputs.mac
     runs-on: macos-latest      # Apple silicon
     timeout-minutes: 60        # a few minutes, and for a release however long Apple takes to notarize it
     environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
