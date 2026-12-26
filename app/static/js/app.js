@@ -49,6 +49,16 @@ const MORE = ["records", "workouts", "timeline", "sources", "settings"];
 // Old addresses (bookmarks, links from earlier versions) and where they live now.
 const MOVED = { activity: "journal" };
 const phoneWidth = window.matchMedia("(max-width: 820px)");
+// Text much larger than the page's own sizes: a phone's text size, which its app applies to pages. What stands side by side
+// at the usual size then goes one under the other (app.css, data-large-text).
+{
+  const probe = document.createElement("span");
+  probe.className = "text-probe";
+  probe.setAttribute("aria-hidden", "true");
+  probe.textContent = "0";
+  document.body.append(probe);
+  new ResizeObserver(() => document.documentElement.toggleAttribute("data-large-text", probe.offsetHeight >= 30)).observe(probe);
+}
 /** No sidebar here: the sections are in a bar and a menu. */
 export const noSidebar = () => embedded || phoneWidth.matches;
 
@@ -796,7 +806,7 @@ async function route(opts) {
   if (shownHash && shownHash !== location.hash) scrollMemo.set(shownHash, pageScroller().scrollTop);
   shownHash = location.hash;
   // A new entry in the browser's history has no state yet: one that does was reached with Back or Forward.
-  const restoreTo = history.state?.seen ? scrollMemo.get(location.hash) : undefined;
+  const restoreTo = history.state?.seen && !keepScroll ? scrollMemo.get(location.hash) : undefined;
   if (!history.state?.seen) history.replaceState({ ...history.state, seen: true }, "");
   const newSection = name !== shownRoute && shownRoute !== null;
   document.title = name === "overview" ? "Syntropy Health" : `${def.label} — Syntropy Health`;
@@ -818,7 +828,7 @@ async function route(opts) {
   // Fresh data drawn in place (keepScroll) doesn't replay the charts' intro.
   document.documentElement.classList.toggle("no-intro", keepScroll);
   shownRoute = name;
-  let shown = false;
+  let shown = false, reached = 0;
   const show = () => {
     if (shown || seq !== renderSeq) return;
     shown = true;
@@ -832,7 +842,7 @@ async function route(opts) {
     // What needs a size to lay itself out (charts, the Overview's grid) does it now, before this page is ever painted half done.
     next.dispatchEvent(new Event("page-shown"));
     if (!keepScroll) scrollToTop();
-    if (restoreTo) pageScroller().scrollTop = restoreTo;
+    if (restoreTo) { pageScroller().scrollTop = restoreTo; reached = pageScroller().scrollTop; }
   };
   const timer = setTimeout(show, PLACEHOLDER_AFTER_MS);
   const progress = setTimeout(() => { if (seq === renderSeq) setLoading(true); }, PROGRESS_AFTER_MS);
@@ -852,6 +862,8 @@ async function route(opts) {
     clearTimeout(progress);
     if (seq === renderSeq) setLoading(false);
     show();
+    // Shown before it was ready (a slow server), it was too short to go back to its place. Not if it's been scrolled since.
+    if (restoreTo && seq === renderSeq && pageScroller().scrollTop === reached) pageScroller().scrollTop = restoreTo;
     if (seq === renderSeq) next.removeAttribute("aria-busy");
     // Unless the page put focus somewhere itself, or a dialog is open over it.
     if (newSection && !nativeNav && seq === renderSeq && !next.contains(document.activeElement) && !document.querySelector(".overlay")) focusPage();

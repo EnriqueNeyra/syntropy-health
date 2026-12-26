@@ -5,7 +5,7 @@
 
 import { del, get, post, put } from "../api.js";
 import { setToolbar } from "../app.js";
-import { $, confirmDialog, debounce, emptyState, fmtNum, html, icon, loadInto, loading, modal, mount, onAction, plural, raw, toast } from "../ui.js";
+import { $, confirmDialog, debounce, emptyState, facts, fmtNum, html, icon, loadInto, loading, modal, mount, onAction, plural, raw, sourceName, toast } from "../ui.js";
 import { rangeHash, rangePhrase, rangePicker, rangeQuery, readRange, saveRange, wireRange } from "../range.js";
 
 const RANGE_KEY = "syntropy-journal-range";
@@ -81,10 +81,10 @@ function dayLabel(iso) {
 }
 const timeOf = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
-/** "Energy: Good · Stress: Calm" for a check-in. */
+/** "Energy: Good" and "Stress: Calm" for a check-in. */
 function checkinDetail(e) {
   const d = e.metadata || {};
-  return [d.energy && `Energy: ${labelFor(ENERGY, d.energy)}`, d.stress && `Stress: ${labelFor(STRESS, d.stress)}`].filter(Boolean).join(" · ");
+  return [d.energy && `Energy: ${labelFor(ENERGY, d.energy)}`, d.stress && `Stress: ${labelFor(STRESS, d.stress)}`];
 }
 
 export async function render({ el, params, state }) {
@@ -303,17 +303,15 @@ function checkinEntry({ mood, energy, stress, note, start }) {
 }
 
 function entryRow(e) {
-  const detail = e.event_type === "check_in" ? checkinDetail(e) : "";
+  const detail = e.event_type === "check_in" ? checkinDetail(e) : [];
   const level = e.category === "stateOfMind" && e.value != null ? moodLevel(e.value) : 0;
   return html`<button class="list-item clickable jr-row" data-action="entry" data-id="${e.id}">
     <span class="ev-icon jr-icon ${e.category} ${level ? `m${level}` : ""}">${level ? face(level) : icon(CATEGORY_ICONS[e.category] || "list")}</span>
     <div class="grow" style="min-width:0">
-      <div class="jr-title"><span class="title">${e.name === "State of Mind" ? "Mood" : e.name}</span>
-        ${e.category === "stateOfMind" && e.value != null ? html`<span class="badge">${moodLabel(e.value)}</span>`
-          : e.value_label ? html`<span class="badge">${e.value_label}</span>` : ""}</div>
-      ${detail ? html`<div class="small muted">${detail}</div>` : ""}
+      <div class="title">${e.name === "State of Mind" ? "Mood" : e.name}</div>
+      ${facts(e.category === "stateOfMind" && e.value != null ? moodLabel(e.value) : e.value_label, ...detail)}
       ${e.note ? html`<div class="jr-note">${e.note}</div>` : ""}
-      <div class="meta">${timeOf(e.start_date)} · ${e.manual ? "Logged here" : e.source_name || "Device"}</div>
+      ${facts(timeOf(e.start_date), e.manual ? "Logged here" : sourceName(e.source_name) || "Device")}
     </div>
     <span class="small muted hide-narrow">${CATEGORY_LABELS[e.category] || e.category}</span>
   </button>`;
@@ -329,10 +327,10 @@ function openDeviceEntry(e) {
       ${e.value_label || (e.category === "stateOfMind" && e.value != null) ? html`<div><div class="small muted">Value</div>
         <b>${e.category === "stateOfMind" && e.value != null ? moodLabel(e.value) : e.value_label}</b></div>` : ""}
       <div><div class="small muted">Type</div><b>${CATEGORY_LABELS[e.category] || e.category}</b></div>
-      <div><div class="small muted">Source</div><b>${e.source_name || "Device"}</b></div>
+      <div><div class="small muted">Source</div><b>${sourceName(e.source_name) || "Device"}</b></div>
     </div>
     ${meta.length ? html`<dl class="kv">${meta.map(([k, v]) => html`<dt>${k.replace(/_/g, " ")}</dt><dd>${Array.isArray(v) ? v.join(", ") : String(v)}</dd>`)}</dl>` : ""}
-    <p class="hint">Sent by ${e.source_name || "a device"}. Change it there (for Apple Health, in the Health app); entries you log here can be edited.</p>
+    <p class="hint">Sent by ${sourceName(e.source_name) || "a device"}. Change it there (for Apple Health, in the Health app); entries you log here can be edited.</p>
   </div>` });
 }
 
@@ -346,14 +344,14 @@ async function medicationChips(profile, form, recentNames) {
   const seen = new Set(activeMeds.list.map((m) => m.name.toLowerCase()));
   const items = [...activeMeds.list, ...recentNames.filter((n) => !seen.has(n.toLowerCase())).map((n) => ({ name: n }))].slice(0, 8);
   mount(box, items.length ? html`${activeMeds.list.length ? html`<span class="tiny faint">Your medications:</span>` : ""}${items.map((m) =>
-    html`<button type="button" class="chip" data-med="${m.name}" data-dose="${m.dose || ""}">${icon("pill")} ${m.name}</button>`)}` : "");
+    html`<button type="button" class="btn btn-sm" aria-pressed="false" data-med="${m.name}" data-dose="${m.dose || ""}">${m.name}</button>`)}` : "");
   box.onclick = (e) => {
     const b = e.target.closest("[data-med]");
     if (!b) return;
     form.querySelector("[name=med]").value = b.dataset.med;
     const dose = form.querySelector("[name=dose]");
     if (b.dataset.dose && !dose.value) dose.value = b.dataset.dose;
-    box.querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c === b));
+    box.querySelectorAll("[data-med]").forEach((c) => c.setAttribute("aria-pressed", String(c === b)));
   };
 }
 /** "Lisinopril 10 MG Oral Tablet" → "10 mg". */
@@ -399,7 +397,7 @@ function openEntry(profile, existing, onSaved, recent, startKind) {
       return html`<div class="field"><label class="label" for="jr-med">Medication</label>
           <input class="input" id="jr-med" name="med" required maxlength="120" list="jr-meds" value="${v.name || ""}" placeholder="e.g. Ibuprofen">
           <datalist id="jr-meds">${medNames.map((n) => html`<option value="${n}"></option>`)}</datalist>
-          <div class="chips jr-med-chips" id="jr-med-chips"></div></div>
+          <div class="jr-meds" id="jr-med-chips"></div></div>
         <div class="field"><label class="label" for="jr-dose">Dose <span class="faint">(optional)</span></label>
           <input class="input" id="jr-dose" name="dose" maxlength="200" value="${v.value_label || ""}" placeholder="e.g. 200 mg"></div>`;
     }

@@ -6,7 +6,8 @@
 import { api, get } from "../api.js";
 import { appBridge, nativeNav } from "../app.js";
 import { barChart, lineChart, responsive } from "../charts.js";
-import { emptyState, esc, fmtDate, fmtDateTime, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, raw, toast } from "../ui.js";
+import { emptyState, esc, facts, fmtDate, fmtDateTime, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, raw, sourceName, toast } from "../ui.js";
+import { amount } from "./trend-tools.js";
 import { convert, displayUnit, fmtMeasure, unitSystem } from "../units.js";
 import { rangeHash, rangeLabel, rangePicker, rangeQuery, readRange, saveRange, wireRange } from "../range.js";
 
@@ -154,7 +155,7 @@ export async function render({ el, params, state }) {
         ${[["Workouts", fmtNum(s.count, 0), ""], ["Time", duration(s.duration_s), ""],
            ["Distance", fmtMeasure(s.distance_m || 0, "m", "distance_walking_running", { withUnit: false, digits: 0 }), displayUnit("m", "distance_walking_running")],
            ["Active energy", fmtNum(s.energy_kcal, 0), "kcal"]].map(([k, v, u]) => html`<div class="card tile"><div class="k"><span>${k}</span></div>
-             <div class="v">${v}<small>${u}</small></div><div class="s">${rangeLabel(range)}${type ? ` · ${type}` : ""}</div></div>`)}
+             <div class="v">${v}<small>${u}</small></div><div class="s">${type ? `${type}, ${rangeLabel(range).toLowerCase()}` : rangeLabel(range)}</div></div>`)}
       </div>
       <div class="wk-top">
         <div class="card card-pad wk-load">
@@ -176,7 +177,7 @@ export async function render({ el, params, state }) {
             <button class="link-btn tiny" data-action="max-hr">Change</button></p>
         </div>
         <div class="card card-pad">
-          <div class="card-head flush"><h3>${icon("activity")} Weekly volume${type ? ` · ${type}` : ""}</h3><span class="small muted">last 12 weeks</span></div>
+          <div class="card-head flush"><h3>${icon("activity")} Weekly volume</h3><span class="small muted">${type ? `${type}, ` : ""}last 12 weeks</span></div>
           <div data-chart="weeks"></div>
         </div>
       </div>
@@ -199,7 +200,7 @@ export async function render({ el, params, state }) {
       </div>` : ""}` : ""}
       ${workouts.length ? html`<div class="wk-layout">
         <div class="card">${byMonth.map((m) => html`
-          <div class="list-head"><b>${m.label}</b><span>${plural(m.items.length, "workout")} · ${duration(m.items.reduce((t, w) => t + (w.duration_s || 0), 0))}</span></div>
+          <div class="list-head"><b>${m.label}</b><span class="facts"><span>${plural(m.items.length, "workout")}</span><span>${duration(m.items.reduce((t, w) => t + (w.duration_s || 0), 0))}</span></span></div>
           <div class="list">${m.items.map(workoutRow)}</div>`)}
           ${workouts.length >= limit ? html`<div class="card-body row between small muted"><span>Showing the latest ${fmtNum(workouts.length, 0)}</span>
             <button class="btn btn-sm" data-action="more">Show more</button></div>` : ""}
@@ -211,7 +212,7 @@ export async function render({ el, params, state }) {
               <span class="ev-icon">${icon(workoutIcon(t.name))}</span>
               <div class="grow" style="min-width:0"><div class="row between"><span class="title truncate">${t.name}</span><b class="small">${t.count}</b></div>
                 <div class="wk-bar"><span style="width:${(t.count / maxCount) * 100}%"></span></div>
-                <div class="meta">${duration(t.duration_s)}${t.distance_m ? ` · ${distance(t.distance_m)}` : ""}</div></div>
+                ${facts(duration(t.duration_s), t.distance_m && distance(t.distance_m))}</div>
             </button>`)}</div></div>` : ""}
       </div>`
       : html`<div class="card">${anyInRange || type
@@ -225,7 +226,7 @@ export async function render({ el, params, state }) {
         const d = new Date(`${wk.week}T12:00:00`);
         return { day: wk.week, value: wk.minutes / 60, tickLabel: d.toLocaleDateString(undefined, { month: "short", day: "numeric" }),
           tipLabel: `Week of ${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`,
-          source: [plural(wk.count, "workout"), wk.distance_m ? distance(wk.distance_m) : null, `load ${fmtNum(wk.load, 0)}`].filter(Boolean).join(" · "),
+          source: [plural(wk.count, "workout"), wk.distance_m ? distance(wk.distance_m) : null, `load ${fmtNum(wk.load, 0)}`].filter(Boolean).join(", "),
           partial: wk === tr.weeks[tr.weeks.length - 1] };
       });
       // Every full week counts, the ones without a workout too, from the week of the first one on record.
@@ -289,16 +290,14 @@ export async function render({ el, params, state }) {
 
 function workoutRow(w) {
   const pace = w.distance_m >= 200 && w.duration_s ? paceText(w.name, w.duration_s / (w.distance_m / 1000)) : null;
-  const stats = [w.distance_m ? distance(w.distance_m) : null, pace, energy(w) ? `${fmtNum(energy(w), 0)} kcal` : null,
-    w.avg_hr ? `${fmtNum(w.avg_hr, 0)} bpm` : null].filter(Boolean).join(" · ");
-  const also = w.also_recorded_by?.length ? ` · also ${w.also_recorded_by.map((d) => d.source_name).join(", ")}` : "";
+  const stats = [w.distance_m ? distance(w.distance_m) : "", pace || "", energy(w) ? `${fmtNum(energy(w), 0)} kcal` : "", w.avg_hr ? `${fmtNum(w.avg_hr, 0)} bpm` : ""];
+  const also = w.also_recorded_by?.length ? `also ${w.also_recorded_by.map((d) => sourceName(d.source_name)).join(", ")}` : "";
   return html`<button class="list-item clickable wk-row" data-action="workout" data-id="${w.id}">
     <span class="ev-icon">${icon(workoutIcon(w.name))}</span>
     <div class="grow" style="min-width:0"><div class="title truncate">${w.name}</div>
-      <div class="meta truncate">${fmtDateTime(w.start_date)} · ${w.source_name}${also}</div></div>
-    ${stats ? html`<span class="small muted hide-narrow">${stats}</span>` : ""}
-    <b class="small wk-duration">${duration(w.duration_s)}</b>
-    ${w.has_route ? html`<span class="badge hide-narrow">Route</span>` : ""}</button>`;
+      ${facts(fmtDateTime(w.start_date), [sourceName(w.source_name), also].filter(Boolean).join(", "), w.has_route && "Route")}</div>
+    <span class="wk-stats hide-narrow">${stats.map((s) => html`<span>${s && amount(...s.split(" "))}</span>`)}</span>
+    <b class="small wk-duration">${duration(w.duration_s)}</b></button>`;
 }
 
 /** A workout's details (route map, heart rate, zones, splits) in a side panel; in the iPhone app, a screen of its own. */
@@ -337,7 +336,7 @@ async function workoutDetail(profile, id) {
     ["Elevation gain", w.elevation_ascent_m ? fmtMeasure(w.elevation_ascent_m, "m", "elevation") : null],
     ["Steps", w.step_count ? fmtNum(w.step_count, 0) : null],
     ["Temperature", w.temperature_c != null ? fmtMeasure(w.temperature_c, "°C", "", { digits: 0 }) : null],
-    ["Location", w.indoor == null ? null : w.indoor ? "Indoor" : "Outdoor"], ["Source", w.source_name]].filter(([, v]) => v);
+    ["Location", w.indoor == null ? null : w.indoor ? "Indoor" : "Outdoor"], ["Source", sourceName(w.source_name)]].filter(([, v]) => v);
   const zoneMax = Math.max(1, ...(w.zones || []).map((z) => z.minutes));
   const zoneTotal = (w.zones || []).reduce((a, z) => a + z.minutes, 0);
   const splitUnit = unitSystem() === "us" ? "mi" : "km";

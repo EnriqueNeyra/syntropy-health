@@ -2,7 +2,8 @@
 import { get, put } from "../api.js";
 import { appBridge, nativeNav, setToolbar } from "../app.js";
 import { recordValue } from "../units.js";
-import { $, busy, capitalize, emptyState, flagBadge, fmtDate, html, icon, loadInto, loading, mount, plural, toast } from "../ui.js";
+import { $, busy, capitalize, emptyState, facts, fmtDate, html, icon, loadInto, loading, mount, plural, rangeSaid, sourceName, toast } from "../ui.js";
+import { flagWord, splitUnit } from "./trend-tools.js";
 
 // Said on the row only when it changes how the row reads: a visit that was cancelled, an allergy that's resolved.
 const UNREMARKABLE = new Set(["", "active", "completed", "finished", "final", "amended", "corrected", "current"]);
@@ -10,17 +11,17 @@ const statusWord = (r) => (UNREMARKABLE.has(String(r.status || "").toLowerCase()
 
 const saidOf = (r) => (r.override ? html`<div class="meta">You said: ${r.override.text}</div>` : "");
 const row = (r, extra = "") => html`<div class="list-item"><div class="grow" style="min-width:0"><div class="title">${r.title}</div>
-  <div class="meta">${[statusWord(r), r.category_label, fmtDate(r.effective_at), r.source_name].filter(Boolean).join(" · ")}</div>${saidOf(r)}</div>${extra}</div>`;
+  ${facts(fmtDate(r.effective_at), r.category_label, statusWord(r), sourceName(r.source_name))}${saidOf(r)}</div>${extra}</div>`;
 
 const visitRow = (v) => row(v, v.clinician ? html`<span class="small muted">${v.clinician}</span>` : "");
 const resultRow = (r) => html`<div class="list-item"><div class="grow" style="min-width:0"><div class="title">${r.title}</div>
-  <div class="meta">${[fmtDate(r.effective_at), r.source_name, r.count > 1 ? plural(r.count, "result") : null].filter(Boolean).join(" · ")}</div>
-  <div class="meta">${r.before ? `Before this period: ${recordValue(r.before)} on ${fmtDate(r.before.effective_at)}` : "No earlier result on record"}${r.ref_text ? ` · Range ${r.ref_text}` : ""}</div>${saidOf(r)}</div>
-  <div class="value">${r.value_num != null || r.value_text ? recordValue(r) : ""}</div>${flagBadge(r.interpretation)}</div>`;
+  ${facts(fmtDate(r.effective_at), sourceName(r.source_name), r.count > 1 && plural(r.count, "result"))}
+  ${facts(r.before ? `Before this period: ${recordValue(r.before)} on ${fmtDate(r.before.effective_at)}` : "No earlier result on record", r.ref_text && `Range ${rangeSaid(r.ref_text)}`)}${saidOf(r)}</div>
+  <div class="rec-value">${flagWord(r.interpretation) ? html`<span class="out-of-range">${flagWord(r.interpretation)}</span>` : ""}<b>${r.value_num != null || r.value_text ? splitUnit(recordValue(r)) : ""}</b></div></div>`;
 
 function block(title, count, items, draw) {
   if (!items.length) return "";
-  return html`<section class="prepare-block"><h2>${title} <span class="badge">${count}</span></h2><div class="list">${items.map(draw)}</div>
+  return html`<section class="prepare-block"><h2>${title} <span class="n">${count}</span></h2><div class="list">${items.map(draw)}</div>
     ${count > items.length ? html`<p class="small muted">and ${count - items.length} more, in Records.</p>` : ""}</section>`;
 }
 
@@ -46,7 +47,7 @@ function digest(d) {
     ${block("Other records", n.other, d.other, (p) => row(p))}
     ${block("Documents kept", n.documents, d.documents, (p) => row({ ...p, category_label: p.document || "Document" }))}
     ${block("Logged in the journal", n.journal, d.journal, (j) => html`<div class="list-item"><div class="grow"><div class="title">${j.name}</div>
-      <div class="meta">${plural(j.count, "time")} · last ${fmtDate(j.last_at)}</div></div></div>`)}
+      ${facts(plural(j.count, "time"), `last ${fmtDate(j.last_at)}`)}</div></div>`)}
     ${block("On record, and you said it's wrong", n.said_wrong, d.said_wrong, (p) => row(p))}`;
 }
 
@@ -66,7 +67,7 @@ export async function render({ el, state }) {
       <div class="row wrap" style="gap:12px">
         <label class="stack" style="gap:4px;flex:1;min-width:220px"><span class="label">Since a visit</span>
           <select class="input" id="prep-visit"><option value="">Choose a visit</option>
-            ${past.map((v) => html`<option value="${v.effective_at.slice(0, 10)}">${fmtDate(v.effective_at)} · ${v.title}${v.details?.clinicians?.[0] ? ` · ${v.details.clinicians[0]}` : ""}</option>`)}</select></label>
+            ${past.map((v) => html`<option value="${v.effective_at.slice(0, 10)}">${fmtDate(v.effective_at)}: ${v.title}${v.details?.clinicians?.[0] ? `, ${v.details.clinicians[0]}` : ""}</option>`)}</select></label>
         <label class="stack" style="gap:4px"><span class="label">Or since a date</span><input class="input" type="date" id="prep-date" max="${today}"></label>
       </div></div>
     <div class="report card card-pad" style="max-width:none">

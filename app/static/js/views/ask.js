@@ -327,7 +327,7 @@ export async function render({ el, state, params, navigate }) {
     if (m.pending) node.setAttribute("aria-busy", "true"); else node.removeAttribute("aria-busy");
     $(".typing", node).hidden = !(m.pending && !shown);
     const by = $(".msg-by", node);
-    by.textContent = m.pending ? "" : [m.stopped ? "Stopped" : "", m.by || ""].filter(Boolean).join(" · ");
+    by.textContent = m.pending ? "" : [m.stopped ? "Stopped" : "", (m.by || "").replace(" · ", ", ")].filter(Boolean).join(", ");
     by.hidden = !by.textContent;
     // The row under an answer holds its place while it's written, so it doesn't push the page when it finishes.
     const row = $(".msg-foot", node);
@@ -351,9 +351,8 @@ export async function render({ el, state, params, navigate }) {
     nodes.clear();
     if (!messages.length) {
       mount(thread, html`<div class="chat-empty enter">
-        <span class="chat-empty-icon">${icon("sparkles")}</span>
         <h3>What would you like to know?</h3>
-        <div class="chips">${SUGGESTIONS.map((s) => html`<button class="chip" type="button" data-suggest="${s}">${s}</button>`)}</div></div>`);
+        <div class="ask-ideas">${SUGGESTIONS.map((s) => html`<button type="button" data-suggest="${s}">${s}</button>`)}</div></div>`);
       if (native) appScroll("top", { animated: false });
       drawLatest();
       return;
@@ -826,7 +825,7 @@ export async function render({ el, state, params, navigate }) {
         menu: choices ? [...modelSections, manage] : [{ items: [{ id: "model:loading", title: "Finding your models…", disabled: true }] }, manage] },
       { id: "history", title: "Conversations", symbol: "clock.arrow.circlepath", menu: [
         { title: chats.length ? `Conversations about ${profile.name}` : null, items: chats.length
-          ? ordered.slice(0, 30).map((c) => ({ id: `chat:${c.id}`, title: c.title, subtitle: `${fmtAgo(c.updated_at)} · ${plural(c.messages, "message")}`,
+          ? ordered.slice(0, 30).map((c) => ({ id: `chat:${c.id}`, title: c.title, subtitle: `${fmtAgo(c.updated_at)}, ${plural(c.messages, "message")}`,
                                                ...(c.pinned ? { symbol: "pin.fill" } : {}), checked: c.id === chatId, run: () => openChat(c.id) }))
           : [{ id: "chat:none", title: "No saved conversations yet", disabled: true }] },
         ...(saved ? [{ items: [
@@ -1036,9 +1035,9 @@ function modelName(c) {
   return c.model_name || (c.kind === "agent" ? "Default model" : c.model);
 }
 
-/** "Claude Sonnet 4.5 · Anthropic (Claude)", "qwen3:8b · Ollama": which AI answered. */
+/** "Claude Sonnet 4.5, Anthropic (Claude)", "qwen3:8b, Ollama": which AI answered. */
 function byline(c) {
-  return `${modelName(c)} · ${c.label}`;
+  return `${modelName(c)}, ${c.label}`;
 }
 
 /** Markdown for an answer that is still being written: a table waits until its header row and divider have arrived

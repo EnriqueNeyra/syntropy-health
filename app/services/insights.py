@@ -827,6 +827,15 @@ def _guarded(generators: Iterable[Any], profile_id: str) -> list[dict[str, Any]]
     return found
 
 
+_RANGE_BELOW_ZERO = re.compile(r"(?<![\w.,–-])(?:-[\d.,]+–-?[\d.,]*\d|[\d.,]+–-[\d.,]*\d)")
+
+
+def with_minus(text: str) -> str:
+    """Numbers in a sentence as the pages write them: "−8 to −4", where the lab and Python write "-8–-4"."""
+    text = _RANGE_BELOW_ZERO.sub(lambda m: re.sub(r"(?<=\d)–", " to ", m[0]), text)
+    return re.sub(r"(?<![^\s(<>≤≥])-(?=\d)", "−", text)
+
+
 def insights(profile_id: str, limit: int = 12) -> list[dict[str, Any]]:
     """What's worth knowing right now across every source, what the lab marked critical first."""
     found = _guarded((_critical_labs, _lab_notes, _changes, _training_notes, _sleep_notes, _goal_notes), profile_id)
@@ -834,4 +843,4 @@ def insights(profile_id: str, limit: int = 12) -> list[dict[str, Any]]:
     critical = {i["data"]["code"] for i in found if i["kind"] == "critical" and i["data"].get("code")}
     found = [i for i in found if not (i["kind"] == "lab" and i["data"].get("code") in critical)]
     found.sort(key=lambda i: (TONE_ORDER[i["tone"]], KIND_ORDER.get(i["kind"], 9)))
-    return found[:limit]
+    return [{**i, **{k: with_minus(i[k]) for k in ("title", "text") if k in i}} for i in found[:limit]]

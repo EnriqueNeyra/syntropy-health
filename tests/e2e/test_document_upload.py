@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from tests.e2e.conftest import Session, seed
+from tests.e2e.conftest import Session, add_record, seed
 from tests.e2e.test_lab_report import drop_on
 from tests.test_lab_report import two_columns
 
@@ -71,7 +71,7 @@ def test_a_document_added_from_records_and_deleted_again(browser, fresh_server, 
     s = Session(browser, fresh_server, width=width)
     page = s.open("#/records")
     shot(page, f"records-{width}")
-    page.locator("[data-action=add-document]").click()
+    add_record(page, "Document")
     page.wait_for_selector(".doc-modal .doc-drop")
     shot(page, f"dialog-empty-{width}")
 

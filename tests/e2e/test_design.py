@@ -1,18 +1,22 @@
 """What the pages put first and how they hold together, checked in a real browser."""
 from __future__ import annotations
 
-from tests.e2e.conftest import PASSWORD, Session, seed
+from tests.e2e.conftest import PASSWORD, Session, add_record, seed
 from tests.e2e.test_sources_settings import with_a_health_system
 
 
-def test_a_new_overview_starts_with_the_medical_record_and_a_saved_one_stays_put(session):
+def test_a_new_overview_has_its_numbers_then_the_medical_record_and_a_saved_one_stays_put(session):
     page = session.open("#/overview")
-    fresh, saved = page.evaluate("""() => import('/static/js/views/overview.js').then((m) => [
+    fresh, urgent, no_records, saved = page.evaluate("""() => import('/static/js/views/overview.js').then((m) => [
       m.resolveLayout(null, ['steps']).map((i) => i.id),
+      m.resolveLayout(null, ['steps'], { alertFirst: true }).map((i) => i.id),
+      m.resolveLayout(null, ['steps'], { sleepFirst: true }).map((i) => i.id),
       m.resolveLayout([{ id: 'workouts' }, { id: 'm:steps' }, { id: 'allergies' }], ['steps']).map((i) => i.id),
     ])""")
-    assert fresh[:7] == ["insights", "new", "labs", "medications", "conditions", "allergies", "m:steps"]
-    assert fresh.index("m:steps") < fresh.index("vitals") < fresh.index("sleep")
+    assert fresh[:9] == ["new", "m:steps", "insights", "labs", "medications", "conditions", "visits", "allergies", "vitals"]
+    # A result the lab marked critical comes before any number, and with only a watch last night does.
+    assert urgent[:4] == ["new", "insights", "m:steps", "labs"] and no_records[:3] == ["new", "sleep", "m:steps"]
+    assert all(sorted(order) == sorted(set(fresh)) for order in (urgent, no_records))
     assert [i for i in saved if i not in ("insights", "new")][:3] == ["workouts", "m:steps", "allergies"]
 
 
@@ -114,7 +118,7 @@ def test_a_disabled_main_button_is_grey_not_faded_accent(session):
 
 def test_a_name_of_only_spaces_stays_on_the_page(session):
     page = session.open("#/records")
-    page.locator('[data-action="add-own"]').click()
+    add_record(page, "Medication or allergy")
     posts: list[str] = []
     page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and "self-reported" in r.url else None)
     page.locator('#own-form [name="name"]').fill("   ")

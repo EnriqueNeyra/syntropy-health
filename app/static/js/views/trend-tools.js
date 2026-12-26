@@ -4,8 +4,8 @@
 import { api, get } from "../api.js";
 import { barChart, lineChart, responsive, scatterChart } from "../charts.js";
 import { hoursText, metricUnit, metricValue } from "./overview.js";
-import { convert, displayUnit } from "../units.js";
-import { fmtDate, fmtNum, html, icon, modal, mount, plural, toast } from "../ui.js";
+import { convert, displayUnit, feet, fmtMeasure } from "../units.js";
+import { fmtDate, fmtNum, fromTo, html, icon, minus, modal, mount, plural, signed, toast } from "../ui.js";
 
 // Periods, the same words as Workouts and the Journal. "All" asks for ten years; the chart starts at the first day.
 export const ALL_DAYS = 3650;
@@ -48,19 +48,79 @@ export function follow(card, latest, of) {
   };
 }
 
+/** A part of the page under the chart: its name, what goes beside that, and a panel, as on the Overview. */
+export const trendSection = (title, body, { beside = "", padded = false } = {}) => html`<section class="widget">
+  <div class="widget-head"><h2>${title}</h2>${beside}</div><div class="widget-panel ${padded ? "card-pad" : ""}">${body}</div></section>`;
+
 /** A value with its unit beside it, lighter. */
 export const amount = (value, unit) => (unit ? html`${value}${unit.startsWith("/") ? "" : " "}<small>${unit}</small>` : value);
+/** How many of something, written the same way: "3 nights". */
+export const count = (n, word) => amount(fmtNum(n, 0), plural(n, word).replace(/^\S+\s/, ""));
 /** The same from text: "6.1 %", "14/min". A length in feet and inches, or hours and minutes, stays as it is. */
 export function splitUnit(text) {
   // A unit starts as units do, so "1.1", "1:80" and "2+" aren't cut into a number and the rest of it.
-  const m = String(text ?? "").match(/^([<>≤≥]?\s*[\d.,]*\d(?:\s*\/\s*[\d.,]*\d)?)\s*((?!.*\s\d|[eE][-+]?\d|\/\s*\d|(?:st|nd|rd|th)\b)[\p{L}×℃‰%/°#([{].*)$/u);
-  return m ? amount(m[1], m[2]) : text;
+  const m = String(text ?? "").match(/^([<>≤≥]?\s*[-−+]?[\d.,]*\d(?:\s*\/\s*[\d.,]*\d)?)\s*((?!.*\s\d|[eE][-+]?\d|\/\s*\d|(?:st|nd|rd|th)\b)[\p{L}×℃‰%/°#([{].*)$/u);
+  return m && !/^\d+m$/.test(text) ? amount(signed(m[1]), m[2]) : signed(text);
 }
 
 /** The words for a result outside its range. */
 const FLAG_WORDS = { high: "High", critical_high: "Critical high", low: "Low", critical_low: "Critical low", abnormal: "Abnormal" };
 export const isFlagged = (interp) => Boolean(interp && interp !== "normal");
 export const flagWord = (interp) => (isFlagged(interp) ? FLAG_WORDS[interp] || interp[0].toUpperCase() + interp.slice(1).replace(/_/g, " ") : "");
+
+// ------------------------------------------------------------------ results of one test
+/** Decimal places a value was given with (6 → 0, 5.9 → 1, 0.0025 → 4). More than three, or than four digits of a number under one, come from a conversion. */
+export function decimals(v) {
+  const n = Math.abs(Number(v));
+  if (!n || !Number.isFinite(n)) return 0;
+  const most = Math.min(n < 1 ? 3 - Math.floor(Math.log10(n)) : 3, 12);
+  return n.toFixed(most).replace(/\.?0+$/, "").split(".")[1]?.length || 0;
+}
+
+/** A number with exactly `places` decimals, in the reader's locale. */
+function fmtFixed(v, places) {
+  if (v === null || v === undefined || isNaN(v)) return "—";
+  return minus(Number(v).toLocaleString(undefined, { minimumFractionDigits: places, maximumFractionDigits: places }), Number(v).toFixed(places));
+}
+
+// Body measurements from health records (weight, height, temperature) follow the chosen units; lab results don't.
+const BODY_UNITS = new Set(["kg", "lb", "[lb_av]", "cm", "in", "[in_i]", "°C", "Cel", "°F", "[degF]"]);
+
+export const pressureName = (name) => name.replace(/ blood pressure$/i, "");
+/** Systolic first. */
+export const orderedParts = (components) => [...components].sort((a, b) => /systolic/i.test(b.name) - /systolic/i.test(a.name));
+
+/**
+ * How one test's results in one unit are written, wherever they're shown. `s` is a series from /api/observations/series:
+ * { title, unit, ref_low, ref_high, points }. Its points and range come back in the unit they're shown in.
+ */
+export function resultFormat(s, category) {
+  // Weight, height and temperature in the chosen units; everything else as recorded.
+  const body = category === "vitals" && BODY_UNITS.has(s.unit);
+  const hint = /height|length/i.test(s.title) ? "height" : "";
+  const cv = (v) => (body && v != null ? convert(v, s.unit, hint).value : v);
+  const unit = body ? displayUnit(s.unit, hint) : s.unit || "";
+  // Results of one test are shown to the same precision (6.0 next to 5.9, not 6), up to what the lab reported. Across a wide span
+  // that's only noise (1,000.00 for a limit of 200.5), so there each number is as it was given.
+  const [least, most] = [Math.min, Math.max].map((f) => f(...[...s.points.flatMap((p) => [p.v, p.ref_low, p.ref_high]), s.ref_low, s.ref_high].filter((v) => v != null)));
+  const finest = Math.max(0, ...s.points.map((p) => decimals(p.v))), wide = most - least >= 20;
+  const places = body ? undefined : wide ? 0 : finest;
+  const mixed = body && hint && unit === "in";     // a height in feet and inches is words, not a number and a unit
+  const bodyPlaces = body ? convert(1, s.unit, hint).digits : undefined;
+  const num = (v) => (mixed ? feet(v) : body ? fmtNum(v, bodyPlaces) : fmtFixed(v, wide ? decimals(v) : places));
+  const text = (v) => (body ? fmtMeasure(v, s.unit, hint) : `${num(v)}${/^\//.test(s.unit || "") ? "" : " "}${s.unit || ""}`.trim());
+  const ranged = (p) => p.ref_low != null || p.ref_high != null;
+  const pts = s.points.map((p) => ({ ...p, raw: p.v, v: cv(p.v), ref: ranged(p) ? { low: cv(p.ref_low), high: cv(p.ref_high) } : null }));
+  const bound = (p) => (p.comparator ? p.comparator.replace("<=", "≤").replace(">=", "≥") : "");
+  const shownValue = (p) => amount(`${bound(p)}${num(p.v)}`, mixed ? "" : unit);
+  const refNum = (v) => (body ? num(v) : fmtFixed(v, Math.max(places, decimals(v))));
+  const chart = { num: refNum, unit: mixed ? "" : unit, ...(mixed ? { tick: (v) => `${fmtNum(v, 1)}″` } : {}) };     // how its chart says a value
+  // How far apart two values are, with its sign, or nothing where they're shown as the same.
+  const far = (v) => (mixed ? fmtNum(v, 0) : num(v));
+  const apart = (d) => (far(Math.abs(d)) === far(0) ? "" : amount(`${d > 0 ? "+" : "−"}${far(Math.abs(d))}`, unit));
+  const rangeWords = ({ low, high }) => (low != null && high != null ? fromTo(refNum(low), refNum(high)) : high != null ? `≤ ${refNum(high)}` : `≥ ${refNum(low)}`);
+  return { body, chart, apart, unit, places, finest, wide, num, text, refNum, rangeWords, bound, shownValue, pts, ref_low: cv(s.ref_low), ref_high: cv(s.ref_high) };
+}
 
 /** A figure under a chart: its name, its value, and a line more when there's something to add. */
 export const fact = (name, value, more) => html`<div><span>${name}</span><b>${value}</b>${more ? html`<em>${more}</em>` : ""}</div>`;
@@ -155,7 +215,7 @@ export function openGoal(profile, meta, current, suggested, onSaved) {
   const back = (shown) => { const a = linear(0) ?? 0, b = linear(1) - a; return (shown - a) / (b || 1); };
   const start = current?.target ?? suggested?.target ?? meta.suggest ?? null;
   const hours = meta.unit === "h";
-  const shown = start == null ? "" : hours ? start : Number(fmtNum(linear(start), 2).replace(/,/g, ""));
+  const shown = start == null ? "" : hours ? start : Number(linear(start).toFixed(2));
   const dir = current?.direction || suggested?.direction || "min";
   const m = modal({
     title: `${current ? "Change" : "Set"} a goal: ${meta.label}`,
@@ -261,26 +321,26 @@ export async function compareCard(host, profile, a, days, state, onChange) {
   const draw = async () => {
     stop();
     const mine = gen;
-    mount(host, html`<div class="card card-pad compare-card">
-      <div class="row wrap between" style="gap:10px">
-        <h3>Compare</h3>
-        <div class="row wrap" style="gap:8px">
-          <select class="input input-sm" data-compare aria-label="Compare with" style="width:auto;max-width:240px">
+    mount(host, html`<section class="widget compare-card">
+      <div class="widget-head"><h2>Compare</h2></div>
+      <div class="widget-panel card-pad">
+        <div class="compare-with">
+          <select class="input input-sm" data-compare aria-label="Compare with">
             <option value="">Compare with…</option>
             ${[...groups.entries()].map(([g, ms]) => html`<optgroup label="${g}">${ms.map((m) =>
               html`<option value="${m.key}" ${m.key === state.b ? "selected" : ""}>${m.label}</option>`)}</optgroup>`)}
           </select>
-          ${state.b ? html`<select class="input input-sm" data-lag aria-label="Which day" style="width:auto">
+          ${state.b ? html`<select class="input input-sm" data-lag aria-label="Which day">
             <option value="0" ${!state.lag ? "selected" : ""}>Same day</option>
             <option value="-1" ${state.lag === -1 ? "selected" : ""}>The day before</option>
             <option value="1" ${state.lag === 1 ? "selected" : ""}>The next day</option></select>
             <button class="btn btn-ghost btn-sm btn-icon" data-clear aria-label="Stop comparing">${icon("x")}</button>` : ""}
-        </div></div>
-      <div data-compare-body></div></div>`);
+        </div>
+        <div data-compare-body></div></div></section>`);
     // The menu lets go first: on a phone, one drawn away while it's still open stays on screen.
     host.querySelector("[data-compare]").addEventListener("change", (e) => { e.target.blur(); state.b = e.target.value || null; onChange(state); draw(); });
     host.querySelector("[data-lag]")?.addEventListener("change", (e) => { state.lag = Number(e.target.value); onChange(state); draw(); });
-    host.querySelector("[data-clear]")?.addEventListener("click", () => { state.b = null; state.lag = 0; onChange(state); draw(); });
+    host.querySelector("[data-clear]")?.addEventListener("click", () => { state.b = null; state.lag = 0; onChange(state); draw(); host.querySelector("[data-compare]")?.focus(); });
     if (!state.b) return;
     const body = host.querySelector("[data-compare-body]");
     mount(body, html`<div class="empty small">Comparing…</div>`);
@@ -315,8 +375,8 @@ export async function compareCard(host, profile, a, days, state, onChange) {
 // ------------------------------------------------------------------ small shared bits
 /** A main chart's height: less on a phone, where what's under it should show too. */
 export const chartHeight = (box) => (box.clientWidth < 480 ? 252 : 300);
-/** An axis in hours says so ("7.5h"); any other is plain numbers. */
-export const hoursTick = (m) => (m.unit === "h" ? (v) => `${fmtNum(v, 1)}h` : undefined);
+/** An axis in hours says so ("7.5h", and "30m" under one); any other is plain numbers. */
+export const hoursTick = (m) => (m.unit === "h" ? (v) => (!v ? "0" : Math.abs(v) < 1 ? `${Math.round(v * 60)}m` : `${fmtNum(v, 1)}h`) : undefined);
 export const clock = (minutesAfterNoon) => {
   if (minutesAfterNoon == null) return "—";
   const m = Math.round(minutesAfterNoon + 720) % 1440;

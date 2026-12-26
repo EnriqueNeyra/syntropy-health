@@ -919,13 +919,13 @@ def visit_links(rec: dict[str, Any]) -> dict[str, Any]:
         if rec["category"] in ("labs", "vitals", "observations") and rec.get("effective_at"):
             where = ("code = ?", rec["code"]) if rec.get("code") else ("title = ?", rec["title"])
             earlier = _as_reported(rows_to_dicts(conn.execute(
-                f"SELECT id, code, code_system, title, value_num, value_text, interpretation, effective_at, source_name FROM clinical_records "
+                f"SELECT id, code, code_system, title, value_num, value_text, unit, interpretation, effective_at, source_name FROM clinical_records "
                 f"WHERE profile_id = ? AND category = ? AND {where[0]} AND effective_at < ? ORDER BY effective_at DESC LIMIT 20",
                 (rec["profile_id"], rec["category"], where[1], rec["effective_at"])).fetchall()))
             day = str(rec["effective_at"])[:10]
             prior = next((e for e in earlier if _row_key(e) == _row_key(rec) and str(e["effective_at"])[:10] != day), None)
             if prior:
-                out["previous"] = {k: prior[k] for k in ("id", "value_text", "interpretation", "effective_at", "source_name")}
+                out["previous"] = {k: prior[k] for k in ("id", "title", "value_num", "value_text", "unit", "interpretation", "effective_at", "source_name")}
     return out
 
 
@@ -1238,7 +1238,7 @@ def observation_catalog(profile_id: str, category: str = "labs", spark: bool = F
         rows = _load(conn.execute(
             f"""SELECT {LIST_COLUMNS} FROM clinical_records
                 WHERE profile_id = ? AND category = ? AND (value_num IS NOT NULL OR details_json LIKE '%components%')
-                ORDER BY effective_at DESC""",
+                ORDER BY effective_at DESC, updated_at DESC, rowid""",
             (profile_id, category),
         ).fetchall())
     catalog: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
@@ -1300,7 +1300,7 @@ def _test_rows(conn, profile_id: str, code: Optional[str], title: Optional[str],
         clauses.append(f"((code IS NULL OR code_system IS NULL OR code_system != '{lab_catalog.LOINC}') AND title IN ({','.join('?' * len(titles))}))")
         params += titles
     rows = _load(conn.execute(
-        f"SELECT {SERIES_COLUMNS} FROM clinical_records WHERE profile_id = ? {in_category} AND ({' OR '.join(clauses)}) ORDER BY effective_at",
+        f"SELECT {SERIES_COLUMNS} FROM clinical_records WHERE profile_id = ? {in_category} AND ({' OR '.join(clauses)}) ORDER BY effective_at, updated_at, rowid DESC",
         (profile_id, *extra, *params)).fetchall())
     # A title can be shared by a test it doesn't belong to: two local codes called "Glucose" are two tests.
     return [r for r in rows if _row_key(r) == wanted or (code and r.get("code") == code)]
@@ -1644,6 +1644,9 @@ def summary(profile_id: str, lab_rows: int = 12) -> dict[str, Any]:
         if _unnamed(v):
             continue   # a bare local code with no name or unit means nothing on a summary card
         vitals_latest.setdefault(_row_key(v), v)
+    # The newest twelve, and any other one out of range: that's never only counted.
+    signs = list(vitals_latest.values())
+    latest_vitals = signs[:12] + [v for v in signs[12:] if (v.get("interpretation") or "normal") != "normal"]
     idents = identities(profile_id)
     people = distinct_people(idents)
     soon = (today + timedelta(days=2)).isoformat()
@@ -1672,8 +1675,8 @@ def summary(profile_id: str, lab_rows: int = 12) -> dict[str, Any]:
         "lab_status": lab_status(latest_by_code),
         "recent_labs": _first([r for r in latest_by_code.values() if not (r.get("details") or {}).get("document")], lab_rows),
         "labs_more": max(0, len(latest_by_code) - lab_rows),
-        "latest_vitals": list(vitals_latest.values())[:12],
-        "vitals_more": max(0, len(vitals_latest) - 12),
+        "latest_vitals": latest_vitals,
+        "vitals_more": len(signs) - len(latest_vitals),
         "recent_encounters": happened[:5],
         "encounters_more": max(0, counts.get("encounters", 0) - len(upcoming) - 5),
         "upcoming_encounters": sorted(upcoming, key=lambda e: e["effective_at"])[:5],

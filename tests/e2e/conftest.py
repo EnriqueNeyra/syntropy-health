@@ -161,6 +161,12 @@ class Session:
         self.ctx.close()
 
 
+def add_record(page: Any, what: str) -> None:
+    """Records has one button for everything that can be put in by hand, with a menu under it."""
+    page.locator("#view [data-action=add]").click()
+    page.get_by_role("menuitem", name=what, exact=True).click()
+
+
 @pytest.fixture
 def session(browser, server) -> Iterator[Session]:
     s = Session(browser, server)

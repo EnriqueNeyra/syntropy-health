@@ -78,7 +78,7 @@ def test_a_card_snaps_through_sizes_from_its_corner_and_keeps_them(session):
     id_ = tile.get_attribute("data-id")
     box = tile.locator(".dash-inner").bounding_box()
     drag_corner(page, tile, box["width"] + 20, 170)
-    sync_api.expect(page.locator(".dash-sizer")).to_have_text("2 wide · 2 tall")
+    sync_api.expect(page.locator(".dash-sizer")).to_have_text("2 wide, 2 tall")
     page.mouse.up()
     assert page.locator(".dash-sizer").count() == 0
     item = page.locator(f'.dash-item[data-id="{id_}"]')
@@ -352,7 +352,11 @@ def test_choosing_a_mood_changes_only_the_choice(session):
     assert page.locator('[data-action="save-checkin"]').is_enabled()
 
 
-def test_a_trend_chart_finds_the_nearest_value_with_its_tooltip_beside_it(session):
+# With less motion a move is still a transition, over by the next frame.
+MOVED = "async (e) => { await new Promise(requestAnimationFrame); await Promise.all(e.getAnimations().map((a) => a.finished)); }"
+
+
+def test_a_trend_chart_finds_the_nearest_value_and_says_it_above_the_plot(session):
     page = session.open("#/trends?metric=resting_heart_rate")
     page.wait_for_selector("#tr-chart svg[role=img]")
     assert page.locator("text=Before and after").count() == 0
@@ -361,12 +365,17 @@ def test_a_trend_chart_finds_the_nearest_value_with_its_tooltip_beside_it(sessio
     # Anywhere near will do, and the pointer can be nowhere near the line up or down.
     page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] - 40)
     tip = page.locator("#tr-chart .chart-tip")
+    tip.evaluate(MOVED)
     assert tip.is_visible() and "bpm" in tip.inner_text()
-    dot = page.evaluate("(() => { const r = document.querySelector('#tr-chart .hover-dot').getBoundingClientRect(); return [r.left, r.right]; })()")
+    # On one line over the day it's from, clear of everything that's drawn and of the heading.
+    dot, drawn, head = page.evaluate("""(() => { const box = (q) => document.querySelector(q).getBoundingClientRect();
+      const d = box('#tr-chart .hover-dot'); return [(d.left + d.right) / 2, box('#tr-chart .line').top, box('.trend-head').bottom]; })()""")
     tipped = tip.bounding_box()
-    assert dot[1] <= tipped["x"] or dot[0] >= tipped["x"] + tipped["width"]
+    assert tipped["y"] >= head - 1 and tipped["y"] + tipped["height"] <= drawn and tipped["height"] < 34
+    assert tipped["x"] + tipped["width"] / 2 == pytest.approx(dot, abs=1.5)
     # At the very edge it stays inside the chart.
     page.mouse.move(box["x"] + box["width"] - 2, box["y"] + 60)
+    tip.evaluate(MOVED)
     tipped = page.locator("#tr-chart .chart-tip").bounding_box()
     assert tipped["x"] >= box["x"] - 1 and tipped["x"] + tipped["width"] <= box["x"] + box["width"] + 1
     page.mouse.move(box["x"] - 200, box["y"])

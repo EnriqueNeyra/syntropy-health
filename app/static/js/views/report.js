@@ -4,7 +4,7 @@ import { appBridge, nativeNav, setToolbar } from "../app.js";
 import { labStatusText, metricUnit, metricValue } from "./overview.js";
 import { fmtMeasure, recordValue } from "../units.js";
 import { isSample } from "../sample.js";
-import { ageText, capitalize, fmtDate, fmtDateTime, html, icon, loading, mount, plural, recordDate, resultStatus, toast } from "../ui.js";
+import { ageText, capitalize, fmtDate, fmtDateTime, html, icon, loading, mount, plural, rangeSaid, recordDate, resultStatus, signed, sourceName, toast } from "../ui.js";
 
 const STALE_METRIC_DAYS = 14;   // a measure with nothing newer than this isn't shown as if it were current
 
@@ -22,7 +22,7 @@ export const SECTIONS = [
 const flagWord = (interp) => (interp && interp !== "normal" ? capitalize(interp.replace("_", " ")) : "");
 const saidOf = (r) => (r.override ? html`<div class="small muted">Patient-reported: ${r.override.text}</div>` : "");
 const assessedWord = (interp) => (interp === "normal" ? "In range" : flagWord(interp) || "Not assessed");
-const sourcesOf = (m) => (m.sources || []).map((s) => s.source_name).filter(Boolean).join(", ") || m.source_name || "—";
+const sourcesOf = (m) => (m.sources || []).map((s) => sourceName(s.source_name)).filter(Boolean).join(", ") || sourceName(m.source_name) || "—";
 /** A date with where it came from, on two lines so a table stays narrow. */
 const CONCLUSION_SHOWN = 300;
 function conclusion(p) {
@@ -32,8 +32,8 @@ function conclusion(p) {
   return html`${text.slice(0, space > 200 ? space : CONCLUSION_SHOWN)}… <span class="small muted">The report continues in <a href="#/records/reports">Records</a>.</span>`;
 }
 const dated = (date, r) => html`${date}<div class="small muted">${sourcesOf(r)}</div>`;
-const previous = (l) => (l.previous ? html`${l.previous.value_text}<div class="small muted">${fmtDate(l.previous.effective_at)}</div>` : "—");
-const flaggedRow = (l) => [html`${l.title}${saidOf(l)}`, l.value_text, flagWord(l.interpretation), l.ref_text || "—", previous(l), dated(fmtDate(l.effective_at), l)];
+const previous = (l) => (l.previous ? html`${signed(l.previous.value_text)}<div class="small muted">${fmtDate(l.previous.effective_at)}</div>` : "—");
+const flaggedRow = (l) => [html`${l.title}${saidOf(l)}`, signed(l.value_text), flagWord(l.interpretation), rangeSaid(l.ref_text) || "—", previous(l), dated(fmtDate(l.effective_at), l)];
 const FLAGGED_HEAD = ["Test", "Result", "Flag", "Range", "Previous", "Date and source"];
 const more = (n, what = "more") => (n > 0 ? html`<p class="small muted" style="margin-top:6px">and ${n} ${what}.</p>` : "");
 
@@ -55,7 +55,7 @@ function medRow(m) {
     dated(fmtDate(m.last_prescribed), m)];
 }
 
-const visitRow = (e) => [fmtDate(e.effective_at), html`${e.title}${saidOf(e)}`, (e.details?.clinicians || [])[0] || "—", e.details?.provider || e.source_name || "—"];
+const visitRow = (e) => [fmtDate(e.effective_at), html`${e.title}${saidOf(e)}`, (e.details?.clinicians || [])[0] || "—", e.details?.provider || sourceName(e.source_name) || "—"];
 
 /** Doses of the same vaccine on one row, with every date. Nothing is left off. */
 function vaccineRows(vaccines) {
@@ -86,7 +86,7 @@ export async function render({ el, state }) {
   const identity = conflict.length ? {} : r.identities[0] || {};   // never print one person's details over mixed records
   const dob = r.profile.birth_date || identity.birth_date;
   const years = ageText(dob);
-  const sources = [...new Set(r.identities.map((i) => i.source_name))];
+  const sources = [...new Set(r.identities.map((i) => sourceName(i.source_name)))];
   const currentTeams = r.care_team.filter((t) => !["inactive", "suspended"].includes(String(t.status).toLowerCase()));
   const today = Date.now() / 86400000;
   const measured = r.biometrics.map((m) => ({ m, age: today - new Date(`${m.latest.day}T00:00:00`).getTime() / 86400000 }));
@@ -102,13 +102,13 @@ export async function render({ el, state }) {
         <a class="btn" href="#/prepare">${icon("note")} Prepare for a visit</a>
         <button class="btn" id="clinician-btn" aria-pressed="false">Show to a clinician</button>
         ${appPrint ? "" : html`<button class="btn btn-primary" id="print-btn">${icon("printer")} Print or save PDF</button>`}</div></div>
-    <details class="card card-pad no-print report-choices"><summary>Choose what's included</summary>
+    <details class="card no-print report-choices"><summary><span class="grow">Choose what's included</span>${icon("chevronDown")}</summary>
       <div class="report-choice-list">${SECTIONS.map((s) => html`<label class="row"><input type="checkbox" data-choice="${s.id}" ${sectionOn(prefs, s) ? "checked" : ""}> ${s.title}</label>`)}</div></details>
     <article class="report card card-pad">
       <div class="report-head">
         <div><h1>${name}</h1>${isSample(state.profile) ? html`<div><b>Sample data, not a real person</b></div>` : ""}
-          <div class="muted">${[dob ? `Born ${fmtDate(dob)}${years ? ` (${years})` : ""}` : null, identity.gender ? capitalize(identity.gender) : null,
-            identity.mrn ? `MRN ${identity.mrn}${identity.source_name ? ` (${identity.source_name})` : ""}` : null].filter(Boolean).join(" · ")}</div></div>
+          <div class="muted facts">${[dob ? `Born ${fmtDate(dob)}${years ? ` (${years})` : ""}` : null, identity.gender ? capitalize(identity.gender) : null,
+            identity.mrn ? `MRN ${identity.mrn}${identity.source_name ? ` (${sourceName(identity.source_name)})` : ""}` : null].filter(Boolean).map((x) => html`<span>${x}</span>`)}</div></div>
         <div class="small muted" style="text-align:right">Health summary<br>Generated ${fmtDateTime(r.generated_at)}</div>
       </div>
       ${conflict.length ? html`<div class="banner warn"><div class="grow"><p><b>Warning: this summary mixes records from different people</b> —
@@ -147,7 +147,7 @@ export async function render({ el, state }) {
 
       ${section("labs", "Other latest lab results", html`${table(["Test", "Result", "Flag", "Range", "Previous", "Date and source"],
         r.recent_labs.filter((l) => !["high", "low", "critical_high", "critical_low", "abnormal"].includes(l.interpretation)).map((l) =>
-          [html`${l.title} ${resultStatus(l.status)}${saidOf(l)}`, l.value_text, assessedWord(l.interpretation), l.ref_text || "—", previous(l), dated(fmtDate(l.effective_at), l)]),
+          [html`${l.title} ${resultStatus(l.status)}${saidOf(l)}`, signed(l.value_text), assessedWord(l.interpretation), rangeSaid(l.ref_text) || "—", previous(l), dated(fmtDate(l.effective_at), l)]),
         r.lab_status?.total ? "Every latest result is listed above." : "No lab results on record.")}${more(r.labs_more, "more tests, in Records")}`)}
 
       ${prefs.questions?.length ? section("questions", "My questions", questionsBlock(prefs.questions)) : ""}
@@ -156,7 +156,7 @@ export async function render({ el, state }) {
         r.latest_vitals.map((v) => [html`${v.title}${saidOf(v)}`, recordValue(v), dated(fmtDate(v.effective_at), v)]))}${more(r.vitals_more)}`)}
 
       ${r.home_readings?.length ? section("home", "Home readings", table(["Measure", "Last 7 days", "Last 30 days", "Last reading and source"],
-        r.home_readings.map((m) => [m.label, homeCell(m, m.d7), homeCell(m, m.d30), html`${fmtDate(m.last_at)}<div class="small muted">${m.sources.join(", ") || "—"}</div>`]))) : ""}
+        r.home_readings.map((m) => [m.label, homeCell(m, m.d7), homeCell(m, m.d30), html`${fmtDate(m.last_at)}<div class="small muted">${m.sources.map(sourceName).join(", ") || "—"}</div>`]))) : ""}
 
       ${current.length || oldMeasures.length ? section("wearables", "Wearable and app measures (30 days)", html`${table(["Measure", "Latest", "7-day average", "30-day average", "Days", "As of and source"],
         current.map((m) => [m.label, `${metricValue(m, m.latest.value)} ${metricUnit(m)}`, metricValue(m, m.avg_7d), metricValue(m, m.avg_30d), String(m.spark.length),
@@ -171,7 +171,7 @@ export async function render({ el, state }) {
       ${r.imaging?.length ? section("imaging", "Recent imaging", html`${table(["Study", "Conclusion", "Date and source"],
         r.imaging.map((p) => [html`${p.title}${saidOf(p)}`, conclusion(p), dated(fmtDate(p.effective_at), p)]))}${more(r.imaging_more)}`) : ""}
 
-      ${r.smoking ? section("smoking", "Smoking status", html`<p class="small">${r.smoking.value_text || "—"} · ${fmtDate(r.smoking.effective_at)} · ${sourcesOf(r.smoking)}</p>${saidOf(r.smoking)}`) : ""}
+      ${r.smoking ? section("smoking", "Smoking status", html`<p class="small facts"><b>${r.smoking.value_text || "—"}</b><span>${fmtDate(r.smoking.effective_at)}</span><span>${sourcesOf(r.smoking)}</span></p>${saidOf(r.smoking)}`) : ""}
 
       ${r.journal?.length ? section("journal", "Logged in the journal (90 days)", table(["Entry", "Times", "Last logged"],
         r.journal.map((j) => [j.name, String(j.count), fmtDate(j.last_at)]))) : ""}
@@ -184,14 +184,14 @@ export async function render({ el, state }) {
         ${r.upcoming_encounters?.length ? html`<h3>Upcoming</h3>${table(["Date", "Visit", "Clinician", "Where"], r.upcoming_encounters.map(visitRow))}` : ""}`)}
 
       ${currentTeams.length ? section("care_team", "Care team", table(["Name", "Role", "Source"],
-        currentTeams.flatMap((t) => (t.details?.members || []).map((m) => [html`${m.name}${saidOf(t)}`, m.role, t.source_name])))) : ""}
+        currentTeams.flatMap((t) => (t.details?.members || []).map((m) => [html`${m.name}${saidOf(t)}`, m.role, sourceName(t.source_name)])))) : ""}
 
       ${r.coverage.length ? section("insurance", "Insurance", table(["Plan", "Member ID", "Status"],
         r.coverage.map((c) => [html`${c.title}${saidOf(c)}`, c.details?.subscriber_id || "—", capitalize(c.status) || "—"]))) : ""}
 
       ${r.source_status?.length ? section("sources", "Sources and how old they are", html`${table(["Source", "Last updated", "Newest record"],
-        r.source_status.map((s) => [s.name, s.last_sync_at ? `${s.one_time ? "Imported " : ""}${fmtDate(s.last_sync_at)}` : "—", s.newest_record_at ? fmtDate(s.newest_record_at) : "—"]))}
-        ${r.source_status.filter((s) => s.not_fetched?.length).map((s) => html`<p class="small muted" style="margin-top:6px">${s.name}: ${s.not_fetched.join(" ")}</p>`)}`) : ""}
+        r.source_status.map((s) => [sourceName(s.name), s.last_sync_at ? `${s.one_time ? "Imported " : ""}${fmtDate(s.last_sync_at)}` : "—", s.newest_record_at ? fmtDate(s.newest_record_at) : "—"]))}
+        ${r.source_status.filter((s) => s.not_fetched?.length).map((s) => html`<p class="small muted" style="margin-top:6px">${sourceName(s.name)}: ${s.not_fetched.join(" ")}</p>`)}`) : ""}
 
       <p class="disclaimer">Compiled by Syntropy Health from ${sources.length ? sources.join(", ") : "connected sources"}.
         Patient-assembled record for informational purposes; verify against the original source records. Not a medical device and not medical advice.</p>
