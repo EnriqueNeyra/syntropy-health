@@ -3,6 +3,14 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **Ask checks with you before a server at home that can pass your questions on.** LiteLLM, Open WebUI, LocalAI and Jan can have a
+  company's models behind them, and not every server says where its models run. Ask checks with you once, by the server's name and
+  address, and says that nothing leaves your network only when the server has said that the model runs on it. Another server on the
+  same computer is asked about by itself.
+- A dialog's title takes a second line on a phone rather than being cut short.
+
 ## 1.9.7
 
 - **On Windows 11, updates install.** Puts right v1.9.6: Install and restart closed the app and nothing opened again, since

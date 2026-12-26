@@ -38,11 +38,11 @@ def test_local_model_without_a_key(client, fake_model, only_an_address):
     r = client.put("/api/ai/config", json={"provider": "local", "base_url": "localhost:11434", "model": "qwen3:8b",
                                            "label": "Ollama"}).json()
     assert r["configured"] and r["label"] == "Ollama" and r["base_url"] == "http://localhost:11434/v1"
-    assert r["kind"] == "local" and r["address"]["private"]
+    assert r["kind"] == "local" and r["address"] == {"home": True, "private": False}       # private once it has said it runs there
     script.append({"choices": [{"message": {"content": "Hello from a local model."}}]})
     client.put("/api/ai/config", json={"provider": "local", "model": "qwen3:8b"})    # address kept
     events = _events(client.post("/api/ai/chat", json={"messages": [{"role": "user", "content": "Hi"}]}))
-    assert events[-2]["text"] == "Hello from a local model."
+    assert events[-2]["text"] == "Hello from a local model." and client.get("/api/ai/config").json()["address"]["private"]
     assert calls[-1]["url"] == "http://localhost:11434/v1/chat/completions" and "authorization" not in calls[-1]["headers"]
     assert [m["id"] for m in client.post("/api/ai/models", json={"provider": "local"}).json()["models"]] == ["model-a", "model-b"]
 

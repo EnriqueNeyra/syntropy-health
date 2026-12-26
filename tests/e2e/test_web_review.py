@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import date, timedelta
 from urllib.parse import parse_qs, urlsplit
@@ -259,13 +260,59 @@ def test_settings_ai_keeps_ask_and_other_apps_apart_and_adds_an_ai_from_one_dial
     kinds = page.locator(".modal .ai-kind")
     assert [k.locator("h3").first.inner_text() for k in kinds.all()][0] == "A model on your own computer"
     assert "Your own API key" in kinds.last.inner_text() and "Pay for what you use" in kinds.last.inner_text()
-    assert "Nothing leaves your network" in kinds.first.inner_text()
+    assert "Questions stay on your network when the model runs there" in kinds.first.inner_text()
     # Choosing one closes the list and opens that AI's own dialog.
     page.locator(".modal [data-action=connect-key][data-id=anthropic]").click()
     page.wait_for_selector(".ai-connect-modal #ai-key")
     page.wait_for_selector(".modal .ai-kind", state="detached")
     assert page.locator(".ai-connect-head h2").inner_text() == "Connect Anthropic"
     assert not s.errors, s.errors
+    s.close()
+
+
+def test_only_a_model_known_to_run_at_home_is_said_to_stay_there(browser, fresh_server):
+    """A gateway such as LiteLLM answers at home for models that run anywhere. It's asked about once, in words that are true
+    of a real model at home as well."""
+    model = Model()
+    seed(fresh_server, simulated=False).close()
+    s = Session(browser, fresh_server)
+    page = s.open("#/settings/ai")
+    page.locator("[data-action=add-ai]").first.click()
+    assert "Nothing leaves" not in page.locator(".ai-kinds").inner_text()
+    page.locator(".modal [data-action=connect-local][data-id='']").click()
+    lead = page.locator(".ai-connect-head p")
+
+    def look():
+        if not page.locator("#local-url").is_visible():
+            page.click(".ai-connect-modal summary")
+        page.fill("#local-url", model.url)
+        page.click(".modal [data-check]")
+        page.wait_for_function("() => /: 2 models/.test(document.querySelector('#local-status')?.textContent)")
+    look()
+    assert lead.inner_text().endswith("Nothing leaves your network.")
+    model.owner = "openai"
+    look()
+    assert lead.inner_text() == f"Your questions and the records Ask looks up go to Model server ({model.host})."
+
+    page.click(".modal [data-connect]:not([disabled])")
+    page.wait_for_selector(f".modal:has-text('Send your questions to Model server ({model.host})?')")
+    asked = page.locator(".modal", has=page.locator("[data-yes]")).inner_text()
+    assert "If it passes them on to a company" in asked and "or a summary of the record" in " ".join(asked.split())
+    if os.environ.get("E2E_SCREENSHOTS"):
+        s.settle()
+        page.screenshot(path=os.path.join(os.environ["E2E_SCREENSHOTS"], "ai-gateway-asked.png"))
+    page.click("button:has-text('I understand')")
+    page.wait_for_selector(".ai-default .set-hint:has-text('Model server')")
+    assert page.inner_text(".ai-default .set-hint").startswith(f"Questions and the records it looks up go to Model server ({model.host}).")
+    assert page.locator(".ai-conn .tag").all_inner_texts() == ["Default"] and "Nothing leaves" not in page.inner_text("body")
+
+    page = s.open("#/ask?new=1")
+    page.wait_for_selector("#chat-text")
+    assert page.inner_text("#ask-privacy") == f"Your questions and what it looks up go to Model server ({model.host})."
+    page.fill("#chat-text", "How did I sleep?")
+    page.press("#chat-text", "Enter")
+    page.wait_for_selector(".msg-ai .msg-body:has-text('Fine.')")       # and nothing was asked again
+    assert not [e for e in s.errors if "400" not in e], s.errors        # the stand-in for a model fails the check that follows connecting
     s.close()
 
 

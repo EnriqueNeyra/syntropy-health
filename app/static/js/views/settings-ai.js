@@ -3,7 +3,7 @@
 // connected; Ask's model menu switches between all of them.
 import { del, get, post } from "../api.js";
 import { $, confirmDialog, fmtDate, fmtSince, html, icon, modal, mount, onAction, plural, toast, withInfo } from "../ui.js";
-import { askAiProvider, saveAi, vendorKey } from "../consent.js";
+import { askAiProvider, saveAi, vendorKey, whoGets } from "../consent.js";
 import { logo, logoId } from "../ai-logos.js";
 import { openModelPicker } from "../model-picker.js";
 import { PHONE_ASKS, askPassword } from "../phone-password.js";
@@ -27,9 +27,9 @@ const gb = (bytes) => (bytes ? `${(bytes / 1e9).toFixed(bytes >= 1e10 ? 0 : 1)} 
 /** Where an AI sends what Ask gives it, in a sentence. */
 function whereText(c) {
   if (c.kind === "agent") return `Questions and the records it looks up go to ${c.vendor}.`;
-  if (c.cloud_model) return `Questions and the records it looks up go to ${c.vendor_name}.`;
-  if (c.kind === "local") return c.address?.private ? "Nothing leaves your network." : `Runs on a server you chose, at ${c.base_url}.`;
-  return c.tools === false ? `Questions and a summary of the record go to ${c.label}.` : `Questions and the records it looks up go to ${c.label}.`;
+  if (c.kind === "local" && c.address?.private) return "Nothing leaves your network.";    // only when the server has said so
+  const to = c.kind === "local" || c.cloud_model ? c.vendor_name : c.label;
+  return c.tools === false ? `Questions and a summary of the record go to ${to}.` : `Questions and the records it looks up go to ${to}.`;
 }
 
 /** Whether a model looks up what it needs or answers from a summary, where that's known. */
@@ -95,7 +95,7 @@ export async function renderAiTab(body, { state, redraw }) {
   /** Resolves to what to send with the AI's settings, which saves the agreement along with them, or to null if they don't agree. */
   const consent = async (name, vendor) => {
     if (cfg.cloud_acks.some((a) => a.vendor === vendor)) return {};
-    return (await askAiProvider(name)) ? { acknowledged: true, vendor } : null;
+    return (await askAiProvider(name, vendor)) ? { acknowledged: true, vendor } : null;
   };
   const isDefault = (id, agent) => cfg.configured && (agent ? cfg.provider === "agent" && cfg.agent_id === agent : cfg.provider === id);
 
@@ -178,7 +178,7 @@ export async function renderAiTab(body, { state, redraw }) {
     const keyTiles = [...HOSTED, "custom"].map((id) => tile("connect-key", id, id === "custom" ? logoId({ provider: "custom", label: providers.custom.label }) : id,
       id === "custom" && providers.custom.connected ? providers.custom.label : NAME[id], BLURB[id], providers[id].connected ? done : ""));
     return html`
-      ${kind("A model on your own computer", "Nothing leaves your network. Needs Ollama or LM Studio.", localTiles, again("scan", scanning))}
+      ${kind("A model on your own computer", "Questions stay on your network when the model runs there. Needs Ollama or LM Studio.", localTiles, again("scan", scanning))}
       ${agents.available ? kind("An AI plan you already have", "No extra cost. Questions and the records it looks up go to its maker.",
         agents.looking && !agents.agents.length ? [] : agentTiles, again("agents-refresh", agents.looking)) : ""}
       ${kind("Your own API key", "Pay for what you use. Questions and the records it looks up go to the provider.", keyTiles, "", "compact")}`;
@@ -206,7 +206,7 @@ export async function renderAiTab(body, { state, redraw }) {
   { action: html`<button class="btn btn-sm" data-action="connect-app">Connect an app</button>`, tip: "Each app gets read-only access of its own, which you can revoke." });
 
   // Each person's own agreements to AIs outside their network, and taking one back.
-  const agreements = () => (cfg.cloud_acks.length ? section("Online AIs you've agreed to", cfg.cloud_acks.map((a) => html`<div class="set-row">
+  const agreements = () => (cfg.cloud_acks.length ? section("AIs you've agreed to", cfg.cloud_acks.map((a) => html`<div class="set-row">
       <div class="set-label"><div class="set-title">${a.name}</div>${a.at ? html`<div class="set-hint">Agreed ${fmtDate(a.at)}${a.summary ? ", including a summary of the record" : ""}</div>` : ""}</div>
       <div class="set-control"><button class="btn btn-sm btn-ghost" data-action="withdraw-ai" data-id="${a.vendor}" data-name="${a.name}">Take back</button></div></div>`),
     { tip: "These see your questions and the records Ask looks up, and people you share with can ask about you with them too. What one has already received stays under its own terms." }) : "");
@@ -366,6 +366,7 @@ function connectKey({ id, cfg, providers, consent, done }) {
     connected: p.connected, onDisconnect: async () => { await del(`/api/ai/providers/${id}`); toast(`${name} disconnected`); done(); },
   });
   let models = null;      // null until listed
+  let passedOn = null;    // where a server at an address someone typed says each one runs
   let suggested = "";
   let allowHttp = false;
   const draw = () => {
@@ -400,8 +401,7 @@ function connectKey({ id, cfg, providers, consent, done }) {
     try {
       const r = await post("/api/ai/models", { provider: id, api_key: $("#ai-key", form).value.trim() || null,
         base_url: $("#custom-url", form)?.value.trim() || null });
-      models = r.models;
-      suggested = r.suggested;
+      ({ models, suggested, passed_on: passedOn } = r);
       draw();
       status(models.length ? `${plural(models.length, "model")} available.` : "");
     } catch (err) { models = null; draw(); status(""); toast(err.message, "bad"); }
@@ -414,9 +414,8 @@ function connectKey({ id, cfg, providers, consent, done }) {
   form.addEventListener("input", (e) => { if (e.target.id === "ai-key" && models) { models = null; draw(); $("#ai-key", form).focus(); } });
   connectBtn.addEventListener("click", async () => {
     const label = custom ? ($("#custom-label", form).value.trim() || "That service") : name;
-    const cloud = models.find((x) => x.id === $("#ai-model", form).value)?.cloud;      // an Ollama's, which only passes it on
-    const vendor = cloud ? "host:ollama.com" : vendorKey(id, null, custom ? $("#custom-url", form).value : "");
-    const agreed = await consent(cloud ? "Ollama Cloud" : custom ? `${label} (${vendor.slice(5)})` : label, vendor);
+    const who = custom ? whoGets(label, $("#custom-url", form).value, passedOn?.[$("#ai-model", form).value]) : { vendor: id, name: label };
+    const agreed = await consent(who.name, who.vendor);
     if (!agreed) return;
     const key = $("#ai-key", form).value.trim();
     const password = key || (custom && $("#custom-url", form).value.trim() !== (p.base_url || ""))
@@ -459,13 +458,14 @@ function connectLocal({ address, cfg, detected, consent, done }) {
   const start = servers.find((s) => s.base_url === address) || (address ? null : servers.find((s) => s.models.length));
   const { m, form, connectBtn } = connectModal({
     logoKey: logoId({ provider: "local", label: start?.name || saved.label }), title: "A model on your computer", fallback: "monitor",
-    lead: "Ollama, LM Studio or another local server. Nothing leaves your network.",
+    lead: "Ollama, LM Studio or another local server.",
     connected: saved.connected && (!address || address === saved.base_url),
     onDisconnect: async () => { await del("/api/ai/providers/local"); toast("Local model disconnected"); done(); },
   });
-  const st = { address: start?.base_url || address || saved.base_url || "", name: start?.name || "", models: start?.models || [],
+  const st = { address: start?.base_url || address || saved.base_url || "", name: start?.name || "", models: start?.models || [], passedOn: start?.passed_on,
     model: saved.saved_model, private: true, needsConfirm: false, checked: Boolean(start) };
-  const cloudModel = () => st.models.find((x) => x.id === $("#local-model", form)?.value)?.cloud;
+  // Where the chosen model's questions go on to: null when it runs on that server, and undefined until that's known.
+  const goesTo = () => st.passedOn?.[$("#local-model", form)?.value];
   const draw = () => {
     const keep = { url: $("#local-url", form)?.value, key: $("#local-key", form)?.value || "", def: $("#make-default", form)?.checked };
     mount(form, html`
@@ -499,9 +499,12 @@ function connectLocal({ address, cfg, detected, consent, done }) {
       <p class="small muted ai-status-line" id="local-status"></p>`);
     if (keep.def) { const d = $("#make-default", form); if (d) d.checked = true; }
     const lead = $(".ai-connect-head p", m.el);
-    const where = () => { if (lead) lead.textContent = st.private === false ? "This address is on the internet. Your questions and the records Ask looks up go to that server."
-      : cloudModel() ? "This model runs in Ollama Cloud. Your questions and the records Ask looks up go there."
-        : "Ollama, LM Studio or another local server. Nothing leaves your network."; };
+    const where = () => {
+      const to = goesTo();
+      if (lead) lead.textContent = st.private === false ? "This address is on the internet. Your questions and the records Ask looks up go to that server."
+        : to ? `Your questions and the records Ask looks up go to ${whoGets(st.name || "that server", st.address, to).name}.`
+          : `Ollama, LM Studio or another local server.${to === null ? " Nothing leaves your network." : ""}`;
+    };
     where();
     $("#local-model", form)?.addEventListener("change", where);
     connectBtn.disabled = !st.models.length;
@@ -511,7 +514,7 @@ function connectLocal({ address, cfg, detected, consent, done }) {
     if (s) s.textContent = "Connecting…";
     try {
       const r = await post("/api/ai/local/check", { base_url: addr, api_key: $("#local-key", form)?.value || null });
-      Object.assign(st, { address: r.base_url, models: r.models, name: name || r.name || (r.private ? "Local model" : "Model server"),
+      Object.assign(st, { address: r.base_url, models: r.models, passedOn: r.passed_on, name: name || r.name || (r.private && Object.values(r.passed_on).includes(null) ? "Local model" : "Model server"),
         private: r.private, needsConfirm: r.needs_confirmation, checked: true });
       draw();
       const s2 = $("#local-status", form);
@@ -522,14 +525,13 @@ function connectLocal({ address, cfg, detected, consent, done }) {
   if (!start && st.address) check(st.address, saved.label);
   form.addEventListener("click", (e) => {
     const b = e.target.closest("[data-server]");
-    if (b) { const s = servers.find((x) => x.base_url === b.dataset.server); Object.assign(st, { address: s.base_url, name: s.name, models: s.models, private: true, checked: true }); draw(); }
+    if (b) { const s = servers.find((x) => x.base_url === b.dataset.server); Object.assign(st, { address: s.base_url, name: s.name, models: s.models, passedOn: s.passed_on, private: true, checked: true }); draw(); }
     if (e.target.closest("[data-check]")) check($("#local-url", form).value, "");
   });
   connectBtn.addEventListener("click", async () => {
-    const cloud = cloudModel();
-    const vendor = cloud ? "host:ollama.com" : vendorKey("local", null, st.address);
-    const agreed = cloud ? await consent("Ollama Cloud", vendor)
-      : st.private === false ? await consent(`${st.name || "That server"} (${vendor.slice(5)})`, vendor) : {};
+    const to = goesTo();
+    const who = whoGets(st.name || "That server", st.address, to);
+    const agreed = to || st.private === false ? await consent(who.name, who.vendor) : {};
     if (!agreed) return;
     const key = $("#local-key", form)?.value;
     const password = key || st.address !== (saved.base_url || "") ? await askPassword("A model on your computer", PHONE_ASKS) : undefined;
