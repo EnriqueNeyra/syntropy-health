@@ -32,11 +32,11 @@ MyChart and other patient portals, Apple Health, Oura, WHOOP and Garmin. Free, o
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/images/connects-dark.webp">
-  <img src=".github/images/connects.webp" alt="Patient portals: MyChart, Oracle Health, athenahealth and healow. Phone and wearables: Apple Health, Oura, WHOOP and Garmin. Files: lab reports, medical records, CTs, MRIs and X-rays, and an Apple Health export. AI: Claude, Ollama, LM Studio and Cursor." width="1120">
+  <img src=".github/images/connects.webp" alt="Patient portals: MyChart, Oracle Health, athenahealth and healow. Phone and wearables: Apple Health, Oura, WHOOP and Garmin. Files: lab reports, medical records, CTs, MRIs and X-rays, and an Apple Health export. AI: Claude, OpenAI, Gemini and Ollama." width="1120">
 </picture>
 
-You sign in the way you always do, with no developer account to register, and new data keeps coming in. Patient portals work
-with hospitals and clinics in the United States. [What each one brings in](https://health.syntropylabs.io/#integrations)
+Sign in with the login you already have, and new data keeps coming in. There's no developer account to register. Patient portals
+work with hospitals and clinics in the United States. [What each one brings in](https://health.syntropylabs.io/#integrations)
 
 ## See it all together
 
@@ -74,11 +74,15 @@ with hospitals and clinics in the United States. [What each one brings in](https
   network. With an online one, such as Claude, what it looks up goes to that company, and the app asks you first.
 - **Yours to take.** Back it up on a schedule, print a summary for a visit, or export everything as FHIR or CSV.
 
-Hospitals and wearables need a fixed address to return a sign-in to. That's a [small relay](cloudflare-worker), whose code is
-here too. It keeps no sign-ins and never sees your records. More in the [security model](.github/SECURITY-MODEL.md) and
+When you sign in to a hospital or a wearable, the sign-in has to come back to a fixed web address. Syntropy Labs runs a small
+[relay](cloudflare-worker) that passes it on to your computer. It stores no sign-ins, and your records never go through it. For
+Oura and WHOOP you can use a developer app of your own instead. More in the [security model](.github/SECURITY-MODEL.md) and the
 [network model](.github/NETWORK-MODEL.md).
 
 ## Install
+
+Put it on one computer. It doesn't have to stay on: your phone, hospitals and wearables catch up once it's back. To try it without
+any records of your own, choose **Look around with sample data**.
 
 **Mac** (Apple silicon, macOS 12 or later): [download the app](https://health.syntropylabs.io/download/mac) and open it.
 
@@ -103,8 +107,12 @@ docker run -d --name syntropy-health --restart unless-stopped \
   -v syntropy-data:/data ghcr.io/enriqueneyra/syntropy-health
 ```
 
-On Linux and Docker, then open <http://localhost:8000> on that computer. To try it without any records of your own, choose
-**Look around with sample data**.
+On Linux and Docker, then open <http://localhost:8000> on that computer. Has it no screen? `sudo syntropy-health info`, or
+`docker exec syntropy-health syntropy-health info`, shows the address to open on another computer, and its code. Port 8443 is for
+your phone and other computers. There's a [docker-compose.yml](docker-compose.yml) too.
+
+**Phone:** the [iPhone app](https://apps.apple.com/us/app/syntropy-health-export-sync/id6817550646) sends what's in Apple Health. On
+Android, open Syntropy Health in your phone's browser.
 
 <a id="uninstalling"></a>The [setup guide](https://health.syntropylabs.io/setup/) goes through each step. The
 [server guide](https://health.syntropylabs.io/server/) covers backups, updates, using it away from home and uninstalling.

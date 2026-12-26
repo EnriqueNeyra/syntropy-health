@@ -33,7 +33,7 @@ QUESTION = "How has my A1c changed, and how did I sleep this week?"
 ZONE = f"Etc/GMT{-((9 - datetime.now(timezone.utc).hour + 12) % 24 - 12):+d}"
 # The app says over each page that the data is simulated. The README and the website say it beside the pictures. The version
 # would be out of date a week later.
-STYLE = ("#sim-note, .toast, .src-title .tag, #sidebar-footer .faint, .msg-by { display: none !important } * { caret-color: transparent !important } "
+STYLE = (".chat-log { padding-top: 24px !important } #sim-note, .toast, .src-title .tag, #sidebar-footer .faint, .msg-by, .ask-bar { display: none !important } * { caret-color: transparent !important } "
          ":root { scrollbar-gutter: auto !important }")
 
 DESKTOP, PHONE = (1200, 780), (390, 780)
