@@ -460,15 +460,6 @@ def labs_on_days(profile_id: str, days: list[str]) -> list[dict[str, Any]]:
             (profile_id, *days)).fetchall()))
 
 
-def delete_for_connection(connection_id: str) -> None:
-    with db() as conn:
-        conn.execute("DELETE FROM clinical_records WHERE connection_id = ?", (connection_id,))
-        conn.execute("DELETE FROM clinical_records_removed WHERE connection_id = ?", (connection_id,))
-        conn.execute("DELETE FROM record_files WHERE connection_id = ?", (connection_id,))
-        conn.execute("DELETE FROM sync_query_state WHERE connection_id = ?", (connection_id,))
-        conn.execute("DELETE FROM patient_identities WHERE connection_id = ?", (connection_id,))
-
-
 # ---------------------------------------------------------------------------
 # Reads
 # ---------------------------------------------------------------------------

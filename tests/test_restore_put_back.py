@@ -3,6 +3,7 @@ disk, what's in place opens, and trying again doesn't lose the only copy of what
 
 from __future__ import annotations
 
+import asyncio
 import os
 import random
 import shutil
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import textwrap
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Iterator
@@ -17,12 +19,13 @@ from typing import Iterator
 import pytest
 from fastapi.testclient import TestClient
 
+from app import main
 from app.api import system
 from app.core import config, db, keystore, maintenance, security, settings
 from app.core.sqlite import HAS_ENCRYPTION, sqlite3
-from app.services import backups, imports
-from app.store import biometrics, connections, profiles
-from tests.conftest import BASE, LOCAL_CLIENT, PASSPHRASE
+from app.services import backups, imports, scheduler
+from app.store import biometrics, connections, devices, profiles
+from tests.conftest import BASE, LOCAL_CLIENT, PASSPHRASE, _background_finished
 from tests.test_accounts import MARIA_PASSWORD, _join
 from tests.test_keystore import _new_keychain
 from tests.test_backups import SECRET, Held, _check, _ready_to_swap, quick_passphrases  # noqa: F401
@@ -127,7 +130,6 @@ def two_computers(request, tmp_path, monkeypatch) -> tuple[Path, Path]:
         if os.name != "nt":
             exec(_STAND_IN, {"os": os, "keystore": _Patched(monkeypatch, keystore)})
     monkeypatch.setenv("SYNTROPY_KEY_STORE", request.param)
-    from app import main
     out = None
     for says in ("backup", "here"):
         if request.param == keystore.KEYCHAIN:      # one of its own, in the folder, so that it's copied with it
@@ -141,6 +143,7 @@ def two_computers(request, tmp_path, monkeypatch) -> tuple[Path, Path]:
         settings.set(NOTE, says)
         if says == "backup":
             out = Path(backups.create(tmp_path / "out", passphrase=SECRET)["path"])
+        _background_finished()      # the start's own counting has the database open, which would stop a restore here
         db.close_readers()
         db.checkpoint()
     yield tmp_path / "here", out
@@ -354,13 +357,27 @@ def only_copy(client, held_while_putting_back) -> Path:
     return original
 
 
-def _someone(client) -> tuple[str, str]:
+def _someone(client, samples: int = 1) -> tuple[str, str]:
     """A person, and a source of theirs that brought something in."""
     person = client.post("/api/profiles", json={"name": "Robin", "relationship": "child"}).json()["id"]
     source = connections.create(person, "import", "apple_health_export", "Watch")["id"]
-    biometrics.insert_samples(person, source, [{"id": "one", "metric_type": "step_count", "value": 10, "unit": "count",
-                                                "start_date": "2026-01-02T10:00:00Z", "end_date": "2026-01-02T10:05:00Z"}])
+    biometrics.insert_samples(person, source, [{"id": f"s{n}", "metric_type": "step_count", "value": 10, "unit": "count",
+                                                "start_date": f"2026-01-02T{n:02d}:00:00Z", "end_date": f"2026-01-02T{n:02d}:05:00Z"}
+                                               for n in range(samples)])
     return person, source
+
+
+DELETES = ["a person", "a person's data", "a source and its data", "their own account"]
+
+
+def _delete(client, what: str, person: str, source: str):
+    if what == "a person":
+        return client.delete(f"/api/profiles/{person}")
+    if what == "a person's data":
+        return client.delete(f"/api/profiles/{person}/data")
+    if what == "a source and its data":
+        return client.delete(f"/api/connections/{source}", params={"delete_data": True})
+    return client.post("/api/accounts/me/delete", json={"password": MARIA_PASSWORD})
 
 
 def _rows_of(person: str) -> int:
@@ -368,29 +385,25 @@ def _rows_of(person: str) -> int:
         return conn.execute("SELECT COUNT(*) FROM biometric_samples WHERE profile_id = ?", (person,)).fetchone()[0]
 
 
-@pytest.mark.parametrize("what", ["a person", "a person's data", "a source and its data", "their own account"])
+@pytest.mark.parametrize("what", DELETES)
 def test_nothing_is_deleted_for_good_while_the_only_copy_is_still_needed(client, tmp_path, only_copy, what):
     person, source = _someone(client)
     theirs = _join(client, person)[0] if what == "their own account" else client
-
-    def delete():
-        if what == "a person":
-            return theirs.delete(f"/api/profiles/{person}")
-        if what == "a person's data":
-            return theirs.delete(f"/api/profiles/{person}/data")
-        if what == "a source and its data":
-            return theirs.delete(f"/api/connections/{source}", params={"delete_data": True})
-        return theirs.post("/api/accounts/me/delete", json={"password": MARIA_PASSWORD})
-    refused = delete()
+    [alert] = _alerts()
+    refused = _delete(theirs, what, person, source)
     assert only_copy.exists() and _note_in(only_copy / "syntropy.db", tmp_path) == "here"
-    assert refused.status_code == 409 and "Alerts" in refused.json()["detail"]
-    assert ("owner" in refused.json()["detail"]) == (what == "their own account")       # only the owner's Alerts have it
+    said = refused.json()["detail"]
+    assert refused.status_code == 409 and "can't be deleted yet" in said
+    if what == "their own account":     # only the owner is told where everyone's records are
+        assert "The server's owner can see in Alerts" in said and str(tmp_path) not in said
+    else:       # all of it: an alert someone has closed is hidden until the next day
+        assert alert in said and str(only_copy) in alert and "To put it back" in alert and "To keep what's here now instead" in alert
     assert profiles.get_profile(person) and connections.get(source)["status"] == "active" and _rows_of(person) == 1
 
     # Keeping what's here now, as Alerts says to: then it's deleted, and so are the copies it's in.
     only_copy.rename(tmp_path / "somewhere-else")
     assert not _alerts()
-    done = delete()
+    done = _delete(theirs, what, person, source)
     assert done.status_code == 200, done.text
     assert not _rows_of(person) and not connections.get(source) and not _kept()
 
@@ -418,6 +431,229 @@ def test_a_start_leaves_an_interrupted_delete_for_later_while_the_only_copy_is_s
     only_copy.rename(tmp_path / "somewhere-else")
     start()
     assert not _rows_of(person)
+
+
+def test_what_a_start_left_for_later_is_deleted_once_the_copy_is_dealt_with(client, tmp_path, only_copy):
+    person, _source = _someone(client)
+    with db.db() as conn:
+        conn.execute("DELETE FROM profiles WHERE id = ?", (person,))
+    main._finish_deletes()
+    asyncio.run(scheduler.run_once())
+    assert _rows_of(person) == 1 and only_copy.exists()
+    only_copy.rename(tmp_path / "somewhere-else")
+    asyncio.run(scheduler.run_once())
+    assert not _rows_of(person)
+
+
+# ---------------------------------------------------------------------------
+# A delete that's still going when a restore begins: it sleeps between its steps, long enough for the database to be another by
+# the next one
+# ---------------------------------------------------------------------------
+
+SAMPLES = 7
+STARTS_LEFTOVERS = "what a start found left over"
+SAMPLE_PERSON = "the made-up person"
+
+
+@pytest.fixture
+def step_by_step(monkeypatch) -> Iterator[tuple[threading.Event, threading.Event]]:
+    """Deletes go two rows at a time to begin with. After its first step (the first event), one waits until a restore is waiting
+    for it, or until it's told to go on (the second)."""
+    reached, go = threading.Event(), threading.Event()
+    in_steps, idle, checkpoint = db.write_in_batches, db.wait_until_idle, db.checkpoint_if_large
+
+    def between() -> None:
+        checkpoint()
+        if threading.current_thread().name not in ("data-fixes", "daily-rebuild"):
+            reached.set()
+            assert go.wait(30)
+
+    def wait(seconds: float) -> bool:
+        if db._in_use:
+            go.set()
+        return idle(seconds)
+    monkeypatch.setattr(db, "write_in_batches", lambda step, **k: in_steps(step, **{"size": 2, **k}))
+    monkeypatch.setattr(db, "checkpoint_if_large", between)
+    monkeypatch.setattr(db, "wait_until_idle", wait)
+    yield reached, go
+    go.set()
+
+
+def _background_work_done() -> None:
+    for t in threading.enumerate():
+        if t.name == "finish-deletes":
+            t.join(20)
+
+
+@pytest.mark.parametrize("ends", ["fails", "works"])
+@pytest.mark.parametrize("what", [*DELETES, STARTS_LEFTOVERS, SAMPLE_PERSON])
+def test_a_delete_thats_running_never_reaches_what_a_restore_brings_in(client, tmp_path, monkeypatch, step_by_step, what, ends):
+    reached, go_on = step_by_step
+    person, source = _someone(client, SAMPLES)
+    theirs = _join(client, person)[0] if what == "their own account" else client
+    if what == SAMPLE_PERSON:
+        with db.db() as conn:
+            conn.execute("UPDATE profiles SET relationship = ? WHERE id = ?", (profiles.SAMPLE, person))
+    settings.set(NOTE, "backup")
+    item, _key = _ready_to_swap(client, tmp_path)
+    backups.discard(item.id)
+    out = next((tmp_path / "out").iterdir())
+    settings.set(NOTE, "here")
+    answers = []
+
+    def delete() -> None:
+        if what == STARTS_LEFTOVERS:
+            main._finish_deletes()
+        elif what == SAMPLE_PERSON:
+            answers.append(theirs.delete("/api/profiles/sample"))
+        else:
+            answers.append(_delete(theirs, what, person, source))
+    if what == STARTS_LEFTOVERS:
+        with db.db() as conn:
+            conn.execute("DELETE FROM profiles WHERE id = ?", (person,))
+    deleting = threading.Thread(target=delete)
+
+    def broken(*args) -> None:
+        db.ensure_migrated()
+        go_on.set()
+        deleting.join(20)       # with all the time it needs
+        raise sqlite3.DatabaseError("won't open")
+    with monkeypatch.context() as m:
+        if ends == "fails":
+            m.setattr(backups, "_settle", broken)
+        deleting.start()
+        assert reached.wait(20)
+        status, said = _restore(client, out)
+    go_on.set()
+    deleting.join(20)
+    _background_work_done()
+    if ends == "fails":
+        assert status == 400 and "everything has been put back as it was" in said["detail"]
+        assert settings.get(NOTE) == "here" and not _kept()
+        assert not _rows_of(person)     # and the delete is finished, without waiting for the next start
+        assert bool(profiles.get_profile(person)) == (what in ("a person's data", "a source and its data"))
+        assert settings.get(profiles._UNFINISHED) is None
+    else:
+        assert status == 200 and settings.get(NOTE) == "backup"
+        assert _rows_of(person) == SAMPLES and profiles.get_profile(person) and connections.get(source)
+        assert _note_in(Path(said["safety_copy"]) / "syntropy.db", tmp_path) == "here"
+    assert [(a.status_code, a.json().get("detail")) for a in answers] == [(503, backups.RESTORING_TEXT)] * len(answers)
+    with db.read() as conn:
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+def test_a_restore_says_that_a_delete_is_in_the_way_and_changes_nothing(client, tmp_path, monkeypatch):
+    """One step of it can take longer than a restore waits: a person with a great many records."""
+    person, source = _someone(client)
+    settings.set(NOTE, "backup")
+    item, _key = _ready_to_swap(client, tmp_path)
+    settings.set(NOTE, "here")
+    reached, go_on, answers = threading.Event(), threading.Event(), []
+    real = devices.revoke_paired_in
+
+    def slow(*args) -> None:        # with the write lock
+        reached.set()
+        assert go_on.wait(60)
+        real(*args)
+    monkeypatch.setattr(devices, "revoke_paired_in", slow)
+    monkeypatch.setattr(backups, "_BUSY_SECONDS", 0.2)
+    deleting = threading.Thread(target=lambda: answers.append(_delete(client, "a person's data", person, source)))
+    deleting.start()
+    assert reached.wait(20)
+    began = time.monotonic()
+    with pytest.raises(backups.BackupProblem, match="busy with a long task, .*deleting.* Try again when"):
+        backups.restore_in_server(client.app, item)
+    assert time.monotonic() - began < 5 and client.app.state.problem is None        # the server carries on as before
+    assert client.get("/api/profiles").status_code == 200
+    go_on.set()
+    deleting.join(20)
+    _background_work_done()
+    assert answers[0].status_code == 200 and not _rows_of(person)
+    assert settings.get(NOTE) == "here" and not _kept()
+
+
+def test_a_check_that_a_delete_cleared_while_the_restore_waited_for_it_has_to_be_made_again(client, tmp_path, monkeypatch):
+    settings.set(NOTE, "backup")
+    item, _key = _ready_to_swap(client, tmp_path)
+    backups.discard(item.id)
+    out = next((tmp_path / "out").iterdir())
+    settings.set(NOTE, "here")
+    real = db.wait_until_idle
+    with monkeypatch.context() as m:
+        m.setattr(db, "wait_until_idle", lambda seconds: (db.discard_pre_upgrade_copies(), real(seconds))[1])
+        status, said = _restore(client, out)
+    assert status == 404 and said["detail"] == "That check has expired. Choose the backup again."
+    assert settings.get(NOTE) == "here" and not _kept()
+
+
+@pytest.mark.parametrize("left", ["a person", "a person's data"])
+def test_a_delete_that_a_backup_caught_halfway_is_finished_and_what_was_here_is_still_kept(client, tmp_path, left):
+    """It would otherwise clear the copies kept here, the one this restore has just made and said is there among them."""
+    person, _source = _someone(client)
+    with db.db() as conn:
+        if left == "a person":
+            db.audit(conn, "user", "profile.removed")
+            conn.execute("DELETE FROM profiles WHERE id = ?", (person,))
+        else:
+            profiles.note_unfinished(conn, f"profile:{person}")
+    settings.set(NOTE, "backup")
+    item, _key = _ready_to_swap(client, tmp_path)
+    backups.discard(item.id)
+    out = next((tmp_path / "out").iterdir())
+    main._finish_deletes()
+    settings.set(NOTE, "here")
+    time.sleep(0.002)       # the copies' names are to the millisecond
+    status, done = _restore(client, out)
+    assert status == 200 and settings.get(NOTE) == "backup"
+    _background_work_done()
+    assert not _rows_of(person) and settings.get(profiles._UNFINISHED) is None
+    assert _note_in(Path(done["safety_copy"]) / "syntropy.db", tmp_path) == "here"
+
+    # One made before the delete began has all of that person in it, and goes.
+    time.sleep(0.002)
+    other, _source = _someone(client)
+    with db.db() as conn:
+        profiles.note_unfinished(conn, f"profile:{other}")
+    main._finish_deletes()
+    assert not _rows_of(other) and not _kept()
+
+
+# ---------------------------------------------------------------------------
+# The copy itself is gone
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("gone", ["the folder", "the database in it"])
+def test_what_came_in_stays_when_the_copy_from_before_is_gone(two_computers, tmp_path, monkeypatch, gone):
+    """Whoever removed it, there's nothing to put back: taking the backup's data out as well would leave nothing at all."""
+    _here, out = two_computers
+
+    def broken(*args) -> None:
+        db.ensure_migrated()
+        [aside] = _kept()
+        shutil.rmtree(aside) if gone == "the folder" else (aside / "syntropy.db").unlink()
+        raise sqlite3.DatabaseError("won't open")
+    with monkeypatch.context() as m, pytest.raises(backups.BackupProblem) as said:
+        m.setattr(backups, "_settle", broken)
+        backups.apply(backups.check(out, SECRET))
+    assert "won't open" in str(said.value) and "is gone" in str(said.value) and "still here" in str(said.value)
+    assert "To put it back" not in str(said.value) and "has been put back" not in str(said.value)
+    assert (config.data_dir() / "uploads" / "scan.pdf").read_text() == "backup"
+    db.close_readers()
+    backups.forget_everything_kept()
+    main._start_up()        # with the key that came in
+    assert _note_in(config.db_path(), tmp_path) == "backup" and settings.get(NOTE) == "backup"
+
+
+def test_a_folder_that_had_no_database_has_none_again(two_computers, tmp_path, monkeypatch):
+    """Its uploads were there, so there's a copy, without a database in it."""
+    _here, out = two_computers
+    db.close_readers()
+    for f in config.data_dir().glob("syntropy.db*"):
+        f.unlink()
+    with monkeypatch.context() as m, pytest.raises(backups.BackupProblem, match="everything has been put back as it was"):
+        m.setattr(backups, "_settle", lambda *a: (_ for _ in ()).throw(sqlite3.DatabaseError("won't open")))
+        backups.apply(backups.check(out, SECRET))
+    assert not config.db_path().exists() and (config.data_dir() / "uploads" / "scan.pdf").read_text() == "here" and not _kept()
 
 
 # ---------------------------------------------------------------------------
@@ -507,7 +743,6 @@ def test_an_empty_folder_keeps_the_key_of_a_database_that_cant_be_removed(client
     item, _key = _ready_to_swap(client, tmp_path)
     backups.discard(item.id)
     out = next((tmp_path / "out").iterdir())
-    from app import main
     holding = []
     with monkeypatch.context() as m:
         (tmp_path / "new").mkdir()

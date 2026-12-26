@@ -92,41 +92,49 @@ def test_each_delete_button_says_why_it_has_to_wait(browser, fresh_server, tmp_p
     source = c.get("/api/connections").json()["connections"][0]["id"]
     kept = _stopped_restore(tmp_path)
 
-    def refused(s: Session, who: str = "Alerts says") -> None:
-        toast = s.page.locator("#toasts .toast.bad", has_text="can't be deleted yet")
-        toast.wait_for()
-        assert who in toast.inner_text() and "only copy" in toast.inner_text()
-        box, view = toast.bounding_box(), s.page.viewport_size
+    def refused(s: Session, *what: str) -> None:
+        """In a dialog of its own, which stays: there's more to do than anyone reads and remembers in a few seconds."""
+        said = s.page.locator(".modal", has_text="can't be deleted yet")
+        said.wait_for()
+        s.page.clock.fast_forward("10:00")
+        assert s.page.locator(".modal").count() == 1 and all(w in said.inner_text() for w in ("only copy", *what))
+        text, view = said.locator(".modal-body p"), s.page.viewport_size
+        assert not said.evaluate("m => m.scrollWidth > m.clientWidth || m.querySelector('.modal-body').scrollWidth > m.clientWidth")
+        box, close = said.bounding_box(), said.locator("[data-ok]")
         assert box["x"] >= 0 and box["x"] + box["width"] <= view["width"] and box["y"] >= 0 and box["y"] + box["height"] <= view["height"]
-        toast.click()
-        toast.wait_for(state="detached")
+        text.click(click_count=3)       # as someone does to copy it
+        assert s.page.evaluate("getSelection().toString().trim()") == text.inner_text()
+        close.click()
+        said.wait_for(state="detached")
 
+    instructions = (str(kept), "To put it back, close Syntropy Health", "To keep what's here now instead, move")
     s = Session(browser, fresh_server, width=width)
+    s.page.clock.install()
     page = s.open("#/settings/data")
     page.click("[data-action=wipe]")
     page.fill("#wipe-confirm", "DELETE")
     page.click(".modal [data-yes]")
-    refused(s)
-    page.wait_for_selector(".modal", state="detached")
+    refused(s, "Not deleted", *instructions)
 
     s.open("#/settings/people")
     page.click(f"[data-action=person-menu][data-id={robin}]")
     page.click(".dropdown .menu-item:has-text('Remove')")
     page.click(".modal [data-yes]")
-    refused(s)
+    refused(s, "Not removed", *instructions)
     assert page.locator(f"[data-action=person-menu][data-id={robin}]").count()
 
     s.open("#/sources")
     page.click(f"[data-action=menu][data-id={source}]")
     page.click(".dropdown .menu-item:has-text('emove…')")
     page.click(".modal [data-wipe]")
-    refused(s)
+    refused(s, "Not removed", *instructions)
     page.click(f"[data-action=menu][data-id={source}]")      # the row is as it was, and can be used again
     assert "Removing" not in page.locator("#view").inner_text()
     page.keyboard.press("Escape")
 
     code = c.post(f"/api/profiles/{robin}/invite").json()["code"]
     theirs = Session(browser, fresh_server, width=width, sign_in=False)
+    theirs.page.clock.install()
     joined = theirs.ctx.request.post(f"{fresh_server.url}/api/invites/accept", headers=CSRF,
                                      data={"code": code, "password": "another long password", "accept_terms": True})
     assert joined.ok, joined.text()
@@ -137,7 +145,7 @@ def test_each_delete_button_says_why_it_has_to_wait(browser, fresh_server, tmp_p
     page.click("[data-action=delete-me]")
     page.fill("#del-pass", "another long password")
     page.click(".modal [data-save]")
-    refused(theirs, "The server's owner can see in Alerts")
+    refused(theirs, "Not deleted", "The server's owner can see in Alerts")
 
     assert [p["name"] for p in theirs.ctx.request.get(f"{fresh_server.url}/api/profiles").json()["profiles"]] == ["Robin"]
     assert source in [x["id"] for x in c.get("/api/connections").json()["connections"]] and kept.exists()

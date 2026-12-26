@@ -173,11 +173,13 @@ class RestoreApply(BaseModel):
 def restore_apply(req: RestoreApply, request: Request) -> dict:
     item = backups.staged(req.id)
     if not item:
-        raise HTTPException(404, "That check has expired. Choose the backup again.")
+        raise HTTPException(404, str(backups.CheckExpired()))
     auth.confirm_from_phone(request, context.principal(), req.password,
                             "Restoring replaces everyone's records. Enter your password to do it from this phone.")
     try:
         done = backups.restore_in_server(request.app, item, req.accept_key_problem)
+    except backups.CheckExpired as exc:
+        raise HTTPException(404, str(exc)) from exc
     except backups.BackupProblem as exc:
         raise _problem(exc) from exc
     except (sqlite3.Error, OSError) as exc:

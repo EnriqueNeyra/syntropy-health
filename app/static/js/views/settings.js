@@ -15,7 +15,7 @@ import { startAgain } from "../incoming.js";
 import { isSample, removeSample } from "../sample.js";
 import { sortable } from "../sortable.js";
 import {
-  $, busy, capitalize, confirmDialog, debounce, dropdown, fmtDate, fmtDateTime, fmtSince, html, icon, info, initials, loading, modal, mount, onAction, plural, raw, toast, withInfo,
+  $, busy, capitalize, confirmDialog, debounce, dropdown, fmtDate, fmtDateTime, fmtSince, html, icon, info, initials, loading, modal, mount, onAction, plural, raw, toast, whyNot, withInfo,
 } from "../ui.js";
 
 // Settings' pages, as the side navigation (or, on a phone, the list Settings opens as) groups them. Those marked owner
@@ -522,7 +522,7 @@ function openWipe(p, redraw) {
     catch (err) {
       // A wrong password can be typed again; anything else closes the dialog.
       if (password && err.status === 403) { button.disabled = false; button.textContent = "Delete permanently"; return toast(err.message, "bad"); }
-      m.close(); toast(err.message, "bad");
+      m.close(); whyNot("Not deleted", err);
     }
   });
 }
@@ -797,7 +797,7 @@ async function renderPeople(body, { redraw }) {
     const go = await confirmRemoval(`Remove ${name}?`, text, { confirmLabel: "Remove and delete their data", danger: true });
     if (!go) return;
     try { await api(`/api/profiles/${profileId}`, { method: "DELETE", body: go.password ? go : undefined }); await refreshProfiles(); toast(`Removed ${name}`); redraw(); }
-    catch (err) { toast(err.message, "bad"); }
+    catch (err) { whyNot("Not removed", err); }
   };
 
   return onAction(body, {
@@ -871,7 +871,10 @@ function openDeleteAccount(me) {
       try { localStorage.removeItem("syntropy-account"); localStorage.removeItem("syntropy-profile"); } catch {}
       history.replaceState(null, "", "#/");
       startAgain();
-    } catch (err) { toast(err.message, "bad"); }
+    } catch (err) {
+      if (err.status === 409) m.close();      // not for now, whatever's typed here
+      whyNot("Not deleted", err);
+    }
   });
 }
 

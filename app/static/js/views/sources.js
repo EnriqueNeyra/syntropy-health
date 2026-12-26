@@ -1,7 +1,7 @@
 import { del, get, post } from "../api.js";
 import {
   $, EASE_OUT, confirmDialog, debounce, dropdown, emptyState, fmtDate, fmtDateTime, fmtSince, html, icon, info, loading, modal, mount,
-  onAction, plural, prefersStill, raw, toast,
+  onAction, plural, prefersStill, raw, toast, whyNot,
 } from "../ui.js";
 import { embedded, setToolbar, state as appState } from "../app.js";
 import { sourceMark } from "../brands.js";
@@ -889,7 +889,7 @@ export async function render({ el, params, state, navigate }) {
         setRemoving(id, query ? "Removing" : "Disconnecting");
         try { await del(`/api/connections/${id}`, query); } catch (err) {
           setRemoving(id, null);
-          toast(err.message, "bad");
+          whyNot("Not removed", err);
           if (!gone) refresh(true);       // the row can be used again
           return;
         }

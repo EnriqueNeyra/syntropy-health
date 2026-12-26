@@ -95,8 +95,10 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
     first.
   - What went wrong stays on the page until you close it, and in Alerts until it's dealt with. It was gone after a few seconds.
   - Nothing else reads or writes while the old records are put back, which could damage them.
-  - Deleting a person, their data or a source with its data waits while that copy is needed, and says so. It would have deleted
-    the copy too.
+  - Deleting a person, their data or a source with its data waits while that copy is needed, and says what to do first. It would
+    have deleted the copy too.
+  - A delete that's still going when you restore a backup stops there. It could carry on in what the backup brought back, and
+    delete the copy from before. If the restore fails, the delete is finished once your records are back.
 
 ### Ask
 

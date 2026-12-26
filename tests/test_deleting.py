@@ -14,6 +14,7 @@ from app.core import config, data_fixes, db, maintenance
 from app.services import imports
 from app.store import activity, biometrics, chats, connections, profiles
 from tests import pauses
+from tests.conftest import connect_institution
 
 
 def _bytes_on_disk(marker: bytes) -> int:
@@ -394,3 +395,18 @@ def test_a_file_that_stays_busy_is_tried_again_for_a_while_only(client, monkeypa
         time.sleep(0.01)
     time.sleep(0.05)
     assert len(calls) == 5
+
+
+def test_nothing_of_a_removed_source_is_left_in_any_table(client):
+    pid = _profile_id(client)
+    source = connect_institution(client, "epic-stanford-health-care")["connection_id"]
+    biometrics.insert_samples(pid, source, [_sample(1)])
+
+    def left() -> dict[str, int]:
+        with db.read() as conn:
+            tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+            having = [t for t in tables if "connection_id" in [c[1] for c in conn.execute(f"PRAGMA table_info('{t}')")]]
+            return {t: n for t in having if (n := conn.execute(f"SELECT COUNT(*) FROM {t} WHERE connection_id = ?", (source,)).fetchone()[0])}
+    assert {"clinical_records", "patient_identities", "sync_query_state", "biometric_samples"} <= set(left())
+    assert client.delete(f"/api/connections/{source}", params={"delete_data": True}).status_code == 200
+    assert left() == {}

@@ -267,6 +267,18 @@ def resume() -> None:
         _paused = None
 
 
+@contextmanager
+def not_during_a_restore() -> Iterator[None]:
+    """For work in several transactions that mustn't carry on in another database. Between them it holds nothing, and it can
+    sleep for longer than a restore takes. A restore that begins meanwhile waits for this to end, which is soon: the next
+    transaction is refused, like all new work."""
+    _enter()
+    try:
+        yield
+    finally:
+        _leave()
+
+
 def wait_until_idle(seconds: float) -> bool:
     deadline = time.monotonic() + seconds
     with _gate:
@@ -760,11 +772,23 @@ def _put_back_pre_upgrade(since: float, path: Path) -> Optional[str]:
     return str(copy)
 
 
-def discard_pre_upgrade_copies(path: Optional[Path] = None) -> None:
-    """When someone's data is deleted, it has to go from the copies kept here too, and soon from the log and free space."""
+def to_the_millisecond(at: float) -> str:
+    """How the name of a copy kept from before a restore begins, so that the names say which is older."""
+    return f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime(at))}-{int(at % 1 * 1000):03d}-"
+
+
+def discard_pre_upgrade_copies(path: Optional[Path] = None, *, begun: Optional[float] = None) -> None:
+    """When someone's data is deleted, it has to go from the copies kept here too, and soon from the log and free space.
+    ``begun``: when the delete did, if it was interrupted. A copy a restore has made since stays: that restore brought in the
+    half-deleted data, so what it kept isn't what was being deleted."""
     parent = (path or config.db_path()).parent
     waiting = [f for f in parent.iterdir() if f.name.startswith(WAITING_COPY_PREFIXES)]
-    for folder in (parent / PRE_UPGRADE_DIR, parent / PRE_RESTORE_DIR, *waiting):
+    before_restores = parent / PRE_RESTORE_DIR
+    if begun is not None and before_restores.is_dir():
+        kept = [f for f in before_restores.iterdir() if f.name < to_the_millisecond(begun)]
+    else:
+        kept = [before_restores]
+    for folder in (parent / PRE_UPGRADE_DIR, *kept, *waiting):
         if folder.is_dir():
             shutil.rmtree(folder, ignore_errors=True)
     note_deleted()

@@ -71,6 +71,11 @@ class NothingHere(BackupProblem):
     """Pointed at a folder with no records in it: an empty backup that looks like a real one is worse than an error."""
 
 
+class CheckExpired(BackupProblem):
+    def __init__(self) -> None:
+        super().__init__("That check has expired. Choose the backup again.")
+
+
 def validate_passphrase(passphrase: Optional[str]) -> str:
     if not passphrase or len(passphrase) < backup_file.MIN_PASSPHRASE:
         raise BackupProblem(f"Choose a passphrase of at least {backup_file.MIN_PASSPHRASE} characters.")
@@ -712,9 +717,7 @@ def _new_safety_folder(suffix: str = "") -> Path:
     if os.name != "nt":
         root.chmod(0o700)
     db.same_owner(root, data)
-    now = time.time()       # to the millisecond, since the names say which is older
-    made = f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime(now))}-{int(now % 1 * 1000):03d}-"
-    folder = Path(tempfile.mkdtemp(dir=root, prefix=made, suffix=suffix))
+    folder = Path(tempfile.mkdtemp(dir=root, prefix=db.to_the_millisecond(time.time()), suffix=suffix))
     db.same_owner(folder, data)
     return folder
 
@@ -941,7 +944,8 @@ def _put_back_alone(aside: Optional[Path], old_key: Optional[bytes]) -> Optional
             left = _put_back(aside, old_key)
         else:
             files = [f.name for f in _database_files(config.db_path())]
-            left = _whats_left({"the database": (OSError("Syntropy Health is still busy with it"), files)}, aside)
+            left = _nothing_to_put_back(aside) or _whats_left(
+                {"the database": (OSError("Syntropy Health is still busy with it"), files)}, aside)
         forget_everything_kept()
         return left
     finally:
@@ -955,6 +959,8 @@ def _put_back(aside: Optional[Path], old_key: Optional[bytes] = None, replaced: 
     Each part goes back whatever becomes of the others. Returns None once everything is as it was. Otherwise the copy keeps what
     isn't, and this is what to tell the person."""
     data, path = config.data_dir(), config.db_path()
+    if replaced and (gone := _nothing_to_put_back(aside)):
+        return gone
     database = [f.name for f in _database_files(path)]
     left: dict[str, tuple[OSError, list[str]]] = {}
 
@@ -1000,6 +1006,16 @@ def _put_back(aside: Optional[Path], old_key: Optional[bytes] = None, replaced: 
     return None
 
 
+def _nothing_to_put_back(aside: Optional[Path]) -> Optional[str]:
+    """What to say when there was a database here and the copy of it is gone. What came in is then all there is: it stays, with its
+    key and its files."""
+    if aside is None or (aside / config.db_path().name).exists() or _read_note(aside).get("changed", "unknown") is None:
+        return None
+    text = f"What was here before can't be put back, because the copy of it is gone from {aside}. What came in from the backup is still here."
+    log.error(text)
+    return text
+
+
 def _put_database_back(aside: Path, path: Path, replaced: bool) -> None:
     kept, logs = aside / path.name, [Path(f"{path}{extra}") for extra in ("-wal", "-shm")]
     if replaced:
@@ -1014,6 +1030,8 @@ def _put_database_back(aside: Path, path: Path, replaced: bool) -> None:
                 with suppress(OSError):
                     back.unlink(missing_ok=True)
                 raise
+        elif _nothing_to_put_back(aside):       # gone since _put_back looked
+            raise FileNotFoundError(errno.ENOENT, "the copy of it is gone", str(kept))
         else:
             db.remove_file(path)
     for f in logs:
@@ -1253,6 +1271,7 @@ def restore_in_server(app: Any, item: Staged, accept_key_problem: bool = False) 
     from app import main
     from app.core import data_fixes
     from app.services import imports, updates
+    from app.store import biometrics
 
     if not item.report["key"]["ok"] and (not accept_key_problem or item.report["key"].get("blocking")):
         raise BackupProblem(item.report["key"]["message"])
@@ -1263,20 +1282,29 @@ def restore_in_server(app: Any, item: Staged, accept_key_problem: bool = False) 
     except BaseException:
         app.state.problem = before
         raise
+    begun = False
     try:
         data_fixes.stop()
         maintenance.stop()
         if not db.wait_until_idle(_BUSY_SECONDS):
-            raise BackupProblem("Syntropy Health is busy with a long task, such as another backup or a download. Try again when it has finished.")
+            raise BackupProblem("Syntropy Health is busy with a long task, such as another backup, a download or deleting someone's "
+                                "data. Try again when it has finished.")
+        if not staged(item.id):     # cleared by a delete this was waiting for
+            raise CheckExpired()
+        begun = True
         db.close_readers()
         return apply(item, accept_key_problem, actor="user", when_swapped=db.resume)
     finally:
         db.resume()
         try:
-            main._start_up()
+            if begun:
+                main._start_up()
+            else:       # what's still busy may hold the write lock, which a start-up needs
+                biometrics.resume_rebuilds()
             app.state.problem = None
             maintenance.start()
             data_fixes.start()
+            main.finish_deletes()       # what this interrupted, if the records from before are back, or what the backup caught halfway
             updates.now_working()
         except db.StartupProblem as exc:
             app.state.problem = str(exc)

@@ -220,12 +220,14 @@ def _people_in(conn: Any, table: str) -> list[str]:
 
 
 def finish_deletes() -> None:
-    """At each start: finishes a delete a crash interrupted, and removes rows of people who are gone, which an import
-    running during a delete could leave before the check that stops that (no page can reach them)."""
+    """At each start, and after a restore: finishes a delete that was interrupted, and removes rows of people who are gone, which
+    an import running during a delete could leave before the check that stops that (no page can reach them)."""
     with read() as conn:
-        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_UNFINISHED,)).fetchone()
+        row = conn.execute("SELECT value, updated_at FROM app_settings WHERE key = ?", (_UNFINISHED,)).fetchone()
         known = {r[0] for r in conn.execute("SELECT id FROM profiles")}
         gone = {p for table in LOOSE_TABLES for p in _people_in(conn, table)} - known
+        removed = conn.execute("SELECT MAX(at) FROM audit_log WHERE action = 'profile.removed'").fetchone()[0]
+    begun = max(row["updated_at"] if row else 0, (removed or 0) if gone else 0)
     for item in json.loads(row[0]) if row else []:
         kind, _, value = item.partition(":")
         if kind == "profile":
@@ -241,7 +243,7 @@ def finish_deletes() -> None:
         _delete_loose(profile_id)
     if gone or row:
         sample_counts.forget()
-        discard_pre_upgrade_copies()
+        discard_pre_upgrade_copies(begun=begun)
 
 
 def resolve(profile_id: Optional[str]) -> dict[str, Any]:

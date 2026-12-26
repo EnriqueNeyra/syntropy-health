@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from contextlib import contextmanager
+from typing import Any, Iterator, Optional
 
 from fastapi import HTTPException, Request
 
-from app.core import context
+from app.core import context, db
 from app.store import profiles
 
 
@@ -63,18 +64,23 @@ def check_access(profile_id: Optional[str], level: Optional[str] = None) -> None
         raise HTTPException(403, f"You can see {name}'s data but not change it.")
 
 
-def refuse_to_delete_the_only_copy() -> None:
-    """Before anything is deleted for good. That clears the copies kept on this computer too (db.discard_pre_upgrade_copies), and
-    after a restore that didn't finish, one of them has the only records from before it. Left out of the clearing, it would
-    bring back whoever is being deleted, so the restore is dealt with first."""
+@contextmanager
+def deleting_for_good() -> Iterator[None]:
+    """Around the whole of any delete of someone's data. It clears the copies kept on this computer too
+    (db.discard_pre_upgrade_copies), and after a restore that didn't finish, one of them has the only records from before it.
+    Left out of the clearing, it would bring back whoever is being deleted, so the restore is dealt with first. Nor does a
+    delete carry on in what a restore brings in."""
     from app.services import backups
 
-    if not backups.problems():
-        return
-    principal = context.principal()
-    where = "Alerts says what to do first." if principal is None or principal.owner else "The server's owner can see in Alerts what to do first."
-    raise HTTPException(409, "This can't be deleted yet. A restore didn't finish, and deleting now would also delete the only copy "
-                             f"of what was here before it. {where}")
+    with db.not_during_a_restore():
+        if problems := backups.problems():
+            principal = context.principal()
+            # The instructions themselves: an alert someone has closed is hidden until the next day.
+            what = (" ".join(p["text"] for p in problems) if principal is None or principal.owner
+                    else "The server's owner can see in Alerts what to do first.")
+            raise HTTPException(409, "This can't be deleted yet: that would also delete the only copy of what was here before a restore "
+                                     f"that didn't finish. {what}")
+        yield
 
 
 def visible_profile_ids() -> Optional[set[str]]:
