@@ -5,6 +5,43 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Overview is easier to take in.** Your numbers are one panel, and under it each part of your record is a heading and a short
+  list instead of a box around boxes. A part with nothing in it takes no room. A result your lab marked critical comes first,
+  and with only a wearable, last night does.
+  - This is the order until you change it. An Overview you've arranged stays as it is, and everything is still in Edit, Add. New
+    ones start with four numbers rather than six.
+  - Moving a part moves only that one. Those with nothing in them that day went to the end, and stayed there once they had something.
+  - Latest vitals always has the ones out of range, and says how many more are in Records.
+- **Records reads by day.** The date and where the records came from are said once beside them, the visit comes before its
+  notes and results, and results stand in a column with High or Low beside the ones out of range. Each kind of record is named
+  in words. A vaccine is listed once with every day it was given. A day it was refused says "Not given" and isn't counted as a dose.
+- **A single record starts with what matters:** the result and its date, its place in the range and how it has gone since the
+  first one, then where it came from. A result written in words is shown in full. Codes and the original data are under one line
+  at the end.
+- **Trends looks like the Overview.** The numbers under a chart line up in columns, what's below it has the same headings and
+  panels, and the period is beside the title. The value you point at is said above the lines rather than over them.
+- **Back to Records is back to where you were,** with the rows you had loaded, also when the server is slow. A page that draws
+  itself again with new data stays where you've scrolled to.
+- **One Add button in Records** has lab results, a lab report, a medication or allergy, and a document. In the iPhone app it's in
+  the title bar.
+- **A visit says which of its panels have a result out of range** before you open them.
+- **"See history" on a result opens its history.** In a browser and in the Mac and Windows apps it went straight back to the page
+  the result was opened from.
+- **Two results of one test from the same moment have the same latest one everywhere.** Overview could show one of them and Trends
+  the other.
+- **Results below zero have a real minus sign on every page,** and their range reads "−8 to −4" rather than "-8–-4". In a language
+  with digits of its own, a result that changed no longer says "No change".
+- **Weight, height and changes in temperature read the same on a chart as above it,** such as 5′ 10″ rather than 70 in.
+- **With a phone's larger text sizes, Overview, Records and the timeline give names and values a line each** rather than cutting words
+  in two or running off the side, and the note about sample data keeps its button under it. In the iPhone app that note no longer
+  touches what's below it.
+- **The timeline's entries line up as in Records,** with results in the same column.
+- While you arrange Overview, a card you hold stays exactly under the pointer, and the outline of one you resize stays with it.
+- Facts about a record, a workout, a journal entry or a source stand apart on their line rather than strung together with dots,
+  and an imported file is "Imported chart.json" wherever it's named.
+
+## 1.9.7
+
 - **On Windows 11, updates install.** Puts right v1.9.6: Install and restart closed the app and nothing opened again, since
   Windows ended the installing part before it began. Every version so far did this, so **on Windows, install this one by hand once:**
   [download it](https://health.syntropylabs.io/) and run it over the one you have, which keeps your records. The app you have now
@@ -41,17 +78,10 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   - For a year or longer, daily values are drawn as weekly or monthly averages, and the chart says so. The lowest and highest
     days are drawn behind a line. For bars, such as steps and sleep, they're given when you point at one and in the table.
   - A single lab result is shown as its place in the reference range.
-  - Your own usual range is gray. Green is only for a lab's reference range.
-- **Trends looks like the Overview.** The numbers under a chart line up in columns, what's below it has the same headings and
-  panels, and the period is beside the title.
-- **The list in Trends draws which way each test or measure has gone,** and puts High or Low beside a result that's out of range.
+- **The list in Trends draws how each test or measure has gone,** and puts High or Low beside a result that's out of range.
 - **Sleep in Trends has your nights, bedtimes and stages in one style,** and the stages follow the night you point at.
 - **In Compare, the day you point at in one chart is marked in the others.**
 - **In a narrow window the list and the chart in Trends take turns,** as on a phone, rather than squeezing in side by side.
-- **Two results of one test from the same moment have the same latest one everywhere.** Overview could show one of them and Trends
-  the other.
-- **Results below zero have a real minus sign on every page,** and their range reads "−8 to −4" rather than "-8–-4".
-- **Weight, height and changes in temperature read the same on a chart as above it,** such as 5′ 10″ rather than 70 in.
 - "Show as table" is still under every chart, and thousands of days draw without a wait.
 - **Each lab result is drawn against the reference range it came with.** Where a lab changed its range, the green changes with
   it. Before, the latest range was drawn over every date, so an older High result could sit inside it. If the latest result
@@ -89,33 +119,6 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   beside each.
 - **Put your devices in order by dragging them,** or with the arrow keys, in Settings, Wearables.
 - **The access log is grouped by day** and says in words what was done.
-- **Overview is easier to take in.** Your numbers are one panel, and under it each part of your record is a heading and a short
-  list instead of a box around boxes. A part with nothing in it takes no room. A result your lab marked critical comes first,
-  and with only a wearable, last night does.
-  - This is the order until you change it. An Overview you've arranged stays as it is, and everything is still in Edit, Add. New
-    ones start with four numbers rather than six.
-  - Moving a part moves only that one. Those with nothing in them that day went to the end, and stayed there once they had something.
-  - Latest vitals always has the ones out of range, and says how many more are in Records.
-- **Records reads by day.** The date and where the records came from are said once beside them, the visit comes before its
-  notes and results, and results stand in a column with High or Low beside the ones out of range. Each kind of record is named
-  in words. A vaccine is listed once with every day it was given. A day it was refused says "Not given" and isn't counted as a dose.
-- **Back to Records is back to where you were,** with the rows you had loaded, also when the server is slow.
-- A page that draws itself again with new data stays where you've scrolled to.
-- **One Add button in Records** has lab results, a lab report, a medication or allergy, and a document. In the iPhone app it's in
-  the title bar.
-- **A single record starts with what matters:** the result and its date, its place in the range and how it has gone since the
-  first one, then where it came from. A result written in words is shown in full. Codes and the original data are under one line
-  at the end.
-- **A visit says which of its panels have a result out of range** before you open them.
-- **"See history" on a result opens its history.** In a browser and in the Mac and Windows apps it went straight back to the page
-  the result was opened from.
-- **With a phone's larger text sizes, Overview, Records and the timeline give names and values a line each** rather than cutting words
-  in two or running off the side, and the note about sample data keeps its button under it. In the iPhone app that note no longer
-  touches what's below it.
-- While you arrange Overview, a card you hold stays exactly under the pointer, and the outline of one you resize stays with it.
-- **The timeline's entries line up as in Records,** with results in the same column.
-- Facts about a record, a workout, a journal entry or a source stand apart on their line rather than strung together with dots,
-  and an imported file is "Imported chart.json" wherever it's named.
 - **Journal, Your people and the lists in dialogs** use the same controls and headings as the rest of the app.
 - **A damaged zip is refused with the reason** however it was compressed. Some kinds only gave an error.
 - **Connecting another AI service** no longer moves you to the key box while you're typing its address.
