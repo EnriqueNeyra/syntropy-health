@@ -24,6 +24,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   same computer is asked about by itself.
 - A dialog's title takes a second line on a phone rather than being cut short.
 - A source that couldn't be removed no longer goes on saying "Removing…" until you leave the page.
+- If removing a source with its data is cut off, its days leave Trends too once that's finished. They stayed.
 
 ## 1.9.7
 

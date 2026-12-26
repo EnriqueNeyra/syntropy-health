@@ -321,17 +321,29 @@ def test_an_interrupted_delete_finishes_at_the_next_start(client, monkeypatch):
     assert _rows("biometric_samples", pid) == 0
 
 
-def test_an_interrupted_source_removal_finishes_at_the_next_start(client, monkeypatch):
+@pytest.mark.parametrize("cut", ["before its samples", "before anything but the source"])
+def test_an_interrupted_source_removal_finishes_at_the_next_start(client, monkeypatch, cut):
     pid = _profile_id(client)
     source = connections.create(pid, "import", "apple_health_export", "Watch")
+    other = connections.create(pid, "import", "apple_health_export", "Ring")
     biometrics.insert_samples(pid, source["id"], [_sample(i) for i in range(30)])
-    real = db.write_in_batches
-    monkeypatch.setattr(profiles.db_batches, "write_in_batches", lambda *a, **k: (_ for _ in ()).throw(_Crash()))
-    with pytest.raises(_Crash):
+    biometrics.insert_samples(pid, other["id"], [{**_sample(1), "id": "r1", "source_name": "Ring", "value": 5.0,
+                                                  "start_date": "2024-03-01T10:00:00Z", "end_date": "2024-03-01T10:01:00Z"}])
+
+    def days() -> list[tuple[str, str]]:
+        with db.read() as conn:
+            return [tuple(r) for r in conn.execute("SELECT DISTINCT source_name, substr(day, 1, 7) FROM biometric_daily WHERE profile_id = ? "
+                                                   "ORDER BY day", (pid,))]
+    assert len(days()) == 2
+    with monkeypatch.context() as m, pytest.raises(_Crash):
+        what = (profiles.db_batches, "write_in_batches") if cut == "before its samples" else (biometrics, "delete_for_connection")
+        m.setattr(*what, lambda *a, **k: (_ for _ in ()).throw(_Crash()))
         client.delete(f"/api/connections/{source['id']}", params={"delete_data": True})
-    monkeypatch.setattr(profiles.db_batches, "write_in_batches", real)
+    biometrics.run_queued_rebuilds()        # a start does this first, with the samples still there
+    assert len(days()) == 2
     profiles.finish_deletes()
-    assert _rows("biometric_samples", pid) == 0
+    assert _rows("biometric_samples", pid) == 1
+    assert days() == [("Ring", "2024-03")]      # and nothing of the other in the daily totals
 
 
 def test_removing_a_source_removes_only_its_samples(client):

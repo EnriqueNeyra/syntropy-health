@@ -385,6 +385,11 @@ def _rows_of(person: str) -> int:
         return conn.execute("SELECT COUNT(*) FROM biometric_samples WHERE profile_id = ?", (person,)).fetchone()[0]
 
 
+def _days_of(person: str) -> int:
+    with db.read() as conn:
+        return conn.execute("SELECT COUNT(*) FROM biometric_daily WHERE profile_id = ?", (person,)).fetchone()[0]
+
+
 @pytest.mark.parametrize("what", DELETES)
 def test_nothing_is_deleted_for_good_while_the_only_copy_is_still_needed(client, tmp_path, only_copy, what):
     person, source = _someone(client)
@@ -531,6 +536,7 @@ def test_a_delete_thats_running_never_reaches_what_a_restore_brings_in(client, t
         assert status == 400 and "everything has been put back as it was" in said["detail"]
         assert settings.get(NOTE) == "here" and not _kept()
         assert not _rows_of(person)     # and the delete is finished, without waiting for the next start
+        assert not _days_of(person)     # nor is any of it left in the daily totals
         assert bool(profiles.get_profile(person)) == (what in ("a person's data", "a source and its data"))
         assert settings.get(profiles._UNFINISHED) is None
     else:
