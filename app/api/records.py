@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import time
 from typing import Any, Optional
@@ -18,6 +19,7 @@ from app.core.db import audit, db, new_id
 from app.services import insights, lab_report
 from app.store import activity, connections, record_facets, record_files, record_overrides, records, search
 
+log = logging.getLogger("syntropy.records")
 router = APIRouter(prefix="/api", tags=["records"], dependencies=[Depends(auth.require_user)])
 
 
@@ -118,7 +120,10 @@ def get_record(record_id: str) -> dict:
         rec["history"] = insights.medication_history(rec["profile_id"], rec)
     if rec["category"] in ("labs", "vitals") and not (rec.get("details") or {}).get("document"):
         # How it has gone, with the result itself, so its page is drawn once: as /observations/series would answer for it.
-        rec["series"] = records.observation_series(rec["profile_id"], rec.get("code"), rec["category"], title=None if rec.get("code") else rec["title"])
+        try:
+            rec["series"] = records.observation_series(rec["profile_id"], rec.get("code"), rec["category"], title=None if rec.get("code") else rec["title"])
+        except Exception as exc:  # noqa: BLE001 - the record itself is still worth showing
+            log.error("Couldn't read how a result has gone: %s", type(exc).__name__)      # its message can carry a person's numbers
     return {**rec, **records.visit_links(rec)}
 
 

@@ -677,6 +677,8 @@ label.btn:has(input[type="file"]):focus-within { outline: 2px solid var(--accent
 .row-word, .row-when { flex: none; max-width: 46%; font-size: 13px; color: var(--text-3); text-align: right; }
 .row-word.out-of-range { color: var(--bad); } .row-word.warn-text { color: var(--warn); }
 .row-date { flex: 0 0 96px; font-size: 13px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+/* On the narrowest phones a name beside both a date and a word would be cut in two. */
+@media (max-width: 374px) { .list-item:has(> .row-date):has(> .row-word) { flex-wrap: wrap; row-gap: 0; } .row-date:has(~ .row-word) { flex-basis: 100%; } }
 .row-figure { flex: none; min-width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
 .row-line { flex: none; width: 52px; height: 24px; line-height: 0; }
 /* One figure to read first, and what it's a figure of. */

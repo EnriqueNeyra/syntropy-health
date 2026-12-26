@@ -9,6 +9,7 @@ from datetime import date, timedelta
 import pytest
 
 from tests.e2e.conftest import Server, Session, seed
+from tests.e2e.test_bridge import STAND_IN, UA
 from tests.e2e.test_overview_and_records import EARLIER, VISIT, bring_in, given, open_record, ranged, worded
 from tests.e2e.test_record_views import LAB, VITAL, lab
 
@@ -169,6 +170,24 @@ def test_a_word_beside_a_result_is_whole_on_the_narrowest_phone(browser, server,
     s.close()
 
 
+@pytest.mark.parametrize("width", [320, 360, 390])
+def test_the_name_of_a_coming_visit_is_whole_on_the_narrowest_phone(browser, fresh_server, width):
+    c = seed(fresh_server, simulated=False)
+    ahead = [(date.today() + timedelta(days=n)).isoformat() + "T17:00:00Z" for n in (3, 9)]
+    bring_in(c, [CHART[0], *[{"resourceType": "Encounter", "id": f"n{n}", "status": "planned", "type": [{"text": name}], "period": {"start": when}}
+                             for n, (name, when) in enumerate(zip(("Gastroenterology", "Cardiology visit"), ahead))]])
+    s = Session(browser, fresh_server, width="phone")
+    s.page.set_viewport_size({"width": width, "height": 700})
+    page = s.open("#/overview")
+    row = page.locator(".list-item", has_text="Gastroenterology")
+    row.wait_for()
+    assert "Upcoming" in row.inner_text()
+    assert page.evaluate(CUT.replace("#rec-list :is(.title,", ".list-item:has(.row-date) :is(.title,")) == []
+    assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 0
+    s.close()
+    c.close()
+
+
 def many(count: int) -> list[dict]:
     day = date(2026, 9, 1)
     return [CHART[0], *[ranged(f"m{n}", f"Test {n}", f"7{n:04}-1", (day - timedelta(days=n)).isoformat() + "T09:00:00Z", 5, 3, 9, "mmol/L") for n in range(count)],
@@ -284,4 +303,28 @@ def test_a_result_comes_with_the_history_trends_has(fresh_server):
         assert len(record["series"]["points"]) == points
         assert record["series"] == c.get("/api/observations/series", params={"code": record["code"], "category": category, "profile": record["profile_id"]}).json()
     assert "series" not in c.get(f"/api/records/{next(r['id'] for r in items if r['category'] == 'encounters')}").json()
+    c.close()
+
+
+def test_a_page_drawn_again_in_place_stays_where_it_is(browser, fresh_server):
+    """Fresh data went back to where the page was left before, however far it had been scrolled since."""
+    c = seed(fresh_server, simulated=False)
+    bring_in(c, many(60))
+    s = Session(browser, fresh_server, width="phone", user_agent=UA)
+    s.ctx.add_init_script(STAND_IN)
+    page = s.open("#/records/labs")
+    page.wait_for_selector("#rec-list .list-item")
+    place = "document.scrollingElement.scrollTop"
+    page.evaluate(f"{place} = 500")
+    page.wait_for_timeout(100)
+    s.open("#/timeline")
+    page.go_back()
+    page.wait_for_selector("#view:not([aria-busy]) #rec-list .list-item")
+    page.wait_for_function(f"() => {place} === 500")
+    page.evaluate(f"{place} = 1200")
+    page.evaluate("window.old = document.querySelector('#view'); SyntropyShell.refresh()")
+    page.wait_for_function("() => document.querySelector('#view') !== window.old && !document.querySelector('#view[aria-busy]')")
+    s.settle()
+    assert page.evaluate(place) == 1200
+    s.close()
     c.close()

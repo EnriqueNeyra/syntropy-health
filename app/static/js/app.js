@@ -806,7 +806,7 @@ async function route(opts) {
   if (shownHash && shownHash !== location.hash) scrollMemo.set(shownHash, pageScroller().scrollTop);
   shownHash = location.hash;
   // A new entry in the browser's history has no state yet: one that does was reached with Back or Forward.
-  const restoreTo = history.state?.seen ? scrollMemo.get(location.hash) : undefined;
+  const restoreTo = history.state?.seen && !keepScroll ? scrollMemo.get(location.hash) : undefined;
   if (!history.state?.seen) history.replaceState({ ...history.state, seen: true }, "");
   const newSection = name !== shownRoute && shownRoute !== null;
   document.title = name === "overview" ? "Syntropy Health" : `${def.label} — Syntropy Health`;

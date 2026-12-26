@@ -512,6 +512,7 @@ def test_a_result_below_zero_reads_the_same_on_every_page_in_every_language(brow
         row = page.locator("[data-action=lab]", has_text="Base excess").first
         row.wait_for()
         assert "\u22128.6" in row.inner_text() and "Range \u22124.5 to \u22121" in row.inner_text(), row.inner_text()
+        assert not re.search(r"(?<![^\s(])-\d", page.locator("#view").inner_text()), page.locator("#view").inner_text()
         page = s.open("#/records")
         page.locator("#rec-list .list-item", has_text="Base excess").first.click()
         page.wait_for_selector(".drawer h2:text-is('Base excess')")

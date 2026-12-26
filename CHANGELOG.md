@@ -100,6 +100,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   notes and results, and results stand in a column with High or Low beside the ones out of range. Each kind of record is named
   in words. A vaccine is listed once with every day it was given. A day it was refused says "Not given" and isn't counted as a dose.
 - **Back to Records is back to where you were,** with the rows you had loaded, also when the server is slow.
+- A page that draws itself again with new data stays where you've scrolled to.
 - **One Add button in Records** has lab results, a lab report, a medication or allergy, and a document. In the iPhone app it's in
   the title bar.
 - **A single record starts with what matters:** the result and its date, its place in the range and how it has gone since the

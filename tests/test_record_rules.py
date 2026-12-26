@@ -787,3 +787,17 @@ def test_a_simulated_connection_reads_as_a_real_chart(client):
     assert s["active_medications"] and s["active_conditions"] and s["allergies"]
     for m in s["active_medications"]:
         assert m["med_tier"] == "current" and m["last_prescribed"]
+
+
+def test_a_record_opens_without_its_history_when_that_cant_be_read(client, monkeypatch, caplog):
+    results = [{"test": "Ferritin", "value": 80, "unit": "ng/mL"}]
+    assert client.post("/api/labs", json={"collected": "2026-01-10", "results": results}).status_code == 200
+    record = client.get("/api/records?category=labs").json()["items"][0]
+    assert client.get(f"/api/records/{record['id']}").json()["series"]["points"]
+
+    def broken(*_: object, **__: object) -> None:
+        raise ValueError("80 ng/mL")
+    monkeypatch.setattr(records, "observation_series", broken)
+    said = client.get(f"/api/records/{record['id']}")
+    assert said.status_code == 200 and said.json()["title"] == "Ferritin" and "series" not in said.json()
+    assert "ValueError" in caplog.text and "80 ng/mL" not in caplog.text
