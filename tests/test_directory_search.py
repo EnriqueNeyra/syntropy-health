@@ -501,7 +501,7 @@ def test_the_picker_keeps_its_other_ways_in_when_the_list_fails():
     start = picker.index("async function openAddHealthSystem")
     body = picker[start:picker.index("function confirmInstitution")]
     assert "catch (err) { m.close()" not in body
-    for action in ('data-action="records"', 'data-action="import"', 'data-action="custom"', 'data-id="athenahealth"'):
+    for action in ('data-action="records"', 'data-action="import"', 'data-action="custom"', "featured.athena"):
         assert action in body
     assert "No matches" not in body.split("const showPopular")[1].split("const showResults")[0]
 
@@ -766,7 +766,7 @@ def test_the_api_says_how_many_have_no_location(client):
     assert body["no_state"] >= 1 and any(r["name"] == "Mount Sinai Health System" for r in body["results"])
     assert client.get("/api/directory", params={"q": "uchicago"}).json()["as_typed"] >= 1
     picker = (STATIC / "sources.js").read_text()
-    assert "res.no_state" in picker and "res.as_typed" in picker
+    assert "res.no_state" in picker
 
 
 def test_district_of_columbia_is_a_state(practices):

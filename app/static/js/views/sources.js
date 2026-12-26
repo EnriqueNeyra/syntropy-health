@@ -218,14 +218,13 @@ const institutionPortal = (inst) => (inst.portal && !/portal|sign-in/i.test(inst
 
 function institutionButton(inst) {
   const problem = inst.sign_in_problem;
-  const later = !inst.available ? (inst.needs_release_build ? "Not available in this copy" : "Not available yet")
-    : problem ? (problem.stale ? "Sign-in had trouble when last checked" : "Sign-in not working right now") : "";
+  const later = !inst.available ? (inst.needs_release_build ? "Not in this copy" : "Not yet")
+    : problem ? (problem.stale ? "Sign-in had trouble" : "Sign-in is down") : "";
   return html`<button class="inst ${inst.available ? "" : "unavailable"}" data-action="choose" data-id="${inst.id}">
     <span class="grow"><span class="inst-name">${inst.name}</span>
       ${institutionPlace(inst) ? html`<span class="inst-meta">${institutionPlace(inst)}</span>` : ""}
-      ${inst.includes ? html`<span class="inst-meta">Includes ${inst.includes}</span>` : ""}
-      ${later ? html`<span class="inst-later">${later}</span>` : ""}</span>
-    <span class="inst-portal">${institutionPortal(inst)}</span>${icon("chevronRight")}</button>`;
+      ${inst.includes ? html`<span class="inst-meta">Includes ${inst.includes}</span>` : ""}</span>
+    <span class="inst-side"><span class="inst-portal">${institutionPortal(inst)}</span>${later ? html`<span class="inst-later">${later}</span>` : ""}</span>${icon("chevronRight")}</button>`;
 }
 
 /** "October 3", with the year when it isn't this one. */
@@ -269,8 +268,10 @@ function modeExplainer(inst) {
     return html`<div class="banner info">${icon("shield")}<div class="grow"><p><b>${inst.platform_label} developer sandbox.</b> Test patients only.</p>
       ${inst.sandbox_hint ? html`<p>${inst.sandbox_hint}</p>` : ""}</div></div>`;
   }
-  return html`<div class="banner">${icon("shieldCheck")}<div class="grow"><p>You'll sign in at <b>${inst.name}</b>'s ${inst.portal || "patient portal"} and approve sharing. Syntropy Health never sees your password.</p>
-    ${inst.one_time ? html`<p><b>A one-time import.</b> ${inst.portal || inst.platform_label} doesn't let apps stay connected. To update later, choose Update in Sources and sign in again.</p>` : ""}</div></div>`;
+  return html`<ul class="dir-facts">
+    <li>${icon("lock")}<span>You sign in on their own ${inst.portal || "patient portal"} page. Syntropy Health never sees your password.</span></li>
+    <li>${icon("shieldCheck")}<span>Read-only access to your records.${info("Demographics, conditions, medications, allergies, lab results, vitals, immunizations, visits, procedures, clinical notes, imaging reports, care team, care plans, devices and insurance.", "what gets shared")}</span></li>
+    ${inst.one_time ? html`<li>${icon("sync")}<span>${inst.portal || inst.platform_label} doesn't let apps stay connected. To update later, sign in again from Sources.</span></li>` : ""}</ul>`;
 }
 
 const PAGE = 30;
@@ -278,95 +279,83 @@ const PAGE = 30;
 /** "20,000+" for a long list: how many, without pretending to count them. */
 const roughly = (n) => (n >= 1000 ? `${(Math.floor(n / 1000) * 1000).toLocaleString()}+` : n.toLocaleString());
 
-function directorySize(featured) {
-  const { total, connectable } = featured;
-  if (!total) return "";
-  if (connectable >= total) return `${roughly(total)} hospitals and clinics.`;
-  if (!connectable) return `${roughly(total)} hospitals and clinics are listed.`;
-  return `${roughly(connectable)} hospitals and clinics you can connect today, of ${roughly(total)} listed.`;
-}
-
 const STATE_LABELS = { AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", PR: "Puerto Rico", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming" };
 
+/**
+ * One window, the same size from the moment it opens to the last step: the search is there at once, and only what's in the
+ * list changes. A step (one health system, a letter, a server's address) takes the window over, and Back is the list as it was.
+ */
 async function openAddHealthSystem(profileId) {
-  const m = modal({ title: "Connect a health system", wide: true, body: loading(3), onClose: clearPrintedLetter });
-  let featured = { results: [], total: 0, connectable: 0, athena: null, problem: null };
-  // The list not answering is no reason to hide what doesn't need it: importing a file, or asking for records by letter.
-  try { featured = await get("/api/directory/featured"); }
-  catch (err) { featured.problem = `The list of health systems couldn't be loaded: ${err.message}`; }
-  const byId = new Map(featured.results.map((i) => [i.id, i]));
-  if (featured.athena) byId.set(featured.athena.id, featured.athena);
-  let shown = [];
+  let featured = { results: [], total: 0, athena: null, problem: null };
+  const byId = new Map();
+  let shown = [], found = null;                // found: the last answer to a search, null for the popular ones
   let query = { q: "", state: "" };
+  const list = (again = false) => html`<div class="dir ${again ? "dir-step" : ""}">
+    <div class="search dir-search">${icon("search")}<input class="input" id="dir-q" maxlength="200" aria-label="Search by hospital, clinic, portal or town" placeholder="Hospital, clinic or town" value="${query.q}" autocomplete="off" spellcheck="false" autofocus></div>
+    <div class="sr-only" id="dir-said" role="status"></div>
+    <div class="dir-bar"><h3 class="inst-head" id="dir-count"></h3><div id="dir-narrow"></div></div>
+    <div class="dir-list" id="dir-results"></div>
+    <div class="dir-foot"><span>Not listed?</span><button class="link-btn" data-action="import">Import a file</button>
+      <button class="link-btn" data-action="records">Request by letter</button><button class="link-btn" data-action="custom">FHIR address</button></div>
+  </div>`;
+  const m = modal({ title: "Connect a health system", body: list(), onClose: clearPrintedLetter });
+  m.el.classList.add("dir-modal");
 
-  const resultsEl = () => m.body.querySelector("#dir-results");
-  // The count under the search box is drawn again with every answer, and someone whose screen reader is in the box or
+  const part = (id) => m.body.querySelector(`#${id}`);
+  // The count over the list is drawn again with every answer, and someone whose screen reader is in the box or
   // on the list of states never comes across it. What it says is repeated in a status that stays where it is, so it's
   // read out without moving them.
-  const say = (words) => { m.body.querySelector("#dir-said").textContent = words; };
+  const say = (words) => { part("dir-said").textContent = words; };
   const showPopular = () => {
-    shown = featured.results;
+    found = null;
+    shown = [...featured.results, ...(featured.athena?.available ? [featured.athena] : [])];
     say("");
-    mount(m.body.querySelector("#dir-narrow"), "");
-    mount(resultsEl(), shown.length ? html`<h3 class="inst-head">Popular</h3>
-      <div class="inst-list">${shown.map(institutionButton)}</div>`
-      : featured.total ? html`<p class="muted dir-prompt">Type the name of your hospital or clinic, the portal you log in to, or your town.</p>` : "");
+    mount(part("dir-narrow"), "");
+    part("dir-count").textContent = shown.length ? "Popular" : "";
+    mount(part("dir-results"), html`${featured.problem ? html`<div class="banner warn">${icon("alert")}<div class="grow"><p>${featured.problem}</p></div></div>` : ""}
+      ${shown.length ? html`<div class="inst-list">${shown.map(institutionButton)}</div>`
+        : featured.total ? html`<p class="dir-prompt">${roughly(featured.total)} hospitals and clinics</p>` : ""}`);
   };
   const showResults = (res) => {
     res.results.forEach((i) => byId.set(i.id, i));
+    found = res;
     shown = res.results;
-    const count = `${res.total.toLocaleString()} match${res.total === 1 ? "" : "es"}.`;
-    const similar = res.total - res.as_typed;
-    const typedFirst = res.as_typed === undefined ? count
-      : `${res.as_typed ? `${res.as_typed.toLocaleString()} spelled as you typed, then ` : ""}${similar.toLocaleString()} with a similar spelling.`;
-    const label = [res.corrected ? `Showing results for "${res.corrected}".` : "", typedFirst,
-      res.no_state ? `${res.no_state.toLocaleString()} ${res.no_state === 1 ? "has" : "have"} no location listed, so ${res.no_state === 1 ? "it stays" : "they stay"} in the list.` : "",
-      res.total > shown.length && !query.state ? "Add a city or state to narrow this." : ""].filter(Boolean).join(" ");
+    const label = [`${res.total.toLocaleString()} match${res.total === 1 ? "" : "es"}`, res.corrected ? ` for “${res.corrected}”` : "",
+      res.no_state ? `, ${res.no_state.toLocaleString()} with no state listed` : ""].join("");
     const states = Object.keys(res.states || {}).filter((code) => STATE_LABELS[code]);
-    mount(m.body.querySelector("#dir-narrow"), states.length > 1 ? html`<select class="input dir-state" id="dir-state" aria-label="Narrow by state"><option value="">All states</option>
+    part("dir-count").textContent = res.total ? label : "";
+    mount(part("dir-narrow"), states.length > 1 ? html`<select class="input dir-state" id="dir-state" aria-label="Narrow by state"><option value="">All states</option>
         ${states.map((code) => html`<option value="${code}" ${code === query.state ? "selected" : ""}>${STATE_LABELS[code]} (${res.states[code].toLocaleString()})</option>`)}</select>` : "");
-    mount(resultsEl(), res.total ? html`<p class="inst-head">${label}</p>
-      <div class="inst-list" id="dir-grid">${shown.map(institutionButton)}</div>
-      ${res.total > shown.length ? html`<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-action="show-more" data-total="${res.total}">Show more</button></div>` : ""}`
-      : emptyState(`No matches for "${query.q}"`, "Try the name on your bill, the portal you log in to, or your town."));
-    say(res.total ? label : `No matches for "${query.q}".`);
+    mount(part("dir-results"), res.total ? html`<div class="inst-list" id="dir-grid">${shown.map(institutionButton)}</div>
+      ${res.total > shown.length ? html`<div class="dir-more"><button class="btn" data-action="show-more" data-total="${res.total}">Show more</button></div>` : ""}`
+      : emptyState(`No matches for “${query.q}”`, "Try the name on your bill, or your town."));
+    say(res.total ? `${label}.` : `No matches for “${query.q}”.`);
   };
   const facility = () => query.q;
-  m.setBody(html`
-    ${featured.problem ? html`<div class="banner warn">${icon("alert")}<div class="grow"><p>${featured.problem}</p></div></div>` : ""}
-    <div class="search" style="margin-bottom:6px">${icon("search")}<input class="input" id="dir-q" maxlength="200" aria-label="Search by hospital, clinic, portal or town" placeholder="Search by hospital, clinic, portal or town, e.g. Kaiser, Mayo, Cedars…" autofocus></div>
-    <div class="sr-only" id="dir-said" role="status"></div>
-    <p class="tiny faint" style="margin:0 0 12px">${directorySize(featured)}</p>
-    <div id="dir-narrow"></div>
-    <div id="dir-results"></div>
-    ${featured.athena?.available ? html`<p class="small muted" style="margin-top:14px">Clinic uses athenahealth? <button class="link-btn" data-action="choose" data-id="athenahealth">Sign in through athenahealth</button></p>` : ""}
-    <div class="divider"></div>
-    <p class="small"><b>Not listed, or can't connect?</b></p>
-    <div class="row wrap"><button class="btn" data-action="records">Write a records request</button>
-      <button class="btn" data-action="import">Import a file you downloaded</button></div>
-    <p class="tiny faint" style="margin-top:12px">For developers: <button class="link-btn" data-action="custom">connect a server by its address</button> with your own client ID.</p>`);
-  showPopular();
-  const input = m.body.querySelector("#dir-q");
-  input.focus();
   let searchSeq = 0;
   const run = async () => {
-    const q = input.value.trim();
+    const q = part("dir-q")?.value.trim();
+    if (q === undefined) return;       // a step has the window
     const seq = ++searchSeq;
     if (!q) { query = { q: "", state: "" }; return showPopular(); }
     if (q !== query.q) query = { q, state: "" };
     let res;
     try { res = await get("/api/directory", { q, limit: PAGE, ...(query.state ? { state: query.state } : {}) }); }
     catch (err) { if (seq === searchSeq) toast(err.message, "bad"); return; }
-    if (seq !== searchSeq) return;     // the search changed while this one was answering
+    if (seq !== searchSeq || !part("dir-q")) return;     // the search changed while this one was answering
     showResults(res);
+    part("dir-results").scrollTop = 0;
   };
-  input.addEventListener("input", debounce(run, 200));
+  const typed = debounce(run, 200);
+  m.body.addEventListener("input", (ev) => { if (ev.target.id === "dir-q") typed(); });
   m.body.addEventListener("change", (ev) => {
     if (ev.target.id === "dir-state") { query.state = ev.target.value; run(); }
   });
 
+  let wasAt = 0;
   onAction(m.el, {
     choose: async ({ id }) => {
+      wasAt = part("dir-results")?.scrollTop ?? wasAt;
       if (!byId.has(id)) byId.set(id, await get(`/api/directory/${encodeURIComponent(id)}`));
       confirmInstitution(m, byId.get(id), profileId);
     },
@@ -376,10 +365,11 @@ async function openAddHealthSystem(profileId) {
       let res;
       try { res = await get("/api/directory", { q: query.q, limit: PAGE, offset: shown.length, ...(query.state ? { state: query.state } : {}) }); }
       catch (err) { toast(err.message, "bad"); btn.disabled = false; return; }
-      if (seq !== searchSeq) return;
+      if (seq !== searchSeq || !part("dir-grid")) return;
       res.results.forEach((i) => byId.set(i.id, i));
       shown = [...shown, ...res.results];
-      m.body.querySelector("#dir-grid").insertAdjacentHTML("beforeend", res.results.map((i) => institutionButton(i).value).join(""));
+      found = { ...found, results: shown };
+      part("dir-grid").insertAdjacentHTML("beforeend", res.results.map((i) => institutionButton(i).value).join(""));
       if (shown.length >= Number(total) || !res.results.length) btn.parentElement.remove();
       else btn.disabled = false;
     },
@@ -388,7 +378,12 @@ async function openAddHealthSystem(profileId) {
     "copy-letter": () => m.letter?.copy(),
     custom: () => customServer(m, profileId),
     import: () => { m.close(); location.hash = "#/sources?add=import"; },
-    back: () => { m.close(); openAddHealthSystem(profileId); },
+    back: () => {
+      m.setBody(list(true));
+      if (found) showResults(found); else showPopular();
+      part("dir-results").scrollTop = wasAt;
+      part("dir-q").focus({ preventScroll: true });
+    },
     go: async ({ id }, btn) => {
       const label = btn.textContent;
       btn.disabled = true;
@@ -401,7 +396,8 @@ async function openAddHealthSystem(profileId) {
     discover: async () => {
       const url = m.body.querySelector("#c-url").value.trim();
       const out = m.body.querySelector("#c-out");
-      out.textContent = "Discovering…";
+      out.hidden = false;
+      out.textContent = "Looking…";
       try { const cfg = await post("/api/connections/discover", { fhir_base_url: url }); out.textContent = JSON.stringify(cfg, null, 2); }
       catch (err) { out.textContent = err.message; }
     },
@@ -415,35 +411,45 @@ async function openAddHealthSystem(profileId) {
       } catch (err) { toast(err.message, "bad"); btn.disabled = false; }
     },
   });
+
+  // The list not answering is no reason to hide what doesn't need it: searching again, importing a file, or a letter.
+  try { featured = await get("/api/directory/featured"); }
+  catch (err) { featured.problem = `The list of health systems couldn't be loaded: ${err.message}`; }
+  featured.results.forEach((i) => byId.set(i.id, i));
+  if (featured.athena) byId.set(featured.athena.id, featured.athena);
+  if (part("dir-q") && !part("dir-q").value.trim()) showPopular();
 }
 
 function confirmInstitution(m, inst, profileId) {
   m.setBody(html`
-    <div class="stack">
-      <div><h2>${inst.name}</h2>
-        <div class="small muted">${[institutionPortal(inst), institutionPlace(inst)].filter(Boolean).join(", ")}</div></div>
-      ${inst.available && inst.sign_in_problem ? signInProblem(inst) : modeExplainer(inst)}
-      ${inst.available ? html`<div class="small muted">Read-only access to your records.${info("Demographics, conditions, medications, allergies, lab results, vitals, immunizations, visits, procedures, clinical notes, imaging reports, care team, care plans, devices and insurance.", "what gets shared")}</div>` : ""}
-      <div class="row between wrap"><button class="btn" data-action="back">Back</button>
-        ${!inst.available ? html`<div class="row wrap"><button class="btn" data-action="records" data-name="${inst.name}">Write a records request</button>
-              <button class="btn btn-primary" data-action="import">Import a record file</button></div>`
-          : inst.sign_in_problem && !inst.sign_in_problem.stale ? html`<div class="row wrap"><button class="btn" data-action="go" data-id="${inst.id}">Try anyway</button>
-              <button class="btn" data-action="records" data-name="${inst.name}">Write a records request</button>
-              <button class="btn btn-primary" data-action="import">Import a record file</button></div>`
+    <div class="dir dir-step">
+      <div class="dir-list">
+        <h2>${inst.name}</h2>
+        <p class="dir-where">${[institutionPortal(inst), institutionPlace(inst)].filter(Boolean).join(", ")}</p>
+        ${inst.available && inst.sign_in_problem ? signInProblem(inst) : modeExplainer(inst)}
+        ${inst.mode === "simulated" ? html`<p class="tiny faint">Change how ${inst.platform_label} connects in Settings → Developer.</p>` : ""}
+      </div>
+      <div class="dir-foot"><button class="btn" data-action="back">Back</button><span class="grow"></span>
+        ${!inst.available ? html`<button class="btn" data-action="records" data-name="${inst.name}">Request by letter</button>
+              <button class="btn btn-primary" data-action="import">Import a file</button>`
+          : inst.sign_in_problem && !inst.sign_in_problem.stale ? html`<button class="btn" data-action="go" data-id="${inst.id}">Try anyway</button>
+              <button class="btn" data-action="records" data-name="${inst.name}">Request by letter</button>
+              <button class="btn btn-primary" data-action="import">Import a file</button>`
           : html`<button class="btn btn-primary" data-action="go" data-id="${inst.id}">Continue</button>`}</div>
-      ${inst.mode === "simulated" ? html`<p class="tiny faint">Change how ${inst.platform_label} connects in Settings → Developer.</p>` : ""}
     </div>`);
 }
 
 function customServer(m) {
   m.setBody(html`
-    <div class="stack">
-      <p class="muted">Any SMART on FHIR (R4) patient-access endpoint. Register a client ID there with the redirect URI <code>${location.origin}/callback</code>.</p>
-      <div><label class="label" for="c-url">FHIR base URL</label><input class="input" id="c-url" placeholder="https://fhir.example.org/r4"></div>
-      <div><label class="label" for="c-client">Client ID</label><input class="input" id="c-client"></div>
-      <div class="row"><button class="btn" data-action="discover">Test discovery</button><span class="grow"></span>
-        <button class="btn" data-action="back">Back</button><button class="btn btn-primary" data-action="custom-go">Connect</button></div>
-      <pre class="raw" id="c-out" style="min-height:40px"></pre>
+    <div class="dir dir-step">
+      <div class="dir-list stack">
+        <div><label class="label" for="c-url">FHIR address (SMART on FHIR, R4)</label><input class="input" id="c-url" placeholder="https://fhir.example.org/r4" autocomplete="off" spellcheck="false"></div>
+        <div><label class="label" for="c-client">Client ID</label><input class="input" id="c-client" autocomplete="off" spellcheck="false">
+          <p class="hint">Register one there, with the redirect URI <code>${location.origin}/callback</code>.</p></div>
+        <pre class="raw" id="c-out" hidden></pre>
+      </div>
+      <div class="dir-foot"><button class="btn" data-action="back">Back</button><span class="grow"></span>
+        <button class="btn" data-action="discover">Test</button><button class="btn btn-primary" data-action="custom-go">Connect</button></div>
     </div>`);
 }
 

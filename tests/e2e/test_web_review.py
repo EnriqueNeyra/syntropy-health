@@ -226,9 +226,9 @@ def test_the_health_system_search_says_what_it_found_without_moving_focus(browse
     focused = "document.activeElement.id"
 
     page.locator("#dir-q").fill("clinic")
-    page.wait_for_function("() => window.__said.at(-1) === '33 matches. Add a city or state to narrow this.'")
+    page.wait_for_function("() => window.__said.at(-1) === '33 matches.'")
     assert page.evaluate(focused) == "dir-q"
-    assert "33 matches." in page.inner_text("#dir-results")           # and still there to see
+    assert page.inner_text("#dir-count") == "33 matches"           # and still there to see
 
     page.locator("#dir-state").focus()
     page.locator("#dir-state").select_option("CA")
@@ -236,12 +236,55 @@ def test_the_health_system_search_says_what_it_found_without_moving_focus(browse
     assert page.evaluate(focused) == "dir-state"
 
     page.locator("#dir-q").fill("unknown")
-    page.wait_for_function("""() => window.__said.at(-1) === 'No matches for "unknown".'""")
+    page.wait_for_function("""() => window.__said.at(-1) === 'No matches for “unknown”.'""")
     assert page.evaluate(focused) == "dir-q"
 
     page.locator("#dir-q").fill("")
     page.wait_for_function("() => window.__said.at(-1) === ''")         # the popular ones again: nothing found to speak of
     assert not s.errors, s.errors
+    s.close()
+
+
+def test_connecting_a_health_system_never_moves_the_window(browser, server):
+    """It opened small and snapped to size once the list had come. It's one size from its first frame, through a search, a
+    health system and back, where the search is as it was."""
+    s = Session(browser, server)
+    page = s.open("#/sources")
+    page.route("**/api/directory/featured", lambda route: (page.wait_for_timeout(300), route.continue_()))
+    page.evaluate("""() => { window.__sizes = new Set();
+      const look = () => { const m = document.querySelector('.dir-modal'); if (m) window.__sizes.add([m.offsetWidth, m.offsetHeight].join()); requestAnimationFrame(look); }; look(); }""")
+    page.locator("[data-action=add-ehr]").first.click()
+    page.locator("#dir-q").fill("mayo clinic")
+    page.locator(".inst").first.click()
+    page.locator(".dir-step h2").wait_for()
+    page.locator("[data-action=back]").click()
+    page.locator(".inst").first.wait_for()
+    assert page.input_value("#dir-q") == "mayo clinic" and page.evaluate("document.activeElement.id") == "dir-q"
+    page.locator("[data-action=records]").click()
+    page.locator("#rr-letter").wait_for()
+    assert page.input_value("#rr-facility") == "mayo clinic"
+    assert len(page.evaluate("[...window.__sizes]")) == 1
+    assert s.errors == []
+    s.close()
+
+
+def test_a_window_whose_contents_are_coming_opens_at_its_own_size(browser, server):
+    """Add to Overview (and others) opened as a small box and grew once its list had come."""
+    s = Session(browser, server)
+    page = s.open("#/")
+    page.evaluate("""async () => { const { modal, loading, html } = await import('/static/js/ui.js');
+      window.__sizes = new Set();
+      const look = () => { const m = document.querySelector('.modal'); if (m && getComputedStyle(m).visibility === 'visible') window.__sizes.add(m.offsetHeight); requestAnimationFrame(look); }; look();
+      window.__m = modal({ title: 'Test', body: loading(2) });
+      setTimeout(() => window.__m.setBody(html`<input id="first"><div style="height:380px"></div>`), 120); }""")
+    page.locator("#first").wait_for()
+    page.wait_for_function("() => document.activeElement.id === 'first'")
+    page.wait_for_timeout(300)
+    assert len(page.evaluate("[...window.__sizes]")) == 1
+    # One that takes long shows that it's coming.
+    page.evaluate("""async () => { const { modal, loading } = await import('/static/js/ui.js'); window.__m.close(); window.__late = modal({ title: 'Late', body: loading(2) }); }""")
+    page.locator(".modal .skeleton").first.wait_for(timeout=3000)
+    assert s.errors == []
     s.close()
 
 
