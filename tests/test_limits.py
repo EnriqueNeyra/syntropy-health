@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from app.connectors import apple_health
 from app.core import uploads
 from tests.conftest import BASE, CSRF, LOCAL_CLIENT
-from tests.test_data import EXPORT_XML
+from tests.test_data import EXPORT_XML, _wait
 
 PUBLIC = ["/api/auth/login", "/api/invites/check", "/api/invites/accept", "/api/devices/pair", "/api/setup",
           "/api/connections/oauth/relay", "/api/auth/logout"]
@@ -355,15 +355,6 @@ def test_entities_built_to_expand_are_refused():
         b'<!ENTITY %c "%s">' % (98 + i, b"&%c;" % (97 + i) * 10) for i in range(9)) + b"]><HealthData><Note>&j;</Note></HealthData>"
     with pytest.raises(ParseError):
         _items(laughs)
-
-
-def _wait(client, job_id):
-    for _ in range(200):
-        job = client.get(f"/api/imports/{job_id}").json()
-        if job["status"] in ("completed", "error"):
-            return job
-        time.sleep(0.05)
-    raise AssertionError("import didn't finish")
 
 
 def _uploads():

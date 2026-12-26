@@ -189,6 +189,7 @@ def test_ask_reads_an_answer_out_once_when_its_written(browser, fresh_server):
     assert len(said) == 1 and "Sentence number 39" in said[0], said
     assert page.get_attribute("#ask-said", "role") == "status"
     # Opening it again draws the whole thread: nothing more is read out.
+    page.wait_for_url("**#/ask?chat=*")      # once it's saved, which a slow machine does after the answer has been read out
     chat = page.url.split("#", 1)[1]
     page.click("#ask-new")
     page.evaluate("(h) => { location.hash = h; }", f"#{chat}")

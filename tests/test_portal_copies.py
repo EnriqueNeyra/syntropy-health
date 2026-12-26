@@ -12,6 +12,7 @@ from app.core import data_fixes
 from app.core.db import db, read
 from app.services import imports, sync
 from app.store import connections, record_overrides, records
+from tests.test_data import _wait
 
 KP = "https://fhir.kp.example/service/api/FHIR"
 STANFORD = "https://fhir.stanford.example/fhir"
@@ -77,15 +78,6 @@ def test_a_dstu2_visit_named_in_words_is_the_r4_one():
 # ---------------------------------------------------------------------------
 # An Apple Health export: one source per institution
 # ---------------------------------------------------------------------------
-
-def _wait(client, job_id):
-    for _ in range(200):
-        job = client.get(f"/api/imports/{job_id}").json()
-        if job["status"] in ("completed", "error"):
-            return job
-        time.sleep(0.05)
-    raise AssertionError("import did not finish")
-
 
 def _apple_zip(client, files, places=True):
     """files: {file name: (resource, institution name, base url)}"""

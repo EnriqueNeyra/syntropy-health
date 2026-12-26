@@ -10,15 +10,7 @@ import numpy as np
 import pytest
 
 from tests import dicom_phantom as phantom
-
-
-def _wait(client, job_id):
-    for _ in range(600):
-        job = client.get(f"/api/imports/{job_id}").json()
-        if job["status"] in ("completed", "error", "interrupted"):
-            return job
-        time.sleep(0.05)
-    raise AssertionError("import did not finish")
+from tests.test_data import _wait
 
 
 def _bring_in(client, data: bytes, name: str = "scans.zip", profile_id=None):

@@ -26,9 +26,11 @@ CLINICAL = {"resourceType": "Observation", "id": "ah-obs-1", "status": "final",
 
 
 def _wait(client, job_id):
-    for _ in range(100):
+    """An import's end, for the other files' tests too. 30 s, since how fast it goes isn't what they're about, and a busy
+    machine has taken over 5 for a disc of scans."""
+    for _ in range(600):
         job = client.get(f"/api/imports/{job_id}").json()
-        if job["status"] in ("completed", "error"):
+        if job["status"] in ("completed", "error", "interrupted"):
             return job
         time.sleep(0.05)
     raise AssertionError("import did not finish")

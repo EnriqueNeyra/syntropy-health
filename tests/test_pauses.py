@@ -50,20 +50,26 @@ def test_a_lock_held_by_another_thread_is_still_counted(tmp_path):
     import threading
     path = str(tmp_path / "held.db")
     sqlite3.connect(path).execute("CREATE TABLE t(x)").connection.close()
-    held = threading.Event()
+    held, waiting = threading.Event(), threading.Event()
 
     def hold():
+        """For 0.6 s by the tests' clock, from when the other starts to wait: a busy machine may be late to start, or stand
+        still meanwhile. If the clock left the wait out, this would hold on past the other's 5 s, which would then fail."""
         conn = sqlite3.connect(path, isolation_level=None)
         conn.execute("BEGIN IMMEDIATE")
         held.set()
-        time.sleep(0.8)
+        waiting.wait(5)
+        since = time.monotonic()
+        while pauses.elapsed(since) < 0.6 and time.monotonic() - since < 10:
+            time.sleep(0.02)
         conn.execute("ROLLBACK")
         conn.close()
     holder = threading.Thread(target=hold)
     holder.start()
     held.wait(5)
-    started = time.monotonic()
     conn = sqlite3.connect(path, timeout=5)
+    started = time.monotonic()
+    waiting.set()
     conn.execute("INSERT INTO t VALUES (1)")
     conn.commit()
     conn.close()

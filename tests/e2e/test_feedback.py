@@ -114,21 +114,18 @@ def test_what_was_written_can_be_copied_when_it_closed_meanwhile(browser, server
 def test_a_slow_answer_shows_that_something_is_happening(browser, server, relay, opener, item):
     s = Session(browser, server)
     page = s.open("#/settings/general")
-    held = threading.Event()
-
-    def later(r) -> None:
-        held.wait(2.5)
-        relay.say(r, 200, {"open": True})
-    relay.is_open = later
+    # Held in the browser until it's let go below: the server itself gives up on the relay after three seconds.
+    held = []
+    page.route("**/api/feedback", held.append)
     if opener:
         page.locator(opener).click()
     page.locator(item).focus()
     page.keyboard.press("Enter")
     page.wait_for_selector(f'{item}[aria-busy="true"]')
     page.keyboard.press("Enter")      # impatient: still one dialog
-    held.set()
+    held[0].continue_()
     page.wait_for_selector("#fb-words")
-    assert page.locator(".modal").count() == 1 and len(relay.asked) == 1
+    assert page.locator(".modal").count() == 1 and len(held) == 1 and len(relay.asked) == 1
     page.keyboard.press("Escape")
     page.wait_for_selector(".modal", state="detached")
     page.wait_for_selector(f"{opener or item}:focus")      # the keyboard is back where it was

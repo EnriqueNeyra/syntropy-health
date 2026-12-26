@@ -126,16 +126,15 @@ def test_reclaiming_gives_space_back_without_holding_the_lock(client):
                 conn.execute("INSERT INTO app_settings(key, value, updated_at) VALUES ('t', '1', 0) "
                              "ON CONFLICT(key) DO UPDATE SET updated_at = updated_at + 1")
             waits.append(pauses.elapsed(started))
-            time.sleep(0.001)
+            time.sleep(0.15)        # SQLite looks for a free lock every 0.1 s at its slowest, so reclaiming always gets a turn
     t = threading.Thread(target=writer)
     t.start()
     freed, vacuumed = 0, False
     try:
-        # Kept from the lock for its two seconds, reclaiming stops and leaves the rest for its next run, as it's meant to: a
-        # slow machine's writer, straight back for the lock each time, can hold it off that long. So run it as the app
-        # would, again, until there's nothing left to give back.
+        # Kept from the lock for its two seconds, reclaiming stops and leaves the rest for its next run, as it's meant to. So
+        # run it as the app would, again, until there's nothing left to give back.
         for _ in range(30):
-            result = maintenance.reclaim(path, step_pages=64)
+            result = maintenance.reclaim(path, step_pages=16)
             freed += result["freed_pages"]
             vacuumed = vacuumed or result["vacuumed"]
             with db.read() as conn:

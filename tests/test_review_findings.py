@@ -106,7 +106,7 @@ def test_a_deleted_persons_words_leave_the_search_index(client):
 
 
 def _wait(job_id):
-    for _ in range(200):
+    for _ in range(600):
         job = imports.get_job(job_id)
         if job["finished_at"]:
             return job
