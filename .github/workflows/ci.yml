@@ -398,8 +398,9 @@ jobs:
           fetch-depth: 2
       - id: version
         run: |
-          version() { git show "$1:app/core/config.py" | grep '^APP_VERSION = '; }
-          now=$(version HEAD) before=$(version HEAD^)
+          version() { git show "$1:app/core/config.py" | grep '^APP_VERSION' | grep -oE '[0-9]+(\.[0-9]+)+'; }
+          now=$(version HEAD)
+          before=$(version HEAD^)
           release=false
           [ "$GITHUB_EVENT_NAME" = push ] && [ "$now" != "$before" ] && release=true
           echo "release=$release" >> "$GITHUB_OUTPUT"
