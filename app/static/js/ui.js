@@ -633,7 +633,11 @@ export function modal({ title, body, footer = "", wide = false, drawer = false, 
     const link = e.target.closest?.('a[href^="#/"]');
     if (!link || link.target || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !entry || history.state?.drawer !== entry) return;
     e.preventDefault();
-    if (link.hash === location.hash) close(); else location.replace(link.hash);
+    if (link.hash === location.hash) return close();
+    // The entry stops being the drawer's first: Safari and the phones' web views keep what an entry holds when its address is
+    // replaced, and closing the drawer would take it for its own and go back.
+    history.replaceState(null, "");
+    location.replace(link.hash);
   });
   if (entry) {
     if (afterLeaving) afterLeaving.push(takeEntry);

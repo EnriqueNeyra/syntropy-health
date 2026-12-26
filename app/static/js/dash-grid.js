@@ -271,7 +271,7 @@ export function arrange(root, { isEditing, glide, haptic, item, moved, resized, 
         node.classList.remove("landing");
         if (!node.classList.contains("dragging")) inner.style.transformOrigin = "";      // not if it's been picked up again
       });
-      if (changed) moved(ids());
+      if (changed) moved(ids(), node.dataset.id);
     };
     const move = (ev) => {
       if (ev.pointerId !== pointer) return;
@@ -421,7 +421,7 @@ export function arrange(root, { isEditing, glide, haptic, item, moved, resized, 
       if (!sibling) return;
       glide(() => grid.insertBefore(node, back ? sibling : sibling.nextElementSibling));
       handle.focus();
-      moved(ids());
+      moved(ids(), node.dataset.id);
     } else if (corner) {
       e.preventDefault();
       const node = corner.closest(".dash-item");

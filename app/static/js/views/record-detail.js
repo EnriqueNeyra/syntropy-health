@@ -19,6 +19,8 @@ function kv(rows) {
 }
 
 const MEASURED = ["labs", "vitals", "observations"];
+/** A vaccine on record as refused, put off or not needed. */
+export const notGiven = (r) => r.category === "immunizations" && /^not.done$/i.test(r.status || "");
 const statusWords = (status) => (status ? capitalize(String(status).toLowerCase().replace(/-/g, " ")) : null);
 const reactions = (r) => (r.details?.reactions || []).map((x) => `${x.manifestation || "Reaction"}${x.severity ? ` (${x.severity})` : ""}`);
 /** One part of a panel: "121 mmHg". */
@@ -50,7 +52,7 @@ function lead(r) {
     case "conditions": return { value: status || (day ? `Since ${day}` : null), words: true, when: [status && day ? `Since ${day}` : null] };
     case "care_plans": case "devices": case "coverage": case "care_team": return { value: r.category === "care_team" ? null : status || day, words: true, when: [status && r.category !== "care_team" ? day : null] };
     case "encounters": return { value: r.effective_at ? fmtDateTime(r.effective_at) : day, words: true, when: [] };
-    case "immunizations": return { value: day, words: true, flag: /^not.done$/.test(r.status || "") ? "Not given" : "", when: [] };
+    case "immunizations": return { value: day, words: true, flag: notGiven(r) ? "Not given" : "", when: [] };
     default: return { value: day, words: true, when: [] };
   }
 }
@@ -139,9 +141,12 @@ export const recordTitle = (r) => (r.details?.document && r.details.panel ? r.de
 
 /** One of the records that belong to this one, on a line of its own. */
 const linkRow = (x) => html`<button class="record-row" data-open-result="${x.id}">
-  <span class="grow">${recordTitle(x)}</span>${resultStatus(x.status)}
+  <span class="grow">${recordTitle(x)}</span>${notGiven(x) ? html`<span class="muted">Not given</span>` : resultStatus(x.status)}
   ${shownValue(x) || flagWord(x.interpretation) ? html`<span class="rec-value">${flagWord(x.interpretation) ? html`<span class="out-of-range">${flagWord(x.interpretation)}</span>` : ""}<b>${splitUnit(shownValue(x))}</b></span>` : ""}</button>`;
 const section = (title, body) => html`<section class="record-section"><h3>${title}</h3>${body}</section>`;
+
+/** The words for what's out of range among these, critical ones first: "Critical high, Low". */
+const flagsIn = (rows) => [...new Set(rows.map((x) => flagWord(x.interpretation)).filter(Boolean))].sort((a, b) => /^critical/i.test(b) - /^critical/i.test(a)).join(", ");
 
 /** A visit's results, with each panel folded under its name. */
 function visitResults(rows) {
@@ -152,7 +157,7 @@ function visitResults(rows) {
     else loose.push(x);
   }
   return html`${loose.map(linkRow)}${[...panels].map(([name, members]) => html`<details class="record-fold">
-    <summary><span class="grow">${name}</span><span class="muted">${members.length}</span>${icon("chevronDown")}</summary><div class="record-inside">${members.map(linkRow)}</div></details>`)}`;
+    <summary><span class="grow">${name}</span>${flagsIn(members) ? html`<span class="out-of-range">${flagsIn(members)}</span>` : ""}<span class="muted">${members.length}</span>${icon("chevronDown")}</summary><div class="record-inside">${members.map(linkRow)}</div></details>`)}`;
 }
 
 const visitBlock = (r) => (r.category === "encounters" ? VISIT_GROUPS.filter(([key]) => r.visit_records?.[key]?.length).map(([key, label]) =>
@@ -160,11 +165,8 @@ const visitBlock = (r) => (r.category === "encounters" ? VISIT_GROUPS.filter(([k
 
 const seriesLink = (r) => (!r.details?.document && (r.category === "labs" || r.category === "vitals")
   ? `#/trends/${r.category}?${r.code ? `code=${encodeURIComponent(r.code)}` : `title=${encodeURIComponent(r.title)}`}` : null);
-/** Something will be drawn for it: a number with a range or an earlier one beside it, or a blood pressure. The chart's place is kept until it's there. */
-const willChart = (r) => seriesLink(r) && (r.value_num != null || r.details?.components?.length) && (r.previous || (r.category === "labs" && (r.ref_low != null || r.ref_high != null)));
-
-/** The record's content: shown in the drawer, or as its own screen in the iPhone app. */
-function recordBody(r, text) {
+/** The record's content: shown in the drawer, or as its own screen in the iPhone app. `chart` is historyOf(r). */
+function recordBody(r, text, chart) {
   const facts = kv([...detailRows(r), ...cameFrom(r)]);
   const reading = r.category === "notes" || r.category === "reports";
   return html`
@@ -173,7 +175,7 @@ function recordBody(r, text) {
       ${r.override ? html`<div class="banner info small" data-said><div class="grow"><b>In your own words:</b> ${r.override.text}<div class="muted">Added ${fmtDateTime(new Date(r.override.set_at * 1000).toISOString())}.</div></div></div>` : ""}
       ${r.status_note ? html`<div class="banner warn small"><div class="grow">${r.status_note}</div></div>` : ""}
       ${r.details?.body_stale ? html`<div class="banner warn small"><div class="grow">This changed at the source. Until the next sync, this is the earlier version.</div></div>` : ""}
-      ${seriesLink(r) ? html`<div class="record-history"><div class="record-chart ${willChart(r) ? "" : "none"} ${r.category === "labs" || r.details?.components?.length ? "keyed" : ""}" data-history></div>
+      ${seriesLink(r) ? html`<div class="record-history">${chart ? html`<div class="record-chart ${chart.strip ? "strip" : ""}" data-history></div>` : ""}
         <a class="widget-more" href="${seriesLink(r)}">See history ${icon("chevronRight")}</a></div>` : ""}
       ${reading ? "" : facts}
       ${visitBlock(r)}
@@ -196,18 +198,19 @@ function recordBody(r, text) {
     </div>`;
 }
 
-/** Where a result sits in its range, and how it has gone: drawn as in Trends, from the same results. */
-async function drawHistory(el, r) {
-  const box = el.querySelector("[data-history]");
-  if (!box) return null;
-  const all = await get("/api/observations/series", { profile: r.profile_id, code: r.code || undefined, title: r.code ? undefined : r.title, category: r.category }).catch(() => null);
+/**
+ * Where a result sits in its range, and how it has gone: drawn as in Trends, from the same results. They come with the record, so
+ * what's drawn is known before anything is on screen: { strip, draw(box) }, or null when there's nothing to draw.
+ */
+function historyOf(r) {
+  const all = seriesLink(r) ? r.series : null;
   const day = String(r.effective_at || "").slice(0, 10);
   const holds = (points) => points.some((p) => p.record_id === r.id) || points.some((p) => String(p.t).slice(0, 10) === day);
   const sets = all ? [{ unit: all.unit, ref_low: all.ref_low, ref_high: all.ref_high, points: all.points }, ...(all.other_units || [])].filter((u) => u.points.length) : [];
   const set = sets.find((u) => holds(u.points));
   const parts = all && !set ? orderedParts(all.components || []).slice(0, 2).filter((c) => c.points.length) : [];
   const height = 176;
-  let draw = null;
+  let box = null, draw = null;
   if (parts.some((c) => c.points.length > 1)) {
     draw = () => lineChart(box, parts.map((c, i) => ({ name: c.name, key: pressureName(c.name), alt: i === 1, points: c.points })), { unit: parts[0].unit, label: all.title, height, noTable: true });
   } else if (set) {
@@ -220,10 +223,12 @@ async function drawHistory(el, r) {
       draw = () => rangeStrip(box, { t: only.t, v: only.v, flag: isFlagged(only.interpretation), bound: Boolean(only.comparator), prefix: f.bound(only) }, { label: all.title, ...f.chart, band: only.ref });
     }
   }
-  if (!draw || !box.isConnected) { box.remove(); return null; }
-  box.classList.remove("none");
-  box.classList.toggle("strip", !(parts.length || set.points.length > 1));
-  return responsive(box, draw);
+  return draw && { draw: (el) => { box = el; return draw(); }, strip: !(parts.length || set.points.length > 1) };
+}
+/** Draws it into the record's body, and again when its width changes. Returns how to stop. */
+function drawHistory(el, chart) {
+  const box = el.querySelector("[data-history]");
+  return box ? responsive(box, () => chart.draw(box)) : null;
 }
 
 // The Mac, Windows and phone apps send a new window to the system browser, which isn't signed in: there, a document is downloaded.
@@ -351,12 +356,13 @@ export async function openRecord(id, onChange) {
   let r;
   try { r = await get(`/api/records/${encodeURIComponent(id)}`); }
   catch (err) { m.close(); toast(err.message, "bad"); return; }
-  const text = fullText(r);
+  if (!m.el.isConnected) return;      // closed while it loaded
+  const text = fullText(r), chart = historyOf(r);
   m.el.querySelector(".modal-head h2").textContent = recordTitle(r);
   m.el.setAttribute("aria-label", recordTitle(r));
-  m.setBody(recordBody(r, text));
+  m.setBody(recordBody(r, text, chart));
   wire(m.el, r, text, { leave: () => m.close(), done: () => { m.close(); onChange && onChange(); } });
-  stop = await drawHistory(m.el, r);
+  stop = drawHistory(m.el, chart);
 }
 
 /** A record as a page (#/_record/<id>): the iPhone app's record screen. Its heading becomes the screen's title. */
@@ -365,11 +371,9 @@ export async function render({ el, parts }) {
   let r;
   try { r = await get(`/api/records/${encodeURIComponent(id)}`); }
   catch (err) { mount(el, html`<div class="banner bad"><div class="grow"><b>This record couldn't be opened.</b><p>${err.message}</p></div></div>`); return; }
-  const text = fullText(r);
-  mount(el, html`<div class="page-head"><div><h1>${recordTitle(r)}</h1></div></div><div class="card record-page">${recordBody(r, text)}</div>`);
+  const text = fullText(r), chart = historyOf(r);
+  mount(el, html`<div class="page-head"><div><h1>${recordTitle(r)}</h1></div></div><div class="card record-page">${recordBody(r, text, chart)}</div>`);
   // After a delete the screen has nothing left to show: back to where it was opened from (which then redraws).
   wire(el, r, text, { leave: () => {}, done: () => appBridge({ type: "back" }) });
-  let stop = null, left = false;
-  drawHistory(el, r).then((end) => { if (left) end?.(); else stop = end; });
-  return () => { left = true; stop?.(); };
+  return drawHistory(el, chart);
 }

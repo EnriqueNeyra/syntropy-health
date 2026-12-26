@@ -4,7 +4,7 @@ import { openDocumentEntry } from "./document-entry.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import { filterBar } from "../filters.js";
 import { foundIn, oneLine } from "../note-text.js";
-import { openRecord, recordTitle } from "./record-detail.js";
+import { notGiven, openRecord, recordTitle } from "./record-detail.js";
 import { plainUnits, recordValue } from "../units.js";
 import { flagWord, splitUnit } from "./trend-tools.js";
 import {
@@ -12,7 +12,7 @@ import {
   resultStatus, sourceName, toast,
 } from "../ui.js";
 
-const PAGE = 100;
+const PAGE = 100, MOST = 1000;     // rows at a time, and the most one request brings
 
 const MEASURED = ["labs", "vitals", "observations"];
 /** A result's value, as one line. A long one in words is read under the name instead, and a page of text by opening it. */
@@ -28,6 +28,7 @@ const STANDING = ["conditions", "medications", "allergies", "care_team", "care_p
 export function rowStatus(r) {
   if (!r.status) return "";
   if (MEASURED.includes(r.category)) return resultStatus(r.status);
+  if (notGiven(r)) return "Not given";
   const status = String(r.status).toLowerCase();
   return USUAL.includes(status) && !STANDING.includes(r.category) ? "" : capitalize(status.replace(/-/g, " "));
 }
@@ -125,12 +126,13 @@ function byDate(items, shown, sparse) {
       <div class="rec-rows">${dayRows(day, shown)}</div></div>`)}</div></section>`);
 }
 
-/** Vaccines, each once with the days it was given. */
+/** Vaccines, each once with the days it was given. One that was refused or put off is a day too, and not a dose. */
 function vaccines(items, q) {
+  const count = (doses) => { const given = doses.filter((r) => !notGiven(r)).length; return given ? plural(given, "dose") : ""; };
   return html`<div class="card">${grouped(items, (r) => r.title.trim().toLowerCase()).map(({ items: doses }) => (doses.length === 1 ? recordRow(doses[0], { dated: true, q })
     : html`<div class="list-item"><div class="rec-main"><div class="title">${doses[0].title}</div>
-      <div class="rec-doses">${doses.map((r) => html`<a href="#" data-action="open" data-id="${r.id}">${recordDate(r)}</a>`)}</div></div>
-      <span class="small muted">${doses.length} doses</span></div>`))}</div>`;
+      <div class="rec-doses">${doses.map((r) => html`<span><a href="#" data-action="open" data-id="${r.id}">${recordDate(r)}</a>${notGiven(r) ? " Not given" : ""}</span>`)}</div></div>
+      <span class="small muted">${count(doses)}</span></div>`))}</div>`;
 }
 
 export async function render({ el, parts, params, state, navigate }) {
@@ -140,7 +142,7 @@ export async function render({ el, parts, params, state, navigate }) {
   const report = params.get("report");
   const since = params.get("since") || "";
   const until = params.get("until") || "";
-  let offset = 0;
+  let wanted = Math.max(PAGE, history.state?.rows || 0);      // Back to a list is back to as many of its rows
   let items = [];
   let total = 0;
   let sparse = false;
@@ -169,14 +171,14 @@ export async function render({ el, parts, params, state, navigate }) {
 
   const category = parts[0] || params.get("category") || "";
   const bar = filterBar({ el: $("#rec-filters", el), profile, view: "records", params, types: category ? category.split(",") : [], searchId: "rec-q",
-    placeholder: "Search records, codes, notes…", noun: ["record", "records"], sorts: true, onChange: () => { keepAddress(); load(); } });
+    placeholder: "Search records, codes, notes…", noun: ["record", "records"], sorts: true, onChange: () => { wanted = PAGE; keepAddress(); load(); } });
   const { chosen } = bar;
   const only = (type) => chosen.type.length === 1 && chosen.type[0] === type;
   // One type is a page with an address of its own (#/records/labs); several are filters like the rest.
   const keepAddress = () => {
     const query = bar.address();
     if (chosen.type.length > 1) for (const t of chosen.type) query.append("type", t);
-    history.replaceState(history.state, "", `#/records${chosen.type.length === 1 ? `/${chosen.type[0]}` : ""}${query.size ? `?${query}` : ""}`);
+    history.replaceState({ ...history.state, rows: wanted }, "", `#/records${chosen.type.length === 1 ? `/${chosen.type[0]}` : ""}${query.size ? `?${query}` : ""}`);
   };
 
   const drawList = () => {
@@ -196,15 +198,18 @@ export async function render({ el, parts, params, state, navigate }) {
   let loadSeq = 0;
   const load = (append = false) => {
     const seq = ++loadSeq;
-    if (!append) offset = 0;
     return append ? fetchInto(seq, append) : loadInto($("#rec-list", el), () => fetchInto(seq, append), { lines: 4 });
   };
   const fetchInto = async (seq, append) => {
-    const res = await get("/api/records", { ...bar.query(), sort: chosen.sort, limit: PAGE, offset });
-    if (seq !== loadSeq) return;      // a newer search or filter answered first (or will): this one is stale
+    let got = append ? items : [], res;
+    do {
+      res = await get("/api/records", { ...bar.query(), sort: chosen.sort, limit: Math.min(wanted - got.length, MOST), offset: got.length });
+      if (seq !== loadSeq) return;      // a newer search or filter answered first (or will): this one is stale
+      got = got.concat(res.items);
+    } while (res.items.length && got.length < Math.min(wanted, res.total));
     total = res.total;
-    items = append ? items.concat(res.items) : res.items;
-    if (!append) sparse = isSparse(items);
+    items = got;
+    if (!append) sparse = isSparse(items.slice(0, PAGE));
     drawList();
   };
 
@@ -223,7 +228,7 @@ export async function render({ el, parts, params, state, navigate }) {
     "clear-all": () => { if (chosen.q) { chosen.q = ""; $("#rec-q", el).value = ""; } bar.clearAll(); },
     open: ({ id }) => openRecord(id, again),
     add: (data, button) => dropdown(button, adds),
-    more: () => { offset += PAGE; return load(true); },
+    more: () => { wanted = items.length + PAGE; keepAddress(); return load(true); },
   });
   return () => { bar.close(); done(); };
 }
