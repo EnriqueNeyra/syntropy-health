@@ -37,7 +37,7 @@ function lead(r) {
   switch (r.category) {
     case "labs": case "vitals": case "observations": {
       const value = wholeValue(r), when = r.effective_at ? fmtDateTime(r.effective_at) : day;
-      return value && value !== "—" ? { value: splitUnit(value), words: splitUnit(value) === value && !/^\W*\d[\d.,\s/′″'"]*$/.test(value), flag: flagWord(r.interpretation), when: [when, resultStatus(r.status)] }
+      return value && value !== "—" ? { value: splitUnit(value), words: splitUnit(value) === value && !/^\W*\d[\d.,\s/:+–−′″'"-]*$/.test(value), flag: flagWord(r.interpretation), when: [when, resultStatus(r.status)] }
         : { value: when, words: true, flag: flagWord(r.interpretation), when: [resultStatus(r.status)] };
     }
     case "medications": return { value: d.dosage || status || day, words: true, when: [d.dosage ? status : null, d.dosage || status ? day : null] };

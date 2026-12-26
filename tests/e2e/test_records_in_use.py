@@ -33,7 +33,7 @@ CHART = [
     {"resourceType": "Patient", "id": "p1", "name": [{"family": "T", "given": ["Alex"]}]},
     {"resourceType": "Encounter", "id": "v1", "status": "finished", "type": [{"text": "Office visit"}], "period": {"start": VISIT}},
     ranged("s2", "Sodium", "2951-2", VISIT, 140, 135, 145, "mmol/L"), ranged("s1", "Sodium", "2951-2", EARLIER, 139, 135, 145, "mmol/L"),
-    ranged("k1", "Creatinine", "2160-0", VISIT, 0.9, 0.6, 1.3), lab("g1", "Glucose", "2345-7", VISIT, 91), worded("w1", "Genotype", "Not detected"),
+    ranged("k1", "Creatinine", "2160-0", VISIT, 0.9, 0.6, 1.3), lab("g1", "Glucose", "2345-7", VISIT, 91), worded("w1", "Genotype", "Not detected"), worded("w2", "ANA titer", "1:80"), worded("w3", "Protein, dipstick", "2+"),
     flagged(lab("t1", "Troponin I", "10839-9", VISIT, 2.3, "ng/mL"), "A"), flagged(lab("pt", "Prothrombin time", "5902-2", VISIT, 41, "seconds"), "HH"),
     # One whose earlier result is in a unit that can't be put beside it, and one measured twice in a day.
     lab("e2", "Insulin", "20448-7", VISIT, 9, "titer"), lab("e1", "Insulin", "20448-7", EARLIER, 60, "mg/dL"),
@@ -238,6 +238,17 @@ def test_a_vaccine_that_was_refused_isnt_a_dose(sized):
 
 
 # ------------------------------------------------------------------ a single record
+@pytest.mark.parametrize("title, said, in_words", [("ANA titer", "1:80", False), ("Protein, dipstick", "2+", False), ("Genotype", "Not detected", True)])
+def test_a_titer_is_set_as_a_number_and_a_word_as_a_word(browser, server, title, said, in_words):
+    s = Session(browser, server)
+    try:
+        value = open_record(s, title).locator(".drawer .trend-value")
+        assert value.inner_text().strip() == said
+        assert ("words" in value.get_attribute("class").split()) is in_words
+    finally:
+        s.close()
+
+
 @pytest.mark.parametrize("title, charted", [("Sodium", "line"), ("Creatinine", "strip"), ("Glucose", ""), ("Genotype", ""), ("Heart rate", ""), ("Potassium", "strip"), ("Insulin", ""), ("Lactate", "line")])
 def test_a_records_text_never_moves_once_its_there(browser, server, title, charted):
     """On a slow server its words used to come first and jump when the chart did, or when there turned out to be none."""
