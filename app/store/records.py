@@ -1653,6 +1653,9 @@ def summary(profile_id: str, lab_rows: int = 12) -> dict[str, Any]:
         if _unnamed(v):
             continue   # a bare local code with no name or unit means nothing on a summary card
         vitals_latest.setdefault(_row_key(v), v)
+    # The newest twelve, and any other one out of range: that's never only counted.
+    signs = list(vitals_latest.values())
+    latest_vitals = signs[:12] + [v for v in signs[12:] if (v.get("interpretation") or "normal") != "normal"]
     idents = identities(profile_id)
     people = distinct_people(idents)
     soon = (today + timedelta(days=2)).isoformat()
@@ -1681,8 +1684,8 @@ def summary(profile_id: str, lab_rows: int = 12) -> dict[str, Any]:
         "lab_status": lab_status(latest_by_code),
         "recent_labs": _first([r for r in latest_by_code.values() if not (r.get("details") or {}).get("document")], lab_rows),
         "labs_more": max(0, len(latest_by_code) - lab_rows),
-        "latest_vitals": list(vitals_latest.values())[:12],
-        "vitals_more": max(0, len(vitals_latest) - 12),
+        "latest_vitals": latest_vitals,
+        "vitals_more": len(signs) - len(latest_vitals),
         "recent_encounters": happened[:5],
         "encounters_more": max(0, counts.get("encounters", 0) - len(upcoming) - 5),
         "upcoming_encounters": sorted(upcoming, key=lambda e: e["effective_at"])[:5],

@@ -149,7 +149,7 @@ function metricLine(m) {
 }
 
 /** One of the figures in a panel of them (vitals). */
-const figure = (name, value, when, attrs) => html`<div class="figure clickable" ${attrs}><span>${name}</span><b>${value}</b>${when ? html`<em>${when}</em>` : ""}</div>`;
+const figure = (name, value, flag, when, attrs) => html`<div class="figure clickable" ${attrs}><span>${name}</span><b>${value}</b>${flag ? html`<span class="out-of-range">${flag}</span>` : ""}${when ? html`<em>${when}</em>` : ""}</div>`;
 
 // ------------------------------------------------------------------ cards
 // Each card: what the Add dialog calls it, its size until the person changes it, whether it's shown until the person
@@ -268,12 +268,17 @@ export const WIDGETS = [
       </div>`, { href: "#/records/allergies", none: d.summary.allergy_note || "" }) },
   { id: "vitals", title: "Latest vitals", desc: "Blood pressure, weight and other measurements from your visits", size: "m", on: true, needs: ["summary"], records: true,
     render: (d) => {
-      const list = d.summary.latest_vitals.slice(0, 6);
+      // The newest six. One out of range is never among those left out.
+      const all = d.summary.latest_vitals;
+      let room = 6 - all.filter((v) => isFlagged(v.interpretation)).length;
+      const list = all.filter((v) => isFlagged(v.interpretation) || room-- > 0);
+      const more = all.length + (d.summary.vitals_more || 0) - list.length;
       if (!list.length) return "";
       // One date over all of them when they were all taken then; otherwise each says its own.
       const day = fmtDate(list[0].effective_at), same = list.every((v) => fmtDate(v.effective_at) === day);
-      return section("Latest vitals", html`<div class="figures">${list.map((v) => figure(v.title, splitUnit(recordValue(v)), same ? "" : fmtDate(v.effective_at),
-        html`data-action="vital" data-code="${v.code || ""}" data-title="${v.title}"`))}</div>`,
+      return section("Latest vitals", html`<div class="figures">${list.map((v) => figure(v.title, splitUnit(recordValue(v)), flagWord(v.interpretation), same ? "" : fmtDate(v.effective_at),
+        html`data-action="vital" data-code="${v.code || ""}" data-title="${v.title}"`))}</div>
+        ${more > 0 ? html`<p class="widget-rest">${more} more in <a href="#/records/vitals">Records</a>.</p>` : ""}`,
         { beside: same ? html`<span class="widget-note">${day}</span>` : "", href: "#/trends/vitals", more: "Vital trends" });
     } },
   { id: "visits", title: "Visits", desc: "Appointments and hospital stays, planned and past", size: "m", on: true, needs: ["summary"], records: true,

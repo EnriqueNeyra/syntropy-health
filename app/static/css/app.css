@@ -373,10 +373,15 @@ label.btn:has(input[type="file"]):focus-within { outline: 2px solid var(--accent
   .rec-caption { padding: 9px 16px 3px; }
   .rec-value { grid-template-columns: minmax(44px, auto); }
   .rec-value :is(b, .out-of-range) { grid-column: 1; grid-row: 1; }
-  .rec-value .out-of-range { grid-row: 2; margin-right: 97px; text-align: right; font-size: 12.5px; }
+  .rec-value .out-of-range { grid-row: 2; margin-right: 97px; text-align: right; font-size: 12.5px; white-space: nowrap; }
   .rec-value b { grid-template-columns: minmax(0, 1fr) minmax(92px, max-content); }
   .rec-value small { font-size: 12px; white-space: nowrap; }
   .rec-doses { gap: 0 18px; } .rec-doses a { padding: 5px 0; }
+}
+/* Too narrow for a column of units: each comes right after its number, and names and words stay whole. */
+@media (max-width: 359px) {
+  .rec-value b { grid-template-columns: minmax(0, 1fr) auto; }
+  .rec-value .out-of-range { margin-right: 0; }
 }
 
 .wk-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); gap: 16px; align-items: start; }
@@ -690,6 +695,7 @@ button.widget-rest { display: block; width: 100%; border: 0; border-top: 1px sol
 .figure { padding: 12px 16px 13px; box-shadow: 1px 1px 0 var(--border); cursor: pointer; }
 .figure span, .figure em { display: block; font-size: 13px; font-style: normal; line-height: 1.35; color: var(--text-3); }
 .figure b { display: block; margin-top: 2px; font-family: var(--font-brand); font-size: 19px; font-weight: 700; line-height: 26px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.figure .out-of-range { color: var(--bad); }
 .figure b small { font-family: var(--font-body); font-size: 12.5px !important; }
 .figure:focus-visible { outline-offset: -2px; }
 @media (hover: hover) { .figure:hover { background: color-mix(in srgb, var(--text) 2.5%, var(--surface)); } }
@@ -987,9 +993,7 @@ html.keyboard-up .modal { max-height: 100%; }
 .record-lead .trend-when > div:first-child > :first-child { color: var(--text-2); }
 .record-history { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 6px; }
 .record-chart { width: 100%; min-height: 176px; }
-.record-chart.keyed { min-height: 200px; }
 .record-chart.strip { min-height: 0; max-width: 460px; }
-.record-chart.none { display: none; }
 .record .banner { margin: 0; }
 .record-section { min-width: 0; }
 .record-section > h3, .record-bar h3 { font-size: 15px; font-weight: 650; }

@@ -808,7 +808,7 @@ async function route(opts) {
   // Fresh data drawn in place (keepScroll) doesn't replay the charts' intro.
   document.documentElement.classList.toggle("no-intro", keepScroll);
   shownRoute = name;
-  let shown = false;
+  let shown = false, reached = 0;
   const show = () => {
     if (shown || seq !== renderSeq) return;
     shown = true;
@@ -822,7 +822,7 @@ async function route(opts) {
     // What needs a size to lay itself out (charts, the Overview's grid) does it now, before this page is ever painted half done.
     next.dispatchEvent(new Event("page-shown"));
     if (!keepScroll) scrollToTop();
-    if (restoreTo) pageScroller().scrollTop = restoreTo;
+    if (restoreTo) { pageScroller().scrollTop = restoreTo; reached = pageScroller().scrollTop; }
   };
   const timer = setTimeout(show, PLACEHOLDER_AFTER_MS);
   const progress = setTimeout(() => { if (seq === renderSeq) setLoading(true); }, PROGRESS_AFTER_MS);
@@ -842,6 +842,8 @@ async function route(opts) {
     clearTimeout(progress);
     if (seq === renderSeq) setLoading(false);
     show();
+    // Shown before it was ready (a slow server), it was too short to go back to its place. Not if it's been scrolled since.
+    if (restoreTo && seq === renderSeq && pageScroller().scrollTop === reached) pageScroller().scrollTop = restoreTo;
     if (seq === renderSeq) next.removeAttribute("aria-busy");
     // Unless the page put focus somewhere itself, or a dialog is open over it.
     if (newSection && !nativeNav && seq === renderSeq && !next.contains(document.activeElement) && !document.querySelector(".overlay")) focusPage();

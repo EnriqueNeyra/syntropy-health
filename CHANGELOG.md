@@ -51,14 +51,18 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   and with only a wearable, last night does.
   - This is the order until you change it. An Overview you've arranged stays as it is, and everything is still in Edit, Add. New
     ones start with four numbers rather than six.
+  - Moving a part moves only that one. Those with nothing in them that day went to the end, and stayed there once they had something.
+  - Latest vitals always has the ones out of range, and says how many more are in Records.
 - **Records reads by day.** The date and where the records came from are said once beside them, the visit comes before its
   notes and results, and results stand in a column with High or Low beside the ones out of range. Each kind of record is named
-  in words. A vaccine is listed once with every day it was given.
+  in words. A vaccine is listed once with every day it was given. A day it was refused says "Not given" and isn't counted as a dose.
+- **Back to Records is back to where you were,** with the rows you had loaded, also when the server is slow.
 - **One Add button in Records** has lab results, a lab report, a medication or allergy, and a document. In the iPhone app it's in
   the title bar.
 - **A single record starts with what matters:** the result and its date, its place in the range and how it has gone since the
   first one, then where it came from. A result written in words is shown in full. Codes and the original data are under one line
   at the end.
+- **A visit says which of its panels have a result out of range** before you open them.
 - **"See history" on a result opens its history.** In a browser and in the Mac and Windows apps it went straight back to the page
   the result was opened from.
 - **With a phone's larger text sizes, Overview, Records and the timeline give names and values a line each** rather than cutting words

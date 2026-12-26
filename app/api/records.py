@@ -116,6 +116,9 @@ def get_record(record_id: str) -> dict:
         rec["from_report"] = {k: report[k] for k in ("id", "title", "effective_at")}
     if rec["category"] == "medications":
         rec["history"] = insights.medication_history(rec["profile_id"], rec)
+    if rec["category"] in ("labs", "vitals") and not (rec.get("details") or {}).get("document"):
+        # How it has gone, with the result itself, so its page is drawn once: as /observations/series would answer for it.
+        rec["series"] = records.observation_series(rec["profile_id"], rec.get("code"), rec["category"], title=None if rec.get("code") else rec["title"])
     return {**rec, **records.visit_links(rec)}
 
 
