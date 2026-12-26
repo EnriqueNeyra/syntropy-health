@@ -13,6 +13,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **A lost connection is said in plain words** in a scan, rather than in the browser's or as if the picture were broken.
 - **Restoring a backup keeps the file you chose** when the passphrase was wrong, so only the passphrase has to be typed again.
 - **An Overview with nothing to show yet says so,** and offers to add a source.
+- **On Windows, deleting a scan opened in 3D frees its space at once.** One of its files could stay behind for a while.
 
 ## 1.10.0
 

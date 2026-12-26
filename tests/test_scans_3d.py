@@ -1,5 +1,6 @@
 """Scans in 3D: the even, smoothed copies a stack is drawn from, and the surfaces of skin and bone made from a CT."""
 
+import gc
 import gzip
 import io
 import struct
@@ -276,10 +277,33 @@ def test_a_kind_corrected_while_its_3d_is_being_made_leaves_nothing_of_the_old_k
     assert not [o for o in imaging.objects_of(study["id"]) if o["role"] in (imaging.VOLUME_3D, imaging.MESH)]
 
 
-def test_a_ct_has_surfaces_of_skin_and_bone(client, thick_ct, monkeypatch):
+def test_a_volume_read_in_part_lets_go_of_its_file():
+    """At once, not when Python next clears up: Windows doesn't delete a file that's open, so a deleted scan's would stay."""
+    from app.services import imaging_dicom
+    open_now = []
+
+    def parts():
+        open_now.append(True)
+        try:
+            data = phantom.nifti(phantom.egg(12, 16))
+            for start in range(0, len(data), 1000):
+                yield data[start:start + 1000]
+        finally:
+            open_now.pop()
+    gc.disable()
+    try:
+        volume = imaging_dicom.Kept(parts)
+        volume[2]
+        assert open_now
+        del volume
+        assert not open_now
+    finally:
+        gc.enable()
+
+
+def test_a_ct_has_surfaces_of_skin_and_bone(client, thick_ct):
     from app.services import imaging as scans
     from app.store import imaging
-    monkeypatch.setattr(imaging, "_WAITS", (1,) * 300)
     study, stack = thick_ct
     scans.forget_3d(study["id"])
     base = f"/api/scans/{study['id']}/series/{stack['id']}/mesh"
@@ -298,8 +322,7 @@ def test_a_ct_has_surfaces_of_skin_and_bone(client, thick_ct, monkeypatch):
     names = [o["object"] for o in imaging.objects_of(study["id"])]
     assert client.delete(f"/api/scans/{study['id']}").status_code == 200
     from app.store import imaging_objects
-    # On Windows one that's being read goes once it isn't: 3D for a desktop is made meanwhile, for minutes on a slow machine.
-    until = time.monotonic() + 240
+    until = time.monotonic() + 60       # on Windows one that's being read goes once it isn't (3D for a desktop is made meanwhile)
     while (left := set(names) & set(imaging_objects.names())) and time.monotonic() < until:
         time.sleep(0.1)
     assert not left
