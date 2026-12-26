@@ -36,7 +36,7 @@
   --info: #0369a1;  --info-bg: #f0f9ff;
   /* Charts, in one language everywhere (charts.js). What was measured is in the accent, and a second measure beside it is
      blue, or orange where the accent is itself near blue (below): told apart with a color-vision deficiency too. A result
-     out of range is a red diamond, or one in the text's color where the line is red or orange itself. */
+     out of range is a red diamond, or one in the text's color where red is too close to the line (green is, to many). */
   --chart-blue: #2a78d6; --chart-orange: #c2610c;
   --series-1: var(--accent); --series-2: var(--chart-blue); --flag: var(--text);
   --band: color-mix(in srgb, var(--good) 6%, transparent); --band-usual: color-mix(in srgb, var(--text-3) 9%, transparent);
@@ -93,7 +93,7 @@
 :root[data-accent="graphite"] { --accent: #4b5563; --accent-fill: #4b5563; }
 :root[data-theme="dark"][data-accent="graphite"] { --accent: #d1d5db; --accent-fill: #52525b; }
 :root:is([data-accent="blue"], [data-accent="indigo"], [data-accent="purple"]) { --series-2: var(--chart-orange); }
-:root[data-accent]:not([data-accent="orange"]) { --flag: var(--bad); }
+:root[data-accent]:not([data-accent="orange"], [data-accent="green"]) { --flag: var(--bad); }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -1083,6 +1083,8 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .chart { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; }
 .chart > * { grid-column: 1; min-width: 0; }
 .chart > svg { display: block; grid-row: 1; width: 100%; overflow: visible; touch-action: pan-y; outline-offset: 4px; border-radius: 4px; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+/* Clicked, a chart takes the arrow keys without the browser's own (blue) ring around it. Reached by key it has the app's. */
+.chart > svg:focus:not(:focus-visible) { outline: 0; }
 .chart > .empty { grid-row: 1; }
 .chart svg.pickable { cursor: pointer; }
 .chart .hit { fill: transparent; }
@@ -1722,6 +1724,7 @@ label.set-row, summary.set-row { cursor: pointer; }
 }
 @media print {
   :root, :root[data-theme="dark"] { --bg: #fff; --surface: #fff; --surface-2: #f4f4f5; --text: #000; --text-2: #222; --text-3: #555; --border: #ccc; color-scheme: light; }
+  :root[data-theme="dark"] { --series-1: color-mix(in srgb, var(--accent) 60%, #000); --chart-blue: #2a78d6; --chart-orange: #c2610c; --bad: #c81e1e; }
   .sidebar, .topbar, .mobile-nav, .no-print, .toasts { display: none !important; }
   .app { display: block; }
   .content { padding: 0; max-width: none; }

@@ -6,7 +6,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 ## Unreleased
 
 - **Charts are in your accent color again.** 1.9.7 had made them all blue. A result out of range is still a diamond, and it's dark (white in
-  dark mode) where the accent is red or orange, so it stands out from the line.
+  dark mode) where the accent is red, orange or green, so it stands out from the line. Clicking a chart no longer puts a blue
+  box around it.
 
 ## 1.10.0
 

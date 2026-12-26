@@ -60,7 +60,7 @@ def test_charts_are_in_the_accent_and_a_result_out_of_range_still_stands_out(boa
         const chart = document.querySelector('#chart');
         chart.querySelectorAll('*').forEach((n) => { n.style.transition = 'none'; });
         out.push({ accent, theme, chosen: rgb(getComputedStyle(root).getPropertyValue('--accent').trim()), line: of(chart.querySelector('.line:not(.alt)'), 'stroke'),
-          second: of(chart.querySelector('.line.alt'), 'stroke'), flag: of(chart.querySelector('.pt.flag'), 'fill') });
+          second: of(chart.querySelector('.line.alt'), 'stroke'), flag: of(chart.querySelector('.pt.flag'), 'fill'), text: rgb(getComputedStyle(root).getPropertyValue('--text').trim()) });
       }
       if (was[0]) root.dataset.accent = was[0]; else delete root.dataset.accent;
       if (was[1]) root.dataset.theme = was[1]; else delete root.dataset.theme;
@@ -68,8 +68,22 @@ def test_charts_are_in_the_accent_and_a_result_out_of_range_still_stands_out(boa
     }""")
     assert len(found) == 16
     for f in found:
+        assert (f['flag'] == f['text']) == (f['accent'] in ('heart', 'orange', 'green')), f
         apart = {k: sum((a - b) ** 2 for a, b in zip(f["line"], f[k])) ** 0.5 for k in ("second", "flag")}
         assert f["line"] == f["chosen"] and min(apart.values()) > 80, (f, apart)
+
+
+def test_a_chart_clicked_has_no_ring_and_one_reached_by_key_has_the_app_s(board):
+    board.evaluate("line([5, 6, 7].map((v, i) => ({ t: day(300 - i * 100), v })))")
+    outline = "(() => { const s = getComputedStyle(document.querySelector('#chart > svg')); return [document.activeElement.tagName, s.outlineStyle]; })()"
+    board.locator("#chart > svg").click()
+    assert board.evaluate(outline) == ["svg", "none"]
+    board.keyboard.press("ArrowLeft")
+    board.evaluate("document.activeElement.blur()")
+    board.keyboard.press("Tab")
+    while board.evaluate("document.activeElement.tagName") != "svg":
+        board.keyboard.press("Tab")
+    assert board.evaluate(outline) == ["svg", "solid"]
 
 
 def test_days_without_readings_are_a_gap_in_the_line_and_between_bars(board):
