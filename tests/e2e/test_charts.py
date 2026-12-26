@@ -47,7 +47,8 @@ def test_a_line_never_passes_what_was_measured(board):
 
 
 def test_charts_are_in_the_accent_and_a_result_out_of_range_still_stands_out(board):
-    """With every accent, light and dark: the line is the accent, and a second line and a result out of range are another color."""
+    """With every accent, light and dark: the line and its marks are the accent, a second line is another color, and beside a
+    range a result out of it is filled where one in it is open."""
     found = board.evaluate("""() => {
       const root = document.documentElement, was = [root.dataset.accent, root.dataset.theme], out = [];
       const rgb = (c) => { const x = document.createElement('canvas').getContext('2d'); x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); };
@@ -55,12 +56,12 @@ def test_charts_are_in_the_accent_and_a_result_out_of_range_still_stands_out(boa
       for (const accent of ['heart', 'orange', 'green', 'teal', 'blue', 'indigo', 'purple', 'graphite']) for (const theme of ['light', 'dark']) {
         if (accent === 'heart') delete root.dataset.accent; else root.dataset.accent = accent;
         root.dataset.theme = theme;
-        const points = [5, 6, 9].map((v, i) => ({ t: day(300 - i * 100), v, flag: v > 8 ? 'high' : null }));
+        const points = [5, 6, 9].map((v, i) => ({ t: day(300 - i * 100), v, flag: v > 8 ? 'high' : null, ref: { low: 4, high: 8 } }));
         C.lineChart(document.querySelector('#chart'), [{ name: 'A', points }, { name: 'B', alt: true, points: points.map((p) => ({ t: p.t, v: p.v - 3 })) }], { label: 'Test', unit: 'mg/L' });
         const chart = document.querySelector('#chart');
         chart.querySelectorAll('*').forEach((n) => { n.style.transition = 'none'; });
         out.push({ accent, theme, chosen: rgb(getComputedStyle(root).getPropertyValue('--accent').trim()), line: of(chart.querySelector('.line:not(.alt)'), 'stroke'),
-          second: of(chart.querySelector('.line.alt'), 'stroke'), flag: of(chart.querySelector('.pt.flag'), 'fill'), text: rgb(getComputedStyle(root).getPropertyValue('--text').trim()) });
+          second: of(chart.querySelector('.line.alt'), 'stroke'), flag: of(chart.querySelector('.pt.flag'), 'fill'), within: of(chart.querySelector('.pt.open'), 'fill'), page: rgb(getComputedStyle(root).getPropertyValue('--surface').trim()) });
       }
       if (was[0]) root.dataset.accent = was[0]; else delete root.dataset.accent;
       if (was[1]) root.dataset.theme = was[1]; else delete root.dataset.theme;
@@ -68,9 +69,8 @@ def test_charts_are_in_the_accent_and_a_result_out_of_range_still_stands_out(boa
     }""")
     assert len(found) == 16
     for f in found:
-        assert (f['flag'] == f['text']) == (f['accent'] in ('heart', 'orange', 'green')), f
-        apart = {k: sum((a - b) ** 2 for a, b in zip(f["line"], f[k])) ** 0.5 for k in ("second", "flag")}
-        assert f["line"] == f["chosen"] and min(apart.values()) > 80, (f, apart)
+        assert f["line"] == f["flag"] == f["chosen"] and f["within"] == f["page"], f
+        assert sum((a - b) ** 2 for a, b in zip(f["line"], f["second"])) ** 0.5 > 80, f
 
 
 def test_a_chart_clicked_has_no_ring_and_one_reached_by_key_has_the_app_s(board):
@@ -170,18 +170,32 @@ def test_a_bar_that_steps_back_doesnt_look_like_a_day_thats_still_going(board):
     assert float(looks["key"].rstrip("px")) >= 1        # and its key is drawn the same way
 
 
-def test_an_out_of_range_result_has_a_shape_of_its_own_and_a_limit_is_hollow(board):
+def test_a_result_out_of_range_is_filled_and_a_limit_has_a_shape_of_its_own(board):
     found = board.evaluate("""() => {
       line([{ t: day(400), v: 5, bound: true, prefix: '<' }, { t: day(200), v: 4 }, { t: day(5), v: 9, flag: true }], { band: { high: 5 } });
       const at = (cls) => document.querySelector('#chart .pt' + cls);
       const style = (n) => getComputedStyle(n);
       return { flagged: at('.flag').getAttribute('d'), plain: at(':not(.flag):not(.bound)').getAttribute('d'),
-        hollow: style(at('.bound')).fill === style(document.querySelector('#drawn')).backgroundColor,
+        limit: at('.bound').getAttribute('d'), open: style(at('.bound')).fill === style(at(':not(.flag):not(.bound)')).fill,
+        filled: style(at('.flag')).fill === style(at('.bound')).stroke && style(at('.flag')).fill !== style(at('.bound')).fill,
         keys: [...document.querySelectorAll('#chart .chart-keys span')].map((s) => s.textContent) };
     }""")
-    assert "a" in found["plain"] and "a" not in found["flagged"]        # round, against a diamond's straight sides
-    assert found["hollow"]
+    assert "a" in found["plain"] and "a" in found["flagged"] and "a" not in found["limit"]        # round, against a triangle's straight sides
+    assert found["open"] and found["filled"]
     assert found["keys"] == ["Reference range", "Out of range", "A limit, like “<5”"]
+
+
+@pytest.mark.parametrize("values", ["[62, 71, 88]", "[2.6, 4.6, 5.1]", "[140, 141]", "[0, 3, 9]", "[-0.4, 0.2]", "[11450, 9020, 4345]", "[98.6, 98.6]"])
+def test_the_axis_runs_from_a_number_below_every_reading_to_one_above(board, values):
+    """The top number was 85 with a reading of 88 above it: how high that was had to be guessed. And the line is straight between
+    readings, so it never says anything about the days between them."""
+    found = board.evaluate(f"""() => {{
+      const values = {values};
+      line(values.map((v, i) => ({{ t: day(900 - i * 300), v }})));
+      const lines = [...document.querySelectorAll('#chart .grid-line')].map((l) => l.getBBox().y), pts = [...document.querySelectorAll('#chart .pt')].map((p) => {{ const b = p.getBBox(); return b.y + b.height / 2; }});
+      return {{ lines, pts, d: document.querySelector('#chart .line').getAttribute('d') }}; }}""")
+    assert min(found["lines"]) <= min(found["pts"]) + 1 and max(found["lines"]) >= max(found["pts"]) - 1, found
+    assert "C" not in found["d"], found["d"]
 
 
 RANGES = [(None, 100), (100, None), (70, 100), (99.5, 100)]
@@ -229,18 +243,19 @@ def test_a_single_result_outside_its_range_is_beside_the_green_of_its_strip(boar
 
 
 def test_each_result_is_read_against_the_range_it_came_with(board):
-    """A lab moved its range up, and the results it had called high sat in the green of a range they never had."""
+    """A lab moved its range up, and the results it had called high sat in the green of a range they never had. One that came
+    without a range is beside the last one given, paler and dashed."""
     found = board.evaluate("""() => {
       const old = { low: 65, high: 99 }, now = { low: 70, high: 120 };
       line([[1200, 105, old], [900, 108, old], [600, 107, null], [300, 107, now], [5, 106, now]].map(([n, v, ref]) => ({ t: day(n), v, ref, flag: ref === old })));
       const boxes = [...document.querySelectorAll('#chart .band')].map((b) => b.getBBox());
       const on = [...document.querySelectorAll('#chart .pt')].map((p) => p.getBBox()).sort((a, b) => a.x + a.width / 2 - b.x - b.width / 2).map((b) => { const x = b.x + b.width / 2, y = b.y + b.height / 2;
         return boxes.some((k) => x >= k.x && x <= k.x + k.width && y > k.y && y < k.y + k.height); });
-      return { on, bands: boxes.length, gap: boxes[1].x - boxes[0].x - boxes[0].width, earlier: [...document.querySelectorAll('#chart .limit-number')].map((t) => t.textContent) };
+      return { on, bands: boxes.length, held: [...document.querySelectorAll('#chart .band')].map((b) => b.classList.contains('held')), earlier: [...document.querySelectorAll('#chart .limit-number')].map((t) => t.textContent) };
     }""")
     assert found["on"] == [False, False, False, True, True]
-    assert found["bands"] == 2 and found["gap"] > 50        # none around the result that came without a range
-    assert sorted(found["earlier"]) == ["65", "99"]          # what the earlier limits were, where they were
+    assert found["bands"] == 3 and found["held"] == [False, True, False]
+    assert {"65", "99"} <= set(found["earlier"])             # what the earlier limits were, where they were
 
 
 # Marks as { flag, bound, x, y, r }, lowest first as they're painted, and the greens as boxes.
@@ -279,7 +294,7 @@ def test_every_result_out_of_range_is_drawn_and_a_limit_beside_the_latest_too(bo
     "[[2, 105, 100], [0, 95, 110]]", "[[0, 105, 100], [0, 95, 110]]",
 ])
 def test_a_red_mark_is_clear_of_another_results_green(board, points):
-    """Two results of one day from two labs: the diamond of the one that's high sat half over the edge of the other's green."""
+    """Two results of one day from two labs: the mark of the one that's high sat half over the edge of the other's green."""
     board.evaluate(f"line({points}.map(([n, v, high]) => ({{ t: day(n), v, flag: v === 105 || v === 104, ref: high && {{ low: null, high }} }})))")
     drawn = board.evaluate(MARKS)
     red = [m for m in drawn["marks"] if m["flag"]]
@@ -305,7 +320,7 @@ def test_the_range_says_its_limits_and_no_two_numbers_sit_on_each_other(board):
     texts = board.evaluate("""() => [...document.querySelectorAll('#chart .axis text')].map((t) => {
       const b = t.getBoundingClientRect(), s = t.ownerSVGElement.getBoundingClientRect();
       return { text: t.textContent, strong: t.classList.contains('strong'), left: b.left, right: b.right, top: b.top, bottom: b.bottom, inside: b.left >= s.left - 1 && b.right <= s.right + 1 }; })""")
-    assert {"5.6", "4.0"} <= {t["text"] for t in texts if t["strong"]}
+    assert {"5.6", "4.0"} <= {t["text"] for t in texts}
     assert all(t["inside"] for t in texts)
     # Every number on the axis has the same decimals.
     assert all(re.fullmatch(r"\d\.\d", t["text"]) for t in texts if "." in t["text"] or len(t["text"]) < 3)
@@ -614,7 +629,7 @@ def test_the_list_shows_how_each_test_has_gone(browser, fresh_server):
     try:
         page = s.open("#/trends/labs")
         row = page.locator("#tr-list .list-item", has_text="Glucose")
-        assert row.locator(".list-line .pt.flag").count() == 1
+        assert row.locator(".list-line .pt").count() == 1
         assert "High" in row.locator(".out-of-range").inner_text()
         # One result is no line, and has its place in the range drawn instead of a point alone on a chart.
         single = page.locator("#tr-list .list-item", has_text="Ferritin")
@@ -782,8 +797,7 @@ def test_workouts_are_charted_the_way_they_are_listed(session):
     page = session.open("#/workouts?type=Running")
     page.wait_for_selector("[data-chart=progress] svg")
     # Six full weeks since the first run, two of them with one: three hours over six weeks.
-    assert "Average of 6 full weeks" in page.locator("[data-chart=weeks] .chart-keys").inner_text()
-    assert "30 min" in page.locator("[data-chart=weeks] .axis .strong").first.text_content()
+    assert "Average of 6 full weeks 30 min" in page.locator("[data-chart=weeks] .chart-keys").inner_text()
     page.locator("[data-chart=progress] summary").click()
     said = page.locator("[data-chart=progress] table").text_content()
     axis = page.locator("[data-chart=progress] .axis").first.text_content()

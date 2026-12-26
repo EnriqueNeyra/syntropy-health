@@ -2,10 +2,11 @@
 //
 // One language for all of them, so what's learned on one chart holds on the next:
 // - What was measured is in the accent (--series-1), and a second measure beside it blue or orange, whichever is further from
-//   it. A point out of range is a diamond in a color of its own (--flag). A hollow point is a limit, like "<5".
-// - The values are on the right, at round numbers. A line with a meaning (a range's limits, an average, a goal) has its
-//   own number there, in bold, and its name under the chart.
-// - The line bends but never passes a value that wasn't measured, and stops where there's nothing to join.
+//   it. Beside a range, a point in it is hollow and one out of it is filled. A triangle is a limit, like "<5".
+// - The values are on the right, at round numbers, from one below everything drawn to one above. An average's or a goal's
+//   number is with its name under the chart. A range's limits have theirs inside it.
+// - The line goes straight from one value to the next: how it went between them wasn't measured. It stops where there's
+//   nothing to join.
 // - Every point has a dot only while there's room for them. The latest always does.
 // - Green is where a lab's range holds, for as long as it did: a result out of its range is never on it. What's usual for the
 //   person is gray: it says nothing about good or bad.
@@ -80,8 +81,8 @@ function niceStep(span, count) {
 /** Axis numbers in one style: all in full, or all short (10K) from ten thousand unless a number among them has to be in `full`, and
     all to the same decimals, `least` or more. `steps` are the round ones for numbers that aren't written in tens (minutes and seconds). */
 const COMPACT = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
-function axisTicks(lo, hi, count, { write, least = 0, full = false, steps } = {}) {
-  const step = steps?.find((n) => (hi - lo) / n <= count + 0.5) || niceStep(hi - lo, count);
+const axisStep = (lo, hi, count, steps) => steps?.find((n) => (hi - lo) / n <= count + 0.5) || niceStep(hi - lo, count);
+function axisTicks(lo, hi, count, { write, least = 0, full = false, steps, step = axisStep(lo, hi, count, steps) } = {}) {
   const places = Math.max(least, Math.min(6, -Math.floor(Math.log10(step) + 1e-9)));
   const biggest = Math.max(Math.abs(lo), Math.abs(hi));
   const out = [];
@@ -101,7 +102,7 @@ const beyond = (v, range) => [range?.low != null && v < range.low ? range.low : 
  * far off that it would press everything measured flat is left out (its number is still given), unless something is beyond it:
  * how far out of range a result is matters more than how two like it differ.
  */
-function fit([lo, hi], limits, passed = []) {
+function fit([lo, hi], limits, passed = [], little = 0.07) {
   const measured = hi - lo, off = (v) => Math.max(lo - v, v - hi);
   let kept = limits.filter((v) => v != null);
   let [a, b] = extent([lo, hi, ...kept]);
@@ -114,10 +115,17 @@ function fit([lo, hi], limits, passed = []) {
   // A few grams of difference shouldn't fill the plot like a landslide, nor one value have an axis of its own hundredths.
   const least = Math.abs((a + b) / 2) * (b > a ? 0.02 : 0.2);
   if (b - a < least) { const mid = (a + b) / 2; a = mid - least / 2; b = mid + least / 2; }
-  // Where a range reaches past everything measured, a little more, so it still reads as a band and not as the background.
-  const air = (b - a) * (a < lo || b > hi ? 0.12 : 0.07) || 1;
+  // Where a range reaches past everything measured, a little more, so it still reads as a band and not as the background. An axis
+  // that goes on to the next round number has its air from that.
+  const air = (b - a) * (little < 0.07 ? little : a < lo || b > hi ? 0.12 : little) || 1;
   // Values that can't go below zero (steps, minutes) never get a negative axis from the air around them.
   return [lo >= 0 && a >= 0 ? Math.max(0, a - air) : a - air, b + air];
+}
+
+/** An axis from the round number below a span to the one above it, so nothing is drawn past the last number: [lo, hi, step]. */
+function rounded([lo, hi], count, steps) {
+  const step = axisStep(lo, hi, count, steps), to = (way, v) => Number((way(Number((v / step).toFixed(6))) * step).toFixed(10));
+  return [to(Math.floor, lo), to(Math.ceil, hi), step];
 }
 
 const MONTH = new Intl.DateTimeFormat(undefined, { month: "short" });
@@ -182,26 +190,6 @@ function textWidth(text) {
 const f1 = (n) => n.toFixed(1);
 const crisp = (n) => Math.round(n) + 0.5;      // a hairline between two rows of pixels is a blur
 
-/**
- * The curve through points, as Bézier pieces: monotone (Fritsch–Carlson), so between two values it never goes above the
- * higher or below the lower of them.
- */
-function curve(pts) {
-  const n = pts.length, slope = [], tangent = [];
-  for (let i = 0; i < n - 1; i++) { const dx = pts[i + 1][0] - pts[i][0]; slope.push(dx > 0 ? (pts[i + 1][1] - pts[i][1]) / dx : 0); }
-  for (let i = 1; i < n - 1; i++) {
-    const h0 = pts[i][0] - pts[i - 1][0], h1 = pts[i + 1][0] - pts[i][0], a = slope[i - 1], b = slope[i];
-    tangent[i] = a * b <= 0 || !(h0 > 0 && h1 > 0) ? 0
-      : Math.sign(a) * Math.min(2 * Math.abs(a), 2 * Math.abs(b), Math.abs((a * h1 + b * h0) / (h0 + h1)));
-  }
-  tangent[0] = n > 2 ? (3 * slope[0] - tangent[1]) / 2 : slope[0];
-  tangent[n - 1] = n > 2 ? (3 * slope[n - 2] - tangent[n - 2]) / 2 : slope[n - 2];
-  return slope.map((_, i) => {
-    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], third = (x1 - x0) / 3;
-    return third > 0 ? [x0, y0, x0 + third, y0 + third * tangent[i], x1 - third, y1 - third * tangent[i + 1], x1, y1] : [x0, y0, x0, y0, x1, y1, x1, y1];
-  });
-}
-
 /** Enough points for the pixels there are: of those that share a column, the first, last, lowest and highest. The line drawn is the same. */
 function thin(pts, columns) {
   if (pts.length <= columns * 3) return pts;
@@ -216,25 +204,18 @@ function thin(pts, columns) {
   return out;
 }
 
-/** A path through points: curved while they're far enough apart for it to show, else straight. */
-function pathThrough(pts, plotWidth) {
-  if (pts.length > 2 && pts.length <= plotWidth / 2) {
-    return `M${f1(pts[0][0])},${f1(pts[0][1])}${curve(pts).map((c) => `C${c.slice(2).map(f1).join(",")}`).join("")}`;
-  }
-  return thin(pts, plotWidth).map((p, i) => `${i ? "L" : "M"}${f1(p[0])},${f1(p[1])}`).join("");
-}
+/** A path straight from each point to the next. */
+const pathThrough = (pts, plotWidth) => thin(pts, plotWidth).map((p, i) => `${i ? "L" : "M"}${f1(p[0])},${f1(p[1])}`).join("");
 
-/** The space between two curves over the same dates. */
-function areaBetween(upper, lower) {
-  if (upper.length < 2) return "";
-  return `M${f1(upper[0][0])},${f1(upper[0][1])}${curve(upper).map((c) => `C${c.slice(2).map(f1).join(",")}`).join("")}L${f1(lower.at(-1)[0])},${f1(lower.at(-1)[1])}${
-    curve(lower).reverse().map(([x0, y0, ax, ay, bx, by]) => `C${[bx, by, ax, ay, x0, y0].map(f1).join(",")}`).join("")}Z`;
-}
+/** The space between two lines over the same dates. */
+const areaBetween = (upper, lower) => (upper.length < 2 ? "" : `M${[...upper, ...lower.slice().reverse()].map((p) => p.map(f1).join(",")).join("L")}Z`);
 
-/** A point: round, or a diamond when it's out of range. */
-const mark = (diamond, x, y, r) => (diamond
-  ? `M${f1(x)},${f1(y - r * 1.3)}l${f1(r * 1.3)},${f1(r * 1.3)}l${f1(-r * 1.3)},${f1(r * 1.3)}l${f1(-r * 1.3)},${f1(-r * 1.3)}z`
-  : `M${f1(x - r)},${f1(y)}a${r},${r} 0 1,0 ${r * 2},0a${r},${r} 0 1,0 ${-r * 2},0z`);
+/** A point: round, or for a limit a triangle to the side the value is on, down for "<5". */
+const mark = (p, x, y, r) => {
+  if (!p?.bound) return `M${f1(x - r)},${f1(y)}a${r},${r} 0 1,0 ${r * 2},0a${r},${r} 0 1,0 ${-r * 2},0z`;
+  const up = /^[>≥]/.test(p.prefix || "") ? -1 : 1, w = r * 1.25;
+  return `M${f1(x - w)},${f1(y - up * w * 0.8)}h${f1(w * 2)}l${f1(-w)},${f1(up * w * 1.7)}z`;
+};
 
 /**
  * The plot every chart is drawn on. rules: [{ v, label, kind }] are the lines with a meaning. The room at the right is as
@@ -249,7 +230,7 @@ function frame(container, { height, lo, hi, ticks, rules = [], rail = false, bot
   for (const r of rules.filter((q) => q.label).sort((a, b) => y(a.v) - y(b.v))) if (r.label !== placed.at(-1)?.label) placed.push({ ...r, at: Math.max(y(r.v), (placed.at(-1)?.at ?? -Infinity) + 13) });
   const across = (v, cls) => `<line class="${cls}" x1="${plot.left}" x2="${plot.right}" y1="${crisp(y(v))}" y2="${crisp(y(v))}"/>`;
   const number = (at, label, cls = "") => `<text class="${cls}" x="${width}" y="${f1(at + 3.8)}" text-anchor="end">${esc(label)}</text>`;
-  const clear = ticks.filter((t) => !placed.some((r) => Math.abs(r.at - y(t.v)) < 15) && !rules.some((r) => Math.abs(y(r.v) - y(t.v)) < 5));
+  const clear = ticks.filter((t) => !placed.some((r) => Math.abs(r.at - y(t.v)) < 15) && !rules.some((r) => r.label && Math.abs(y(r.v) - y(t.v)) < 5));
   const grid = clear.map((t) => across(t.v, "grid-line")).join("");
   const numbers = clear.map((t) => number(y(t.v), t.label)).join("")
     + placed.map((r) => number(r.at, r.label, "strong")).join("");
@@ -494,19 +475,26 @@ const CLEAR = 6;
 
 /**
  * Where each range holds along a chart. A result has the range it was reported with (`ref`), so an old one is never read against
- * today's: the range changes halfway between two results that came with different ones, and there's none around a result without.
+ * today's: the range changes halfway between two results that came with different ones. Around results without one, the range before
+ * them goes on (or else the one after), paler: nothing says it ended, and a range that stops looks like something that happened that day.
+ * Not around one its lab marked out of range that would lie inside it: that lab's range was another.
  * Where two are nearly on top of one another, another result's green stops short of one that's out of its own range.
  */
 function rangeSpans(pts, f, axis) {
-  const out = [], limit = (r, side) => r?.[side] ?? null;
+  const out = [], limit = (r, side) => r?.[side] ?? null, has = (p) => limit(p.ref, "low") != null || limit(p.ref, "high") != null;
+  let held = pts.find(has)?.ref;
+  if (!held) return [];
   pts.forEach((p, i) => {
-    const last = out.at(-1);
-    if (last && ["low", "high"].every((side) => limit(last.ref, side) === limit(p.ref, side))) { last.end = i; return; }
-    const from = last ? Math.round((pts[i - 1].px + p.px) / 2) : f.plot.left;
+    const last = out.at(-1), own = has(p);
+    if (own) held = p.ref;
+    const ref = own || !p.flag || beyond(p.v, held).length ? held : null;
+    if (last && last.own === own && ["low", "high"].every((side) => limit(last.ref, side) === limit(ref, side))) { last.end = i; return; }
+    // From the last result that came with it, or up to the first: only another range takes over halfway.
+    const from = !last ? f.plot.left : own === last.own || !ref || !last.ref ? Math.round((pts[i - 1].px + p.px) / 2) : (own ? Math.floor(p.px) : Math.ceil(pts[i - 1].px));
     if (last) last.to = from;
-    out.push({ ref: p.ref, from, to: f.plot.right, start: i, end: i });
+    out.push({ ref, own, from, to: f.plot.right, start: i, end: i });
   });
-  const spans = out.filter((s) => limit(s.ref, "low") != null || limit(s.ref, "high") != null);
+  const spans = out.filter((s) => s.ref);
   for (const s of spans) {
     const { from, to } = s, [top, bottom] = rangeEdges(s.ref, f, axis);
     const astray = (p) => (p.flag || beyond(p.v, p.ref).length) && p.py > top - CLEAR && p.py < bottom + CLEAR;
@@ -517,26 +505,26 @@ function rangeSpans(pts, f, axis) {
 }
 
 /** A range over its stretch of the plot, with a line at each limit a lab gave. */
-function rangeArea({ ref, from, to, usual }, f, axis) {
+function rangeArea({ ref, from, to, usual, own = true }, f, axis) {
   const [top, bottom] = rangeEdges(ref, f, axis);
-  const area = bottom > top ? `<rect class="band${usual ? " usual" : ""}" x="${f1(from)}" width="${f1(to - from)}" y="${f1(top)}" height="${f1(bottom - top)}"/>` : "";
+  const area = bottom > top ? `<rect class="band${usual ? " usual" : own ? "" : " held"}" x="${f1(from)}" width="${f1(to - from)}" y="${f1(top)}" height="${f1(bottom - top)}"/>` : "";
   if (usual) return area;
   return area + [ref.low, ref.high].filter((v) => v != null && v >= axis[0] && v <= axis[1])
-    .map((v) => `<line class="rule limit" x1="${f1(from)}" x2="${f1(to)}" y1="${crisp(f.y(v))}" y2="${crisp(f.y(v))}"/>`).join("");
+    .map((v) => `<line class="rule limit${own ? "" : " held"}" x1="${f1(from)}" x2="${f1(to)}" y1="${crisp(f.y(v))}" y2="${crisp(f.y(v))}"/>`).join("");
 }
 
-/** The limits whose numbers the axis hasn't got: each written once, at the first of its lines with room for it and nothing in the way. */
+/** The limits whose numbers the axis hasn't got: each written once, at the latest of its lines with room for it and nothing in the way. */
 function rangeNumbers(spans, f, [lo, hi], num, pts) {
-  const lineAt = (x) => { const i = pts.findIndex((p) => p.px >= x); if (i < 1) return (pts[Math.max(i, 0)] || pts.at(-1)).py;
+  const lineAt = (x) => { const i = pts.findIndex((p) => p.px >= x); if (i < 1) return pts.at(i).py;
     const a = pts[i - 1], b = pts[i]; return a.py + (b.py - a.py) * (b.px > a.px ? (x - a.px) / (b.px - a.px) : 1); };
   const written = [...f.written], out = [];
   // Inside its own green if it fits there, or else centred on its line.
-  for (const { ref, from, to, edge } of [6, 2, null].flatMap((edge) => spans.map((s) => ({ ...s, edge })))) {
+  for (const { ref, from, to, edge } of [6, 2, null].flatMap((edge) => spans.slice().reverse().map((s) => ({ ...s, edge })))) {
     for (const [v, inward] of [[ref.high, 1], [ref.low, -1]]) {
       if (v == null || v < lo || v > hi || written.some((w) => Math.abs(w - v) < (hi - lo) * 1e-6)) continue;
       const label = num(v), w = textWidth(label), y = f.y(v);
       if (edge && to - from < w + edge * 2) continue;
-      const across = edge ? [from + edge, to - w - edge] : [Math.max(f.plot.left + 2, Math.min((from + to - w) / 2, f.plot.right - w - 2))];
+      const across = edge ? [to - w - edge, from + edge] : [Math.max(f.plot.left + 2, Math.min((from + to - w) / 2, f.plot.right - w - 2))];
       const spots = [inward, -inward].map((way) => y + way * 9).filter((middle) => middle >= f.plot.top + 4 && middle <= f.plot.bottom - 4)
         .flatMap((middle) => across.map((x) => [x, middle]));
       const clear = spots.find(([x, middle]) => [0, 0.25, 0.5, 0.75, 1].every((n) => Math.abs(lineAt(x - 4 + (w + 8) * n) - middle) >= 13));
@@ -570,15 +558,11 @@ export function lineChart(container, series, opts = {}) {
   const measured = extent(spread ? all.flatMap((p) => [p.low ?? p.v, p.high ?? p.v]) : all.map((p) => p.v));
   const refs = band ? [band] : [...new Map(lines[0].pts.filter((p) => p.ref).map((p) => [`${p.ref.low}/${p.ref.high}`, p.ref])).values()];
   const passed = lines[0].pts.flatMap((p) => beyond(p.v, band || p.ref));
-  const [lo, hi] = fit(measured, [...refs.flatMap((r) => [r.low, r.high]), opts.goal], passed);
+  const height = opts.height || 240, rail = Boolean(opts.markers?.length), top = above(opts), count = Math.max(2, Math.round((height - top - BOTTOM) / 62));
+  const [lo, hi, step] = rounded(fit(measured, [...refs.flatMap((r) => [r.low, r.high]), opts.goal], passed, 0.02), count, opts.tickSteps);
   const inside = (v) => v != null && v >= lo && v <= hi;
-  const current = band || lines[0].pts.at(-1)?.ref;       // the range whose limits the axis has: the one that reaches it
-  const rules = [
-    ...[current?.low, current?.high].filter(inside).map((v) => ({ v, label: num(v), kind: "limit" })),
-    ...(inside(opts.goal) ? [{ v: opts.goal, label: opts.goalText || num(opts.goal), kind: "goal" }] : []),
-  ];
-  const height = opts.height || 240, rail = Boolean(opts.markers?.length), top = above(opts);
-  const f = frame(container, { height, lo, hi, rules, rail, top, ticks: axisTicks(lo, hi, Math.max(2, Math.round((height - top - BOTTOM) / 62)), { write: opts.tick, least: opts.places, full: rules.length > 0, steps: opts.tickSteps }) });
+  const rules = inside(opts.goal) ? [{ v: opts.goal, label: opts.noKeys ? opts.goalText || num(opts.goal) : "", kind: "goal" }] : [];
+  const f = frame(container, { height, lo, hi, rules, rail, top, ticks: axisTicks(lo, hi, count, { write: opts.tick, least: opts.places, full: rules.length > 0, step }) });
   let [tmin, tmax] = extent(all.map((p) => p.time));
   if (opts.range) { tmin = Math.min(tmin, parseDate(opts.range[0]).getTime()); tmax = Math.max(tmax, parseDate(opts.range[1]).getTime()); }
   const lone = tmin === tmax;
@@ -599,6 +583,7 @@ export function lineChart(container, series, opts = {}) {
   const events = eventRail(opts.markers, (m) => { const t = parseDate(m.t)?.getTime(); return t >= tmin - DAY_MS / 2 && t <= tmax + DAY_MS / 2 ? x(Math.max(tmin, Math.min(tmax, t))) : null; }, f);
   body += events.svg + f.rules;
 
+  const ranged = refs.length > 0 && !band?.usual;
   let flagged = false, bounded = false;
   for (const s of lines) {
     // Pieces with nothing missing in them. Where days are missing, so is the line.
@@ -626,11 +611,11 @@ export function lineChart(container, series, opts = {}) {
       if (!p.flag && p !== newest && near()) continue;
       if (!taken.has(column)) taken.set(column, []);
       taken.get(column).push(p);
-      dots.push(`<path class="pt${cls}${p === newest ? " now" : ""}${p.flag ? " flag" : ""}${p.bound ? " bound" : ""}" d="${mark(p.flag, p.px, p.py, p === latest && !s.faint ? 4.5 : small ? 2.5 : 3.25)}"/>`);
+      dots.push(`<path class="pt${cls}${p === newest ? " now" : ""}${p.flag ? " flag" : ranged || p.bound ? " open" : ""}${p.bound ? " bound" : ""}" d="${mark(p, p.px, p.py, p === latest && !s.faint ? 4.5 : small ? 2.5 : 3.25)}"/>`);
     }
     body += dots.reverse().join("");
   }
-  body += `<g class="axis" aria-hidden="true">${rangeNumbers(spans, f, [lo, hi], num, lines[0].pts)}</g>`;
+  body += `<g class="axis" aria-hidden="true">${rangeNumbers(spans.filter((s) => !s.usual), f, [lo, hi], num, lines[0].pts)}</g>`;
   if (lines.length === 1) body += farValue(lines[0].pts, f, num);
   body += `<line class="cursor" y1="${top === CALLOUT ? CALLOUT - 5 : f.plot.top}" y2="${f.plot.bottom}" x1="-10" x2="-10"/>${lines.map((s) => `<path class="hover-dot${s.alt ? " alt" : ""}"/>`).join("")}`;
   body += `<rect class="hit" width="${f.width}" height="${f.height}"/>`;
@@ -647,7 +632,7 @@ export function lineChart(container, series, opts = {}) {
     ...(spans.length ? [[band?.usual ? "band usual" : "band", band?.name || "Reference range"]] : []),
     ...(flagged ? [["flag", "Out of range"]] : []),
     ...(bounded ? [["bound", "A limit, like “<5”"]] : []),
-    ...(opts.goal != null ? [["goal", inside(opts.goal) ? "Goal" : `Goal ${opts.goalText || num(opts.goal)}`]] : []),
+    ...(opts.goal != null ? [["goal", `Goal ${opts.goalText || num(opts.goal)}`]] : []),
   ];
   const wasOpen = tableOpen(container);
   const svg = place(container, { f, label, body, keys: opts.noKeys ? [] : keys });
@@ -679,9 +664,7 @@ export function lineChart(container, series, opts = {}) {
       svg.classList.add("reading");
       dots.forEach((d, i) => {
         const hit = here?.find((h) => h.series === i)?.p;
-        d.setAttribute("d", hit ? mark(hit.flag, hit.px, hit.py, 5) : "");
-        d.classList.toggle("flag", Boolean(hit?.flag));
-        d.classList.toggle("bound", Boolean(hit?.bound));
+        d.setAttribute("d", hit ? mark(hit, hit.px, hit.py, 5) : "");
       });
     },
     clear: () => { svg.classList.remove("reading"); dots.forEach((d) => d.setAttribute("d", "")); events.highlight(null); },
@@ -736,7 +719,7 @@ export function rangeStrip(container, point, opts) {
   const place1 = (v, label, at, cls) => { const w = textWidth(label); return `<text class="${cls}" x="${f1(Math.max(0, Math.min(f.width - w, x(v) - w / 2)))}" y="${at}">${esc(label)}</text>`; };
   const body = `<line class="strip" x1="${SIDE}" x2="${f.width - SIDE}" y1="${row}" y2="${row}"/><path class="strip in" d="M${f1((from + to) / 2)},${row - 3}${end(high == null, to, 1)}${end(low == null, from, -1)}z"/>`
     + `<g class="axis" aria-hidden="true">${[low, high].filter((v) => v != null).map((v) => `<line class="tick" x1="${crisp(x(v))}" x2="${crisp(x(v))}" y1="${row + 7}" y2="${row + 12}"/>${place1(v, opts.num(v), row + 26, "strong")}`).join("")}</g>`
-    + `<path class="pt${point.flag ? " flag" : ""}${point.bound ? " bound" : ""}" d="${mark(point.flag, x(point.v), row, 6.5)}"/>${place1(point.v, `${point.prefix || ""}${opts.num(point.v)}`, row - 16, "far")}`;
+    + `<path class="pt${point.flag ? " flag" : " open"}${point.bound ? " bound" : ""}" d="${mark(point, x(point.v), row, 6.5)}"/>${place1(point.v, `${point.prefix || ""}${opts.num(point.v)}`, row - 16, "far")}`;
   const row1 = { day: point.t, value: point.v, prefix: point.prefix, text };
   const wasOpen = tableOpen(container);
   place(container, { f, label: summary(opts.label, [row1], (v) => `${opts.num(v)}${opts.unit ? ` ${opts.unit}` : ""}`), body,
@@ -795,7 +778,8 @@ export function barChart(container, points, opts = {}) {
   const bare = (v) => (opts.format ? opts.format(v) : fmtNum(v, opts.digits));
   const hi = Math.max(extent(has.map((p) => p.value))[1], opts.avg || 0, opts.goal || 0) * 1.06 || 1;
   const height = opts.height || 220, top = above(opts);
-  const rules = [...(opts.avg ? [{ v: opts.avg, label: bare(opts.avg), kind: "avg" }] : []), ...(opts.goal != null ? [{ v: opts.goal, label: bare(opts.goal), kind: "goal" }] : [])];
+  const named = !opts.noKeys && !opts.noTable;      // with no names under it, their numbers are on the axis
+  const rules = [["avg", opts.avg || null], ["goal", opts.goal]].filter(([, v]) => v != null).map(([kind, v]) => ({ v, kind, label: named ? "" : bare(v) }));
   const f = frame(container, { height, lo: 0, hi, rules, rail: Boolean(opts.markers?.length), top, ticks: axisTicks(0, hi, Math.max(2, Math.round((height - top - BOTTOM) / 62)), { write: opts.tick, full: rules.length > 0 }) });
   const slots = calendarSlots(has, opts.range, opts.every), s = slotting(slots, f), base = f.plot.bottom;
   const events = eventRail(opts.markers, (m) => {
@@ -822,13 +806,13 @@ export function barChart(container, points, opts = {}) {
   const keys = [
     ...(opts.stackNamed ? [] : opts.stack || []).filter((st) => has.some((p) => p.parts?.[st.key] > 0)).map((st) => ["part", st.name, st.color]),
     ...(opts.keys || []),
-    ...(opts.avg ? [["avg", opts.avgName || "Average"]] : []),
-    ...(opts.goal != null ? [["goal", "Goal"]] : []),
+    ...(opts.avg ? [["avg", `${opts.avgName || "Average"} ${bare(opts.avg)}`]] : []),
+    ...(opts.goal != null ? [["goal", `Goal ${bare(opts.goal)}`]] : []),
     ...(has.at(-1).partial ? [["partial", "So far"]] : []),
   ];
   const whenOf = (p) => `${p.tipLabel || fmtDate(p.day)}${p.partial ? ", so far" : ""}`;
   const wasOpen = tableOpen(container);
-  const svg = place(container, { f, label: summary(opts.label || "Daily values", has.map((p) => ({ day: p.day, value: p.value })), text), body, keys: opts.noKeys || opts.noTable ? [] : keys, cls: "bars" });
+  const svg = place(container, { f, label: summary(opts.label || "Daily values", has.map((p) => ({ day: p.day, value: p.value })), text), body, keys: named ? keys : [], cls: "bars" });
   if (!opts.noTable) valuesTable(container, () => has.map((p) => ({ when: whenOf(p), text: text(p.value), note: between(p, text) })), wasOpen);
   events.attach(svg);
   const lit = litBars(svg), filled = slots.map((q, i) => (q.p ? i : -1)).filter((i) => i >= 0);
@@ -882,14 +866,14 @@ export function rangeChart(container, rows, opts = {}) {
   const step = [60, 120, 180, 240].find((n) => (hi - lo) / n <= 6) || 360;
   const ticks = [];
   for (let m = Math.ceil(lo / step) * step; m <= hi; m += step) ticks.push({ v: m, label: onTheHour(clock(m)) });
-  const rules = [opts.usual?.from, opts.usual?.to].filter((m) => m != null && m >= lo && m <= hi).map((m) => ({ v: m, label: clock(m), kind: "avg" }));
+  const rules = [opts.usual?.from, opts.usual?.to].filter((m) => m != null && m >= lo && m <= hi).map((m) => ({ v: m, kind: "avg" }));
   const f = frame(container, { height, lo: hi, hi: lo, ticks, rules });     // earlier times at the top
   const slots = calendarSlots(rows, opts.range, "day"), s = slotting(slots, f);
   const span = (r) => `${clock(r.from)} – ${clock(r.to)}`;
   const body = `${f.axis}${s.dates()}${slots.map(({ p }, i) => (p ? `<rect class="bar" data-i="${i}" x="${f1(s.left(i))}" y="${f1(f.y(p.from))}" width="${f1(s.bar)}" height="${f1(Math.max(2, f.y(p.to) - f.y(p.from)))}" rx="${f1(Math.min(4, s.bar / 2.5))}"/>` : "")).join("")}`
     + `${f.rules}<rect class="hit" width="${f.width}" height="${f.height}"/>`;
   const wasOpen = tableOpen(container);
-  const svg = place(container, { f, body, cls: "bars", keys: rules.length ? [["avg", "Usual times"]] : [],
+  const svg = place(container, { f, body, cls: "bars", keys: rules.length ? [["avg", `Usual times ${rules.map((q) => clock(q.v)).join(" – ")}`]] : [],
     label: `${opts.label || "Bedtime and wake time"}: ${rows.length} night${rows.length === 1 ? "" : "s"} from ${fmtDate(rows[0].day)} to ${fmtDate(rows.at(-1).day)}.` });
   valuesTable(container, () => rows.map((r) => ({ day: r.day, text: span(r) })), wasOpen);
   const lit = litBars(svg), filled = slots.map((q, i) => (q.p ? i : -1)).filter((i) => i >= 0);
@@ -957,7 +941,7 @@ export function scatterChart(container, points, opts = {}) {
   for (const p of points) { p.px = x(p.x); p.py = f.y(p.y); }
   const whenOf = (p) => p.when || fmtDate(p.day);
   const body = `${f.axis}${dateLabels(f, across, x)}<g class="axis" aria-hidden="true"><text class="name" x="${f.plot.left + f.w / 2}" y="${height - 4}" text-anchor="middle">${esc(opts.xLabel || "")}</text></g>`
-    + points.map((p) => `<path class="dot" d="${mark(false, p.px, p.py, 3.75)}"/>`).join("") + `<path class="hover-dot"/><rect class="hit" width="${f.width}" height="${f.height}"/>`;
+    + points.map((p) => `<path class="dot" d="${mark(null, p.px, p.py, 3.75)}"/>`).join("") + `<path class="hover-dot"/><rect class="hit" width="${f.width}" height="${f.height}"/>`;
   const wasOpen = tableOpen(container);
   const svg = place(container, { f, label: `${opts.yLabel} against ${opts.xLabel}, ${points.length} days`, body });
   valuesTable(container, () => points.map((p) => ({ when: whenOf(p), text: `${opts.xLabel} ${fx(p.x)}, ${opts.yLabel} ${fy(p.y)}` })), wasOpen);
@@ -969,7 +953,7 @@ export function scatterChart(container, points, opts = {}) {
       for (const p of points) { const d = (p.px - px) ** 2 + (p.py - py) ** 2; if (d < least) { least = d; best = p; } }
       return best && found(best);
     },
-    draw: ({ point: p }) => { svg.classList.add("reading"); hover.setAttribute("d", mark(false, p.px, p.py, 5.5)); },
+    draw: ({ point: p }) => { svg.classList.add("reading"); hover.setAttribute("d", mark(null, p.px, p.py, 5.5)); },
     clear: () => { svg.classList.remove("reading"); hover.setAttribute("d", ""); },
     words: ({ point: p }) => ({ x: p.px, html: tipHtml([{ text: fx(p.x), name: opts.xLabel }, { text: fy(p.y), name: opts.yLabel }], whenOf(p)),
       said: `${whenOf(p)}: ${opts.xLabel} ${fx(p.x)}, ${opts.yLabel} ${fy(p.y)}` }),
@@ -1015,8 +999,8 @@ function gist(pts, t0, t1) {
   return [...folded, last];
 }
 
-/** The line beside a name in a list (returns SVG markup): points: [[date, value]], oldest first. `flag` for a latest that's out of range. */
-export function listLine(points, flag = false) {
+/** The line beside a name in a list (returns SVG markup): points: [[date, value]], oldest first. */
+export function listLine(points) {
   const pts = points.map(([t, v]) => [parseDate(t)?.getTime(), v]).filter(([t, v]) => t && Number.isFinite(v));
   if (pts.length < 2) return "";
   const w = 52, h = 24, edge = 4;
@@ -1024,7 +1008,7 @@ export function listLine(points, flag = false) {
   const [t0, t1] = extent(pts.map((p) => p[0])), [min, max] = smallSpan(pts.map((p) => p[1]));
   const at = gist(pts, t0, t1).map(([t, v]) => [edge + ((t - t0) / (t1 - t0 || 1)) * (w - edge * 2), max === min ? h / 2 : h - edge - ((v - min) / (max - min)) * (h - edge * 2)]);
   const [x, y] = at.at(-1);
-  return `<svg class="list-line" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path class="line" d="${pathThrough(at, w * 4)}"/><path class="pt${flag ? " flag" : ""}" d="${mark(flag, x, y, 2.5)}"/></svg>`;
+  return `<svg class="list-line" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path class="line" d="${pathThrough(at, w * 4)}"/><path class="pt" d="${mark(null, x, y, 2.5)}"/></svg>`;
 }
 
 // ------------------------------------------------------------------ size

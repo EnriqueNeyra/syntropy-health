@@ -335,7 +335,7 @@ export async function render({ el, parts, params, state, navigate }) {
         <div class="list-item clickable ${it.key === selected?.key ? "selected" : ""}" data-action="pick" data-key="${it.key}" tabindex="0" role="button"
           aria-current="${it.key === selected?.key}">
           <div class="grow" style="min-width:0"><div class="title">${it.title}</div>${small(it, date)}</div>
-          ${raw(listLine(it.spark || [], isFlagged(it.interpretation)))}
+          ${raw(listLine(it.spark || []))}
           <div class="value">${splitUnit(it.value)}${isFlagged(it.interpretation) ? html`<span class="out-of-range">${flagWord(it.interpretation)}</span>` : ""}${
             TREND_WORDS[it.trend] ? html`<span class="sr-only">, ${TREND_WORDS[it.trend]}</span>` : ""}</div>
           <span class="split-chevron">${icon("chevronRight")}</span>
@@ -458,8 +458,8 @@ export async function render({ el, parts, params, state, navigate }) {
           { label: s.title, ...chart, band: { low: s.ref_low, high: s.ref_high } });
       } else {
         lineChart(chartEl, [{ name: s.title, points: shownPts.map((p) => ({ t: p.t, v: p.v, flag: isFlagged(p.interpretation), bound: Boolean(p.comparator),
-            prefix: bound(p), ref: p.ref, notes: p.ref && ranges.length > 1 ? [`Range ${rangeWords(p.ref)}`] : [], label: sourceName(p.source_name), of: p })) }],
-          { ...chart, places: ref && !wide ? Math.max(places || 0, ...[s.ref_low, s.ref_high].map(decimals)) : places, label: s.title, height: chartHeight(chartEl), markers: events, range: period,
+            prefix: bound(p), ref: p.ref, notes: p.ref ? (ranges.length > 1 ? [`Range ${rangeWords(p.ref)}`] : []) : ref ? ["Came without a range"] : [], label: sourceName(p.source_name), of: p })) }],
+          { ...chart, label: s.title, height: chartHeight(chartEl), markers: events, range: period,
             read, onEvent, onPointClick: (p) => openRecord(p.of.record_id) });
       }
     };

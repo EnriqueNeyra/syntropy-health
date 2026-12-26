@@ -511,7 +511,7 @@ export async function render({ el, state, navigate }) {
     const found = await results;
     for (const spot of spots) {
       const it = found.find((o) => o.codes?.includes(spot.dataset.line) || o.key === spot.dataset.line || o.title === spot.dataset.line);
-      if (it) mount(spot, raw(listLine(it.spark || [], isFlagged(it.latest?.interpretation))));
+      if (it) mount(spot, raw(listLine(it.spark || [])));
     }
   };
   // While editing, a card is something to pick up: its own links and buttons wait.

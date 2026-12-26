@@ -144,7 +144,7 @@ def test_different_units_stay_different(a, b):
 
 
 @pytest.mark.parametrize("a, b", [
-    ("K/uL", "K/mcL"), ("10*3/uL", "10*3/mcL"), ("K/uL", "thou/mcL"), ("10*3/uL", "x10(3)/mcL"), ("10*6/uL", "M/mcL"), ("10*6/uL", "mill/uL"),
+    ("K/uL", "K/mcL"), ("10*3/uL", "10*3/mcL"), ("K/uL", "thou/mcL"), ("K/uL", "x1000/mcL"), ("K/uL", "x 1000/uL"), ("K/uL", "1000/mm3"), ("10*6/uL", "x1000000/mcL"), ("10*3/uL", "x10(3)/mcL"), ("10*6/uL", "M/mcL"), ("10*6/uL", "mill/uL"),
     ("mL/min/1.73m²", "mL/min/1.73m2"), ("mL/min/1.73m²", "mL/min/1.73 m2"), ("mL/min/1.73m²", "mL/min/{1.73_m2}"), ("mL/min/1.73m²", "mL/min/1.73_m2"),
     ("mL/min/1.73m²", "mL/min/1.73 m^2"), ("mL/min/1.73m²", "mL/min per 1.73 m2"), ("mL/min/1.73m²", "mL/min/1.73 sq m"), ("mm/hr", "mm/h"), ("U/L", "mIU/mL"),
 ])
@@ -152,7 +152,7 @@ def test_common_spellings_of_one_unit_are_one_unit(a, b):
     assert units.unit_key(a) == units.unit_key(b)
 
 
-@pytest.mark.parametrize("a, b", [("mL/min/1.73m2", "mL/min"), ("K/uL", "/uL"), ("mcL", "mL"), ("mIU/L", "mIU/mL")])
+@pytest.mark.parametrize("a, b", [("mL/min/1.73m2", "mL/min"), ("K/uL", "/uL"), ("x1000/mcL", "/mcL"), ("x1000/mcL", "x1000000/mcL"), ("mcL", "mL"), ("mIU/L", "mIU/mL")])
 def test_units_that_only_look_alike_stay_different(a, b):
     assert units.unit_key(a) != units.unit_key(b)
 
