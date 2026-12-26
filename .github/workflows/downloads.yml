@@ -1,7 +1,7 @@
 name: Downloads
 
-# Adds up what GitHub counted for each release's files, once a day, and puts the number on the `stats` branch, where the
-# README's badge and the website read it (scripts/downloads.py says what's counted).
+# Adds up what GitHub counted for each release's files, once a day, and puts the number on the `stats` branch, where
+# the website reads it (scripts/downloads.py says what's counted).
 on:
   schedule:
     - cron: "41 7 * * *"
