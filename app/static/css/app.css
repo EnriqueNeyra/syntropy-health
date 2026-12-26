@@ -2325,7 +2325,7 @@ html.keyboard-up .modal.dir-modal { height: 100%; }
 /* Dialogs, drawers, menus and toasts ease in and out. */
 .modal { animation: modal-in .22s cubic-bezier(.2, .8, .2, 1) both; }
 .drawer { animation: drawer-in .26s cubic-bezier(.2, .8, .2, 1) both; }
-.modal.waiting { visibility: hidden; animation: none; }
+.modal.waiting { opacity: 0; pointer-events: none; animation: none; }
 .overlay.closing { animation: fade-out .16s ease forwards; pointer-events: none; }
 .overlay.closing .modal { animation: modal-out .16s ease forwards; }
 .overlay.closing .drawer { animation: drawer-out .2s ease forwards; }

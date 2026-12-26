@@ -687,7 +687,7 @@ export function modal({ title, body, footer = "", wide = false, drawer = false, 
   // Focus moves into the dialog: its first field, or the dialog itself (so Tab and Escape work from the keyboard).
   panel.setAttribute("tabindex", "-1");
   const takeFocus = () => requestAnimationFrame(() => {
-    if (!closed && !panel.contains(document.activeElement)) {
+    if (!closed && (document.activeElement === panel || !panel.contains(document.activeElement))) {
       (panel.querySelector(".modal-body :is(input:not([type=hidden]), textarea, select, [autofocus])") || panel).focus({ preventScroll: true });
     }
   });

@@ -271,10 +271,10 @@ def test_connecting_a_health_system_never_moves_the_window(browser, server):
 def test_a_window_whose_contents_are_coming_opens_at_its_own_size(browser, server):
     """Add to Overview (and others) opened as a small box and grew once its list had come."""
     s = Session(browser, server)
-    page = s.open("#/")
+    page = s.open("#/sources")
     page.evaluate("""async () => { const { modal, loading, html } = await import('/static/js/ui.js');
       window.__sizes = new Set();
-      const look = () => { const m = document.querySelector('.modal'); if (m && getComputedStyle(m).visibility === 'visible') window.__sizes.add(m.offsetHeight); requestAnimationFrame(look); }; look();
+      const look = () => { const m = document.querySelector('.modal'); if (m && getComputedStyle(m).opacity > 0) window.__sizes.add(m.offsetHeight); requestAnimationFrame(look); }; look();
       window.__m = modal({ title: 'Test', body: loading(2) });
       setTimeout(() => window.__m.setBody(html`<input id="first"><div style="height:380px"></div>`), 120); }""")
     page.locator("#first").wait_for()
