@@ -384,14 +384,38 @@ jobs:
           ./scripts/install.ps1 -Uninstall
           if (Get-ScheduledTask -TaskName "Syntropy Health" -ErrorAction SilentlyContinue) { throw "task left behind" }
 
+  is-release:
+    # Whether this commit on main is a version's: tag-release.yml tags it, and the Release workflow builds and tries its Mac
+    # app with the same job as here. Building it twice only has a release wait for another of GitHub's Macs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: version
+        run: |
+          version() { git show "$1:app/core/config.py" | grep '^APP_VERSION' | grep -oE '[0-9]+(\.[0-9]+)+'; }
+          now=$(version HEAD)
+          before=$(version HEAD^)
+          release=false
+          [ "$GITHUB_EVENT_NAME" = push ] && [ "$now" != "$before" ] && release=true
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
   apps:
     # The Mac and Windows apps, built, opened, and on Windows installed and uninstalled (apps.yml).
+    needs: is-release
     uses: ./.github/workflows/apps.yml
+    with:
+      mac: ${{ needs.is-release.outputs.release != 'true' }}
 
   ci-passed:
     name: CI passed
     if: always()
-    needs: [lint, audit, app, app-windows, app-mac, upgrade, web-and-relay, browser, linux-install, windows-install, apps]
+    needs: [lint, audit, app, app-windows, app-mac, upgrade, web-and-relay, browser, linux-install, windows-install, is-release, apps]
     runs-on: ubuntu-latest
     steps:
       - env:

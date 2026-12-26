@@ -1286,7 +1286,8 @@ async function renderStudy({ el, state, params, navigate }, id) {
     }
     if (kind === "ask") drawAsk();
   };
-  const closePanel = () => {
+  /** `from`: how far down a phone's sheet has been pulled already. */
+  const closePanel = (from = 0) => {
     const was = panel;
     panel = "";
     for (const b of el.querySelectorAll('.scan-room-top [aria-pressed="true"]')) b.setAttribute("aria-pressed", "false");
@@ -1299,11 +1300,36 @@ async function renderStudy({ el, state, params, navigate }, id) {
       scrim.hidden = true;                              // at once: the next touch is the picture's, not the leaving sheet's
       const done = () => { if (!panel) { sheet.hidden = true; mount(sheet, ""); } };   // unless opened again meanwhile
       if (prefersStill()) done();
-      else sheet.animate([{ transform: "none" }, { transform: "translateY(100%)" }], { duration: 200, easing: "ease-in" }).finished.then(done, done);
+      else sheet.animate([{ transform: `translateY(${from}px)` }, { transform: "translateY(100%)" }], { duration: 200, easing: from ? "ease-out" : "ease-in" }).finished.then(done, done);
     }
     // An answer still coming keeps coming: closed to look at the picture and opened again, Ask shows it.
   };
   const togglePanel = (kind) => (panel === kind ? closePanel() : openPanel(kind));
+
+  // Pulled down by its top, a phone's sheet closes. Let go of before that, it goes back up.
+  let pull = null;
+  sheet.addEventListener("pointerdown", (ev) => {
+    if (ev.button > 0 || pull || document.documentElement.classList.contains("keyboard-up")) return;
+    if (!ev.target.closest(".scan-sheet-grip, .scan-panel-head") || ev.target.closest("button")) return;
+    pull = { id: ev.pointerId, y: ev.clientY, at: ev.timeStamp, by: 0 };
+    sheet.setPointerCapture(ev.pointerId);
+  });
+  sheet.addEventListener("pointermove", (ev) => {
+    if (pull?.id !== ev.pointerId) return;
+    pull.by = Math.max(0, ev.clientY - pull.y);
+    sheet.style.transform = pull.by ? `translateY(${pull.by}px)` : "";
+  });
+  const letGo = (ev) => {
+    if (pull?.id !== ev.pointerId) return;
+    const { by, at } = pull;
+    pull = null;
+    sheet.style.transform = "";
+    const flicked = by > 24 && by / (ev.timeStamp - at) > 0.6;
+    if (ev.type === "pointerup" && (flicked || by > Math.min(140, sheet.offsetHeight / 3))) closePanel(by);
+    else if (by && !prefersStill()) sheet.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 160, easing: EASE_OUT });
+  };
+  sheet.addEventListener("pointerup", letGo);
+  sheet.addEventListener("pointercancel", letGo);
 
   // ---------------------------------------------------------------- asking about the picture on screen
 
@@ -1529,7 +1555,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
     report: () => togglePanel("report"),
     ask: () => togglePanel("ask"),
     "series-sheet": () => togglePanel("series"),
-    "close-panel": closePanel,
+    "close-panel": () => closePanel(),
     "open-record": () => openRecord(study.report.id),
     "ai-on": (_, button) => turnAiOn(button),
     more: (_, button) => dropdown(button, [
@@ -1539,7 +1565,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
       ...(canChange ? ["-", { label: "Edit details", icon: "pencil", run: edit }, { label: "Delete this scan", icon: "trash", danger: true, run: () => remove().catch((err) => toast(err.message, "bad")) }] : []),
     ]),
   });
-  scrim.addEventListener("click", closePanel);
+  scrim.addEventListener("click", () => closePanel());
   // Opened from another page of the app, back is the browser's Back: to that page, at the place it was left.
   el.querySelector("[data-back]").addEventListener("click", (ev) => {
     if (ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;

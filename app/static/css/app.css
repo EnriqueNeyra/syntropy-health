@@ -34,9 +34,11 @@
   --warn: #b45309;  --warn-bg: #fffbeb;
   --bad: #c81e1e;   --bad-bg: #fef2f2;
   --info: #0369a1;  --info-bg: #f0f9ff;
-  /* Charts, in one language everywhere (charts.js). What was measured is blue whatever the accent is, so a red point always
-     means out of range. Both sets pass for color-vision deficiency, on both surfaces. */
-  --series-1: #2a78d6; --series-2: #c2610c;
+  /* Charts, in one language everywhere (charts.js). What was measured is in the accent, and a second measure beside it is
+     blue, or orange where the accent is itself near blue (below): told apart with a color-vision deficiency too. A result
+     out of range is a red diamond, or one in the text's color where red is too close to the line (green is, to many). */
+  --chart-blue: #2a78d6; --chart-orange: #c2610c;
+  --series-1: var(--accent); --series-2: var(--chart-blue); --flag: var(--text);
   --band: color-mix(in srgb, var(--good) 6%, transparent); --band-usual: color-mix(in srgb, var(--text-3) 9%, transparent);
   --stage-deep: #403caa; --stage-core: #4172e3; --stage-rem: #35a0b8; --stage-awake: #e0702f; --stage-unstaged: #8b95a5;
   --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 1px 3px rgba(16, 24, 40, .06);
@@ -67,7 +69,7 @@
   --warn: #fbbf24;  --warn-bg: rgba(245, 158, 11, .12);
   --bad: #f87171;   --bad-bg: rgba(239, 68, 68, .12);
   --info: #38bdf8;  --info-bg: rgba(14, 165, 233, .12);
-  --series-1: #4c93ee; --series-2: #cf7a24;
+  --chart-blue: #4c93ee; --chart-orange: #cf7a24;
   --stage-deep: #5a5fba; --stage-core: #4692ff; --stage-rem: #3aaca6; --stage-awake: #d9702f; --stage-unstaged: #7b8494;
   --shadow: 0 1px 2px rgba(0, 0, 0, .4);
   --shadow-lg: 0 20px 40px -12px rgba(0, 0, 0, .7);
@@ -90,6 +92,8 @@
 :root[data-theme="dark"][data-accent="purple"] { --accent: #c084fc; --accent-fill: #9333ea; }
 :root[data-accent="graphite"] { --accent: #4b5563; --accent-fill: #4b5563; }
 :root[data-theme="dark"][data-accent="graphite"] { --accent: #d1d5db; --accent-fill: #52525b; }
+:root:is([data-accent="blue"], [data-accent="indigo"], [data-accent="purple"]) { --series-2: var(--chart-orange); }
+:root[data-accent]:not([data-accent="orange"], [data-accent="green"]) { --flag: var(--bad); }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
@@ -402,7 +406,7 @@ label.btn:has(input[type="file"]):focus-within { outline: 2px solid var(--accent
 .wk-load-nums span { display: block; font-size: 11.5px; color: var(--text-3); font-weight: 600; }
 .wk-load-nums b { font-family: var(--font-brand); font-size: 22px; font-variant-numeric: tabular-nums; }
 .wk-meter { position: relative; height: 8px; border-radius: 4px; background: var(--surface-2); margin-top: 12px; }
-.wk-meter-fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--info); }
+.wk-meter-fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--series-1); }
 .wk-meter-usual { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text-2); border-radius: 1px; }
 .wk-zones-title { font-weight: 600; color: var(--text-2); margin: 14px 0 6px; }
 /* Heart-rate zones: one hue from light (easy) to dark (maximum). */
@@ -1079,6 +1083,8 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .chart { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; }
 .chart > * { grid-column: 1; min-width: 0; }
 .chart > svg { display: block; grid-row: 1; width: 100%; overflow: visible; touch-action: pan-y; outline-offset: 4px; border-radius: 4px; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+/* Clicked, a chart takes the arrow keys without the browser's own (blue) ring around it. Reached by key it has the app's. */
+.chart > svg:focus:not(:focus-visible) { outline: 0; }
 .chart > .empty { grid-row: 1; }
 .chart svg.pickable { cursor: pointer; }
 .chart .hit { fill: transparent; }
@@ -1099,15 +1105,15 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .chart .line.alt { stroke: var(--series-2); }
 .chart .line.faint { stroke-width: 1.5; opacity: .38; }
 .chart .spread { fill: var(--series-1); opacity: .15; }
-/* The line runs through its points. Only the latest is set off from it, and a red one just enough to tell two apart. */
+/* The line runs through its points. Only the latest is set off from it, and one out of range just enough to tell two apart. */
 .chart .pt { fill: var(--series-1); }
 .chart .pt.now { stroke: var(--surface); stroke-width: 2; }
 .chart .pt.alt { fill: var(--series-2); }
 .chart .pt.faint { opacity: .5; }
-.chart .pt.flag { fill: var(--bad); stroke: var(--surface); stroke-width: .75; }
+.chart .pt.flag { fill: var(--flag); stroke: var(--surface); stroke-width: .75; }
 .chart .pt.now.flag { stroke-width: 1.5; }
 .chart .pt.bound { fill: var(--surface); stroke: var(--series-1); stroke-width: 1.75; }
-.chart .pt.bound.flag { stroke: var(--bad); }
+.chart .pt.bound.flag { stroke: var(--flag); }
 .chart .far { fill: var(--text-2); font: 650 12px var(--font-body); font-variant-numeric: tabular-nums; }
 .chart .strip { stroke: var(--surface-3); stroke-width: 6; stroke-linecap: round; }
 .chart .strip.in { stroke: none; fill: color-mix(in srgb, var(--good) 42%, var(--surface)); }
@@ -1120,9 +1126,9 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .chart .reading .cursor { opacity: .7; }
 .chart .hover-dot { fill: var(--series-1); stroke: var(--surface); stroke-width: 2; pointer-events: none; }
 .chart .hover-dot.alt { fill: var(--series-2); }
-.chart .hover-dot.flag { fill: var(--bad); }
+.chart .hover-dot.flag { fill: var(--flag); }
 .chart .hover-dot.bound { fill: var(--surface); stroke: var(--series-1); }
-.chart .hover-dot.bound.flag { stroke: var(--bad); }
+.chart .hover-dot.bound.flag { stroke: var(--flag); }
 .chart .dot { fill: var(--series-1); opacity: .5; }
 .chart .reading .dot { opacity: .28; }
 .chart .event { fill: none; stroke: var(--text-3); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
@@ -1161,7 +1167,7 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .chart-keys .key-spread { height: 10px; border: 0; border-radius: 2px; background: var(--series-1); opacity: .22; }
 .chart-keys .key-avg { border-top: 1px dotted var(--text-3); border-top-width: 1.5px; }
 .chart-keys .key-goal { border-top: 1.5px dashed var(--good); }
-.chart-keys .key-flag { width: 8px; height: 8px; border: 0; border-radius: 1px; background: var(--bad); transform: rotate(45deg); }
+.chart-keys .key-flag { width: 8px; height: 8px; border: 0; border-radius: 1px; background: var(--flag); transform: rotate(45deg); }
 .chart-keys .key-bound { width: 9px; height: 9px; border: 1.75px solid var(--series-1); border-radius: 50%; }
 .chart-keys :is(.key-bar, .key-part, .key-partial) { width: 10px; height: 10px; border: 0; border-radius: 3px; background: var(--key, var(--series-1)); }
 .chart-keys .key-partial { border: 1.25px solid var(--series-1); background: color-mix(in srgb, var(--series-1) 12%, var(--surface)); }
@@ -1474,7 +1480,7 @@ label.set-row, summary.set-row { cursor: pointer; }
 .list-line { flex: none; overflow: visible; }
 .list-line .line { fill: none; stroke: var(--series-1); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 .list-line .pt { fill: var(--series-1); }
-.list-line .pt.flag { fill: var(--bad); }
+.list-line .pt.flag { fill: var(--flag); }
 .split-list .list:last-child { padding-bottom: 8px; }
 .split-chevron, .split-back { display: none !important; }
 /* Without room for both, the list and the chart take turns (trends.js says when). */
@@ -1718,6 +1724,7 @@ label.set-row, summary.set-row { cursor: pointer; }
 }
 @media print {
   :root, :root[data-theme="dark"] { --bg: #fff; --surface: #fff; --surface-2: #f4f4f5; --text: #000; --text-2: #222; --text-3: #555; --border: #ccc; color-scheme: light; }
+  :root[data-theme="dark"] { --series-1: color-mix(in srgb, var(--accent) 60%, #000); --chart-blue: #2a78d6; --chart-orange: #c2610c; --bad: #c81e1e; }
   .sidebar, .topbar, .mobile-nav, .no-print, .toasts { display: none !important; }
   .app { display: block; }
   .content { padding: 0; max-width: none; }
@@ -2770,6 +2777,7 @@ a.insight-title:focus-visible { outline: 0; } a.insight-title:focus-visible::aft
    marked ones. Dragged or clicked to move through. */
 .scan-rail { position: absolute; right: 0; top: 40px; bottom: 40px; width: 44px; cursor: ns-resize; touch-action: none; }
 .scan-rail[hidden] { display: none; }
+.scan-rail::before { content: ""; position: absolute; inset: -22px 0; }        /* its ends can be held by all of a fingertip */
 .scan-rail:focus { outline: none; }
 .scan-rail:focus-visible .scan-thumb-mark { outline: 2px solid #fff; outline-offset: 3px; }
 .scan-ticks, .scan-rail-marks { position: absolute; inset: 0 12px 0 auto; width: 12px; }
@@ -2835,7 +2843,9 @@ a.insight-title:focus-visible { outline: 0; } a.insight-title:focus-visible::aft
 html.keyboard-up .scan-sheet:has(.scan-ask-form) { position: fixed; top: calc(var(--viewport-top, 0px) + var(--viewport-height, 100%)); bottom: auto; transform: translateY(-100%); padding-bottom: 0; }
 html.keyboard-up .scan-sheet:has(.scan-ask-turn) { position: fixed; top: var(--viewport-top, 0px); bottom: auto; transform: none; height: var(--viewport-height, 100%);
   max-height: none; padding-bottom: 0; border-radius: 0; }
-.scan-sheet-grip { width: 36px; height: 4px; margin: 8px auto 0; border-radius: 2px; background: rgb(255 255 255 / .22); }
+.scan-sheet-grip { position: relative; width: 36px; height: 4px; margin: 8px auto 0; border-radius: 2px; background: rgb(255 255 255 / .22); }
+.scan-sheet-grip::before { content: ""; position: absolute; inset: -8px -60px; }
+.scan-sheet :is(.scan-sheet-grip, .scan-panel-head) { touch-action: none; user-select: none; -webkit-user-select: none; }
 .scan-sheet .scan-panel-head { border-bottom: 0; padding-top: 4px; }
 .scan-sheet .scan-panel-body > .scan-rail-list { padding: 0 8px; }
 .scan-sheet .scan-panel-body > .scan-rail-head { padding-inline: 16px; }

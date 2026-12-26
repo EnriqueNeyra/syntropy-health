@@ -12,6 +12,11 @@ export function unreachableMessage() {
     : "Can't reach Syntropy Health. Check that the computer it runs on is on and connected, then try again.";
 }
 
+/** Whether the server answers at all. For what fails without saying why: a picture, or a script loaded when it's needed. */
+export async function reachable() {
+  try { await fetch("/api/status", { cache: "no-store", signal: AbortSignal.timeout?.(5000) }); return true; } catch { return false; }
+}
+
 const listeners = { unauthorized: [], changed: [] };
 export function onUnauthorized(fn) { listeners.unauthorized.push(fn); }
 /** For a page that calls fetch itself (Ask's streaming): the session has ended. */

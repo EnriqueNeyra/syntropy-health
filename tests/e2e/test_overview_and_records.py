@@ -91,6 +91,21 @@ def open_record(session: Session, title: str):
     return page
 
 
+def test_everything_taken_off_the_overview_isn_t_no_records(browser, fresh_server):
+    """With records there, "add a source" would be the wrong thing to say to someone who removed the cards themselves."""
+    bring_in(seed(fresh_server), CHART)
+    s = Session(browser, fresh_server)
+    page = s.open("#/overview")
+    page.get_by_role("button", name="Edit").click()
+    while left := page.locator(".dash-item [data-action=remove]").count():
+        page.locator(".dash-item [data-action=remove]").first.click()
+        page.wait_for_function("(n) => document.querySelectorAll('.dash-item [data-action=remove]').length < n", arg=left)
+    page.get_by_role("button", name="Add sections").wait_for()
+    assert not page.get_by_text("Nothing here yet").count()
+    assert s.errors == []
+    s.close()
+
+
 # ------------------------------------------------------------------ Overview
 def test_a_section_with_nothing_in_it_takes_no_room(sized):
     page = sized.open("#/overview")

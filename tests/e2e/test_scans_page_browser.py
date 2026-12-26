@@ -148,6 +148,73 @@ def test_an_x_ray_s_pictures_are_gone_through_one_after_another(open_scan):
     _until(page, lambda: _count(page) == "1 / 4")
 
 
+def test_a_picture_or_3d_that_never_reached_the_server_says_so(open_scan):
+    """Not that the picture is broken, or that the scan has no 3D: both open once the server is back."""
+    lost = "Can't reach Syntropy Health."
+    s = open_scan("survey")
+    s.page.route("**/api/**", lambda route: route.abort())
+    s.page.keyboard.press("End")
+    s.page.get_by_text(lost).first.wait_for()
+    assert all("ERR_FAILED" in e for e in s.errors)
+    s.errors.clear()
+
+    s = open_scan("head")
+    s.page.route("**/*", lambda route: route.abort())
+    s.page.get_by_role("button", name="3D", exact=True).first.click()
+    s.page.get_by_text(lost).first.wait_for()
+    assert all("ERR_FAILED" in e for e in s.errors)
+    s.errors.clear()
+
+
+def test_two_taps_on_a_slice_zoom_in_and_two_more_zoom_out(open_scan):
+    """An iPhone's web view says nothing of a double click, and an Android phone says it as well as the taps."""
+    page = open_scan("head", has_touch=True, width="phone").page
+    at = page.locator(".scan-canvas").bounding_box()
+    middle = at["x"] + at["width"] / 2, at["y"] + at["height"] / 2
+    reset = page.locator(".scan-reset")
+    assert not reset.count()
+    for zoomed in (True, False):
+        page.touchscreen.tap(*middle)
+        page.touchscreen.tap(*middle)
+        reset.wait_for(state="attached" if zoomed else "detached")
+        page.wait_for_timeout(700)
+        assert bool(reset.count()) is zoomed         # a double click told of as well doesn't undo it
+
+
+def test_a_sheet_pulled_down_by_its_top_closes(open_scan):
+    page = open_scan("head", width="phone").page
+    page.click(".scan-room [data-action=ask]")
+    sheet = page.locator(".scan-sheet")
+    page.locator("#scan-ask > :not(.scan-ask-wait)").first.wait_for()          # it's taller, and its top higher, once this is in it
+
+    def pull(by: int) -> None:
+        top = sheet.locator("h2").first.bounding_box()
+        page.mouse.move(top["x"] + 10, top["y"] + 5)
+        page.mouse.down()
+        page.mouse.move(top["x"] + 10, top["y"] + 5 + by, steps=5)
+        page.wait_for_function("by => Math.abs(new DOMMatrix(getComputedStyle(document.querySelector('.scan-sheet')).transform).m42 - by) < 2", arg=by)
+        page.wait_for_timeout(500)          # held, so it's how far that counts
+        page.mouse.up()
+    pull(30)
+    page.wait_for_timeout(300)
+    assert sheet.is_visible() and sheet.evaluate("e => getComputedStyle(e).transform") == "none"
+    pull(100)
+    sheet.wait_for(state="hidden")
+    page.click(".scan-room [data-action=ask]")
+    sheet.wait_for()
+    assert sheet.evaluate("e => getComputedStyle(e).transform") == "none"
+
+
+def test_how_to_move_through_is_said_until_someone_has(open_scan):
+    page = open_scan("head").page
+    hint = page.locator(".scan-hint")
+    hint.wait_for()
+    hint.wait_for(state="hidden", timeout=9000)
+    page.mouse.move(600, 400)
+    page.mouse.wheel(0, 40)
+    page.wait_for_function("() => localStorage.getItem('syntropy-scan-moved')")
+
+
 @pytest.mark.parametrize("which", ["head", "survey"])
 def test_where_in_the_scan_it_is_stands_in_the_corner(open_scan, which):
     page = open_scan(which).page

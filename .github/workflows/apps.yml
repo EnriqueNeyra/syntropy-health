@@ -2,20 +2,27 @@ name: Apps
 
 # The Mac (.dmg) and Windows (setup .exe) apps, built and then used as people would: the command-line program answers,
 # the app opens its window (or only its menu bar or tray icon at login), and on Windows the setup program installs and
-# uninstalls. CI runs this on every push to main, and the Windows half on every pull request, so a change anywhere (the server
-# is bundled in the apps) is checked in the apps; the run's artifacts are the apps to try. The Release workflow runs it
-# on a tag, where the Mac app is signed and notarized when the `release` environment has the certificates
-# (desktop.yml lists them); other builds are ad-hoc signed. Only a tag's apps carry the relay key (scripts/release_key.py).
+# uninstalls. CI runs this on every push to main (a release's own commit leaves the Mac half to the release), and the
+# Windows half on every pull request, so a change anywhere (the server is bundled in the apps) is checked in the apps;
+# the run's artifacts are the apps to try. The Release workflow runs it on a tag, where the Mac app is signed and
+# notarized when the `release` environment has the certificates (desktop.yml lists them); other builds are ad-hoc
+# signed. Only a tag's apps carry the relay key (scripts/release_key.py).
 on:
   workflow_call:
+    inputs:
+      mac:
+        description: Whether to build the Mac app too
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
   mac:
-    # Not on a pull request, which would wait for one of GitHub's Macs (ci.yml, app-mac): on main, and for a release.
-    if: github.event_name != 'pull_request'
+    # Not on a pull request, which would wait for one of GitHub's Macs (ci.yml, app-mac), nor where CI says so: on the
+    # commit of a release, whose own build is this same job.
+    if: github.event_name != 'pull_request' && inputs.mac
     runs-on: macos-latest      # Apple silicon
     timeout-minutes: 60        # a few minutes, and for a release however long Apple takes to notarize it
     environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}

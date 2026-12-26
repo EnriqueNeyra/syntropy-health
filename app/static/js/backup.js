@@ -160,6 +160,11 @@ export function restoreSteps(root, { onCancel, onRestored, needsPassword = false
         <input class="input" id="rs-pass" type="password" autocomplete="off" value=""></div>
       <div class="row" style="gap:8px;justify-content:flex-end"><button class="btn" data-cancel type="button">Cancel</button>
         <button class="btn btn-primary" data-check type="button">Check this backup</button></div>`);
+    if (file) {             // after a wrong passphrase, say: the file is still the one they chose
+      const kept = new DataTransfer();
+      kept.items.add(file);
+      $("#rs-file", root).files = kept.files;
+    }
     $("[data-cancel]", root).addEventListener("click", onCancel);
     $("[data-check]", root).addEventListener("click", () => {
       file = $("#rs-file", root).files[0];
