@@ -487,9 +487,9 @@ export async function render({ el, state, navigate }) {
       ${items.length ? html`<div class="dash ${editing ? "editing" : ""}" id="dash">${items.map(({ w, out }) => html`
           <div class="dash-item size-${w.size} ${isMetric(w.id) ? "is-tile" : ""}" data-id="${w.id}" ${raw(w.rows ? `data-rows="${w.rows}" style="--rows:${w.rows}"` : "")}>
             <div class="dash-inner">${out}${itemControls(w)}</div></div>`)}</div>`
-        : html`<div class="card">${layout.some((w) => w.visible)
+        : html`<div class="card">${!customized || (!hasRecords && !defaults.headline.length)
           ? emptyState("Nothing here yet", "Lab results, medications and a wearable's numbers show here once there are some.", data.viewOnly ? "" : html`<a class="btn btn-primary" href="#/sources">${icon("plus")} Add a source</a>`)
-          : emptyState("Nothing to show", "Every section is hidden.", html`<button class="btn btn-primary" data-action="add">${icon("plus")} Add sections</button>`)}</div>`}`);
+          : emptyState("Nothing to show", "Some sections are hidden.", html`<button class="btn btn-primary" data-action="add">${icon("plus")} Add sections</button>`)}</div>`}`);
     fillLines();
     stopCharts.forEach((stop) => stop());
     stopCharts = items.map(({ w }) => (!isMetric(w.id) && BY_ID.get(w.id).draw?.(el, data, w))).filter(Boolean);

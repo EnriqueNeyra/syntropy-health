@@ -7,7 +7,7 @@
 // measures, marks or interprets: the controls around it (views/scans.js) say what to show, and hear what's shown.
 
 import { createSolid, hideWorker, onDrag, ownWheel, showWorker } from "./scan-3d.js";
-import { unreachableMessage } from "./api.js";
+import { reachable, unreachableMessage } from "./api.js";
 import { html, icon, mount } from "./ui.js";
 
 const KINDS = { 2: Uint8Array, 4: Int16Array, 512: Uint16Array, 16: Float32Array };
@@ -900,7 +900,7 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
   const imageOf = (url) => new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("This picture couldn't be loaded."));
+    image.onerror = async () => reject(new Error(await reachable() ? "This picture couldn't be loaded." : unreachableMessage()));
     image.src = url;
   });
 

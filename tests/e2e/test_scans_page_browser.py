@@ -148,6 +148,24 @@ def test_an_x_ray_s_pictures_are_gone_through_one_after_another(open_scan):
     _until(page, lambda: _count(page) == "1 / 4")
 
 
+def test_a_picture_or_3d_that_never_reached_the_server_says_so(open_scan):
+    """Not that the picture is broken, or that the scan has no 3D: both open once the server is back."""
+    lost = "Can't reach Syntropy Health."
+    s = open_scan("survey")
+    s.page.route("**/api/**", lambda route: route.abort())
+    s.page.keyboard.press("End")
+    s.page.get_by_text(lost).first.wait_for()
+    assert all("ERR_FAILED" in e for e in s.errors)
+    s.errors.clear()
+
+    s = open_scan("head")
+    s.page.route("**/*", lambda route: route.abort())
+    s.page.get_by_role("button", name="3D", exact=True).first.click()
+    s.page.get_by_text(lost).first.wait_for()
+    assert all("ERR_FAILED" in e for e in s.errors)
+    s.errors.clear()
+
+
 def test_two_taps_on_a_slice_zoom_in_and_two_more_zoom_out(open_scan):
     """An iPhone's web view says nothing of a double click, and an Android phone says it as well as the taps."""
     page = open_scan("head", has_touch=True, width="phone").page
@@ -167,7 +185,7 @@ def test_a_sheet_pulled_down_by_its_top_closes(open_scan):
     page = open_scan("head", width="phone").page
     page.click(".scan-room [data-action=ask]")
     sheet = page.locator(".scan-sheet")
-    sheet.wait_for()
+    page.locator("#scan-ask > *").first.wait_for()           # it's taller, and its top higher, once this is in it
 
     def pull(by: int) -> None:
         top = sheet.locator("h2").first.bounding_box()
