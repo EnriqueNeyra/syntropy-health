@@ -340,6 +340,18 @@ export function resolveLayout(saved, defaultMetrics, { sleepFirst = false, alert
   return [...front, ...out].slice(0, MAX_ITEMS);
 }
 
+/** The layout after `id` was moved on the page, whose sections are now in the order `ids`. It moves alone: what isn't on the page
+ * (nothing in it today, or removed) keeps its place, for when it is. */
+export function reordered(layout, ids, id) {
+  const shown = new Set(ids);
+  const from = layout.filter((w) => shown.has(w.id)).findIndex((w) => w.id === id), to = ids.indexOf(id);
+  if (from < 0 || to < 0 || from === to) return layout;
+  const rest = layout.filter((w) => w.id !== id);
+  // Just past the last one it went by.
+  const at = to < from ? rest.findIndex((w) => w.id === ids[to + 1]) : rest.findIndex((w) => w.id === ids[to - 1]) + 1;
+  return [...rest.slice(0, at), layout.find((w) => w.id === id), ...rest.slice(at)];
+}
+
 // ------------------------------------------------------------------ page
 export async function render({ el, state, navigate }) {
   mount(el, loading(4));
@@ -527,11 +539,9 @@ export async function render({ el, state, navigate }) {
     document.documentElement.classList.add("no-intro");
     glide(draw);
   };
-  /** The shown items in their new order; hidden cards keep their place after them. */
-  const reorder = (ids) => {
-    const byId = new Map(layout.map((w) => [w.id, w]));
-    const moved = ids.map((id) => byId.get(id)).filter(Boolean);
-    layout = [...moved, ...layout.filter((w) => !ids.includes(w.id))];
+  /** `id` was moved: the page's sections are in the order `ids` now. */
+  const reorder = (ids, id) => {
+    layout = reordered(layout, ids, id);
     save();
   };
 
