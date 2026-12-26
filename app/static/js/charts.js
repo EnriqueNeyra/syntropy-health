@@ -1,8 +1,8 @@
 // Dependency-free SVG charts: lines, daily bars, nights, sleep stages, one measure against another, and small ones for lists.
 //
 // One language for all of them, so what's learned on one chart holds on the next:
-// - What was measured is one blue (--series-1), and a second measure beside it orange. Red only ever means out of range,
-//   and an out-of-range point is a diamond as well, so it doesn't rest on the color. A hollow point is a limit, like "<5".
+// - What was measured is in the accent (--series-1), and a second measure beside it blue or orange, whichever is further from
+//   it. A point out of range is a diamond in a color of its own (--flag). A hollow point is a limit, like "<5".
 // - The values are on the right, at round numbers. A line with a meaning (a range's limits, an average, a goal) has its
 //   own number there, in bold, and its name under the chart.
 // - The line bends but never passes a value that wasn't measured, and stops where there's nothing to join.

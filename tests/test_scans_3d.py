@@ -1,5 +1,6 @@
 """Scans in 3D: the even, smoothed copies a stack is drawn from, and the surfaces of skin and bone made from a CT."""
 
+import gc
 import gzip
 import io
 import struct
@@ -274,6 +275,30 @@ def test_a_kind_corrected_while_its_3d_is_being_made_leaves_nothing_of_the_old_k
     imaging.set_modality(study["id"], "CT")
     assert scans.mesh_of(study["id"], stack["id"], "skin", "desktop") is None
     assert not [o for o in imaging.objects_of(study["id"]) if o["role"] in (imaging.VOLUME_3D, imaging.MESH)]
+
+
+def test_a_volume_read_in_part_lets_go_of_its_file():
+    """At once, not when Python next clears up: Windows doesn't delete a file that's open, so a deleted scan's would stay."""
+    from app.services import imaging_dicom
+    open_now = []
+
+    def parts():
+        open_now.append(True)
+        try:
+            data = phantom.nifti(phantom.egg(12, 16))
+            for start in range(0, len(data), 1000):
+                yield data[start:start + 1000]
+        finally:
+            open_now.pop()
+    gc.disable()
+    try:
+        volume = imaging_dicom.Kept(parts)
+        volume[2]
+        assert open_now
+        del volume
+        assert not open_now
+    finally:
+        gc.enable()
 
 
 def test_a_ct_has_surfaces_of_skin_and_bone(client, thick_ct):

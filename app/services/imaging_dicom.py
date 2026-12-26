@@ -726,12 +726,15 @@ class Kept:
         self.window = (float(bottom), float(top)) if top > bottom else None
 
     def _start(self) -> bytes:
-        self._bytes, self._held, self._next = self._unpacked(), bytearray(), 0
+        self._bytes, self._held, self._next = self._unpacked(self._parts), bytearray(), 0
         return self._take(352)
 
-    def _unpacked(self) -> Iterator[bytes]:
+    @staticmethod
+    def _unpacked(parts: Callable[[], Iterable[bytes]]) -> Iterator[bytes]:
+        # Without `self`: each would keep the other, and the file open, until Python next looks for such pairs. Windows
+        # doesn't delete a file that's open, so a deleted scan's would stay.
         unpacker: Any = None
-        for piece in self._parts():
+        for piece in parts():
             unpacker = unpacker or (zlib.decompressobj(31) if piece[:2] == b"\x1f\x8b" else None)
             if unpacker is None:
                 yield piece
