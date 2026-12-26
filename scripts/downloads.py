@@ -1,4 +1,4 @@
-"""How often Syntropy Health was downloaded, for the README's badge and the website (.github/workflows/downloads.yml).
+"""How often Syntropy Health was downloaded, for the website (.github/workflows/downloads.yml).
 
 GitHub counts every download of a release's files, and that's all this adds up: nothing in the app or on the website
 counts anyone. The Mac app is its .dmg, the Windows app its setup file, and Linux the install command, which fetches

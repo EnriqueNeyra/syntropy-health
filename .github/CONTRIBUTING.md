@@ -71,6 +71,9 @@ case added to `tests/test_migrations.py`. Rows that need correcting go through `
 rewrite through `db.write_in_batches`: both keep the server answering.
 
 The web app has no build step: check your change in the browser in light and dark appearance, and at phone width. The browser tests do the same for every page: `pip install -e ".[checks]"` and `pytest tests/e2e`, with Chrome installed. Set `AXE_CORE_JS` to a copy of axe-core to add the accessibility pass, as CI does.
+When a change alters how a page in the README's pictures looks, take them again with `python -m scripts.pictures` and
+look at each one before committing it. Its `--website` option takes the website's too.
+
 Add an entry under **Unreleased** in [CHANGELOG.md](../CHANGELOG.md).
 
 ## What runs on GitHub
@@ -85,7 +88,7 @@ Add an entry under **Unreleased** in [CHANGELOG.md](../CHANGELOG.md).
 | AI tools | weekly, and pull requests that change how the tools are run | installs the latest Codex CLI and Antigravity CLI on Windows, Mac and Linux and has Ask run them against a stand-in model on the runner (no account, nothing sent out): each tool's own shell, web search and files have to be refused and Syntropy's lookups answered. Not part of "CI passed" |
 | Release | a `v*` tag on a commit on main; by hand | builds and checks the Mac and Windows apps; on a tag it also waits for CI to pass on that commit on main and publishes the release, on trial. It's a draft until every file is on it, and the files of one that's out are never changed, also when the run is started again (`scripts/publish_release.py`, which also repeats a request that failed). By hand (Actions → Release → Run workflow), it builds them without releasing anything |
 | Rollout | every two hours; after a release; by hand | with `AUTO_RELEASE` on, makes the next release when something's waiting for one (`scripts/release.py`). Tries a release's published files on Linux and its apps on a Mac and Windows against the last release's data, and offers it to everyone a day later, `:latest` included. By hand it holds a release back, skips the wait (`scripts/rollout.py`), or makes the next release without waiting for the two hours |
-| Downloads | daily | adds up GitHub's own count of each release's downloads, without our trials, and puts it on the `stats` branch for the README's badge and the website (`scripts/downloads.py`) |
+| Downloads | daily | adds up GitHub's own count of each release's downloads, without our trials, and puts it on the `stats` branch for the website (`scripts/downloads.py`) |
 | Tag release | a change to `APP_VERSION` merged into main | tags that version, which starts Release |
 | Relay | changes to `cloudflare-worker/` on main; by hand | deploys the relay to Cloudflare once its tests pass, with `APP_FEEDBACK` as it is then |
 | Runner retry | a CI or AI tools run that failed; every half hour, for releases and their trials | when the only jobs that didn't pass are ones GitHub never gave a runner (it happens to macOS jobs when its runners are short), runs those again, at most twelve times, which takes about four hours, or seven for a release. A job that ran and failed is left for a person to read |
