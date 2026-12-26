@@ -453,6 +453,55 @@ def test_a_date_that_a_whole_section_shares_is_said_once(browser, fresh_server):
         s.close()
 
 
+@pytest.mark.parametrize("wide", [1360, 390, 320])
+def test_a_long_unit_leaves_room_for_the_name_and_one_minus_is_written_everywhere(browser, fresh_server, wide):
+    c = fresh_server.client()
+    assert c.post("/api/setup", json={"password": PASSWORD, "profile_name": "Alex", "accept_terms": True}).status_code == 200
+    assert c.post("/api/onboarding/done").status_code == 200
+    for when, change in (("2026-01-10", 0), ("2026-02-20", 1.2)):
+        results = [{"test": "N-telopeptide cross-links", "value": 41.5 + change, "unit": "nmol BCE/mmol creat"}, {"test": "Ferritin", "value": 80, "unit": "ng/mL"},
+                   {"test": "Base excess", "value": -4.6 + change, "unit": "mmol/L", "ref_low": -2, "ref_high": 3}]
+        assert c.post("/api/labs", json={"collected": when, "results": results}).status_code == 200
+    s = Session(browser, fresh_server)
+    try:
+        s.page.set_viewport_size({"width": wide, "height": 900})
+        page = s.open("#/trends/labs")
+        page.wait_for_selector("#tr-list .list-item")
+        rows = page.evaluate("""() => [...document.querySelectorAll('#tr-list .list-item')].map((r) =>
+          [r.querySelector('.title').clientWidth, r.querySelector('.value').getBoundingClientRect().left])""")
+        assert min(name for name, _ in rows) >= 100, rows
+        assert len({round(left) for _, left in rows}) == 1, "the values don't start in one column"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert "\u22123.4" in page.locator("#tr-list .list-item", has_text="Base excess").inner_text()
+        page.locator("#tr-list .list-item", has_text="Base excess").click()
+        page.wait_for_selector("#tr-detail .stat-row")
+        page.wait_for_selector("#tr-chart svg[role=img]")
+        text = page.locator("#tr-detail").inner_text()
+        assert "\u22122.0 to 3.0" in text and not re.search(r"(?<![\d\w])-\d", text), text
+        tops = page.evaluate("[...document.querySelectorAll('.stat-row > div')].map((d) => [Math.round(d.getBoundingClientRect().top), Math.round(d.querySelector('b').getBoundingClientRect().top)])")
+        assert len(set(map(tuple, tops))) == len({top for top, _ in tops}), "figures in one row aren't level"
+        assert s.errors == []
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("wide", [1360, 390, 320])
+def test_compare_keeps_its_name_beside_what_it_compares(browser, server, wide):
+    s = Session(browser, server)
+    try:
+        s.page.set_viewport_size({"width": wide, "height": 900})
+        page = s.open("#/trends/heart?metric=resting_heart_rate&compare=sleep_duration")
+        page.wait_for_selector(".compare-summary")
+        title = page.locator(".compare-card h2").bounding_box()
+        assert title["width"] >= 60 and title["height"] < 30
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.locator("[data-clear]").click()
+        assert page.evaluate("document.activeElement.matches('[data-compare]')")
+        assert s.errors == []
+    finally:
+        s.close()
+
+
 def test_a_reading_is_never_said_to_be_outside_the_range_it_is_shown_in(session):
     """The latest was 52 and the usual range 52 to 58, from 52.04: "outside it" was true of numbers nobody could see."""
     page = session.open("#/trends?metric=resting_heart_rate")
