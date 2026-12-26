@@ -116,12 +116,21 @@ def test_a_large_scan_is_there_at_once_and_sharpened_where_it_is(open_scan):
 
 
 def test_an_x_ray_s_pictures_are_gone_through_one_after_another(open_scan):
-    """By key and by swipe, with where in them it is, and the list keeps up."""
-    s = open_scan("survey", has_touch=True, width="phone")
-    page = s.page
+    """By key, with where in them it is, and the list keeps up."""
+    page = open_scan("survey", has_touch=True, width="phone").page
     assert _count(page) == "1 / 4"
     page.keyboard.press("ArrowRight")
     _until(page, lambda: _count(page) == "2 / 4")
+    page.keyboard.press("End")
+    _until(page, lambda: _count(page) == "4 / 4")
+    page.wait_for_function(f"() => ({BRIGHT})() > 1")
+
+
+def test_an_x_ray_s_pictures_are_gone_through_by_swiping(browser, open_scan):
+    if browser.browser_type.name != "chromium":
+        pytest.skip("Only Chrome can be told to swipe")
+    s = open_scan("survey", has_touch=True, width="phone")
+    page = s.page
     page.keyboard.press("End")
     _until(page, lambda: _count(page) == "4 / 4")
     cdp = s.ctx.new_cdp_session(page)
@@ -187,6 +196,11 @@ def test_a_sheet_pulled_down_by_its_top_closes(open_scan):
     page.click(".scan-room [data-action=ask]")
     sheet = page.locator(".scan-sheet")
     page.locator("#scan-ask > :not(.scan-ask-wait)").first.wait_for()          # it's taller, and its top higher, once this is in it
+    page.wait_for_function("""async () => {                  // and until all of it is
+      const top = () => document.querySelector('.scan-sheet').getBoundingClientRect().top, was = top();
+      await new Promise((r) => setTimeout(r, 300));
+      return top() === was;
+    }""")
 
     def pull(by: int) -> None:
         top = sheet.locator("h2").first.bounding_box()

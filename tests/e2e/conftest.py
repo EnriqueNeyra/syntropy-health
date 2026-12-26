@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -98,7 +99,9 @@ def browser() -> Iterator[Any]:
         try:
             chrome = getattr(p, engine).launch(headless=True) if engine else p.chromium.launch(channel="chrome", headless=True)
         except sync_api.Error as exc:
-            pytest.skip(f"No {engine or 'Chrome'} here: {exc}")
+            if engine:      # asked for by name, so skipping would pass with nothing tested
+                raise
+            pytest.skip(f"No Chrome here: {exc}")
         yield chrome
         chrome.close()
 
@@ -118,6 +121,12 @@ def fresh_server(tmp_path) -> Iterator[Server]:
     s.stop()
 
 
+def left_behind(error: Any) -> bool:
+    """Safari's engine calls a request the page left behind, by going elsewhere, an error of access control. The page's own
+    server can't be the cause of one."""
+    return re.search(r"/127\.0\.0\.1:\d+/\S* due to access control checks\.$", str(error)) is not None
+
+
 class Session:
     """A browser page that keeps what went wrong: uncaught errors, console errors, and anything but this server."""
 
@@ -127,10 +136,11 @@ class Session:
         self.errors: list[str] = []
         self.ctx = browser.new_context(viewport={"width": w, "height": h}, color_scheme="dark" if dark else "light",
                                        service_workers="block", **{"reduced_motion": "reduce", **context})
-        self.ctx.route(lambda url: not url.startswith(server.url),
+        # Safari's engine asks about the page's own pictures too (blob:), which are in the browser already.
+        self.ctx.route(lambda url: not url.startswith((server.url, f"blob:{server.url}/")),
                        lambda route: (self.errors.append(f"left the server: {route.request.url}"), route.abort()))
         self.page = self.ctx.new_page()
-        self.page.on("pageerror", lambda e: self.errors.append(f"page error: {e}"))
+        self.page.on("pageerror", lambda e: None if left_behind(e) else self.errors.append(f"page error: {e}"))
         self.page.on("console", lambda m: self.errors.append(f"console: {m.text}") if m.type == "error" else None)
         self.page.set_default_timeout(10000)
         self.signed_in = sign_in

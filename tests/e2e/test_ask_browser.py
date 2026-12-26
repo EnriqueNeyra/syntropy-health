@@ -17,6 +17,7 @@ import pytest
 from playwright import sync_api as playwright_api
 
 from app.services import ai, ai_local
+from tests.e2e.conftest import left_behind
 from tests.local_ai import LocalAI
 
 CSRF = {"X-Requested-With": "syntropy"}
@@ -90,9 +91,12 @@ def engines():
 
 @pytest.fixture(scope="module")
 def browser(engines):
+    engine = os.environ.get("E2E_ENGINE")       # as in conftest.py
     try:
-        chrome = engines.chromium.launch(channel="chrome", headless=True)
+        chrome = getattr(engines, engine).launch(headless=True) if engine else engines.chromium.launch(channel="chrome", headless=True)
     except Exception as exc:  # noqa: BLE001 - no Chrome on this machine
+        if engine:
+            raise
         pytest.skip(f"Chrome isn't available: {exc}")
     yield chrome
     chrome.close()
@@ -132,7 +136,7 @@ def page(browser, app):
     context.add_cookies([{"name": c.name, "value": c.value, "url": base} for c in api.cookies.jar])
     page = context.new_page()
     page.errors = []
-    page.on("pageerror", lambda e: page.errors.append(str(e)))
+    page.on("pageerror", lambda e: None if left_behind(e) else page.errors.append(str(e)))
     page.goto("/#/ask?new=1")
     page.wait_for_selector("#chat-text")
     yield page
@@ -457,7 +461,7 @@ def _context(browser, app, **more):
 def _open(context, address="/#/ask?new=1"):
     page = context.new_page()
     page.errors = []
-    page.on("pageerror", lambda e: page.errors.append(str(e)))
+    page.on("pageerror", lambda e: None if left_behind(e) else page.errors.append(str(e)))
     page.goto(address)
     page.wait_for_selector("#chat-text")
     return page
@@ -825,7 +829,10 @@ def test_on_a_narrow_window_the_panel_slides_over_and_gets_out_of_the_way(browse
     context.close()
 
 
-def test_the_keyboard_stays_inside_the_panel_on_a_narrow_window(browser, app):
+def test_the_keyboard_stays_inside_the_panel_on_a_narrow_window(request, browser, app):
+    if browser.browser_type.name == "webkit":
+        request.applymarker(pytest.mark.xfail(reason="Safari passes over the panel's close button, which the page takes for its first: "
+                                                     "Shift+Tab from the search box leaves the panel for one press"))
     context = _context(browser, app, viewport={"width": 820, "height": 800})
     page = _open(context)
     page.click("#ask-toggle")
@@ -842,7 +849,7 @@ def test_the_keyboard_stays_inside_the_panel_on_a_narrow_window(browser, app):
 def test_copying_an_answer_a_table_and_a_code_block(browser, app):
     _, _, model = app
     context = _context(browser, app)
-    context.grant_permissions(["clipboard-read", "clipboard-write"])
+    context.grant_permissions(["clipboard-read", "clipboard-write"] if browser.browser_type.name == "chromium" else ["clipboard-read"])
     page = _open(context)
     answer = f"Here:\n\n{TABLE}\n\nAnd:\n\n```\nDate,Steps\n2026-01-01,8000\n```"
     model.script.append({"text": answer})

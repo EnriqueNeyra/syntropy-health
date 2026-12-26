@@ -375,6 +375,12 @@ def test_nothing_goes_unwatched_between_releases():
     assert "--ignore=tests/test_deployment_files.py" in _read(".github/workflows/docker-refresh.yml")
 
 
+def test_the_weekly_checks_open_an_issue_whichever_of_them_fails():
+    jobs = yaml.safe_load(_read(".github/workflows/supply-chain.yml"))["jobs"]
+    assert set(jobs["report"]["needs"]) == set(jobs) - {"report"}
+    assert all(f"needs.{name}.result" in jobs["report"]["steps"][0]["env"]["RESULTS"] for name in jobs["report"]["needs"])
+
+
 def test_latest_only_moves_to_what_was_tested_and_is_still_offered():
     """The weekly refresh publishes half an hour after its check. It used to take main's packaging again then, untested, and
     could push the release it checked over a newer one that came out meanwhile."""
