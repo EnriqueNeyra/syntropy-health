@@ -6,7 +6,7 @@ import { plainUnits, recordValue } from "../units.js";
 import { noteHtml, oneLine, plainNote } from "../note-text.js";
 import { printLetter } from "./records-request.js";
 import { lineChart, rangeStrip, responsive } from "../charts.js";
-import { decimals, flagWord, isFlagged, orderedParts, pressureName, resultFormat, splitUnit } from "./trend-tools.js";
+import { flagWord, isFlagged, orderedParts, pressureName, resultFormat, splitUnit } from "./trend-tools.js";
 import {
   capitalize, confirmDialog, fmtDate, fmtDateTime, html, icon, loading, modal, mount, rangeSaid, recordDate, recordKind, resultStatus, signed, sourceName, toast,
 } from "../ui.js";
@@ -219,7 +219,7 @@ function historyOf(r) {
     const only = f.pts.find((p) => p.record_id === r.id) || f.pts[0];
     if (f.pts.length > 1) {
       draw = () => lineChart(box, [{ name: all.title, points: f.pts.map((p) => ({ t: p.t, v: p.v, flag: isFlagged(p.interpretation), bound: Boolean(p.comparator), prefix: f.bound(p), ref: p.ref, label: sourceName(p.source_name) })) }],
-        { ...f.chart, places: !f.wide && !f.body ? Math.max(f.places || 0, ...[f.ref_low, f.ref_high].filter((v) => v != null).map(decimals)) : f.places, label: all.title, height, noTable: true });
+        { ...f.chart, label: all.title, height, noTable: true });
     } else if (r.category === "labs" && only.ref) {
       draw = () => rangeStrip(box, { t: only.t, v: only.v, flag: isFlagged(only.interpretation), bound: Boolean(only.comparator), prefix: f.bound(only) }, { label: all.title, ...f.chart, band: only.ref });
     }

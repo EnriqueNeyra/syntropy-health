@@ -114,21 +114,18 @@ def test_what_was_written_can_be_copied_when_it_closed_meanwhile(browser, server
 def test_a_slow_answer_shows_that_something_is_happening(browser, server, relay, opener, item):
     s = Session(browser, server)
     page = s.open("#/settings/general")
-    held = threading.Event()
-
-    def later(r) -> None:
-        held.wait(2.5)
-        relay.say(r, 200, {"open": True})
-    relay.is_open = later
+    # Held in the browser until it's let go below: the server itself gives up on the relay after three seconds.
+    held = []
+    page.route("**/api/feedback", held.append)
     if opener:
         page.locator(opener).click()
     page.locator(item).focus()
     page.keyboard.press("Enter")
     page.wait_for_selector(f'{item}[aria-busy="true"]')
     page.keyboard.press("Enter")      # impatient: still one dialog
-    held.set()
+    held[0].continue_()
     page.wait_for_selector("#fb-words")
-    assert page.locator(".modal").count() == 1 and len(relay.asked) == 1
+    assert page.locator(".modal").count() == 1 and len(held) == 1 and len(relay.asked) == 1
     page.keyboard.press("Escape")
     page.wait_for_selector(".modal", state="detached")
     page.wait_for_selector(f"{opener or item}:focus")      # the keyboard is back where it was
@@ -252,7 +249,7 @@ def test_github_is_the_other_way_and_gets_none_of_the_words(browser, server, rel
     page.fill("#fb-words", WORDS)
     page.locator("[data-github]").click()
     filled = _report(page)
-    assert filled.pop("version") == APP_VERSION and filled.pop("template") == "bug_report.yml" and filled.pop("install") == "From a clone (./run.sh)"
+    assert filled.pop("version") == APP_VERSION and filled.pop("template") == "bug_report.yml" and filled.pop("install") == "From a clone (scripts/run.sh)"
     name = {"chromium": "Chrome", "webkit": "Safari", "firefox": "Firefox"}[browser.browser_type.name]
     assert re.fullmatch(name + r" on (Mac|Linux|Windows), server on (macOS [\d.]+|Linux|Windows \w+)", filled.pop("browser")) and filled == {}
     text = page.get_by_role("dialog", name="Report on GitHub").inner_text()

@@ -20,8 +20,10 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/enriqueneyra/syntropy-health     # registry names are lowercase
-  # What comes from main. Everything else, the app and its tests, is the release's.
-  PACKAGING: Dockerfile .dockerignore pyproject.toml uv.lock scripts/docker-entrypoint.sh scripts/docker-syntropy-health.sh scripts/docker_smoke.sh scripts/release_key.py
+  # What comes from main. Everything else, the app and its tests, is the release's. A release up to 1.10.0 has its own
+  # Dockerfile at the top and Docker's scripts in scripts/: they stay beside main's docker/ folder, for its tests, and the
+  # image is built without them.
+  PACKAGING: docker pyproject.toml uv.lock scripts/release_key.py
 
 jobs:
   check:
@@ -65,10 +67,11 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          file: docker/Dockerfile
           load: true
           no-cache: true
           tags: syntropy-health:test
-      - run: sh scripts/docker_smoke.sh syntropy-health:test
+      - run: sh docker/smoke.sh syntropy-health:test
 
   publish:
     needs: check
@@ -107,12 +110,13 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          file: docker/Dockerfile
           platforms: linux/arm64
           load: true
           no-cache: true
           tags: syntropy-health:arm64
       - name: Smoke test on arm64
-        run: sh scripts/docker_smoke.sh syntropy-health:arm64 linux/arm64
+        run: sh docker/smoke.sh syntropy-health:arm64 linux/arm64
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -123,6 +127,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          file: docker/Dockerfile
           platforms: linux/amd64,linux/arm64
           no-cache: true
           push: true

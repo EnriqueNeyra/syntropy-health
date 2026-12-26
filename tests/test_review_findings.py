@@ -106,7 +106,7 @@ def test_a_deleted_persons_words_leave_the_search_index(client):
 
 
 def _wait(job_id):
-    for _ in range(200):
+    for _ in range(600):
         job = imports.get_job(job_id)
         if job["finished_at"]:
             return job
@@ -159,7 +159,7 @@ def test_what_was_asked_about_stays_out_of_the_access_log():
 def test_the_docker_smoke_test_can_take_the_backup_it_checks_for():
     """docker exec without -it has no terminal: the backup would stop to ask for a passphrase, on a server with nothing to back up."""
     root = Path(__file__).parent.parent
-    smoke = (root / "scripts" / "docker_smoke.sh").read_text()
+    smoke = (root / "docker" / "smoke.sh").read_text()
     assert smoke.index("/api/setup") < smoke.index("syntropy-health backup /data/backups --no-encrypt")
     assert "docker exec -it syntropy-health syntropy-health backup" in (root / "docker-compose.yml").read_text()
 

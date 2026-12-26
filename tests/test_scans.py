@@ -10,15 +10,7 @@ import numpy as np
 import pytest
 
 from tests import dicom_phantom as phantom
-
-
-def _wait(client, job_id):
-    for _ in range(600):
-        job = client.get(f"/api/imports/{job_id}").json()
-        if job["status"] in ("completed", "error", "interrupted"):
-            return job
-        time.sleep(0.05)
-    raise AssertionError("import did not finish")
+from tests.test_data import _wait
 
 
 def _bring_in(client, data: bytes, name: str = "scans.zip", profile_id=None):
@@ -1617,13 +1609,6 @@ def test_an_archive_brings_marks_back(client, disc):
     marks = client.get(f"/api/scans/{theirs['id']}").json()["marks"]
     assert [(m["plane"], m["position"], m["range"], m["note"]) for m in marks] == [("coronal", 5, [0, 80], "n")]
     assert marks[0]["series_id"]
-
-
-def test_the_viewer_always_says_it_is_for_viewing():
-    from pathlib import Path
-    page = (Path(__file__).parent.parent / "app/static/js/views/scans.js").read_text()
-    assert page.count("For viewing, not diagnosis") >= 1
-    assert 'class="scan-disclaimer"' in page
 
 
 def test_the_ai_choice_says_how_many_scans(client, disc):

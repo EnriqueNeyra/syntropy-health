@@ -1,8 +1,8 @@
 """
 Rebuilds the vendor directories in ``app/data/institutions/`` from each vendor's published endpoint list.
 
-    ./run.sh directory                    # refresh every vendor below
-    ./run.sh directory epic oracle        # just these
+    scripts/run.sh directory                    # refresh every vendor below
+    scripts/run.sh directory epic oracle        # just these
     python scripts/refresh_directory.py epic --source brands=brands.json --source r4=r4.json   # from saved copies
     python scripts/refresh_directory.py --tidy-only        # apply the rules below to the files as they are, downloading nothing
     python scripts/refresh_directory.py --summarize        # what changed since the last commit, as Markdown (weekly job)

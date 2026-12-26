@@ -75,12 +75,11 @@ def test_sources_lists_medical_records_first_and_offers_stay_quiet(session):
     assert page.locator(".src-offer .btn-primary").count() == 0
 
 
-def test_the_android_app_is_coming_soon_and_only_a_developer_can_pair_it(browser, fresh_server):
+def test_the_android_app_is_offered_only_to_a_developer_until_its_out(browser, fresh_server):
     c = seed(fresh_server, simulated=False)
     s = Session(browser, fresh_server)
     page = s.open("#/sources")
-    row = page.locator(".src-offer", has_text="Android app")
-    assert "Coming soon" in row.inner_text() and row.locator("button, a").count() == 0
+    assert page.locator(".src-offer", has_text="Android app").count() == 0
     assert page.locator(".src-offer", has_text="iPhone app").locator("[data-action=pair]").count() == 1
     page.locator(".src-offer [data-action=pair]").click()
     page.wait_for_selector(".modal .code-box")

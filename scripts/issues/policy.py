@@ -88,8 +88,8 @@ ALLOWED = ("app/*.py", "app/static/js/*.js", "app/static/css/*.css", "tests/test
 # The owner's to change, whatever the level. An issue that needs one of these gets a reply and is given to the owner.
 OWNERS_ONLY = {
     "this automation, CI and the release process": (
-        ".github/*", ".claude/*", "CLAUDE.md", "AGENTS.md", "scripts/*", "run.sh", "Dockerfile", "docker-compose.yml",
-        ".dockerignore", ".gitignore", "tests/conftest.py", "tests/test_deployment_files.py", "tests/test_ci_tests.py",
+        ".github/*", ".claude/*", "CLAUDE.md", "AGENTS.md", "scripts/*", "docker/*", "docker-compose.yml",
+        ".gitignore", "tests/conftest.py", "tests/test_deployment_files.py", "tests/test_ci_*.py",
         "tests/test_issue_*.py", "tests/test_rollout.py", "tests/test_land.py"),
     "what the phone apps people have need": ("tests/test_phone_apps.py",),
     "dependencies": ("pyproject.toml", "uv.lock", "*package.json", "*package-lock.json"),

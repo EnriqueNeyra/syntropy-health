@@ -43,7 +43,9 @@ def choose(browser, fresh_server):
         s.close()
 
 
-def test_the_window_asks_and_the_page_brings_in_the_folder(choose, fresh_server, tmp_path, monkeypatch):
+def test_the_window_asks_and_the_page_brings_in_the_folder(browser, choose, fresh_server, tmp_path, monkeypatch):
+    if browser.browser_type.name != "chromium":
+        pytest.skip("The Windows app's window is Chrome's engine, and hands the folder over through it")
     disc = tmp_path / "disc" / "DICOM"
     disc.mkdir(parents=True)
     for k, data in enumerate(phantom.chest_xray()[1]):

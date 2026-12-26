@@ -39,12 +39,15 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          file: docker/Dockerfile
           load: true
           tags: syntropy-health:test
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Only main's builds are kept, which every branch can read. A pull request's could be read by nothing else, and
+          # together they filled most of the 10 GB GitHub gives.
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max' || '' }}
       - name: Smoke test
-        run: sh scripts/docker_smoke.sh syntropy-health:test
+        run: sh docker/smoke.sh syntropy-health:test
       # Compose 2.21, which some NAS systems ship.
       - name: docker-compose.yml works on an older Compose
         run: docker run --rm -v "$PWD:/w:ro" -w /w docker:24.0.5-cli docker compose config -q
@@ -61,6 +64,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          file: docker/Dockerfile
           load: true
           no-cache: true
           tags: syntropy-health:scan
@@ -126,6 +130,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          file: docker/Dockerfile
           load: true
           no-cache: ${{ startsWith(github.ref, 'refs/tags/v') }}
           tags: syntropy-health:test
@@ -145,13 +150,14 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          file: docker/Dockerfile
           platforms: linux/arm64
           load: true
           no-cache: true
           tags: syntropy-health:arm64
       - name: Smoke test on arm64
         if: startsWith(github.ref, 'refs/tags/v')
-        run: sh scripts/docker_smoke.sh syntropy-health:arm64 linux/arm64
+        run: sh docker/smoke.sh syntropy-health:arm64 linux/arm64
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -163,6 +169,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          file: docker/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

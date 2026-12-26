@@ -64,7 +64,7 @@ def only_versions(files: list[dict], old: str, new: str, now: datetime) -> str:
                 return f"it changes what's used in {plain(file['filename'])}, and not only the version"
             continue
         # The pins of actions and images: the same names, with other digests. (A big change comes without its lines.)
-        if not re.fullmatch(r"\.github/workflows/[\w.-]+\.yml|Dockerfile", file["filename"]) or not file.get("patch"):
+        if not re.fullmatch(r"\.github/workflows/[\w.-]+\.yml|docker/Dockerfile", file["filename"]) or not file.get("patch"):
             return f"it changes {plain(file['filename'])}"
         lines: Counter = Counter()
         for line in file["patch"].split("\n"):      # and not splitlines(), which a \r would hide the rest of a line from

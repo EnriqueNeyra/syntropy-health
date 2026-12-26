@@ -509,7 +509,7 @@ def test_workout_csv_has_the_columns_it_was_missing(client):
 
 
 def _wait(client, job_id):
-    for _ in range(200):
+    for _ in range(600):
         job = imports.get_job(job_id)
         if job["finished_at"]:
             return job

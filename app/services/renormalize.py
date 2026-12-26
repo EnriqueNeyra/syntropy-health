@@ -22,7 +22,7 @@ from app.core import data_fixes
 from app.core.db import audit, dumps
 from app.core.sqlite import sqlite3
 
-NAME = "records-renormalize-4"       # 4: documents keep their paragraphs, lists and tables, and a result that's a page of text is its text
+NAME = "records-renormalize-5"       # 5: "x1000/mcL" is K/uL, which a result's key is made from
 
 _DERIVED = ("category", "title", "code_system", "code", "code_display", "effective_at", "effective_end", "status", "value_num", "value_text",
             "unit", "value_norm", "unit_norm", "ref_low", "ref_high", "ref_text", "interpretation", "details_json", "narrative", "dedup_key")

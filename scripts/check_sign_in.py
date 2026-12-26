@@ -1,12 +1,12 @@
 """
 Checks that every Epic, Oracle Health and eClinicalWorks health system in the directory takes a patient to its sign-in.
 
-    ./run.sh check-sign-in                     # every health system (about twenty minutes, most of it eClinicalWorks's)
-    ./run.sh check-sign-in --platform epic     # one vendor's: epic, cerner (Oracle Health) or healow (eClinicalWorks)
-    ./run.sh check-sign-in --only kaiser       # names containing "kaiser"
-    ./run.sh check-sign-in --json report.json  # also save every result
-    ./run.sh check-sign-in --no-browser        # skip the Chrome pass
-    ./run.sh check-sign-in --write-status      # record failures in app/data/sign_in_status.json (weekly job)
+    scripts/run.sh check-sign-in                     # every health system (about twenty minutes, most of it eClinicalWorks's)
+    scripts/run.sh check-sign-in --platform epic     # one vendor's: epic, cerner (Oracle Health) or healow (eClinicalWorks)
+    scripts/run.sh check-sign-in --only kaiser       # names containing "kaiser"
+    scripts/run.sh check-sign-in --json report.json  # also save every result
+    scripts/run.sh check-sign-in --no-browser        # skip the Chrome pass
+    scripts/run.sh check-sign-in --write-status      # record failures in app/data/sign_in_status.json (weekly job)
 
 For each distinct FHIR server it does what the app does when someone connects: reads the SMART configuration, sends
 Syntropy Health's production client ID for that vendor and redirect address to the authorize endpoint (with the Kaiser

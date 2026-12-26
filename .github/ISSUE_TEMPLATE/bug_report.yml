@@ -38,7 +38,7 @@ body:
     id: install
     attributes:
       label: How it's installed
-      placeholder: "Mac app, Windows app, Linux installer, Docker, uv or pipx, or from a clone (./run.sh)"
+      placeholder: "Mac app, Windows app, Linux installer, Docker, uv or pipx, or from a clone (scripts/run.sh)"
     validations:
       required: true
   - type: input

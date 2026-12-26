@@ -6,7 +6,9 @@ import os
 import pytest
 
 from tests.e2e.conftest import Session, add_record, seed
+from tests.e2e.test_bridge import STAND_IN, UA
 from tests.e2e.test_lab_report import drop_on
+from tests.e2e.test_sign_in import MAC_UA
 from tests.test_lab_report import two_columns
 
 DOCUMENT = two_columns()
@@ -54,6 +56,16 @@ def test_a_document_dropped_on_sources_is_kept_and_opens_in_records(browser, fre
     assert opened.status == 200 and opened.body() == DOCUMENT
     assert "open=" not in page.url          # a reload wouldn't open it again
     shot(page, "record-open")
+
+    # In the apps there's no other window to open it in, so its pages are drawn in place.
+    kept = c.get("/api/records", params={"category": "notes"}).json()["items"][0]["id"]
+    for app, address in ((MAC_UA, f"#/records/notes?open={kept}"), (UA, f"#/_record/{kept}")):
+        inside = Session(browser, fresh_server, user_agent=app)
+        inside.page.add_init_script(STAND_IN)
+        inside.open(address)
+        inside.page.wait_for_selector("[data-view-file]")
+        assert inside.page.locator(f"a[target=_blank][href*='{kept}']").count() == 0
+        inside.close()
 
     # Search finds it by what the page says.
     page.locator(".drawer [data-close]").click()

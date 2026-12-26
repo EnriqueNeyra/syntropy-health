@@ -123,6 +123,7 @@ document.addEventListener("keydown", (ev) => {
 const DATE_FMT = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" });
 const DATE_SHORT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const DATETIME_FMT = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const DAY_TIME_FMT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 const MONTH_FMT = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short" });
 
@@ -151,6 +152,8 @@ export function fmtDateTime(value) {
   const d = parseDate(value);
   return d ? DATETIME_FMT.format(d) : "—";
 }
+/** Without the year, for a list under headings that say it. */
+export const fmtDayTime = (value) => { const d = parseDate(value); return d ? DAY_TIME_FMT.format(d) : "—"; };
 export function fmtAgo(value) {
   const d = parseDate(value);
   if (!d) return "never";
@@ -686,14 +689,26 @@ export function modal({ title, body, footer = "", wide = false, drawer = false, 
   if (!title) panel.setAttribute("aria-label", panel.querySelector("h1, h2, h3")?.textContent.trim() || "Dialog");
   // Focus moves into the dialog: its first field, or the dialog itself (so Tab and Escape work from the keyboard).
   panel.setAttribute("tabindex", "-1");
-  requestAnimationFrame(() => {
-    if (!panel.contains(document.activeElement)) {
+  const takeFocus = () => requestAnimationFrame(() => {
+    if (!closed && (document.activeElement === panel || !panel.contains(document.activeElement))) {
       (panel.querySelector(".modal-body :is(input:not([type=hidden]), textarea, select, [autofocus])") || panel).focus({ preventScroll: true });
     }
   });
+  takeFocus();
+  // One whose contents are still coming would open small and then grow. They're nearly always here in a moment, so it comes in
+  // with them, at its own size; only when they take longer does it come in without.
+  let waiting = !drawer && Boolean(panel.querySelector(".modal-body > .stack > .skeleton"));
+  const arrive = () => { if (!waiting) return; waiting = false; panel.classList.remove("waiting"); takeFocus(); };
+  if (waiting) { panel.classList.add("waiting"); setTimeout(arrive, 400); }
   return { el: panel, body: panel.querySelector(".modal-body"), close,
            // Keeps the dialog from jumping when its contents change: a dialog that's already open eases to its new size.
-           setBody: (content) => easeHeight(panel, () => mount(panel.querySelector(".modal-body"), content)) };
+           setBody: (content) => {
+             const change = () => mount(panel.querySelector(".modal-body"), content);
+             if (!waiting) return easeHeight(panel, change);
+             const out = change();
+             arrive();
+             return out;
+           } };
 }
 
 // In the iPhone app's companion mode, confirmations are the system's own alerts (with a red button for deleting).

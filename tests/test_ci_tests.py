@@ -43,6 +43,7 @@ def test_a_test_that_passes_on_its_own_the_second_time_is_a_warning(tmp_path):
     assert code == 0, out
     assert "::warning title=A test failed once::tests/test_some.py::test_fails_the_first_time failed, then passed" in out
     assert "- `tests/test_some.py::test_fails_the_first_time`" in summary
+    assert "slowest 25 durations" in out
 
 
 def test_a_test_that_fails_again_fails_the_job(tmp_path):

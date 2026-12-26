@@ -24,6 +24,18 @@ def test_data_folder_follows_how_it_was_installed(monkeypatch, tmp_path):
     assert config.default_data_dir() == tmp_path / "AppData/Local/Syntropy Health"
 
 
+def test_only_a_clone_keeps_its_data_beside_itself(monkeypatch, tmp_path):
+    """What says it's a clone is at the top of one, and in neither an installed copy nor the Docker image."""
+    monkeypatch.setattr(config, "REPO_ROOT", tmp_path)
+    for name in ("app", "docker", "scripts"):               # other packages put folders of such names beside an installed app
+        (tmp_path / name).mkdir()
+    assert not config.is_source_checkout()
+    (tmp_path / "docker-compose.yml").touch()
+    assert config.is_source_checkout()
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert not config.is_source_checkout()
+
+
 def test_backup_holds_the_database_and_key(client, isolated_data, tmp_path):
     client.post("/api/connections/wearable", json={"provider": "oura", "mode": "simulated"})
     from app.core import security

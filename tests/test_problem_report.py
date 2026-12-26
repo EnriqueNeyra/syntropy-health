@@ -35,7 +35,7 @@ def test_the_form_has_the_fields_that_are_filled_in():
 
 @pytest.mark.parametrize("kind, platform, words", [
     ("app", "darwin", "Mac app"), ("app", "win32", "Windows app"), ("docker", "linux", "Docker"), ("linux", "linux", "Linux installer"),
-    ("package", "linux", "uv or pipx"), ("source", "darwin", "From a clone (./run.sh)")])
+    ("package", "linux", "uv or pipx"), ("source", "darwin", "From a clone (scripts/run.sh)")])
 def test_how_it_is_installed_in_words(monkeypatch, kind, platform, words):
     _kind(monkeypatch, kind)
     monkeypatch.setattr(sys, "platform", platform)

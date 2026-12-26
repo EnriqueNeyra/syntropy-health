@@ -18,9 +18,9 @@ UCUM = "http://unitsofmeasure.org"
 
 # Spellings of one unit, and units that mean the same number: ng/mL and ug/L, K/uL and 10*9/L.
 _SAME_UNIT = {
-    "10*3/ul": ("10^3/ul", "x10e3/ul", "x10^3/ul", "x10*3/ul", "x10(3)/ul", "10(3)/ul", "10e3/ul", "×10³/ul", "k/ul", "thou/ul", "thousand/ul",
+    "10*3/ul": ("x1000/ul", "1000/ul", "x1000/mm3", "1000/mm3", "x1000/cumm", "10^3/mm3", "x10^3/mm3", "th/ul", "thous/ul", "10^3/ul", "x10e3/ul", "x10^3/ul", "x10*3/ul", "x10(3)/ul", "10(3)/ul", "10e3/ul", "×10³/ul", "k/ul", "thou/ul", "thousand/ul",
                 "10*3/mm3", "k/mm3", "thou/mm3", "k/cumm", "thou/cumm", "k/cmm", "10*9/l", "10^9/l", "x10e9/l", "x10^9/l", "x10*9/l", "10e9/l", "×10⁹/l", "giga/l"),
-    "10*6/ul": ("10^6/ul", "x10e6/ul", "x10^6/ul", "x10*6/ul", "x10(6)/ul", "10(6)/ul", "10e6/ul", "×10⁶/ul", "m/ul", "mil/ul", "mill/ul", "million/ul",
+    "10*6/ul": ("x1000000/ul", "1000000/ul", "10^6/mm3", "x10^6/mm3", "10^6/ul", "x10e6/ul", "x10^6/ul", "x10*6/ul", "x10(6)/ul", "10(6)/ul", "10e6/ul", "×10⁶/ul", "m/ul", "mil/ul", "mill/ul", "million/ul",
                 "10*6/mm3", "m/mm3", "mil/mm3", "m/cumm", "mil/cumm", "m/cmm", "10*12/l", "10^12/l", "x10e12/l", "x10^12/l", "x10*12/l", "10e12/l", "×10¹²/l"),
     "ng/ml": ("ug/l",),
     "pg/ml": ("ng/l",),
@@ -56,6 +56,7 @@ def unit_key(unit: Optional[str]) -> str:
     u = re.sub(r"\((?:calc|calculated|est|estimated)\)$", "", u, flags=re.I).rstrip()
     u = u.lower().replace("µ", "u").replace("μ", "u").replace("mcg", "ug").replace("mcmol", "umol").replace("mcl", "ul").strip()
     u = "/".join(side.strip() for side in u.split("/"))
+    u = re.sub(r"^([x×]) (?=1)", r"\1", u)      # "x 1000/uL"
     u = re.sub(r"^ml/min(?:/|\s+per\s+)1\.73.*$", "ml/min/1.73m2", u)
     return _SPELLINGS.get(u, u)
 

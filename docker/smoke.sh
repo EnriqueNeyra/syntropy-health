@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs a built image the ways people do, for the Docker workflows:  sh scripts/docker_smoke.sh IMAGE [PLATFORM]
+# Runs a built image the ways people do, for the Docker workflows:  sh docker/smoke.sh IMAGE [PLATFORM]
 set -eu
 IMAGE="$1"
 PLATFORM="${2:-}"

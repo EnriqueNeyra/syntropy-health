@@ -62,7 +62,7 @@ def ask_relay(what: str, body: dict) -> dict:
 # ---------------------------------------------------------------------------
 _KNOWN = {
     "version": r"\d{1,2}\.\d{1,3}\.\d{1,3}",
-    "install": r"Mac app|Windows app|Docker|Linux installer|uv or pipx|From a clone \(\./run\.sh\)",
+    "install": r"Mac app|Windows app|Docker|Linux installer|uv or pipx|From a clone \((?:\.|scripts)/run\.sh\)",      # ./run.sh is what versions from before it moved say
     "system": r"Linux|(?:macOS|Windows) \d{1,2}(?:\.\d{1,2}){0,2}",
     "browser": r"The (?:Mac|Windows) app|The (?:iPhone|Android) app \d{1,2}(?:\.\d{1,3}){0,2}|"
                r"(?:(?:Edge|Firefox|Opera|Chrome|Safari)(?: on |$))?(?:iPad|iPhone|Android|Mac|Windows|ChromeOS|Linux)?",

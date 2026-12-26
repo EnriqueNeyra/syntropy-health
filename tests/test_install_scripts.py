@@ -615,9 +615,9 @@ esac''')
     _stub(bin_dir, "setpriv", f'''echo "setpriv $* HOME=$HOME" >> "{log}"
 while [ $# -gt 0 ]; do case "$1" in --*) shift;; *) break;; esac; done
 "$@"''')
-    for name in ("docker-entrypoint.sh", "docker-syntropy-health.sh"):
-        (bin_dir / name).write_bytes((ROOT / "scripts" / name).read_bytes())
-        (bin_dir / name).chmod(0o755)
+    for name, installed in (("entrypoint.sh", "docker-entrypoint.sh"), ("syntropy-health.sh", "syntropy-health")):      # as the Dockerfile names them
+        (bin_dir / installed).write_bytes((ROOT / "docker" / name).read_bytes())
+        (bin_dir / installed).chmod(0o755)
     _stub(bin_dir, "python", f'echo "python $* PYTHONPATH=$PYTHONPATH" >> "{log}"')
     env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "SYNTROPY_DATA_DIR": str(tmp_path / "data")}
 
@@ -673,7 +673,7 @@ def test_not_root_it_just_runs(container):
 
 
 def test_the_command_in_the_image_runs_as_the_data_folders_owner(container):
-    done = subprocess.run(["sh", str(container.bin / "docker-syntropy-health.sh"), "backup", "/data/backups"],
+    done = subprocess.run(["sh", str(container.bin / "syntropy-health"), "backup", "/data/backups"],
                           env=container.env, capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stderr
     logged = container.log.read_text()
@@ -681,5 +681,5 @@ def test_the_command_in_the_image_runs_as_the_data_folders_owner(container):
 
 
 def test_scripts_are_executable_in_git():
-    for name in ("docker-entrypoint.sh", "docker-syntropy-health.sh"):
-        assert os.access(ROOT / "scripts" / name, os.X_OK), name
+    for name in ("docker/entrypoint.sh", "docker/syntropy-health.sh", "scripts/run.sh"):
+        assert os.access(ROOT / name, os.X_OK), name

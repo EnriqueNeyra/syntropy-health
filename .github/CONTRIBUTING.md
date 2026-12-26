@@ -25,7 +25,7 @@ Pull requests from contributors who haven't signed can't be merged.
 
 ```bash
 git clone https://github.com/EnriqueNeyra/syntropy-health && cd syntropy-health
-./run.sh dev          # a local server with auto-reload at http://localhost:8000 (Python 3.12+)
+scripts/run.sh dev   # a local server with auto-reload at http://localhost:8000 (Python 3.12+)
 ```
 
 Use the built-in EHR simulator and the simulated Oura and WHOOP sources for data; never develop against real records.
@@ -47,6 +47,7 @@ app/
   cli.py             the syntropy-health command
   static/            the web app: ES modules and CSS, no build step
   data/              institution directory, lab catalog
+docker/              the Docker image: its Dockerfile, what it starts, and the check CI runs on it (docker-compose.yml stays at the top)
 desktop/             Mac and Windows apps
 scripts/             installers, directory refresh
 cloudflare-worker/   OAuth relay for Oura, WHOOP and Google Health, and where feedback from the app waits (+ tests)
@@ -58,8 +59,8 @@ See [How it works](https://health.syntropylabs.io/docs/) for how it fits togethe
 ## Before you open a pull request
 
 ```bash
-./run.sh test                      # the whole suite, offline, a few minutes (a process for each core)
-./run.sh lint                      # ruff
+scripts/run.sh test               # the whole suite, offline, a few minutes (a process for each core)
+scripts/run.sh lint               # ruff
 cd cloudflare-worker && npm test   # if you changed the relay worker
 ```
 
@@ -70,7 +71,7 @@ Changing what's stored? A schema change is a new file in `app/core/migrations` (
 case added to `tests/test_migrations.py`. Rows that need correcting go through `app/core/data_fixes.py`, and any other long
 rewrite through `db.write_in_batches`: both keep the server answering.
 
-The web app has no build step: check your change in the browser in light and dark appearance, and at phone width. The browser tests do the same for every page: `pip install -e ".[checks]"` and `pytest tests/e2e`, with Chrome installed. Set `AXE_CORE_JS` to a copy of axe-core to add the accessibility pass, as CI does.
+The web app has no build step: check your change in the browser in light and dark appearance, and at phone width. The browser tests do the same for every page: `pip install -e ".[checks]"` and `pytest tests/e2e`, with Chrome installed. Set `AXE_CORE_JS` to a copy of axe-core to add the accessibility pass, as CI does, and `E2E_ENGINE=webkit` for Safari's engine (`playwright install webkit`).
 When a change alters how a page in the README's pictures looks, take them again with `python -m scripts.pictures` and
 look at each one before committing it. Its `--website` option takes the website's too.
 
@@ -84,7 +85,7 @@ Add an entry under **Unreleased** in [CHANGELOG.md](../CHANGELOG.md).
 | Docker image | pushes to main, pull requests; started by Release on its tag | builds, runs and scans the image; publishes `:main` from main, and the version for a release (built with nothing from the cache, and arm64 runs first, under emulation). Publishing needs the `SYNTROPY_RELAY_KEY` repository secret |
 | Docker image refresh | weekly | rebuilds the latest release's code on today's base image and `uv.lock`, once its own tests pass with them, and moves `:latest` and `:1.2`, unless a newer release was offered or this one held back meanwhile. `:1.2.3` stays as released |
 | Directory refresh | weekly | rebuilds the health-system directory from each vendor's published list and checks every sign-in, then opens a pull request that merges by itself unless a person should look. The project's GitHub App opens it, with the `ISSUE_APP_CLIENT_ID` variable and the key in the `issue-writer` environment |
-| Supply chain | weekly | audits `uv.lock`, scans the published image, and tries the suite on the newest dependencies; anything wrong opens one issue. It can read GitHub's cache and not write to it, like AI tools |
+| Supply chain | weekly | audits `uv.lock`, scans the published image, tries the suite on the newest dependencies, and runs the browser tests in Safari's engine, which the iPhone app and the Mac's window use; anything wrong opens one issue. It can read GitHub's cache and not write to it, like AI tools |
 | AI tools | weekly, and pull requests that change how the tools are run | installs the latest Codex CLI and Antigravity CLI on Windows, Mac and Linux and has Ask run them against a stand-in model on the runner (no account, nothing sent out): each tool's own shell, web search and files have to be refused and Syntropy's lookups answered. Not part of "CI passed" |
 | Release | a `v*` tag on a commit on main; by hand | builds and checks the Mac and Windows apps (CI on that commit leaves the Mac one to it); on a tag it also waits for CI to pass on that commit on main and publishes the release, on trial. It's a draft until every file is on it, and the files of one that's out are never changed, also when the run is started again (`scripts/publish_release.py`, which also repeats a request that failed). By hand (Actions → Release → Run workflow), it builds them without releasing anything |
 | Rollout | every two hours; after a release; by hand | with `AUTO_RELEASE` on, makes the next release when something's waiting for one (`scripts/release.py`). Tries a release's published files on Linux and its apps on a Mac and Windows against the last release's data, and offers it to everyone a day later, `:latest` included. By hand it holds a release back, skips the wait (`scripts/rollout.py`), or makes the next release without waiting for the two hours |

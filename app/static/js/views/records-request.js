@@ -98,8 +98,8 @@ export async function openRecordsRequest(m, { facility = "", profileId } = {}) {
   try { profile = (await get("/api/profiles")).profiles.find((p) => p.id === profileId) || null; }
   catch { /* the form starts empty, which is fine */ }
   m.setBody(html`
-    <div class="stack">
-      <p class="muted">You have a legal right to a copy of your records. Fill this in, then print, sign and give it to the clinic's medical records office. Nothing here is saved or sent.</p>
+    <div class="dir dir-step"><div class="dir-list stack">
+      <p class="muted">You have a legal right to your records. Print and sign this, and give it to the clinic. Nothing here is saved or sent.</p>
       <div class="grid-2">
         <div class="field"><label class="label" for="rr-facility">Hospital or clinic</label><input class="input" id="rr-facility" value="${facility}" autocomplete="off"></div>
         <div class="field"><label class="label" for="rr-facility-address">Its address (optional)</label><input class="input" id="rr-facility-address" autocomplete="off"></div>
@@ -113,10 +113,10 @@ export async function openRecordsRequest(m, { facility = "", profileId } = {}) {
           <option value="portal">Patient portal or secure download</option><option value="email">Email</option><option value="mail">By mail</option></select></div>
       </div>
       <div><div class="label">Your letter</div><div class="letter" id="rr-letter" tabindex="0"></div></div>
-      <p class="small muted">When your records arrive as a file, <button class="link-btn" data-action="import">import them</button>. This isn't legal advice.</p>
-      <div class="row between wrap"><button class="btn" data-action="back">Back</button>
-        <div class="row"><button class="btn" data-action="copy-letter">Copy</button>
-          <button class="btn btn-primary" data-action="print-letter">${icon("printer")} Print</button></div></div>
+      <p class="small muted">This isn't legal advice.</p></div>
+      <div class="dir-foot"><button class="btn" data-action="back">Back</button><span class="grow"></span>
+        <button class="btn" data-action="copy-letter">Copy</button>
+        <button class="btn btn-primary" data-action="print-letter">${icon("printer")} Print</button></div>
     </div>`);
   const value = (id) => m.body.querySelector(`#rr-${id}`).value.trim();
   const current = () => letterText({

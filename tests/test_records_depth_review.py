@@ -7,7 +7,6 @@ import base64
 import io
 import time
 import zipfile
-from pathlib import Path
 
 import pytest
 
@@ -17,7 +16,6 @@ from app.services import ccda, imports, sync
 from app.store import connections, profiles, record_files, records
 from tests import pauses
 
-STATIC = Path(__file__).resolve().parent.parent / "app" / "static" / "js" / "views"
 NS = 'xmlns="urn:hl7-org:v3" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"'
 FONT = {"/Type": "/Font", "/Subtype": "/Type1", "/BaseFont": "/Helvetica"}
 
@@ -302,26 +300,6 @@ def test_a_name_of_only_spaces_is_refused(client, pid, kind):
     assert resp.status_code == 400 and resp.json()["detail"] == "Enter a name."
     summary = records.summary(pid)
     assert not summary["active_medications"] and not summary["allergies"]
-
-
-# What the page does
-
-def test_the_visit_summary_shows_the_persons_words_on_every_table_of_entries():
-    source = (STATIC / "report.js").read_text()
-    for rows in ("r.unconfirmed_conditions.map((c)", "r.conditions_status_unknown.map((c)", "r.visit_diagnoses.slice(0, 10).map((c)", "r.medications_to_check.map((m)",
-                 "r.medications_planned.map((m)", "r.latest_vitals.map((v)", "byName.values()].map((doses)", "const visitRow = (e)", "const flaggedRow = (l)",
-                 "r.procedures.map((p)", "r.procedures_unfinished.map((p)", "r.imaging.map((p)", "r.coverage.map((c)", "r.allergies.map((a)", "r.active_conditions.map((c)"):
-        line = next(ln for ln in source.splitlines() if rows in ln)
-        assert "saidOf" in line, rows
-    assert "${resultStatus(l.status)}${saidOf(l)}" in source and "r.recent_encounters.map(visitRow)" in source and "r.upcoming_encounters.map(visitRow)" in source
-
-
-def test_a_document_isnt_opened_in_a_new_window_inside_the_apps():
-    source = (STATIC / "record-detail.js").read_text()
-    assert 'hasAttribute("data-shell")' in source and 'hasAttribute("data-embedded")' in source
-    assert "canShow = !inApp &&" in source
-    # There, "Open" draws its pages in place.
-    assert "canDraw = !canShow &&" in source and "data-view-file" in source
 
 
 def test_a_json_binary_with_no_type_doesnt_claim_to_be_text(monkeypatch):

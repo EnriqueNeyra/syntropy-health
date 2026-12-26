@@ -671,3 +671,85 @@ def test_the_access_log_is_in_words(session):
     page = session.open("#/settings/log")
     assert page.locator(".log-what").all_inner_texts() == [what for _, _, what, _ in said]
     assert page.locator(".log-detail").all_inner_texts() == [detail for _, _, _, detail in said]
+
+
+def test_a_records_request_asks_for_what_the_rule_gives_and_stays_on_the_page(browser, server):
+    """Also with the list of health systems out of reach, which is when it's needed."""
+    s = Session(browser, server)
+    s.page.route("**/api/directory/featured*", lambda route: route.fulfill(status=503, json={"detail": "Not now"}))
+    s.page.add_init_script("window.print = () => { window.__printed = document.querySelector('.print-letter')?.textContent; };")
+    page = s.open("#/sources")
+    page.locator("[data-action=add-ehr]").first.click()
+    page.wait_for_selector(".modal #dir-q")
+    assert "No matches" not in page.locator(".modal").inner_text()
+    for way in ("import", "custom", "records"):
+        assert page.locator(f".modal [data-action={way}]").first.is_visible(), way
+    page.locator(".modal [data-action=records]").first.click()
+    page.wait_for_selector("#rr-letter")
+    sent = []
+    page.on("request", lambda r: sent.append(r.url))
+    kept = "JSON.stringify([{ ...localStorage }, { ...sessionStorage }])"
+    before = page.evaluate(kept)
+    page.fill("#rr-facility", "Lakeside Clinic")
+    page.fill("#rr-contact", "pat@example.com")
+    letter = page.locator("#rr-letter").inner_text()
+    for needed in ("Lakeside Clinic", "pat@example.com", "45 CFR 164.524", "designated record set", "within 30 days", "reasonable, cost-based fee", "in writing"):
+        assert needed in letter
+    page.click("[data-action=print-letter]")
+    assert "Lakeside Clinic" in page.evaluate("window.__printed")
+    page.wait_for_timeout(300)
+    assert sent == [] and page.evaluate(kept) == before
+    # The iPhone app doesn't say when it has printed: closing the dialog takes the letter away, or the next printout is this one.
+    assert page.locator(".print-letter").count() == 1
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".modal", state="detached")
+    assert page.locator(".print-letter").count() == 0 and page.evaluate("document.body.classList.contains('printing-letter')") is False
+    s.close()
+
+
+def test_a_search_says_how_many_have_no_location(browser, server):
+    s = Session(browser, server)
+    s.page.route("**/api/directory?*", lambda route: route.fulfill(json={"total": 9, "as_typed": 9, "no_state": 7, "states": {"NY": 2}, "results": [
+        {"id": "example", "name": "Example Clinic", "platform": "epic", "location": "Albany, NY", "available": True}]}))
+    page = s.open("#/sources")
+    page.locator("[data-action=add-ehr]").first.click()
+    page.fill("#dir-q", "example")
+    page.wait_for_function("() => /\\b7\\b/.test(document.querySelector('#dir-said').textContent)")
+    s.close()
+
+
+def _alerts(page) -> str:
+    page.reload()
+    page.wait_for_selector("#view:not([aria-busy])")
+    page.locator(".topbar .alerts-btn").click()
+    page.wait_for_selector(".popover")
+    text = page.locator(".popover").inner_text()
+    page.keyboard.press("Escape")
+    page.unroute("**/api/connections?*")
+    return text
+
+
+@pytest.mark.parametrize("kind, days, told", [("ehr", 6, False), ("ehr", 8, True), ("wearable", 2, False), ("wearable", 4, True)])
+def test_a_source_gone_quiet_is_an_alert_sooner_for_a_wearable(browser, server, kind, days, told):
+    s = Session(browser, server)
+    page = s.open("#/timeline")
+    with_a_health_system(page, kind=kind, last_sync_at=time.time() - days * 86400)
+    assert ("Lakeside Health last synced" in _alerts(page)) is told
+    s.close()
+
+
+def test_dismissing_what_a_source_wont_give_lasts_until_it_says_something_else(browser, server):
+    s = Session(browser, server)
+    page = s.open("#/timeline")
+    refused, title = {"last_sync_status": "partial", "last_warnings": ["Medications: not allowed."]}, "Lakeside Health synced in part"
+    with_a_health_system(page, **refused)
+    page.reload()
+    page.locator(".topbar .alerts-btn").click()
+    with page.expect_response(lambda r: r.url.endswith("/alerts") and r.request.method == "POST" and "dismissed" in (r.request.post_data or "")):
+        page.locator(".alert-item", has_text=title).locator("[data-dismiss]").click()
+    page.unroute("**/api/connections?*")
+    with_a_health_system(page, **{**refused, "last_sync_at": time.time() + 86400})      # the next day's sync, refused the same
+    assert title not in _alerts(page)
+    with_a_health_system(page, **{**refused, "last_warnings": ["Allergies: not allowed."]})
+    assert title in _alerts(page)
+    s.close()
