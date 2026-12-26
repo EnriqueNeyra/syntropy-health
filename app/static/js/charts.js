@@ -326,11 +326,11 @@ function interact(container, svg, f, { at, draw, clear, words, step, read, onScr
     if (quiet || (touch && read && !found.event)) { tip.hidden = true; return; }
     let brief = Boolean(read && w.brief);
     const was = !tip.hidden && tip.classList.contains("above") === brief;
+    const say = () => { tip.innerHTML = brief ? w.brief : w.html; tip.classList.toggle("above", brief); };
     tip.hidden = false;
-    tip.innerHTML = brief ? w.brief : w.html;
-    tip.classList.toggle("above", brief);
+    say();
     // More than fits on a line of this chart goes in the box beside the value.
-    if (brief && tip.offsetWidth > svg.clientWidth) { brief = false; tip.innerHTML = w.html; tip.classList.remove("above"); }
+    if (brief && tip.offsetWidth > svg.clientWidth) { brief = false; say(); }
     const glides = was && brief === tip.classList.contains("above");
     const across = (((brief && w.middle) || w.x) / f.width) * svg.clientWidth, wide = tip.offsetWidth;
     if (brief) {

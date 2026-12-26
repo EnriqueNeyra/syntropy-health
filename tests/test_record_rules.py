@@ -76,6 +76,13 @@ def test_a_known_conversion_joins_the_series(prof):
     assert records.observation_catalog(prof, "labs")[0]["trend"] == "flat"
 
 
+def test_two_results_of_one_moment_have_one_latest_wherever_its_said(prof):
+    load(prof, "A", lab("a", 5.1, "mmol/L", "2026-02-01", code="2823-3", title="Potassium"), lab("b", 6.8, "mmol/L", "2026-02-01", code="2823-3", title="Potassium"))
+    latest = records.observation_catalog(prof, "labs")[0]["latest"]["value_num"]
+    assert records.observation_series(prof, "2823-3", "labs")["points"][-1]["v"] == latest
+    assert records.list_records(prof, category="labs")["items"][0]["value_num"] == latest
+
+
 def test_the_list_can_have_each_tests_history_in_the_unit_of_its_latest_result(prof):
     load(prof, "A", lab("a", 30, "ng/mL", "2024-01-01"), lab("b", 40, "ng/mL", "2025-01-01"),
          lab("c", 31, "mg/dL", "2023-01-01", code="2276-4", title="Ferritin"), lab("d", 75, "ng/mL", "2025-06-01", code="2276-4", title="Ferritin"))

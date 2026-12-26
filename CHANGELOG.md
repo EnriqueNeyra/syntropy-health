@@ -48,6 +48,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **Sleep in Trends has your nights, bedtimes and stages in one style,** and the stages follow the night you point at.
 - **In Compare, the day you point at in one chart is marked in the others.**
 - **In a narrow window the list and the chart in Trends take turns,** as on a phone, rather than squeezing in side by side.
+- **Two results of one test from the same moment have the same latest one everywhere.** Overview could show one of them and Trends
+  the other.
+- **Weight, height and changes in temperature read the same on a chart as above it,** such as 5′ 10″ rather than 70 in.
 - "Show as table" is still under every chart, and thousands of days draw without a wait.
 - **Each lab result is drawn against the reference range it came with.** Where a lab changed its range, the green changes with
   it. Before, the latest range was drawn over every date, so an older High result could sit inside it. If the latest result
@@ -57,6 +60,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - In Compare, "The next day" and "The day before" give the second measure's own date.
 - **Workouts writes pace and time in its charts as it does in its list,** 9:15 /mi rather than 9.25 min/mi, and swims by 100 yards
   or meters. The weekly average counts the weeks without a workout, and says how many weeks it covers.
+- **In the iPhone app from version 2.3, files added in Sources go on being sent after you leave the page.** Earlier versions of
+  the app still say to stay on it.
+- **Alerts says you're all caught up only once it knows.** While it was still asking, or couldn't, it said so too.
 - **The sidebar is yours to arrange.** Drag its sections into another order and hide the ones you don't use: right-click the
   sidebar, press the button that appears at its bottom, or go to Settings, General. It works from the keyboard too. Hidden
   sections still open from links and searches, and Reset puts everything back. It's kept with your account, so it's the same in

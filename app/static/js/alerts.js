@@ -10,6 +10,7 @@ import { fmtDate, html, icon, mount, plural } from "./ui.js";
 const OLD_KEYS = { seen: "syntropy-alerts-seen", dismissed: "syntropy-alerts-dismissed" };
 
 let alerts = [];
+let answer = null;               // whether the server has said what they are: null until it has answered, false when it couldn't be asked
 let profileId = null;            // whose alerts these are
 let onScreen = () => profileId;  // whose the bell should show: the person the app has open (it says how to tell)
 let asked = 0;                   // each refresh's turn: only the latest one's answer is shown
@@ -153,6 +154,7 @@ function switchTo(id) {
   if (id === profileId) return;
   profileId = id;
   alerts = [];
+  answer = null;
   seen = new Set();
   dismissed = new Set();
   listeners.forEach((fn) => fn());
@@ -177,6 +179,7 @@ export async function refreshAlerts(profile, status, data = null) {
   if (turn !== asked || profile.id !== profileId || profile.id !== onScreen()) return;
   ({ seen, dismissed } = next ? next.marks : { seen: new Set(), dismissed: new Set() });
   alerts = next ? next.list.filter((a) => !dismissed.has(a.id)) : [];
+  answer = !!next;
   listeners.forEach((fn) => fn());
 }
 
@@ -204,6 +207,15 @@ export function dismiss(id) {
   listeners.forEach((fn) => fn());
 }
 
+/** That there's nothing to see to is only said once the server has said so. */
+function nothingToShow() {
+  const said = profileId === onScreen() ? answer : null;
+  if (said === null) return html`<div class="empty small" role="status">Loading…</div>`;
+  if (!said) return html`<div class="empty small" role="status">Your alerts couldn't be loaded.</div>`;
+  return html`<div class="empty small"><span class="alert-icon good" style="margin:0 auto 8px">${icon("check")}</span>
+    <b>You're all caught up.</b></div>`;
+}
+
 /** The panel's contents. Unread alerts are marked, so opening the panel shows what's new before it's cleared. */
 export function renderPanel(el) {
   const alerts = shown();
@@ -218,8 +230,7 @@ export function renderPanel(el) {
   mount(el, html`
     <div class="popover-head"><b>Alerts</b><span class="small muted">${alerts.length ? plural(alerts.length, "item") : ""}</span></div>
     <div class="popover-body">
-      ${alerts.length ? "" : html`<div class="empty small"><span class="alert-icon good" style="margin:0 auto 8px">${icon("check")}</span>
-        <b>You're all caught up.</b></div>`}
+      ${alerts.length ? "" : nothingToShow()}
       ${other.map(item)}
       ${labs.length ? html`<div class="popover-label">Out-of-range results</div>${labs.map(item)}` : ""}
     </div>`);
