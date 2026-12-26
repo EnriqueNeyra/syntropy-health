@@ -660,7 +660,7 @@ function uninstallHint() {
   const shell = document.documentElement.dataset.shell;
   if (shell === "mac") return "To uninstall: Syntropy Health → Uninstall Syntropy Health… in the menu bar. It asks whether to delete the data too.";
   if (shell === "windows") return "To uninstall: Windows Settings → Apps. It asks whether to delete the data too.";
-  return html`Uninstalling leaves the data folder until you delete it.<a href="${SOURCE_URL}#uninstalling" target="_blank" rel="noopener">How to uninstall</a>`;
+  return html`Uninstalling leaves the data folder until you delete it.<a href="https://health.syntropylabs.io/server/#uninstall" target="_blank" rel="noopener">How to uninstall</a>`;
 }
 
 // What each access-log entry was, in words (the log keeps a short code for each: "sync.completed").

@@ -3,7 +3,7 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
-## Unreleased
+## 1.10.0
 
 - **Ask checks with you before a server at home that can pass your questions on.** LiteLLM, Open WebUI, LocalAI and Jan can have a
   company's models behind them, and not every server says where its models run. Ask checks with you once, by the server's name and
@@ -76,6 +76,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   The restore stopped partway, and what it had changed wasn't all put back. If something ever can't be put back, the rest still
   is, and it says what's missing and where the copy from before is kept.
 - **On a Mac, the window comes back the size you left it.** It was a little shorter each time you quit.
+- **"How to uninstall" in Settings opens the steps.** It opened the project's page on GitHub.
 
 ## 1.9.7
 
