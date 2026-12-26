@@ -154,7 +154,7 @@ def test_ci_installs_what_it_builds_with_the_lock_as_a_release_does():
     exported = "uv export --frozen --no-dev --no-emit-project --no-header -o dist/"
     assert exported + "Syntropy-Health-requirements.txt" in _read(".github/workflows/desktop.yml")
     jobs = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]
-    for name in ("linux-install", "app-mac-windows", "windows-install"):
+    for name in ("linux-install", "app-mac", "windows-install"):
         runs = [s.get("run", "") for s in jobs[name]["steps"]]
         assert exported + "requirements.txt" in [line.strip() for run in runs for line in run.splitlines()], name
         installs = [line for run in runs for line in run.splitlines() if re.search(r"install\.(sh|ps1) .*-(-s|S)ource ", line)]
@@ -262,14 +262,53 @@ def test_every_test_that_needs_playwright_runs_in_the_browser_job():
     assert checked < next(i for i, run in enumerate(runs) if "scripts/ci_tests.py -q" in run)
 
 
+def _parts(name: str, step: dict) -> list[list[str]]:
+    """The files each part of a job runs, chosen as the job chooses them."""
+    job = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"][name]
+    assert step["env"]["PART"] == "${{ matrix.part }}"
+    chooses = re.search(r"mapfile -t files < <\((.+)\)$", step["run"], re.M)[1]
+    return [subprocess.run(["bash", "-c", chooses], cwd=ROOT, env={**os.environ, "PART": str(part)}, capture_output=True, text=True,
+                           check=True).stdout.split() for part in job["strategy"]["matrix"]["part"]]
+
+
+def _suite(name: str) -> dict:
+    return next(s for s in yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"][name]["steps"] if "scripts/ci_tests.py -q" in s.get("run", ""))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the jobs on Linux and the Mac check it")
+def test_the_windows_jobs_parts_leave_no_test_out():
+    step = _suite("app-windows")
+    assert step["shell"] == "bash" and step["run"].rstrip().endswith('ci_tests.py -q -n auto "${files[@]}"')
+    parts = _parts("app-windows", step)
+    # All but the browser's (tests/e2e), which have a job of their own.
+    everything = [p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").rglob("test_*.py") if (ROOT / "tests" / "e2e") not in p.parents]
+    assert all(parts) and sorted(sum(parts, [])) == sorted(everything)
+
+
+def test_only_a_pull_request_is_checked_without_a_mac():
+    """GitHub is often short of Macs, so a pull request doesn't wait for one. Main does, and a release waits for main."""
+    ci, apps = (yaml.safe_load(_read(f".github/workflows/{name}.yml"))["jobs"] for name in ("ci", "apps"))
+    without = "github.event_name != 'pull_request'"
+    assert ci["app-mac"]["if"] == apps["mac"]["if"] == without and "if" not in ci["apps"] and "if" not in apps["windows"]
+    assert {"app-mac", "app-windows", "apps"} <= set(ci["ci-passed"]["needs"])
+    check = ci["ci-passed"]["steps"][0]["run"]
+
+    def passes(event: str, mac: str, others: str) -> bool:
+        return subprocess.run(["bash", "-e", "-c", check], env={**os.environ, "EVENT": event, "MAC": mac, "RESULTS": f"{others} {mac} success"},
+                              capture_output=True).returncode == 0
+    if os.name == "nt":
+        return
+    assert passes("pull_request", "skipped", "success") and passes("push", "success", "success")
+    assert not passes("push", "skipped", "success")
+    assert not passes("pull_request", "skipped", "skipped") and not passes("pull_request", "skipped", "failure")
+    assert not passes("pull_request", "failure", "success") and not passes("push", "cancelled", "success")
+
+
 @pytest.mark.skipif(os.name == "nt", reason="the job runs on Linux")
 def test_the_browser_jobs_parts_leave_no_test_out():
-    job = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]["browser"]
-    step = next(s for s in job["steps"] if "scripts/ci_tests.py -q" in s.get("run", ""))
-    assert step["env"]["PART"] == "${{ matrix.part }}" and step["run"].rstrip().endswith('ci_tests.py -q "${files[@]}"')
-    chooses = re.search(r"mapfile -t files < <\((.+)\)$", step["run"], re.M)[1]
-    parts = [subprocess.run(["bash", "-c", chooses], cwd=ROOT, env={**os.environ, "PART": str(part)}, capture_output=True, text=True,
-                            check=True).stdout.split() for part in job["strategy"]["matrix"]["part"]]
+    step = _suite("browser")
+    assert step["run"].rstrip().endswith('ci_tests.py -q "${files[@]}"')
+    parts = _parts("browser", step)
     assert all(parts) and sorted(sum(parts, [])) == sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "tests" / "e2e").rglob("test_*.py"))
 
 
@@ -428,7 +467,7 @@ def test_a_release_waits_for_ci_on_main_rather_than_running_it_again():
 
 def test_the_suites_run_a_failing_test_again_on_its_own():
     jobs = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]
-    for name in ("app", "app-mac-windows", "browser"):
+    for name in ("app", "app-windows", "app-mac", "browser"):
         suites = [s["run"] for s in jobs[name]["steps"] if "pytest" in s.get("run", "") or "ci_tests.py" in s.get("run", "")]
         suites = [run for run in suites if "import playwright" not in run]
         assert suites and all("python scripts/ci_tests.py -q" in run for run in suites), name
