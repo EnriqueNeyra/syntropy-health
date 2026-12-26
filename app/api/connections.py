@@ -8,6 +8,7 @@ import hashlib
 import html
 import logging
 import time
+from contextlib import nullcontext
 from typing import Any, Optional
 from urllib.parse import quote
 
@@ -16,7 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, field_validator
 
-from app.api.deps import check_access, request_origin, resolve_profile
+from app.api.deps import check_access, deleting_for_good, request_origin, resolve_profile
 from app.connectors import smart
 from app.connectors.smart import SmartError
 from app.core import auth, context, security
@@ -198,16 +199,15 @@ def rename(connection_id: str, req: RenameRequest) -> dict:
 @router.delete("/api/connections/{connection_id}", dependencies=[user])
 def remove(connection_id: str, background: BackgroundTasks, delete_data: bool = False) -> dict:
     conn = _mine(connection_id)
-    if sync.is_running(connection_id):
-        raise HTTPException(409, "This source is syncing right now. Try again in a minute.")
-    if conn["kind"] == "device":
-        devices.revoke_for_connection(connection_id)   # the phone stops sending to a source that's gone
-    signed_in = connections.get(connection_id, include_credentials=True) if conn["kind"] == "ehr" and conn["mode"] != "simulated" else None
-    if delete_data:
-        records.delete_for_connection(connection_id)
-    connections.disconnect(connection_id, delete_data=delete_data)
-    if delete_data:
-        biometrics.delete_for_connection(connection_id, conn["profile_id"])
+    with deleting_for_good() if delete_data else nullcontext():
+        if sync.is_running(connection_id):
+            raise HTTPException(409, "This source is syncing right now. Try again in a minute.")
+        if conn["kind"] == "device":
+            devices.revoke_for_connection(connection_id)   # the phone stops sending to a source that's gone
+        signed_in = connections.get(connection_id, include_credentials=True) if conn["kind"] == "ehr" and conn["mode"] != "simulated" else None
+        connections.disconnect(connection_id, delete_data=delete_data)
+        if delete_data:
+            biometrics.delete_for_connection(connection_id, conn["profile_id"])
     if signed_in and signed_in.get("credentials"):
         background.add_task(_end_access, signed_in)     # after the answer: the disconnect never waits on the source
     return {"ok": True}

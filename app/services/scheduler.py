@@ -54,6 +54,8 @@ async def run_once() -> list[str]:
     await asyncio.gather(*(one(conn) for conn in await asyncio.to_thread(_due)))
     await asyncio.to_thread(prune)
     await asyncio.to_thread(backup_schedule.start_if_due)
+    from app import main
+    await asyncio.to_thread(main.finish_deletes_held_back)
     global last_tick_at
     last_tick_at = time.time()
     return synced

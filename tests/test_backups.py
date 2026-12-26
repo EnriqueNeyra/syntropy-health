@@ -14,6 +14,7 @@ import stat
 import struct
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -518,6 +519,7 @@ def test_a_swap_that_fails_partway_puts_everything_back(client, tmp_path, monkey
             raise PermissionError(13, "in use")
         return real(src, dst)
     with monkeypatch.context() as m:
+        m.setattr(db, "_REPLACE_WAITS", ())      # refused for good, so there's nothing to wait for
         m.setattr(backups.os, "replace", fail_on_key)
         with pytest.raises(PermissionError):
             backups._swap(item)
@@ -526,6 +528,171 @@ def test_a_swap_that_fails_partway_puts_everything_back(client, tmp_path, monkey
     with db.read() as conn:
         assert conn.execute("SELECT COUNT(*) FROM health_events").fetchone()[0] == 0
     backups.discard(item.id)
+
+
+class Held:
+    """Another program with a file open, such as an antivirus scanner: Windows won't move, replace or remove it, nor a folder
+    it's in, until ``let_go``. On Windows this really holds it, and elsewhere it's made to look that way."""
+
+    def __init__(self, monkeypatch, file: Path, inside: str = ""):
+        self.file, self.open, self.refused = file, True, 0
+        monkeypatch.setattr(db, "WINDOWS", True)
+        if os.name == "nt":
+            self.handle = open(file / inside, "ab")
+            return
+        replace, unlink = os.replace, os.unlink
+
+        def refuse(*paths) -> None:
+            if self.open and file in [Path(p) for p in paths]:
+                self.refused += 1
+                raise PermissionError(13, "The process cannot access the file because it is being used by another process", str(file))
+        monkeypatch.setattr(os, "replace", lambda a, b, **k: (refuse(a, b), replace(a, b, **k))[1])
+        monkeypatch.setattr(os, "unlink", lambda p, **k: (refuse(p), unlink(p, **k))[1])
+        monkeypatch.setattr(Path, "unlink", lambda p, missing_ok=False: _unlink(p, missing_ok))
+
+    def let_go(self) -> None:
+        self.open = False
+        if os.name == "nt":
+            self.handle.close()
+
+
+def _unlink(path: Path, missing_ok: bool) -> None:
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        if not missing_ok:
+            raise
+
+
+def _ready_to_swap(client, tmp_path) -> tuple[backups.Staged, bytes]:
+    """A backup with notes, a file of its own and another computer's key, over a database without the notes."""
+    _owner_data(client)
+    uploads = config.data_dir() / "uploads"
+    uploads.mkdir(exist_ok=True)
+    (uploads / "scan.pdf").write_bytes(b"in the backup")
+    out = _make(tmp_path)
+    (uploads / "scan.pdf").write_bytes(b"since then")
+    with db.db() as conn:
+        conn.execute("DELETE FROM health_events")
+    maintenance.stop()
+    item = backups.check(out, SECRET)
+    return item, security.master_key()
+
+
+def _as_it_was(key: bytes) -> None:
+    backups.forget_everything_kept()
+    assert security.existing_key() == key
+    with db.read() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM health_events").fetchone()[0] == 0
+    assert (config.data_dir() / "uploads" / "scan.pdf").read_bytes() == b"since then"
+
+
+@pytest.mark.parametrize("name, inside", [("syntropy.db-wal", ""), ("syntropy.db", ""), ("uploads", "scan.pdf")])
+def test_a_file_windows_holds_for_a_moment_is_waited_for_by_a_restore(client, tmp_path, monkeypatch, name, inside):
+    # Seen on Windows CI: the log beside the database was in use for a moment, which stopped the restore and then what puts
+    # things back, before the key and the database.
+    item, _key = _ready_to_swap(client, tmp_path)
+    with monkeypatch.context() as m:
+        held = Held(m, config.data_dir() / name, inside)
+        threading.Timer(0.4, held.let_go).start()
+        assert backups.apply(item)["safety_copy"]
+        assert held.refused or os.name == "nt"      # where SQLite may have waited for it already
+    with db.read() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM health_events").fetchone()[0]
+    assert (config.data_dir() / "uploads" / "scan.pdf").read_bytes() == b"in the backup"
+
+
+@pytest.mark.parametrize("name, inside", [("syntropy.db-wal", ""), ("syntropy.db", ""), ("uploads", "scan.pdf")])
+def test_a_file_held_for_good_leaves_everything_as_it_was(client, tmp_path, monkeypatch, name, inside):
+    item, key = _ready_to_swap(client, tmp_path)
+    item.key = os.urandom(32)       # another computer's
+    with monkeypatch.context() as m:
+        m.setattr(db, "_REPLACE_WAITS", (0.01, 0.01))
+        held = Held(m, config.data_dir() / name, inside)
+        with pytest.raises(PermissionError):        # which every caller tells the person changed nothing
+            backups._swap(item)
+        assert held.refused > 1 or os.name == "nt"      # it was given its moments first
+        held.let_go()
+    _as_it_was(key)
+    assert not list((config.data_dir() / "pre-restore").iterdir())
+    backups.discard(item.id)
+
+
+@pytest.mark.parametrize("name, inside", [("syntropy.db", ""), ("syntropy.db-wal", ""), ("uploads", "scan.pdf")])
+def test_what_cant_be_put_back_is_named_and_the_rest_is_back(client, tmp_path, monkeypatch, name, inside):
+    """The restored data doesn't open, and by then a program holds one of its files for good."""
+    item, key = _ready_to_swap(client, tmp_path)
+    data = config.data_dir()
+    with monkeypatch.context() as m:
+        m.setattr(db, "_REPLACE_WAITS", (0.01, 0.01))
+        held = []
+
+        def broken(*args, **kwargs):
+            db.close_readers()
+            held.append(Held(m, data / name, inside))
+            raise sqlite3.DatabaseError("won't open")
+        m.setattr(backups, "_settle", broken)
+        with pytest.raises(backups.BackupProblem) as said:
+            backups.apply(item)
+        held[0].let_go()
+    kept = next((data / "pre-restore").iterdir())
+    assert "won't open" in str(said.value) and str(kept) in str(said.value) and "everything has been put back" not in str(said.value)
+    assert security.existing_key() == key
+    if name == "uploads":
+        assert "the uploaded files" in str(said.value) and "the database" not in str(said.value)
+        assert (kept / "uploads" / "scan.pdf").read_bytes() == b"since then"
+        assert not (kept / "syntropy.db").exists()      # it's back, and in use
+    else:
+        assert "the database" in str(said.value) and "the uploaded files" not in str(said.value)
+        assert (data / "uploads" / "scan.pdf").read_bytes() == b"since then"
+    # Doing what it says.
+    for f in ("syntropy.db", "syntropy.db-wal", "syntropy.db-shm", "uploads"):
+        if f in str(said.value).split("delete ")[1].split(" from ")[0].split(", "):
+            shutil.rmtree(data / f) if (data / f).is_dir() else (data / f).unlink(missing_ok=True)
+            if (kept / f).exists():
+                shutil.move(kept / f, data / f)
+    _as_it_was(key)
+
+
+def test_a_connection_of_our_own_kept_for_reuse_is_closed_rather_than_waited_for(client, tmp_path, monkeypatch):
+    """Every five seconds the server's maintenance reads a setting, and its connection stays open for the next read. Opened
+    after the check that nothing uses the database, it held the log for good."""
+    item, _key = _ready_to_swap(client, tmp_path)
+    real, real_remove, seen = backups.restored_access.settle, Path.unlink, []
+
+    def reads(*args):
+        assert maintenance.integrity_due() in (True, False) and db._read_pool
+        return real(*args)
+    monkeypatch.setattr(backups.restored_access, "settle", reads)
+    monkeypatch.setattr(db, "_REPLACE_WAITS", ())
+
+    def remove(self, missing_ok=False):
+        if self.parent == config.data_dir() and self.name.startswith("syntropy.db-"):
+            seen.append((self.name, len(db._read_pool)))
+        real_remove(self, missing_ok=missing_ok)
+    monkeypatch.setattr(Path, "unlink", remove)
+    assert backups.apply(item)["safety_copy"]
+    assert seen[:2] == [("syntropy.db-wal", 0), ("syntropy.db-shm", 0)]
+
+
+def test_a_connection_opened_while_waiting_is_closed_too(client, tmp_path, monkeypatch):
+    item, _key = _ready_to_swap(client, tmp_path)
+    real, log, tries = Path.unlink, Path(f"{config.db_path()}-wal"), []
+
+    def remove(self, missing_ok=False):
+        if self == log and len(tries) < 2:
+            if not tries:
+                with db.read() as conn:
+                    conn.execute("SELECT 1")
+            tries.append(bool(db._read_pool))
+            if tries[-1]:       # as Windows has it, for as long as a connection has the log open
+                raise PermissionError(13, "in use", str(self))
+        real(self, missing_ok=missing_ok)
+    with monkeypatch.context() as m:
+        m.setattr(db, "WINDOWS", True)
+        m.setattr(Path, "unlink", remove)
+        backups._swap(item)
+    assert tries == [True, False]
 
 
 def _files_with(key: bytes, folder: Path) -> list[str]:

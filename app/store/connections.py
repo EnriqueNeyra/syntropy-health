@@ -249,7 +249,8 @@ def disconnect(connection_id: str, delete_data: bool = False) -> None:
         if not row:
             return
         if delete_data:
-            # Samples next, in short steps (biometrics.delete_for_connection): with the source gone, no more can arrive.
+            # Its records go with it. Samples next, in short steps (biometrics.delete_for_connection): with the source gone, no
+            # more can arrive.
             profiles.note_unfinished(conn, f"connection:{connection_id}")
             conn.execute("DELETE FROM workouts WHERE connection_id = ?", (connection_id,))
             conn.execute("DELETE FROM health_events WHERE connection_id = ?", (connection_id,))

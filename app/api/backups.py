@@ -173,17 +173,19 @@ class RestoreApply(BaseModel):
 def restore_apply(req: RestoreApply, request: Request) -> dict:
     item = backups.staged(req.id)
     if not item:
-        raise HTTPException(404, "That check has expired. Choose the backup again.")
+        raise HTTPException(404, str(backups.CheckExpired()))
     auth.confirm_from_phone(request, context.principal(), req.password,
                             "Restoring replaces everyone's records. Enter your password to do it from this phone.")
     try:
         done = backups.restore_in_server(request.app, item, req.accept_key_problem)
+    except backups.CheckExpired as exc:
+        raise HTTPException(404, str(exc)) from exc
     except backups.BackupProblem as exc:
         raise _problem(exc) from exc
     except (sqlite3.Error, OSError) as exc:
         raise HTTPException(500, f"Couldn't restore: {exc}. Nothing was changed.") from exc
     return {"ok": True, "holds": done["holds"], "sign_in": done["sign_in"], "connects": done["connects"],
-            "safety_copy": done["safety_copy"], "accounts": done["accounts"]}
+            "safety_copy": done["safety_copy"], "put_back_first": done.get("put_back_first"), "accounts": done["accounts"]}
 
 
 @router.delete("/restore/{staged_id}", dependencies=[Depends(_may_restore)])

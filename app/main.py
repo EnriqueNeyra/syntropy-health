@@ -103,11 +103,32 @@ def _start_up() -> None:
                     security.format_code(auth.setup_code()))
 
 
+_deletes_held_back = False
+
+
 def _finish_deletes() -> None:
+    global _deletes_held_back
     try:
-        profile_store.finish_deletes()
+        with db.not_during_a_restore():
+            # It would clear the only copy of what was here before (deps.deleting_for_good).
+            _deletes_held_back = bool(backups_service.problems())
+            if not _deletes_held_back:
+                profile_store.finish_deletes()
+    except db.StartupProblem as exc:
+        log.info("Removing deleted data stopped: %s", exc)
     except Exception:  # noqa: BLE001 - it runs again at the next start
         log.exception("Couldn't finish removing deleted data")
+
+
+def finish_deletes() -> None:
+    """In the background, which can take minutes. At each start, and after each restore: that interrupts one that's running."""
+    threading.Thread(target=_finish_deletes, name="finish-deletes", daemon=True).start()
+
+
+def finish_deletes_held_back() -> None:
+    """From the scheduler: once what a start held them back for is dealt with, they don't wait for another start."""
+    if _deletes_held_back and not backups_service.problems():
+        _finish_deletes()
 
 
 def _database_trouble(exc: Exception) -> Optional[tuple[int, str]]:
@@ -176,7 +197,7 @@ def _begin_work(app: FastAPI) -> None:
     app.state.working = True
     maintenance.start()
     data_fixes.start()
-    threading.Thread(target=_finish_deletes, name="finish-deletes", daemon=True).start()
+    finish_deletes()
     if config.scheduler_enabled():
         scheduler.start()
         updates.start()

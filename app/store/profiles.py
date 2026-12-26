@@ -220,12 +220,17 @@ def _people_in(conn: Any, table: str) -> list[str]:
 
 
 def finish_deletes() -> None:
-    """At each start: finishes a delete a crash interrupted, and removes rows of people who are gone, which an import
-    running during a delete could leave before the check that stops that (no page can reach them)."""
+    """At each start, and after a restore: finishes a delete that was interrupted, and removes rows of people who are gone, which
+    an import running during a delete could leave before the check that stops that (no page can reach them)."""
+    from app.store import biometrics
+
+    totals = False
     with read() as conn:
-        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_UNFINISHED,)).fetchone()
+        row = conn.execute("SELECT value, updated_at FROM app_settings WHERE key = ?", (_UNFINISHED,)).fetchone()
         known = {r[0] for r in conn.execute("SELECT id FROM profiles")}
         gone = {p for table in LOOSE_TABLES for p in _people_in(conn, table)} - known
+        removed = conn.execute("SELECT MAX(at) FROM audit_log WHERE action = 'profile.removed'").fetchone()[0]
+    begun = max(row["updated_at"] if row else 0, (removed or 0) if gone else 0)
     for item in json.loads(row[0]) if row else []:
         kind, _, value = item.partition(":")
         if kind == "profile":
@@ -235,13 +240,18 @@ def finish_deletes() -> None:
         with db() as conn:
             if kind == "profile" and value in known:
                 _rollups_changed(conn, value)
+            elif kind == "connection":      # everyone's: the source is gone, and with it whose it was
+                biometrics.queue_all_rebuilds(conn)
+                totals = True
             note_unfinished(conn, item, done=True)
     for profile_id in gone:
         log.info("Removing data left behind for a person who was deleted")
         _delete_loose(profile_id)
     if gone or row:
         sample_counts.forget()
-        discard_pre_upgrade_copies()
+        discard_pre_upgrade_copies(begun=begun)
+    if totals:      # the days that source counted towards. A rebuild from when it was removed may have run with its samples still there
+        biometrics.run_queued_rebuilds()
 
 
 def resolve(profile_id: Optional[str]) -> dict[str, Any]:

@@ -701,6 +701,13 @@ export function confirmDialog(title, message, { confirmLabel = "Confirm", danger
   });
 }
 
+/** Why something wasn't done. In a dialog when there's more to read, or to follow, than the seconds a toast gives. */
+export function whyNot(title, err) {
+  if (err.message === SIGNED_OUT || err.message.length < 140) return toast(err.message, "bad");
+  const m = modal({ title, body: html`<p>${err.message}</p>`, footer: html`<button class="btn" data-ok>Close</button>` });
+  m.el.querySelector("[data-ok]").addEventListener("click", m.close);
+}
+
 export function loading(lines = 3) {
   return html`<div class="stack">${Array.from({ length: lines }, () => html`<div class="skeleton" style="height:64px"></div>`)}</div>`;
 }

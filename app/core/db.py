@@ -267,6 +267,18 @@ def resume() -> None:
         _paused = None
 
 
+@contextmanager
+def not_during_a_restore() -> Iterator[None]:
+    """For work in several transactions that mustn't carry on in another database. Between them it holds nothing, and it can
+    sleep for longer than a restore takes. A restore that begins meanwhile waits for this to end, which is soon: the next
+    transaction is refused, like all new work."""
+    _enter()
+    try:
+        yield
+    finally:
+        _leave()
+
+
 def wait_until_idle(seconds: float) -> bool:
     deadline = time.monotonic() + seconds
     with _gate:
@@ -640,27 +652,45 @@ WINDOWS = os.name == "nt"
 _REPLACE_WAITS = (0.1, 0.2, 0.5, 1.0, 2.0, 3.0, 3.0)
 
 
-def replace_file(source: Path, target: Path) -> None:
-    """os.replace, given a moment on Windows: whatever opened either file just after it was written or let go of (an
-    antivirus scanner, the search indexer, a connection still closing) can hold it, and Windows refuses the move until it
-    lets go. Seen on CI, encrypting at start-up and putting a database back. Elsewhere a refusal is the folder's
-    permissions, and waiting wouldn't change it."""
+def _given_a_moment(what: Path, step: Callable[[], None]) -> None:
+    """On Windows, whatever opened a file just after it was written or let go of (an antivirus scanner, the search indexer, a
+    connection still closing) can hold it, and Windows refuses to move or remove it until that lets go. Seen on CI, encrypting
+    at start-up, restoring and putting a database back. A connection of our own that's kept for reuse would hold it for good,
+    so those are closed. Elsewhere a refusal is the folder's permissions, and waiting wouldn't change it."""
     for wait in _REPLACE_WAITS:
         try:
-            os.replace(source, target)
-            return
+            return step()
         except PermissionError:
             if not WINDOWS:
                 raise
-            log.info("%s is in use for a moment, so it's being moved again", source)
+            log.info("%s is in use for a moment, so it's being tried again", what)
+            close_readers()
             time.sleep(wait)
-    os.replace(source, target)
+    step()
+
+
+def replace_file(source: Path, target: Path) -> None:
+    """os.replace, given a moment on Windows."""
+    _given_a_moment(source, lambda: os.replace(source, target))
+
+
+def remove_file(path: Path) -> None:
+    """Gone when this returns, given a moment on Windows. One that isn't there is fine."""
+    _given_a_moment(path, lambda: path.unlink(missing_ok=True))
+
+
+def remove_folder(path: Path) -> None:
+    """Gone with what's in it when this returns, given a moment on Windows. One that isn't there is fine."""
+    def remove() -> None:
+        with suppress(FileNotFoundError):
+            shutil.rmtree(path)
+    _given_a_moment(path, remove)
 
 
 def restore_pre_upgrade(since: float, path: Optional[Path] = None) -> Optional[Path]:
     """Puts back the copy made by an upgrade after ``since``, for a release that won't start. The server must be stopped.
     The files it replaces are kept, in pre-upgrade/replaced-*. Root may ask for it, and the data's owner does it. An OSError
-    means the database is still as it was.
+    means the database is still as it was, or says which file has to be moved back.
 
     A full disk is often why the release didn't start, and only root may have a little room left on one. So this needs none:
     whatever takes room is tried, and there's a way without it that only moves files."""
@@ -722,21 +752,43 @@ def _put_back_pre_upgrade(since: float, path: Path) -> Optional[str]:
                     replace_file(f, aside(f.name))
                     moved.append(f)
             replace_file(source, path)
-        except OSError:
+        except OSError as exc:
+            left = []
             for f in moved:     # with no database here at all, the next start would make an empty one
-                replace_file(aside(f.name), f)
+                try:
+                    replace_file(aside(f.name), f)
+                except OSError as also:
+                    log.error("Couldn't move %s back from %s: %s", f, aside(f.name), also)
+                    left.append(f"{aside(f.name)} belongs at {f}")
+            if left:
+                raise OSError(f"{exc}. Not everything could be moved back either: {', and '.join(left)}") from exc
             raise
     finally:
-        restoring.unlink(missing_ok=True)
+        try:
+            remove_file(restoring)
+        except OSError as exc:      # the next time writes over it
+            log.warning("Couldn't remove %s: %s", restoring, exc)
     log.warning("Put the database back from %s; what it replaced is at %s", copy, aside(path.name))
     return str(copy)
 
 
-def discard_pre_upgrade_copies(path: Optional[Path] = None) -> None:
-    """When someone's data is deleted, it has to go from the copies kept here too, and soon from the log and free space."""
+def to_the_millisecond(at: float) -> str:
+    """How the name of a copy kept from before a restore begins, so that the names say which is older."""
+    return f"{time.strftime('%Y%m%d-%H%M%S', time.gmtime(at))}-{int(at % 1 * 1000):03d}-"
+
+
+def discard_pre_upgrade_copies(path: Optional[Path] = None, *, begun: Optional[float] = None) -> None:
+    """When someone's data is deleted, it has to go from the copies kept here too, and soon from the log and free space.
+    ``begun``: when the delete did, if it was interrupted. A copy a restore has made since stays: that restore brought in the
+    half-deleted data, so what it kept isn't what was being deleted."""
     parent = (path or config.db_path()).parent
     waiting = [f for f in parent.iterdir() if f.name.startswith(WAITING_COPY_PREFIXES)]
-    for folder in (parent / PRE_UPGRADE_DIR, parent / PRE_RESTORE_DIR, *waiting):
+    before_restores = parent / PRE_RESTORE_DIR
+    if begun is not None and before_restores.is_dir():
+        kept = [f for f in before_restores.iterdir() if f.name < to_the_millisecond(begun)]
+    else:
+        kept = [before_restores]
+    for folder in (parent / PRE_UPGRADE_DIR, *kept, *waiting):
         if folder.is_dir():
             shutil.rmtree(folder, ignore_errors=True)
     note_deleted()

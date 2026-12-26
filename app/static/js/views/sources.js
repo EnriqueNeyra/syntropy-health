@@ -1,7 +1,7 @@
 import { del, get, post } from "../api.js";
 import {
   $, EASE_OUT, confirmDialog, debounce, dropdown, emptyState, fmtDate, fmtDateTime, fmtSince, html, icon, info, loading, modal, mount,
-  onAction, plural, prefersStill, raw, toast,
+  onAction, plural, prefersStill, raw, toast, whyNot,
 } from "../ui.js";
 import { embedded, setToolbar, state as appState } from "../app.js";
 import { sourceMark } from "../brands.js";
@@ -887,7 +887,12 @@ export async function render({ el, params, state, navigate }) {
         m.close();
         // Deleting a phone's years of samples can take minutes. The row says so at once, rather than looking as if nothing happened.
         setRemoving(id, query ? "Removing" : "Disconnecting");
-        try { await del(`/api/connections/${id}`, query); } catch (err) { setRemoving(id, null); toast(err.message, "bad"); return; }
+        try { await del(`/api/connections/${id}`, query); } catch (err) {
+          setRemoving(id, null);
+          whyNot("Not removed", err);
+          if (!gone) refresh(true);       // the row can be used again
+          return;
+        }
         setRemoving(id, null);
         toast(done);
         await slideAway(id, query);

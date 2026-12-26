@@ -191,6 +191,7 @@ export function restoreSteps(root, { onCancel, onRestored, needsPassword = false
         <div class="field"><label class="label" for="rs-type">Type RESTORE to go ahead</label><input class="input" id="rs-type" autocomplete="off"></div>` : ""}
       ${needsPassword ? passwordField("rs-password") : ""}
       <p class="small" style="margin-bottom:12px">${r.sign_in}</p>
+      <div id="rs-failed" role="alert"></div>
       <div class="row" style="gap:8px;justify-content:flex-end"><button class="btn" data-cancel type="button">Cancel</button>
         <button class="btn ${r.replaces ? "btn-danger" : "btn-primary"}" data-apply type="button">Restore this backup</button></div>`);
     $("[data-cancel]", root).addEventListener("click", () => {
@@ -217,9 +218,15 @@ export function restoreSteps(root, { onCancel, onRestored, needsPassword = false
           ${out.connects ? html`<p style="margin-bottom:10px">Able to connect${out.connects.again ? " again" : ""}: ${out.connects.who}.</p>` : ""}
           <p class="small muted" style="margin-bottom:10px">Some sources may ask you to sign in again, and phones paired since the backup need pairing again.</p>
           ${out.safety_copy ? html`<p class="small muted" style="margin-bottom:12px">What was here before is kept in <code>${out.safety_copy}</code>.</p>` : ""}
+          ${out.put_back_first ? html`<p class="small muted" style="margin-bottom:12px">${out.put_back_first}</p>` : ""}
           <div class="row" style="justify-content:flex-end"><button class="btn btn-primary" data-finish type="button">Continue to sign in</button></div>`);
         $("[data-finish]", root).addEventListener("click", onRestored);
-      } catch (err) { toast(err.message, "bad"); done(); }
+      } catch (err) {
+        if (err.status === 404) return start(err.message);
+        // Not a toast: it can say where the only copy of someone's records is. So signing in again leaves it there too.
+        if (err.status !== 401) mount($("#rs-failed", root), html`<div class="banner bad" style="margin-bottom:12px"><div class="grow"><p>${err.message}</p></div></div>`);
+        done();
+      }
     });
   };
 

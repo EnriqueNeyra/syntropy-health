@@ -13,6 +13,7 @@ from typing import Any, Optional
 
 from app import directory
 from app.connectors import smart
+from app.core import db
 from app.services import connect, sync
 from app.simulator import server as simulator
 from app.simulator.personas import PERSONAS
@@ -72,5 +73,6 @@ async def add() -> dict[str, Any]:
 
 
 def remove() -> None:
-    while there := person():
-        profiles.delete_profile(there["id"])
+    with db.not_during_a_restore():
+        while there := person():
+            profiles.delete_profile(there["id"])
