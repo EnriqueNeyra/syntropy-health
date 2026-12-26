@@ -172,7 +172,8 @@ def test_3d_offers_a_chest_no_skin(open_scan):
         pytest.skip("This browser has no WebGL 2")
     page.click(".scan-room-bar [data-view='3d']")
     page.wait_for_selector(".scan-solid:not(.coming)", timeout=60000)
-    assert _choices(page, "Show") and "Skin" not in _choices(page, "Show")
+    # Without a graphics card it's drawn as the bones alone, and there's nothing to choose.
+    assert _choices(page, "Show") in (["Soft tissue", "Bone"], [])
 
 
 def test_all_three_views_are_offered_where_they_fit(open_scan):

@@ -10,6 +10,10 @@ from typing import Optional
 
 from app.core import config
 
+# Windows lets nobody else read what's locked. So it's a byte the file doesn't have: a program that copies or looks through
+# the whole folder can still read the file.
+PAST_THE_END = 0x7FFF0000
+
 _held: Optional[tuple[Path, int]] = None
 
 
@@ -27,6 +31,7 @@ def only_server() -> bool:
     try:
         if os.name == "nt":
             import msvcrt
+            os.lseek(fd, PAST_THE_END, os.SEEK_SET)
             msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
         else:
             import fcntl

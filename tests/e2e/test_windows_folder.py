@@ -57,7 +57,7 @@ def test_the_window_asks_and_the_page_brings_in_the_folder(choose, fresh_server,
                                           lambda m: None, lambda: None)
     window.keys, window.on_ui, window.ask_folder = SimpleNamespace(core=None), lambda fn: fn(), lambda: str(tmp_path / "disc")
     window.page_said(s.page.url, {"type": "choose-folder"})
-    s.page.get_by_role("dialog").get_by_text("XR CHEST PA AND LATERAL").wait_for()
+    s.page.locator(".scan-tile", has_text="Chest X-ray").wait_for()
     assert s.errors == []
 
 

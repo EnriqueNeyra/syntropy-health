@@ -1824,6 +1824,13 @@ def test_two_imports_of_one_exam_at_once_keep_what_either_could_read(client, mon
     assert len(studies) == 1 and studies[0]["images"] == 30
 
 
+def test_the_whole_folder_can_be_read_while_a_server_has_it(client):
+    """Someone's own backup program copies the folder, and Windows would keep a locked file from it."""
+    from app.core import alone, config
+    assert alone.only_server()
+    assert (config.data_dir() / "server.lock").read_bytes() == b""
+
+
 def test_a_second_server_on_the_same_folder_leaves_the_first_ones_import_alone(client, isolated_data):
     """Its start clears away what an import that was cut off left, and this one is going on."""
     import os
