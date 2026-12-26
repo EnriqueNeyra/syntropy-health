@@ -5,6 +5,28 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **A restore that fails or is cut off no longer puts what was there before at risk.** On any computer:
+  - Its key is kept at every step. On Windows, a restore stopped at the wrong moment could leave records that nothing opened.
+  - The copy from before is never deleted while it's still needed, however often you try again. The next restore puts it back
+    first.
+  - What went wrong stays on the page until you close it, and in Alerts until it's dealt with. It was gone after a few seconds.
+  - Nothing else reads or writes while the old records are put back, which could damage them.
+  - Deleting a person, their data or a source with its data waits while that copy is needed, and says what to do first. It would
+    have deleted the copy too.
+  - A delete that's still going when you restore a backup stops there. It could carry on in what the backup brought back, and
+    delete the copy from before. If the restore fails, the delete is finished once your records are back.
+- **On Windows, restoring a backup waits for a file that another program has open for a moment,** such as an antivirus scanner.
+  The restore stopped partway, and what it had changed wasn't all put back. If something ever can't be put back, the rest still
+  is, and it says what's missing and where the copy from before is kept.
+- **Ask checks with you before a server at home that can pass your questions on.** LiteLLM, Open WebUI, LocalAI and Jan can have a
+  company's models behind them, and not every server says where its models run. Ask checks with you once, by the server's name and
+  address, and says that nothing leaves your network only when the server has said that the model runs on it. Another server on the
+  same computer is asked about by itself.
+- A dialog's title takes a second line on a phone rather than being cut short.
+- A source that couldn't be removed no longer goes on saying "Removing…" until you leave the page.
+
+## 1.9.7
+
 - **On Windows 11, updates install.** Puts right v1.9.6: Install and restart closed the app and nothing opened again, since
   Windows ended the installing part before it began. Every version so far did this, so **on Windows, install this one by hand once:**
   [download it](https://health.syntropylabs.io/) and run it over the one you have, which keeps your records. The app you have now
@@ -80,25 +102,11 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **Every Settings page has the same rows, buttons and headings.** What's rarely needed has moved out of the way: your own
   Oura, WHOOP or Google app and changing your password are dialogs, and inviting, sharing and removing people is in the menu
   beside each.
-- A source that couldn't be removed no longer goes on saying "Removing…" until you leave the page.
 - **Put your devices in order by dragging them,** or with the arrow keys, in Settings, Wearables.
 - **The access log is grouped by day** and says in words what was done.
 - **Journal, Your people and the lists in dialogs** use the same controls and headings as the rest of the app.
 - **A damaged zip is refused with the reason** however it was compressed. Some kinds only gave an error.
 - **Connecting another AI service** no longer moves you to the key box while you're typing its address.
-- **On Windows, restoring a backup waits for a file that another program has open for a moment,** such as an antivirus scanner.
-  The restore stopped partway, and what it had changed wasn't all put back. If something ever can't be put back, the rest still
-  is, and it says what's missing and where the copy from before is kept.
-- **A restore that fails or is cut off no longer puts what was there before at risk.** On any computer:
-  - Its key is kept at every step. On Windows, a restore stopped at the wrong moment could leave records that nothing opened.
-  - The copy from before is never deleted while it's still needed, however often you try again. The next restore puts it back
-    first.
-  - What went wrong stays on the page until you close it, and in Alerts until it's dealt with. It was gone after a few seconds.
-  - Nothing else reads or writes while the old records are put back, which could damage them.
-  - Deleting a person, their data or a source with its data waits while that copy is needed, and says what to do first. It would
-    have deleted the copy too.
-  - A delete that's still going when you restore a backup stops there. It could carry on in what the backup brought back, and
-    delete the copy from before. If the restore fails, the delete is finished once your records are back.
 
 ### Ask
 

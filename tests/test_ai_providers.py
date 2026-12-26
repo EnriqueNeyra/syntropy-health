@@ -46,7 +46,7 @@ class Vendor:
                 self.wfile.write(data)
 
             def do_GET(self):
-                self._send(200, {"data": [{"id": "m"}]})
+                self._send(200, {"data": [{"id": "m", "owned_by": "llamacpp"}]})
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
@@ -237,6 +237,10 @@ def _own_server(client, vendor, name):
     assert r.status_code == 200, r.text
 
 
+def _at(vendor, name):
+    return f"{name}:{vendor.server.server_address[1]}"
+
+
 def _agreed(client) -> list[tuple[str, str]]:
     return [(a["vendor"], a["name"]) for a in client.get("/api/ai/config").json()["cloud_acks"]]
 
@@ -251,7 +255,7 @@ def test_agreeing_is_only_ever_to_the_address_the_page_showed(raw_client, vendor
     pick = {"provider": "custom", "model": "m", "acknowledged": True}
 
     r = maria.put("/api/ai/config", json={**pick, "vendor": shown})
-    assert r.status_code == 409 and (r.json()["vendor_key"], r.json()["vendor_name"]) == ("host:localhost", "Study (localhost)")
+    assert r.status_code == 409 and (r.json()["vendor_key"], r.json()["vendor_name"]) == (f"host:{_at(vendor, 'localhost')}", f"Study ({_at(vendor, 'localhost')})")
     assert _agreed(maria) == [] and maria.get("/api/ai/config", params={"chat": True}).json()["provider"] == "openai"
 
     # Without saying who it showed, her choice is saved, but only the saved address says where that is: Ask asks first.
@@ -259,8 +263,8 @@ def test_agreeing_is_only_ever_to_the_address_the_page_showed(raw_client, vendor
     assert r.status_code == 200 and r.json()["provider"] == "custom" and not r.json()["cloud_ack"] and _agreed(maria) == []
     assert _chat(maria)[0]["code"] == "cloud_ack" and vendor.bodies == []
 
-    r = maria.put("/api/ai/config", json={**pick, "vendor": "host:localhost"})
-    assert r.status_code == 200 and r.json()["cloud_ack"] and _agreed(maria) == [("host:localhost", "Study (localhost)")]
+    r = maria.put("/api/ai/config", json={**pick, "vendor": f"host:{_at(vendor, 'localhost')}"})
+    assert r.status_code == 200 and r.json()["cloud_ack"] and _agreed(maria) == [(f"host:{_at(vendor, 'localhost')}", f"Study ({_at(vendor, 'localhost')})")]
     vendor.script.append(_text("Fine."))
     assert _kinds(_chat(maria))[-1] == "done"
 
@@ -277,9 +281,9 @@ def test_an_address_changed_while_a_choice_is_saved_isnt_agreed_to(raw_client, v
         settings.set("ai.base_url.custom", "http://localhost:1/v1")
         return saved
     monkeypatch.setattr(ai, "save_config", meanwhile)
-    r = maria.put("/api/ai/config", json={"provider": "custom", "model": "m", "acknowledged": True, "vendor": "host:127.0.0.1"})
+    r = maria.put("/api/ai/config", json={"provider": "custom", "model": "m", "acknowledged": True, "vendor": f"host:{_at(vendor, '127.0.0.1')}"})
     assert r.status_code == 200 and not r.json()["cloud_ack"]
-    assert _agreed(maria) == [("host:127.0.0.1", "Study (127.0.0.1)")]
+    assert _agreed(maria) == [(f"host:{_at(vendor, '127.0.0.1')}", f"Study ({_at(vendor, '127.0.0.1')})")]
     assert _chat(maria)[0]["code"] == "cloud_ack"
 
 
@@ -331,6 +335,25 @@ def test_an_older_agreement_stays_good_only_for_the_ai_selected_then(client):
     assert client.get("/api/ai/config").json()["cloud_ack"]
     client.put("/api/ai/config", json={"provider": "deepseek", "api_key": "k", "model": "m"})
     assert not client.get("/api/ai/config").json()["cloud_ack"]
+
+
+@pytest.mark.parametrize("provider, address, vendors", [
+    ("local", "http://nas.local:4000/v1", None),
+    ("local", "http://nas.example.com:4000/v1", None),          # at home or not, only looking it up would say
+    ("local", "http://8.8.8.8:4000/v1", ["host:8.8.8.8:4000"]),
+    ("custom", "http://nas.local:4000/v1", None),
+    ("custom", "http://8.8.8.8:4000/v1", ["host:8.8.8.8:4000"]),
+])
+def test_an_older_agreement_isnt_to_a_model_at_home_that_nobody_was_asked_about(client, provider, address, vendors):
+    """What they had agreed to was a company, chosen before it. The agreement of those days named nobody."""
+    account = client.get("/api/status").json()["account"]["id"]
+    settings.set(f"ai.cloud_ack.{account}", 123.0)
+    settings.set("ai.provider", provider)
+    settings.set(f"ai.base_url.{provider}", address)
+    with db() as conn:
+        assert ai._move_older_agreements(conn, None, 10) == 1
+    assert settings.get(f"ai.cloud_ack.{account}") is None
+    assert (list(settings.get(f"ai.cloud_acks.{account}") or {}) or None) == vendors
 
 
 def test_a_lab_report_needs_the_agreement_of_the_person_its_about(raw_client, vendor):
@@ -1017,8 +1040,12 @@ def test_the_provider_list_says_whether_the_local_server_is_private(client):
     local = next(p for p in client.get("/api/ai/config").json()["providers"] if p["id"] == "local")
     assert local["private"] is False
     client.put("/api/ai/config", json={"provider": "local", "base_url": "http://192.168.1.5:11434/v1", "model": "m"})
+    ai.note_passed_on("http://192.168.1.5:11434/v1", {"m": None})       # it has said that this one runs there
     local = next(p for p in client.get("/api/ai/config").json()["providers"] if p["id"] == "local")
     assert local["private"] is True
+    client.put("/api/ai/config", json={"provider": "local", "model": "another"})
+    local = next(p for p in client.get("/api/ai/config").json()["providers"] if p["id"] == "local")
+    assert local["private"] is False
 
 
 # ------------------------------------------------------------------ F166: how many at once

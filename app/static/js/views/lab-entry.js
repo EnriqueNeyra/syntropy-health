@@ -412,6 +412,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     reading = null;
     if (!good.length || (how === "ai" && bad.length)) {
       // Nothing new to show. What was here stays, and a file that couldn't be read here may still be readable with the person's AI.
+      if (how === "ai") get("/api/ai/config", null, { fresh: true }).then((c) => { ai = c; }, () => {});     // it may be one to agree to first
       if (add || how === "ai") toast(said(bad[0]), "bad");
       else { failure = said(bad[0]); retry = list; files = []; pages = []; readAs = null; }
       draw();

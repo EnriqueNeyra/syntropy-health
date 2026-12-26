@@ -26,7 +26,8 @@ class LocalAI:
         self.set_on_model: Optional[int] = None     # num_ctx in the model's own settings
         self.supports_tools, self.sees_pictures = True, True
         self.remote_host: Optional[str] = "https://ollama.com:443" if model.endswith("cloud") else None     # only passes questions on to there
-        self.owner: Optional[str] = None            # what it says of its models instead of its usual
+        self.owner: Optional[str] = None            # what it says of its models instead of its usual ("" for nothing)
+        self.lists_nothing = False                  # as LM Studio does with no model loaded, set not to load one that's asked for
         self.hidden: set[str] = set()               # paths that a proxy in front of it doesn't let through
         self.stuck: set[str] = set()                # paths that fail
         self.garbled: set[str] = set()              # paths that a proxy answers with a page of its own
@@ -101,9 +102,11 @@ class LocalAI:
 
     # ---- what each server says about itself
     def get(self, path: str) -> tuple[int, Any]:
-        owner = self.owner or {"ollama": "library", "lmstudio": "organization_owner", "llamacpp": "llamacpp", "vllm": "vllm"}[self.kind]
+        owner = self.owner if self.owner is not None else {"ollama": "library", "lmstudio": "organization_owner", "llamacpp": "llamacpp", "vllm": "vllm"}[self.kind]
         if path in self.hidden or path in self.stuck:
             return (404, {"error": "not found"}) if path in self.hidden else (500, {"error": "internal server error"})
+        if path == "/v1/models" and self.lists_nothing:
+            return 200, {"object": "list", "data": []}
         if path == "/v1/models":
             row = {"id": self.model, "object": "model", "owned_by": owner}
             if self.kind == "vllm":
