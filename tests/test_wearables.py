@@ -35,7 +35,9 @@ def test_simulated_wearables_populate_daily_metrics(client):
     assert all(m["latest_value"] is not None for m in latest.values())
     assert all("spark" not in m for m in latest.values())
     lines = {m["metric"]: m for m in client.get("/api/biometrics/metrics", params={"latest": True, "spark": True}).json()["metrics"]}
-    assert lines["sleep_duration"]["spark"] == [[p["day"], p["value"]] for p in series["points"]]
+    # The line has the 30 days up to the latest night, and the chart those up to today: before waking, today's isn't there yet.
+    line, charted = lines["sleep_duration"]["spark"], [[p["day"], p["value"]] for p in series["points"]]
+    assert line[-len(charted):] == charted and len(line) - len(charted) <= 1
     assert {k: m["latest_value"] for k, m in lines.items()} == {k: m["latest_value"] for k, m in latest.items()}
     assert all(4 < p["value"] < 10 for p in series["points"])
     overview = client.get("/api/biometrics/overview").json()
