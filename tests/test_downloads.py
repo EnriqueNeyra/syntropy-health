@@ -1,4 +1,4 @@
-"""The number of downloads on the README and the website is GitHub's own count, without ours (scripts/downloads.py)."""
+"""The number of downloads on the website is GitHub's own count, without ours (scripts/downloads.py)."""
 from __future__ import annotations
 
 import base64
