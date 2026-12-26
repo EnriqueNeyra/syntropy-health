@@ -59,8 +59,9 @@ SCRIPT_WAIT = 60.0                         # seconds it gets to say so (an antiv
 # How long the script waits for the new version, which may be copying and upgrading a database of several GB first.
 WATCH_SECONDS = 1500
 GONE_SECONDS = 20
-# Kinds of start-up trouble that going back fixes: the old version still works with data this one couldn't upgrade.
-GO_BACK_KINDS = {"upgrade_failed", "no_copy", "other"}
+# Kinds of start-up trouble that going back fixes: the old version still works with data this one couldn't upgrade, or that
+# the old one had already changed in a way this one doesn't know (a build from before its release).
+GO_BACK_KINDS = {"upgrade_failed", "no_copy", "other", "too_new"}
 
 
 class UpdateError(InstallFailed):
@@ -121,6 +122,16 @@ def _run(cmd: list[str], env: Optional[dict[str, str]] = None) -> subprocess.Com
 # ---------------------------------------------------------------------------
 # What the next start makes of the last attempt
 # ---------------------------------------------------------------------------
+
+def _refuse_if_older_than_the_data(app: Path) -> None:
+    """The version here can have changed the database in a way that a release doesn't know yet, when it's a build from before its
+    own release. The release would open, say so and stop there."""
+    from app.core import db
+    known = [int(f.name[:3]) for f in (app / "Contents/Resources/app/core/migrations").glob("[0-9][0-9][0-9]_*.sql")]
+    if known and max(known) < db.newest_schema():
+        raise UpdateError("This version can't open your records yet, since the one you have is a newer build. It wasn't installed. "
+                          "Wait for the next one.")
+
 
 def _read_json(path: Path) -> Optional[dict[str, Any]]:
     try:
@@ -463,6 +474,7 @@ class Updater:
                 requirement = f'anchor apple generic and identifier "{BUNDLE_ID}" and certificate leaf[subject.OU] = "{team}"'
                 if _run(["codesign", "--verify", "--deep", "--strict", f"-R={requirement}", str(new)]).returncode != 0:
                     raise UpdateError("The new app isn't signed by the same developer, so it wasn't installed.")
+            _refuse_if_older_than_the_data(new)
             _run(["rm", "-rf", str(staged)])
             copy = _run(["ditto", str(new), str(staged)])
             if copy.returncode != 0:

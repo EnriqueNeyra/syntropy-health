@@ -501,6 +501,29 @@ def test_the_spreadsheet_is_the_one_chosen(session):
         assert f"/api/export/csv?kind={kind}&" in page.locator("#csv-kind + a[download]").get_attribute("href")
 
 
+def test_an_update_thats_been_found_can_still_be_checked_for_and_says_when_it_was(session):
+    """A newer one can come out before the next daily check, and there was no way to ask."""
+    page, out = session.page, {"version": "9.1.0"}
+    real = session.page.request.get(f"{session.server.url}/api/system/updates").json()
+
+    def answer(route):
+        if route.request.method == "POST":
+            out["version"] = "9.2.0"
+        route.fulfill(json={**real, "available": True, "checked_at": time.time() - (5 * 3600 if out["version"] == "9.1.0" else 0),
+                            "latest": {"version": out["version"], "url": "https://example.org", "notes": "", "published_at": None},
+                            "method": {"kind": "app", "installs": True, "automatic": True}})
+    page.route("**/api/system/updates*", answer)
+    page.route("**/api/system/updates/check", answer)
+    session.open("#/settings/general/updates")
+    panel = page.locator(".upd-panel")
+    panel.get_by_text("Syntropy Health 9.1.0 is available").wait_for()
+    assert "Checked 5 hours ago" in panel.inner_text()
+    assert panel.get_by_role("button").all_inner_texts() == ["Check now", "Install and restart"]
+    panel.get_by_role("button", name="Check now").click()
+    panel.get_by_text("Syntropy Health 9.2.0 is available").wait_for()
+    assert "just now" in panel.inner_text() and session.errors == []
+
+
 def test_settings_on_a_phone_is_a_list_and_back_returns_to_it(browser, server):
     s = Session(browser, server, width="phone")
     s.open("#/overview")

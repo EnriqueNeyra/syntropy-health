@@ -42,10 +42,12 @@ export async function renderUpdates(el, { askPassword } = {}) {
 function draw(el, u) {
   const m = u.method;
   const busy = u.progress && !["failed", "waiting"].includes(u.progress.state);
-  const checked = u.available ? `You have ${u.current}.` : u.checked_at ? `Checked ${fmtSince(u.checked_at)}.` : "";
+  const checked = [u.available ? `You have ${u.current}.` : "", u.checked_at ? `Checked ${fmtSince(u.checked_at)}.` : ""].filter(Boolean).join(" ");
   const failed = u.error && u.checked_at ? ` The last check failed: ${u.error}` : "";
   const notes = u.available && u.latest.url ? html` <a href="${u.latest.url}" target="_blank" rel="noopener">What's new</a>` : "";
-  let action = html`<button class="btn btn-sm" data-upd="check" ${busy || !u.check_allowed ? "disabled" : ""}>Check now</button>`;
+  // Beside a version that's been found too: a newer one may have come out since.
+  const check = html`<button class="btn btn-sm" data-upd="check" ${busy || !u.check_allowed ? "disabled" : ""}>Check now</button>`;
+  let action = "";
   if (u.available && m.installs) {
     action = html`<button class="btn btn-sm btn-primary" data-upd="install" ${busy ? "disabled" : ""}>Install and restart</button>`;
   } else if (u.available && m.kind === "app") {
@@ -56,7 +58,7 @@ function draw(el, u) {
     : "Installed while the window is closed.";
   mount(el, html`
     <div class="set-row"><div class="set-label"><div class="set-title">${statusLine(u)}</div>
-      <div class="set-hint">${checked}${failed}${notes}</div></div><div class="set-control">${action}</div></div>
+      <div class="set-hint">${checked}${failed}${notes}</div></div><div class="set-control">${check}${action}</div></div>
     ${u.progress ? html`<div class="banner upd-note ${u.progress.state === "failed" ? "bad" : "info"}">${icon(u.progress.state === "failed" ? "alert" : "download")}<div class="grow">
       ${u.progress.state === "failed" ? html`Couldn't install the update: ${u.progress.detail}` : PROGRESS[u.progress.state] || u.progress.state}</div></div>` : ""}
     ${u.available && m.command ? html`<div class="upd-how"><p class="small muted">${HOW[m.kind]}</p><pre class="raw upd-cmd">${m.command}</pre></div>` : ""}
@@ -79,7 +81,11 @@ function draw(el, u) {
         draw(el, await post("/api/system/updates/install", password ? { password } : {}));
         follow(el);
       }
-    } catch (err) { toast(err.message, "bad"); b.disabled = false; }
+    } catch (err) {
+      toast(err.message, "bad");
+      b.disabled = false;
+      if (b.dataset.upd === "install") renderUpdates(el, { askPassword: el._askPassword });      // what's out may have changed since the page opened
+    }
   };
   el.onchange = async (e) => {
     const box = e.target;

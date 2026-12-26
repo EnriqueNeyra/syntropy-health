@@ -840,13 +840,14 @@ def test_a_good_start_opens_the_app(desktop, monkeypatch):
     assert desktop.window.loaded == [desktop.server.url] and desktop.window.pages == []
 
 
-def test_a_new_version_that_cant_upgrade_goes_back(desktop, monkeypatch, tmp_path):
+@pytest.mark.parametrize("kind", ["upgrade_failed", "too_new"])
+def test_a_new_version_that_cant_use_the_data_goes_back(desktop, monkeypatch, tmp_path, kind):
     import updater
     folder = tmp_path / "updates"
     folder.mkdir()
     (folder / updater.ATTEMPT).write_text(json.dumps({"version": "0.0.1", "from": "0.0.0", "at": time.time()}))
     monkeypatch.setattr(desktop.server, "start", lambda host, port: None)
-    monkeypatch.setattr(desktop.server, "problem", lambda: ("upgrade_failed", "It couldn't upgrade."))
+    monkeypatch.setattr(desktop.server, "problem", lambda: (kind, "It couldn't upgrade."))
     quit_called = []
     monkeypatch.setattr(desktop, "quit", lambda: quit_called.append(True))
     desktop.bring_up_own_server()

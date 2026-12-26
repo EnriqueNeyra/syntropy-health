@@ -492,6 +492,24 @@ def test_a_broken_signature_is_refused(stage):
         stage.u._stage_mac(stage.dmg)
 
 
+@pytest.mark.parametrize("newest, installs", [(-1, False), (0, True), (1, True)])
+def test_a_release_that_doesnt_know_the_database_yet_is_refused_before_anything_is_replaced(stage, newest, installs):
+    """The version here is a build from before its own release, and has upgraded the database further than the release can read."""
+    from app.core import db
+    folder = stage.mount / updater.APP_BUNDLE / "Contents/Resources/app/core/migrations"
+    folder.mkdir(parents=True)
+    for number in (1, db.newest_schema() + newest):
+        (folder / f"{number:03d}_something.sql").write_text("")
+    if installs:
+        stage.u._stage_mac(stage.dmg)
+        assert stage.u.staged
+        return
+    with pytest.raises(updater.UpdateError, match="can't open your records yet"):
+        stage.u._stage_mac(stage.dmg)
+    assert stage.u.staged is None and not any(cmd[0] == "ditto" for cmd in stage.ran)
+    assert any(cmd[:2] == ["hdiutil", "detach"] for cmd in stage.ran)
+
+
 def test_a_download_without_the_app_is_refused(stage):
     shutil.rmtree(stage.mount / updater.APP_BUNDLE)
     with pytest.raises(updater.UpdateError, match="doesn't contain"):
@@ -1087,6 +1105,7 @@ def test_installing_while_waiting_wakes_the_installer(fresh_state):
 def test_asking_clears_the_failure(fresh_state):
     from app.core import settings
     settings.set("updates.latest", {"version": "99.0.0", "url": "x", "notes": "", "published_at": None, "assets": {}})
+    settings.set("updates.checked_at", time.time())
     updates.note_failed_update("99.0.0", "x")
     updates.set_installer(lambda release, automatic: None)
     updates.install()

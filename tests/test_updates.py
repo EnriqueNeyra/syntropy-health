@@ -110,7 +110,10 @@ def test_app_installs_updates(client, latest):
         updates.set_progress("installing")
 
     updates.set_installer(installer)
-    assert client.post("/api/system/updates/install").status_code == 409     # nothing newer known yet
+    there = latest["release"]
+    latest["release"] = None
+    assert client.post("/api/system/updates/install").status_code == 409     # nothing newer is out yet
+    latest["release"] = there
     client.post("/api/system/updates/check")
     assert client.get("/api/status").json()["update"]["installs"] is True
     u = client.put("/api/system/updates", json={"auto": True}).json()
@@ -126,6 +129,36 @@ def test_app_installs_updates(client, latest):
     client.post("/api/system/updates/install")
     time.sleep(0.05)
     assert len(got) == 1
+
+
+def test_install_asks_for_the_latest_first(client, latest):
+    """The daily check can be from before the release that's out by the time someone presses Install."""
+    got = []
+    updates.set_installer(lambda release, automatic: got.append(release["version"]))
+    client.post("/api/system/updates/check")
+    latest["release"] = {**latest["release"], "version": "9.2.0", "tag": "v9.2.0"}
+    settings.set("updates.checked_at", time.time() - 3600)
+    assert client.post("/api/system/updates/install").json()["latest"]["version"] == "9.2.0"
+    for _ in range(50):
+        if got:
+            break
+        time.sleep(0.02)
+    assert got == ["9.2.0"]
+
+
+@pytest.mark.parametrize("now", ["taken back", "out of reach"])
+def test_install_when_the_release_was_taken_back_or_github_is_out_of_reach(client, latest, now):
+    got = []
+    updates.set_installer(lambda release, automatic: got.append(release["version"]))
+    client.post("/api/system/updates/check")
+    settings.set("updates.checked_at", time.time() - 3600)
+    latest["release"] = updates.CheckFailed("GitHub couldn't be reached.") if now == "out of reach" else {
+        **latest["release"], "version": config.APP_VERSION, "tag": f"v{config.APP_VERSION}"}
+    answer = client.post("/api/system/updates/install")
+    if now == "taken back":
+        assert answer.status_code == 409 and "up to date" in answer.json()["detail"] and not got
+    else:       # the one that's known: downloading it says what's wrong, if anything is
+        assert answer.status_code == 200 and answer.json()["latest"]["version"] == "9.1.0"
 
 
 def _failed_detail(client, error):

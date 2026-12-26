@@ -43,6 +43,7 @@ LATEST_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 RELEASES_URL = f"https://github.com/{REPO}/releases"
 
 CHECK_EVERY = 24 * 3600
+ASK_AGAIN_AFTER = 60        # before installing: what was found up to a day ago may not be the latest any more
 TICK_SECONDS = 3600
 RETRY_FAILED_AFTER = 24 * 3600
 
@@ -369,7 +370,11 @@ def status() -> dict[str, Any]:
 
 
 def install(automatic: bool = False) -> dict[str, Any]:
-    """Starts installing the latest release in the Mac or Windows app. The app closes and opens again when done."""
+    """Starts installing the latest release in the Mac or Windows app. The app closes and opens again when done. It asks GitHub
+    first, since the release found by the daily check may have been followed by another, or taken back."""
+    if (_installer and checks_allowed() and _progress.get("state") in (None, "failed")
+            and time.time() - float(settings.get("updates.checked_at") or 0) >= ASK_AGAIN_AFTER):
+        check()
     latest = settings.get("updates.latest")
     if not latest or not is_newer(latest["version"]):
         raise ValueError("Syntropy Health is up to date.")
@@ -413,7 +418,7 @@ async def tick() -> None:
         set_progress(None)
     update = status()
     if auto_on() and _installer and not _progress and update["available"] and not failed_lately(update["latest"]["version"]):
-        install(automatic=True)
+        await asyncio.to_thread(install, True)
 
 
 async def _loop() -> None:
