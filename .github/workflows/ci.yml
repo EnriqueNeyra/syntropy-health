@@ -1,7 +1,7 @@
 name: CI
 
 # Every push to main and every pull request. A release (desktop.yml) waits for this to pass on its commit on main.
-# "CI passed" succeeds only when every job here did, so it's the one check main requires: a new job is covered by
+# "CI passed" succeeds only when every job here did (a pull request goes without the Mac's), so it's the one check main requires: a new job is covered by
 # adding it to that job's needs, without changing the repository's rules.
 # The test suites run through scripts/ci_tests.py: a test that fails runs once more on its own, and passing then is a
 # warning on the pull request instead of a red run.
@@ -124,7 +124,7 @@ jobs:
       matrix:
         part: [0, 1, 2]
     runs-on: windows-latest
-    timeout-minutes: 40      # about 10 as a rule, and more on a slow machine
+    timeout-minutes: 40      # 6 to 13 as a rule, and more on a slow machine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

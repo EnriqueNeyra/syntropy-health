@@ -16,8 +16,8 @@ name: Release
 # matching signature fails rather than going out to apps that would refuse it.
 # Release files carry the relay key from the SYNTROPY_RELAY_KEY repository secret (scripts/release_key.py); a tag
 # without it fails rather than release builds that can't use Syntropy's sign-in registrations.
-# The apps are built by apps.yml, which CI also runs (unsigned) on every pull request and push to main, so each run
-# of CI has them as artifacts to try. Running this by hand (Actions → Release → Run workflow) builds them without
+# The apps are built by apps.yml, which CI also runs (unsigned) on every push to main, and the Windows half on every pull
+# request, so each run of CI has them as artifacts to try. Running this by hand (Actions → Release → Run workflow) builds them without
 # releasing anything.
 on:
   push:
