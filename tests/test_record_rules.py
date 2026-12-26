@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app.core.db import read
+from app.core.db import db, read
 from app.services import insights, sync
 from app.store import lab_catalog, records
 from tests.conftest import connect_institution
@@ -76,11 +76,18 @@ def test_a_known_conversion_joins_the_series(prof):
     assert records.observation_catalog(prof, "labs")[0]["trend"] == "flat"
 
 
-def test_two_results_of_one_moment_have_one_latest_wherever_its_said(prof):
-    load(prof, "A", lab("a", 5.1, "mmol/L", "2026-02-01", code="2823-3", title="Potassium"), lab("b", 6.8, "mmol/L", "2026-02-01", code="2823-3", title="Potassium"))
-    latest = records.observation_catalog(prof, "labs")[0]["latest"]["value_num"]
-    assert records.observation_series(prof, "2823-3", "labs")["points"][-1]["v"] == latest
-    assert records.list_records(prof, category="labs")["items"][0]["value_num"] == latest
+@pytest.mark.parametrize("newer", ["a", "b"])
+def test_two_results_of_one_moment_have_one_latest_wherever_its_said(prof, newer):
+    """The one that came in last, whichever row it has."""
+    limits = [{"low": {"value": 3.5}, "high": {"value": 5.2}}]
+    load(prof, "A", *(lab(rid, value, "mmol/L", "2026-02-01", code="2823-3", title="Potassium", ranges=limits) for rid, value in (("a", 6.8), ("b", 7.1))))
+    value = {"a": 6.8, "b": 7.1}[newer]
+    with db() as conn:
+        conn.execute("UPDATE clinical_records SET updated_at = updated_at + 60 WHERE value_num = ?", (value,))
+    assert records.list_records(prof, category="labs")["items"][0]["value_num"] == value
+    assert [r["value_num"] for r in records.flagged_labs(prof)] == [value]
+    assert records.observation_catalog(prof, "labs")[0]["latest"]["value_num"] == value
+    assert records.observation_series(prof, "2823-3", "labs")["points"][-1]["v"] == value
 
 
 def test_the_list_can_have_each_tests_history_in_the_unit_of_its_latest_result(prof):
