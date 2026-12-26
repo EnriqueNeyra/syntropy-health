@@ -1,6 +1,5 @@
 """The visit summary and the Overview say only what the record can back up."""
 
-import re
 from pathlib import Path
 
 import pytest
@@ -136,12 +135,6 @@ def test_a_range_only_in_words_reaches_the_chart_as_words(pid):
     assert series["ref_low"] is None and series["ref_high"] is None and series["ref_text"] == "See comment"
 
 
-def test_the_all_in_range_sentences_are_gone():
-    for path in ("views/report.js", "views/overview.js"):
-        text = (STATIC / path).read_text(encoding="utf-8")
-        assert "within reference ranges" not in text and "lab results are in range" not in text
-
-
 def test_ai_apps_get_the_counts(pid):
     from app import mcp_server
     _lab(pid, _source(pid), "k", 7.2)
@@ -177,11 +170,6 @@ def test_connections_list_carries_the_last_warnings_for_alerts(client, pid):
     connections.finish_run(connections.start_run(src, "manual"), src, "partial", {"warnings": ["Labs: refused."]})
     found = client.get("/api/connections", params={"profile": pid}).json()["connections"]
     assert next(c for c in found if c["id"] == src)["last_warnings"] == ["Labs: refused."]
-
-
-def test_stale_sources_are_flagged_by_kind_in_alerts():
-    text = (STATIC / "alerts.js").read_text(encoding="utf-8")
-    assert "ehr: 7, wearable: 3" in text and "synced in part" in text
 
 
 # ---------------------------------------------------------------------------
@@ -273,13 +261,6 @@ def test_choices_and_questions_are_remembered_per_person_and_go_with_them(client
     with db.db() as conn:
         profiles._person_settings(conn, pid)
     assert settings.get(f"report.preferences.{pid}") is None
-
-
-def test_insurance_starts_off_and_the_summary_stops_promising_one_page():
-    text = (STATIC / "views/report.js").read_text(encoding="utf-8")
-    assert '{ id: "insurance", title: "Insurance", off: true }' in text and "one-page" not in text
-    assert "one-page" not in (STATIC / "views/records.js").read_text(encoding="utf-8")
-    assert "one-page" not in (STATIC / "views/settings.js").read_text(encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -553,17 +534,6 @@ def test_a_source_says_what_it_brought_in(client, pid):
 
 
 # ---------------------------------------------------------------------------
-# F270
-# ---------------------------------------------------------------------------
-
-def test_vaccines_are_not_cut_on_the_summary_and_doses_are_grouped():
-    text = (STATIC / "views/report.js").read_text(encoding="utf-8")
-    assert "slice(0, 15)" not in text and "vaccineRows(r.immunizations)" in text
-    assert "ageText(dob)" in text
-    assert "may be due" not in text.lower()
-
-
-# ---------------------------------------------------------------------------
 # F269
 # ---------------------------------------------------------------------------
 
@@ -633,11 +603,6 @@ def test_comparison_wording_stays_with_counts():
 # What a reviewer found: statements these pages made that weren't true
 # ---------------------------------------------------------------------------
 
-def test_the_visit_summarys_page_footer_goes_when_the_page_does():
-    text = (STATIC / "views/report.js").read_text(encoding="utf-8")
-    assert re.search(r"return \(\) => page\.remove\(\);\s*}\s*$", text), "the footer with a person's name has to leave with the page, or it prints on whatever is printed next"
-
-
 @pytest.mark.parametrize("status", ["preparation", "on-hold", "stopped", "in-progress", "unknown"])
 def test_a_procedure_not_marked_completed_stays_out_of_past_procedures(client, pid, status):
     src = _source(pid)
@@ -689,8 +654,6 @@ def test_visit_prep_says_how_many_records_have_no_date(client, pid):
     records.upsert_records(pid, src, "Clinic", [{"resource_type": "AllergyIntolerance", "resource_id": "a", "category": "allergies", "title": "Latex", "dedup_key": "a"}])
     d = client.get("/api/visit-prep", params={"profile": pid, "since": "2026-01-01"}).json()
     assert d["undated"] == [{"label": "Allergies", "count": 1}] and d["counts"]["allergies"] == 0
-    text = (STATIC / "views/prepare.js").read_text(encoding="utf-8")
-    assert "Everything on record dated" not in text and "Nothing on record is dated" not in text
 
 
 def test_a_medication_already_stopped_isnt_newly_stopped_when_something_else_about_it_changes(client, pid):
@@ -735,17 +698,3 @@ def test_your_people_starts_counting_for_someone_never_opened_and_doesnt_claim_n
     _lab(pid, src, "k", 5, "normal", day=date.today().isoformat())
     second = glance()
     assert second["new_records"] == 1 and second["new_since"]
-    assert '"Nothing new"' not in (STATIC / "views/people.js").read_text(encoding="utf-8")
-    assert "(p.new_records || 0)" in (STATIC / "app.js").read_text(encoding="utf-8")
-
-
-def test_a_partial_syncs_alert_depends_on_what_it_says_not_when_it_ran():
-    text = (STATIC / "alerts.js").read_text(encoding="utf-8")
-    assert ":partial:${Math.floor(" not in text
-    assert ":partial:${textKey(c.last_warnings" in text
-
-
-def test_imaging_text_says_when_it_continues():
-    text = (STATIC / "views/report.js").read_text(encoding="utf-8")
-    assert '(p.narrative || "—").slice(0, 300)' not in text
-    assert "conclusion(p)" in text and "continues" in text

@@ -489,3 +489,15 @@ def test_a_missing_backup_is_mentioned_once_and_stays_dismissed(browser, two_peo
     assert "No backup yet" not in _bell(page)
     assert s.errors == []
     s.close()
+
+
+def test_your_people_doesnt_say_nothing_is_new_before_it_has_counted(browser, server):
+    s = Session(browser, server)
+
+    def answer(route):
+        res = route.fetch()
+        route.fulfill(response=res, json={"people": [{**p, "new_records": None, "new_since": None} for p in res.json()["people"]]})
+    s.page.route("**/api/profiles/at-a-glance*", answer)
+    said = s.open("#/people").locator("#people-list").inner_text()
+    assert "Alex" in said and "Nothing new" not in said and "null" not in said
+    s.close()

@@ -1611,13 +1611,6 @@ def test_an_archive_brings_marks_back(client, disc):
     assert marks[0]["series_id"]
 
 
-def test_the_viewer_always_says_it_is_for_viewing():
-    from pathlib import Path
-    page = (Path(__file__).parent.parent / "app/static/js/views/scans.js").read_text()
-    assert page.count("For viewing, not diagnosis") >= 1
-    assert 'class="scan-disclaimer"' in page
-
-
 def test_the_ai_choice_says_how_many_scans(client, disc):
     pid = client.get("/api/profiles").json()["profiles"][0]["id"]
     assert client.get("/api/scans/ai", params={"profile": pid}).json() == {"on": False, "scans": 0}

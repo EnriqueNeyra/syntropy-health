@@ -1570,14 +1570,6 @@ def test_an_older_installs_restore_is_split_the_same_way(client, tmp_path, monke
     assert asked[1:] == ["/root/b.syntropy"]
 
 
-def test_the_ready_dialog_fits_a_phone():
-    """A file name in the button pushed Close off a 390 pixel screen, with no way to reach it."""
-    script = (config.REPO_ROOT / "app" / "static" / "js" / "backup.js").read_text()
-    css = (config.REPO_ROOT / "app" / "static" / "css" / "app.css").read_text()
-    assert "Download ${made.filename}" not in script and "The file is called ${made.filename}" in script
-    assert "flex-wrap: wrap" in next(line for line in css.splitlines() if line.startswith(".modal-foot "))
-
-
 def test_the_linux_wrapper_goes_through_root_for_backup_and_restore():
     script = (config.REPO_ROOT / "scripts" / "install.sh").read_text()
     assert '--service-account "$RUN_AS"' in script

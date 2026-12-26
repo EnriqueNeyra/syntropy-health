@@ -160,3 +160,20 @@ def test_each_delete_button_says_why_it_has_to_wait(browser, fresh_server, tmp_p
     theirs.close()
     s.close()
     c.close()
+
+
+def test_the_ready_backup_can_be_closed_on_a_phone(browser, fresh_server):
+    """The file's name in a button once pushed Close off the screen."""
+    seed(fresh_server, simulated=False).close()
+    s = Session(browser, fresh_server, width="phone")
+    page = s.open("#/settings/data")
+    page.click("[data-action=backup]")
+    page.fill("#bk-pass", PASSPHRASE)
+    page.fill("#bk-pass2", PASSPHRASE)
+    page.click("[data-make]")
+    page.locator("a.btn-primary[download]").wait_for(timeout=60000)
+    assert page.locator("a.btn-primary[download]").get_attribute("download") in page.locator(".modal").inner_text()
+    for button in page.locator(".modal-foot .btn").all():
+        box = button.bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= page.viewport_size["width"] and box["y"] + box["height"] <= page.viewport_size["height"]
+    s.close()

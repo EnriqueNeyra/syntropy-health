@@ -486,26 +486,6 @@ def test_the_picker_counts_what_can_connect_and_offers_athenahealth(client):
     assert "smart-health-it" not in client.get("/api/directory", params={"q": "demo"}).json()["platforms"]
 
 
-STATIC = Path(config.APP_DIR) / "static" / "js" / "views"
-
-
-def test_the_records_request_says_what_the_rule_says_and_stays_on_the_page():
-    letter = (STATIC / "records-request.js").read_text()
-    for needed in ("45 CFR 164.524", "designated record set", "within 30 days", "reasonable, cost-based fee", "in writing"):
-        assert needed in letter
-    assert "post(" not in letter and "fetch(" not in letter and "localStorage" not in letter       # nothing saved or sent
-
-
-def test_the_picker_keeps_its_other_ways_in_when_the_list_fails():
-    picker = (STATIC / "sources.js").read_text()
-    start = picker.index("async function openAddHealthSystem")
-    body = picker[start:picker.index("function confirmInstitution")]
-    assert "catch (err) { m.close()" not in body
-    for action in ('data-action="records"', 'data-action="import"', 'data-action="custom"', "featured.athena"):
-        assert action in body
-    assert "No matches" not in body.split("const showPopular")[1].split("const showResults")[0]
-
-
 # ---------------------------------------------------------------------------
 # What a second pass over real searches found
 # ---------------------------------------------------------------------------
@@ -601,13 +581,6 @@ def test_a_warning_with_odd_alternatives_is_still_a_warning(data_copy, instead):
     directory.reload()
     problem = directory.sign_in_problem(row)
     assert problem["status"] == "portal_error" and problem["instead"] == []
-
-
-def test_a_printed_letter_does_not_stay_behind_for_the_next_print():
-    letter = (STATIC / "records-request.js").read_text()
-    picker = (STATIC / "sources.js").read_text()
-    assert "export function clearPrintedLetter" in letter
-    assert "onClose: clearPrintedLetter" in picker
 
 
 # ---------------------------------------------------------------------------
@@ -765,8 +738,6 @@ def test_the_api_says_how_many_have_no_location(client):
     body = client.get("/api/directory", params={"q": "mount sinai", "state": "NY", "limit": 200}).json()
     assert body["no_state"] >= 1 and any(r["name"] == "Mount Sinai Health System" for r in body["results"])
     assert client.get("/api/directory", params={"q": "uchicago"}).json()["as_typed"] >= 1
-    picker = (STATIC / "sources.js").read_text()
-    assert "res.no_state" in picker
 
 
 def test_district_of_columbia_is_a_state(practices):

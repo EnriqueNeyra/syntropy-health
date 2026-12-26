@@ -71,6 +71,7 @@ def open_scan(browser, server, scans):
             s.open(f"#/scans/{scans[which]}")
         if wait:
             s.page.wait_for_function(f"() => ({BRIGHT})() > 1")
+            assert s.page.get_by_text("For viewing, not diagnosis").is_visible()        # whatever is open, at every width
         return s
     yield go
     for s in sessions:
