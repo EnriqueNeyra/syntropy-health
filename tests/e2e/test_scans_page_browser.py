@@ -185,7 +185,7 @@ def test_a_sheet_pulled_down_by_its_top_closes(open_scan):
     page = open_scan("head", width="phone").page
     page.click(".scan-room [data-action=ask]")
     sheet = page.locator(".scan-sheet")
-    page.locator("#scan-ask > *").first.wait_for()           # it's taller, and its top higher, once this is in it
+    page.locator("#scan-ask > :not(.scan-ask-wait)").first.wait_for()          # it's taller, and its top higher, once this is in it
 
     def pull(by: int) -> None:
         top = sheet.locator("h2").first.bounding_box()
