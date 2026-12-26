@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
-from tests.e2e.conftest import Session, seed
+import pytest
+
+from tests.e2e.conftest import CSRF, Session, seed
 
 PASSPHRASE = "a long backup passphrase"
 LEFT = "Not everything could be put back as it was: the database (in use). What was here before is kept in /data/pre-restore/20260101-abc."
@@ -53,12 +56,18 @@ def test_why_a_restore_failed_stays_until_its_closed(browser, fresh_server, tmp_
     c.close()
 
 
-def test_a_restore_that_was_stopped_is_in_alerts_until_its_dealt_with(browser, fresh_server, tmp_path):
-    c = seed(fresh_server, simulated=False)
-    kept = tmp_path / "pre-restore" / "20260101-000000-abc"
+def _stopped_restore(data: Path) -> Path:
+    """What a restore stopped partway leaves: the only copy of what was there before."""
+    kept = data / "pre-restore" / "20260101-000000-abc"
     kept.mkdir(parents=True)
     (kept / "syntropy.db").write_bytes(b"what was here before")
     (kept / "unfinished.json").write_text('{"replaced": true}')
+    return kept
+
+
+def test_a_restore_that_was_stopped_is_in_alerts_until_its_dealt_with(browser, fresh_server, tmp_path):
+    c = seed(fresh_server, simulated=False)
+    kept = _stopped_restore(tmp_path)
     s = Session(browser, fresh_server)
     page = s.open()
     page.click(".topbar .alerts-btn")
@@ -72,5 +81,67 @@ def test_a_restore_that_was_stopped_is_in_alerts_until_its_dealt_with(browser, f
     page.wait_for_selector(".popover[aria-label=Alerts]")
     assert not page.locator(".alert-item", has_text="A restore didn't finish").count()
     assert not s.errors
+    s.close()
+    c.close()
+
+
+@pytest.mark.parametrize("width", ["desktop", "phone"])
+def test_each_delete_button_says_why_it_has_to_wait(browser, fresh_server, tmp_path, width):
+    c = seed(fresh_server, simulated=False)
+    robin = c.post("/api/profiles", json={"name": "Robin", "relationship": "partner"}).json()["id"]
+    source = c.get("/api/connections").json()["connections"][0]["id"]
+    kept = _stopped_restore(tmp_path)
+
+    def refused(s: Session, who: str = "Alerts says") -> None:
+        toast = s.page.locator("#toasts .toast.bad", has_text="can't be deleted yet")
+        toast.wait_for()
+        assert who in toast.inner_text() and "only copy" in toast.inner_text()
+        box, view = toast.bounding_box(), s.page.viewport_size
+        assert box["x"] >= 0 and box["x"] + box["width"] <= view["width"] and box["y"] >= 0 and box["y"] + box["height"] <= view["height"]
+        toast.click()
+        toast.wait_for(state="detached")
+
+    s = Session(browser, fresh_server, width=width)
+    page = s.open("#/settings/data")
+    page.click("[data-action=wipe]")
+    page.fill("#wipe-confirm", "DELETE")
+    page.click(".modal [data-yes]")
+    refused(s)
+    page.wait_for_selector(".modal", state="detached")
+
+    s.open("#/settings/people")
+    page.click(f"[data-action=person-menu][data-id={robin}]")
+    page.click(".dropdown .menu-item:has-text('Remove')")
+    page.click(".modal [data-yes]")
+    refused(s)
+    assert page.locator(f"[data-action=person-menu][data-id={robin}]").count()
+
+    s.open("#/sources")
+    page.click(f"[data-action=menu][data-id={source}]")
+    page.click(".dropdown .menu-item:has-text('emove…')")
+    page.click(".modal [data-wipe]")
+    refused(s)
+    page.click(f"[data-action=menu][data-id={source}]")      # the row is as it was, and can be used again
+    assert "Removing" not in page.locator("#view").inner_text()
+    page.keyboard.press("Escape")
+
+    code = c.post(f"/api/profiles/{robin}/invite").json()["code"]
+    theirs = Session(browser, fresh_server, width=width, sign_in=False)
+    joined = theirs.ctx.request.post(f"{fresh_server.url}/api/invites/accept", headers=CSRF,
+                                     data={"code": code, "password": "another long password", "accept_terms": True})
+    assert joined.ok, joined.text()
+    for seen in ("onboarding/done", "accounts/me/join-review/seen"):     # what someone new is shown first
+        assert theirs.ctx.request.post(f"{fresh_server.url}/api/{seen}", headers=CSRF).ok
+    theirs.signed_in = True
+    page = theirs.open("#/settings/people")
+    page.click("[data-action=delete-me]")
+    page.fill("#del-pass", "another long password")
+    page.click(".modal [data-save]")
+    refused(theirs, "The server's owner can see in Alerts")
+
+    assert [p["name"] for p in theirs.ctx.request.get(f"{fresh_server.url}/api/profiles").json()["profiles"]] == ["Robin"]
+    assert source in [x["id"] for x in c.get("/api/connections").json()["connections"]] and kept.exists()
+    assert not [e for e in (*s.errors, *theirs.errors) if "409" not in e]
+    theirs.close()
     s.close()
     c.close()

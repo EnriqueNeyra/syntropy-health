@@ -80,6 +80,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **Every Settings page has the same rows, buttons and headings.** What's rarely needed has moved out of the way: your own
   Oura, WHOOP or Google app and changing your password are dialogs, and inviting, sharing and removing people is in the menu
   beside each.
+- A source that couldn't be removed no longer goes on saying "Removing…" until you leave the page.
 - **Put your devices in order by dragging them,** or with the arrow keys, in Settings, Wearables.
 - **The access log is grouped by day** and says in words what was done.
 - **Journal, Your people and the lists in dialogs** use the same controls and headings as the rest of the app.
@@ -94,6 +95,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
     first.
   - What went wrong stays on the page until you close it, and in Alerts until it's dealt with. It was gone after a few seconds.
   - Nothing else reads or writes while the old records are put back, which could damage them.
+  - Deleting a person, their data or a source with its data waits while that copy is needed, and says so. It would have deleted
+    the copy too.
 
 ### Ask
 

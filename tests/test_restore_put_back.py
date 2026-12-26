@@ -15,12 +15,15 @@ from pathlib import Path
 from typing import Iterator
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.api import system
 from app.core import config, db, keystore, maintenance, security, settings
 from app.core.sqlite import HAS_ENCRYPTION, sqlite3
-from app.services import backups
-from tests.conftest import PASSPHRASE
+from app.services import backups, imports
+from app.store import biometrics, connections, profiles
+from tests.conftest import BASE, LOCAL_CLIENT, PASSPHRASE
+from tests.test_accounts import MARIA_PASSWORD, _join
 from tests.test_keystore import _new_keychain
 from tests.test_backups import SECRET, Held, _check, _ready_to_swap, quick_passphrases  # noqa: F401
 
@@ -335,6 +338,126 @@ def test_the_only_copy_survives_tries_that_each_get_as_far(client, tmp_path, hel
         status, done = _restore(client, out)
         assert status == 200
     assert len(_kept()) == backups.SAFETY_COPIES_KEPT
+
+
+# ---------------------------------------------------------------------------
+# Deleting for good clears the copies kept here, so it waits while one of them is the only one
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def only_copy(client, held_while_putting_back) -> Path:
+    """The restore failed and what was here couldn't be put back. The server runs on, with the backup's data."""
+    out, let_go = held_while_putting_back
+    assert _restore(client, out)[0] == 400
+    let_go()
+    [original] = _kept()
+    return original
+
+
+def _someone(client) -> tuple[str, str]:
+    """A person, and a source of theirs that brought something in."""
+    person = client.post("/api/profiles", json={"name": "Robin", "relationship": "child"}).json()["id"]
+    source = connections.create(person, "import", "apple_health_export", "Watch")["id"]
+    biometrics.insert_samples(person, source, [{"id": "one", "metric_type": "step_count", "value": 10, "unit": "count",
+                                                "start_date": "2026-01-02T10:00:00Z", "end_date": "2026-01-02T10:05:00Z"}])
+    return person, source
+
+
+def _rows_of(person: str) -> int:
+    with db.read() as conn:
+        return conn.execute("SELECT COUNT(*) FROM biometric_samples WHERE profile_id = ?", (person,)).fetchone()[0]
+
+
+@pytest.mark.parametrize("what", ["a person", "a person's data", "a source and its data", "their own account"])
+def test_nothing_is_deleted_for_good_while_the_only_copy_is_still_needed(client, tmp_path, only_copy, what):
+    person, source = _someone(client)
+    theirs = _join(client, person)[0] if what == "their own account" else client
+
+    def delete():
+        if what == "a person":
+            return theirs.delete(f"/api/profiles/{person}")
+        if what == "a person's data":
+            return theirs.delete(f"/api/profiles/{person}/data")
+        if what == "a source and its data":
+            return theirs.delete(f"/api/connections/{source}", params={"delete_data": True})
+        return theirs.post("/api/accounts/me/delete", json={"password": MARIA_PASSWORD})
+    refused = delete()
+    assert only_copy.exists() and _note_in(only_copy / "syntropy.db", tmp_path) == "here"
+    assert refused.status_code == 409 and "Alerts" in refused.json()["detail"]
+    assert ("owner" in refused.json()["detail"]) == (what == "their own account")       # only the owner's Alerts have it
+    assert profiles.get_profile(person) and connections.get(source)["status"] == "active" and _rows_of(person) == 1
+
+    # Keeping what's here now, as Alerts says to: then it's deleted, and so are the copies it's in.
+    only_copy.rename(tmp_path / "somewhere-else")
+    assert not _alerts()
+    done = delete()
+    assert done.status_code == 200, done.text
+    assert not _rows_of(person) and not connections.get(source) and not _kept()
+
+
+def test_disconnecting_a_source_and_keeping_its_data_doesnt_wait(client, only_copy):
+    person, source = _someone(client)
+    assert client.delete(f"/api/connections/{source}").status_code == 200
+    assert only_copy.exists() and _rows_of(person) == 1
+
+
+def test_a_start_leaves_an_interrupted_delete_for_later_while_the_only_copy_is_still_needed(client, tmp_path, only_copy):
+    person, _source = _someone(client)
+    with db.db() as conn:       # as a stop partway through removing them leaves it
+        conn.execute("DELETE FROM profiles WHERE id = ?", (person,))
+
+    def start() -> None:
+        with TestClient(client.app, base_url=BASE, client=LOCAL_CLIENT) as c:
+            assert c.get("/health").status_code == 200
+            for t in threading.enumerate():
+                if t.name == "finish-deletes":
+                    t.join(20)
+    start()
+    assert only_copy.exists() and _note_in(only_copy / "syntropy.db", tmp_path) == "here"
+    assert _rows_of(person) == 1
+    only_copy.rename(tmp_path / "somewhere-else")
+    start()
+    assert not _rows_of(person)
+
+
+# ---------------------------------------------------------------------------
+
+def test_a_restore_that_worked_isnt_said_to_be_unfinished_because_a_note_stayed(client, tmp_path, monkeypatch):
+    settings.set(NOTE, "backup")
+    item, _key = _ready_to_swap(client, tmp_path)
+    backups.discard(item.id)
+    out = next((tmp_path / "out").iterdir())
+    settings.set(NOTE, "here")
+    with monkeypatch.context() as m:
+        m.setattr(db, "_REPLACE_WAITS", (0.01, 0.01))
+        real = db.remove_file
+
+        def held(path) -> None:
+            if Path(path).name == "unfinished.json":
+                raise PermissionError(13, "in use", str(path))
+            real(path)
+        m.setattr(db, "remove_file", held)
+        status, done = _restore(client, out)
+        assert status == 200 and not _alerts()
+    first = Path(done["safety_copy"])
+    assert (first / "unfinished.json").exists() and _note_in(first / "syntropy.db", tmp_path) == "here"
+    for _ in range(backups.SAFETY_COPIES_KEPT):     # an ordinary copy: nothing to put back first, and in time it goes
+        status, done = _restore(client, out)
+        assert status == 200 and not done["put_back_first"]
+    assert len(_kept()) == backups.SAFETY_COPIES_KEPT and not first.exists()
+
+
+def test_a_restore_that_cant_begin_leaves_the_server_working(client, tmp_path, monkeypatch):
+    item, _key = _ready_to_swap(client, tmp_path)
+
+    def broken() -> None:
+        raise RuntimeError("cannot join thread before it is started")
+    with monkeypatch.context() as m:
+        m.setattr(imports, "stop_running", broken)
+        with pytest.raises(RuntimeError):
+            backups.restore_in_server(client.app, item)
+    assert client.app.state.problem is None and client.get("/api/profiles").status_code == 200
+    settings.set(NOTE, "still saves")
 
 
 def test_a_try_that_fails_after_putting_an_earlier_one_back_says_both(client, tmp_path, held_while_putting_back, monkeypatch):

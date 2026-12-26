@@ -16,7 +16,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field, field_validator
 
-from app.api.deps import check_access, request_origin, resolve_profile
+from app.api.deps import check_access, refuse_to_delete_the_only_copy, request_origin, resolve_profile
 from app.connectors import smart
 from app.connectors.smart import SmartError
 from app.core import auth, context, security
@@ -198,6 +198,8 @@ def rename(connection_id: str, req: RenameRequest) -> dict:
 @router.delete("/api/connections/{connection_id}", dependencies=[user])
 def remove(connection_id: str, background: BackgroundTasks, delete_data: bool = False) -> dict:
     conn = _mine(connection_id)
+    if delete_data:
+        refuse_to_delete_the_only_copy()
     if sync.is_running(connection_id):
         raise HTTPException(409, "This source is syncing right now. Try again in a minute.")
     if conn["kind"] == "device":

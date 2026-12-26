@@ -63,6 +63,20 @@ def check_access(profile_id: Optional[str], level: Optional[str] = None) -> None
         raise HTTPException(403, f"You can see {name}'s data but not change it.")
 
 
+def refuse_to_delete_the_only_copy() -> None:
+    """Before anything is deleted for good. That clears the copies kept on this computer too (db.discard_pre_upgrade_copies), and
+    after a restore that didn't finish, one of them has the only records from before it. Left out of the clearing, it would
+    bring back whoever is being deleted, so the restore is dealt with first."""
+    from app.services import backups
+
+    if not backups.problems():
+        return
+    principal = context.principal()
+    where = "Alerts says what to do first." if principal is None or principal.owner else "The server's owner can see in Alerts what to do first."
+    raise HTTPException(409, "This can't be deleted yet. A restore didn't finish, and deleting now would also delete the only copy "
+                             f"of what was here before it. {where}")
+
+
 def visible_profile_ids() -> Optional[set[str]]:
     """Who the signed-in account can see (None outside a request: everyone)."""
     principal = context.principal()

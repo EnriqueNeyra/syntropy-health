@@ -105,6 +105,8 @@ def _start_up() -> None:
 
 def _finish_deletes() -> None:
     try:
+        if backups_service.problems():      # it would clear the only copy of what was here before (deps.refuse_to_delete_the_only_copy)
+            return
         profile_store.finish_deletes()
     except Exception:  # noqa: BLE001 - it runs again at the next start
         log.exception("Couldn't finish removing deleted data")

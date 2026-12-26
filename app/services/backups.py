@@ -46,6 +46,7 @@ NAME_PREFIX = "syntropy-backup-"
 LAST_KEY = "backup.last"
 SAFETY_COPIES_KEPT = 2
 _UNFINISHED = "unfinished.json"     # in a safety copy, for as long as it holds something that belongs in the data folder
+_FINISHED = "finished"               # beside it, when it couldn't be removed though everything is where it belongs
 _SINCE = "-since"       # ends the name of a copy of what was used between a restore that didn't finish and the next try
 _WORK_PREFIX = ".backup-work-"
 _DOWNLOAD_PREFIX, _RESTORE_PREFIX = db.WAITING_COPY_PREFIXES
@@ -698,7 +699,7 @@ def _link_or_copy(source: Path, target: Path) -> None:
 def _prune_safety_copies(folder: Path) -> None:
     """All that's older than the copies made by the last restores that went through. Those that failed don't count: trying a few
     times would delete the copy the first of them pointed to."""
-    copies = sorted((f for f in folder.iterdir() if f.is_dir() and not (f / _UNFINISHED).exists()), key=lambda f: f.name)
+    copies = sorted((f for f in folder.iterdir() if f.is_dir() and not _is_unfinished(f)), key=lambda f: f.name)
     replaced = [f.name for f in copies if not f.name.endswith(_SINCE)][-SAFETY_COPIES_KEPT:]
     for old in copies:
         if len(replaced) == SAFETY_COPIES_KEPT and old.name < replaced[0]:
@@ -790,7 +791,11 @@ def _untouched(path: Path, said: dict[str, Any]) -> bool:
 
 def _unfinished() -> list[tuple[Path, dict[str, Any]]]:
     root = config.db_path().parent / db.PRE_RESTORE_DIR
-    return [(note.parent, _read_note(note.parent)) for note in sorted(root.glob(f"*/{_UNFINISHED}"))]
+    return [(note.parent, _read_note(note.parent)) for note in sorted(root.glob(f"*/{_UNFINISHED}")) if _is_unfinished(note.parent)]
+
+
+def _is_unfinished(aside: Path) -> bool:
+    return (aside / _UNFINISHED).exists() and not (aside / _FINISHED).exists()
 
 
 def problems() -> list[dict[str, str]]:
@@ -1147,7 +1152,9 @@ def _replace_whats_here(item: Staged, accept_key_problem: bool, actor: str, when
         try:
             db.remove_file(aside / _UNFINISHED)
         except OSError as exc:
-            log.warning("Couldn't note that the restore is finished: %s", exc)
+            log.warning("Couldn't remove %s: %s", aside / _UNFINISHED, exc)
+            with suppress(OSError):
+                (aside / _FINISHED).touch()
         _prune_safety_copies(aside.parent)
     with _lock:
         _staged.pop(item.id, None)
@@ -1249,9 +1256,13 @@ def restore_in_server(app: Any, item: Staged, accept_key_problem: bool = False) 
 
     if not item.report["key"]["ok"] and (not accept_key_problem or item.report["key"].get("blocking")):
         raise BackupProblem(item.report["key"]["message"])
-    app.state.problem = RESTORING_TEXT
-    imports.stop_running()      # before the pause, which an import's next batch would wait out and then write to what's restored
-    db.pause(RESTORING_TEXT)
+    before, app.state.problem = app.state.problem, RESTORING_TEXT
+    try:
+        imports.stop_running()      # before the pause, which an import's next batch would wait out and then write to what's restored
+        db.pause(RESTORING_TEXT)
+    except BaseException:
+        app.state.problem = before
+        raise
     try:
         data_fixes.stop()
         maintenance.stop()

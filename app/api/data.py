@@ -17,7 +17,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.api.deps import check_access, resolve_profile
+from app.api.deps import check_access, refuse_to_delete_the_only_copy, resolve_profile
 from app.core import auth, context, private_files, settings
 from app.core.db import audit, db, new_id
 from app.services import exports, imports, visit_prep
@@ -203,6 +203,7 @@ def wipe_profile_data(profile_id: str, request: Request, req: Optional[ConfirmRe
     account = accounts.for_profile(prof["id"])
     if principal and account and account["id"] != principal.account_id:
         raise HTTPException(403, f"Only {prof['name']} can delete all of their own data.")
+    refuse_to_delete_the_only_copy()
     auth.confirm_from_phone(request, principal, req.password if req else None,
                             "This deletes all of their data for good. Enter your password to do it from this phone.")
     profiles.delete_all_data(prof["id"])

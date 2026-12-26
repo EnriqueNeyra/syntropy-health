@@ -11,7 +11,7 @@ from zoneinfo import available_timezones
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
 
-from app.api.deps import check_access, phone_origin, resolve_profile
+from app.api.deps import check_access, phone_origin, refuse_to_delete_the_only_copy, resolve_profile
 from app.core import auth, context, settings, tls
 from app.core.db import db
 from app.services import network, sample_data
@@ -188,6 +188,7 @@ def delete_profile(profile_id: str, request: Request, req: Optional[ConfirmReque
         check_access(profile_id, "manage")
     if len(profiles.list_profiles()) <= 1:
         raise HTTPException(400, "At least one profile must remain.")
+    refuse_to_delete_the_only_copy()
     auth.confirm_from_phone(request, principal, req.password if req else None,
                             "Removing someone deletes all of their data. Enter your password to do it from this phone.")
     profiles.delete_profile(profile_id)
@@ -333,6 +334,7 @@ def delete_my_account(req: ConfirmRequest, request: Request, response: Response,
     _can_be_removed(account)
     if len(profiles.list_profiles()) <= 1:
         raise HTTPException(400, "At least one profile must remain.")
+    refuse_to_delete_the_only_copy()
     profiles.delete_profile(account["profile_id"])
     response.delete_cookie(auth.SESSION_COOKIE, path="/")
     return {"ok": True}
