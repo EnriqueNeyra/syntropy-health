@@ -249,7 +249,7 @@ def test_github_is_the_other_way_and_gets_none_of_the_words(browser, server, rel
     page.fill("#fb-words", WORDS)
     page.locator("[data-github]").click()
     filled = _report(page)
-    assert filled.pop("version") == APP_VERSION and filled.pop("template") == "bug_report.yml" and filled.pop("install") == "From a clone (./run.sh)"
+    assert filled.pop("version") == APP_VERSION and filled.pop("template") == "bug_report.yml" and filled.pop("install") == "From a clone (scripts/run.sh)"
     name = {"chromium": "Chrome", "webkit": "Safari", "firefox": "Firefox"}[browser.browser_type.name]
     assert re.fullmatch(name + r" on (Mac|Linux|Windows), server on (macOS [\d.]+|Linux|Windows \w+)", filled.pop("browser")) and filled == {}
     text = page.get_by_role("dialog", name="Report on GitHub").inner_text()

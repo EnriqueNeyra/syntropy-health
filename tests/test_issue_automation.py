@@ -156,7 +156,8 @@ def test_code_that_handles_keys_passwords_or_programs_is_the_owners():
 
 
 @pytest.mark.parametrize("path", [
-    ".github/workflows/ci.yml", "scripts/issues/policy.py", "scripts/refresh_directory.py", "uv.lock", "pyproject.toml", "Dockerfile", "run.sh",
+    ".github/workflows/ci.yml", "scripts/issues/policy.py", "scripts/refresh_directory.py", "uv.lock", "pyproject.toml", "docker/Dockerfile",
+    "docker/Dockerfile.dockerignore", "docker/entrypoint.sh", "docker-compose.yml", "scripts/run.sh",
     "app/core/auth.py", "app/core/encryption.py", "app/core/db.py", "app/core/config.py", "APP/Core/Auth.py", "app/services/updates.py",
     "app/services/joining.py", "app/api/deps.py", "desktop/app.py", "cloudflare-worker/src/index.js", "app/static/js/ui.js", "app/static/index.html",
     "app/connectors/wearable_common.py", "app/connectors/oura.py", "app/static/js/views/sources.js", "app/static/js/views/ask.js", "app/store/chats.py",

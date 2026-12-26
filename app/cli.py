@@ -20,7 +20,7 @@ A backup restores on any computer, and asks for the passphrase it was made with:
     Docker           docker compose stop; docker compose run --rm -v "$PWD/FILE:/FILE" syntropy syntropy-health restore /FILE; docker compose start
     Mac and Windows  quit the app (or `syntropy-health service stop`), run restore, open it again; or use Settings → Your data
 
-The same code runs from a clone (``./run.sh``), a pip or uv install, the Linux installer and the Mac and Windows apps.
+The same code runs from a clone (``scripts/run.sh``), a pip or uv install, the Linux installer and the Mac and Windows apps.
 """
 
 from __future__ import annotations

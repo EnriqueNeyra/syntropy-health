@@ -1,4 +1,4 @@
-# Syntropy Health — production image
+# Syntropy Health — production image. Built from the repository's root:  docker build -f docker/Dockerfile .
 # Base images are pinned by digest, so a release is rebuilt from what it was tested on. Dependabot proposes new digests
 # weekly, and docker-refresh.yml rebuilds the latest release on them. uv's version moves with the installers' (UV_VERSION).
 FROM ghcr.io/astral-sh/uv:0.11.15@sha256:e590846f4776907b254ac0f44b5b380347af5d90d668138ca7938d1b0c2f98d3 AS uv
@@ -35,8 +35,8 @@ COPY --from=locked /requirements.txt /tmp/requirements.txt
 RUN pip install --require-hashes --no-deps -r /tmp/requirements.txt && rm /tmp/requirements.txt
 COPY LICENSE NOTICE ./
 COPY app/ ./app/
-COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-COPY scripts/docker-syntropy-health.sh /usr/local/bin/syntropy-health
+COPY docker/entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY docker/syntropy-health.sh /usr/local/bin/syntropy-health
 
 # The entrypoint starts as root only to pick the data directory's owner, then drops to that
 # user (or "syntropy" for a fresh volume) before the server starts.

@@ -281,7 +281,7 @@ def test_hidden_characters_are_a_reason_for_a_person_to_look():
 def test_what_its_told_about_the_app_is_only_what_a_server_can_say():
     given = {"version": f"9.9.9 {SECRET}", "install": SECRET, "system": f"macOS {SECRET}", "browser": f"The {SECRET} app"}
     assert feedback.facts(given) == dict.fromkeys(given, "") and feedback.facts({}) == dict.fromkeys(given, "")
-    for name, values in {"version": [APP_VERSION], "install": [*problem_report._INSTALLS.values(), "Mac app", "Windows app"], "system": ["Linux", "macOS 15.2.1", "Windows 11"],
+    for name, values in {"version": [APP_VERSION], "install": [*problem_report._INSTALLS.values(), "Mac app", "Windows app", "From a clone (./run.sh)"], "system": ["Linux", "macOS 15.2.1", "Windows 11"],
                          "browser": ["The Mac app", "The iPhone app 2.2.1", "Chrome on Mac", "Safari on iPhone", "Firefox on Linux", "Edge", "Linux", ""]}.items():
         for value in values:
             assert feedback.facts({name: value})[name] == value

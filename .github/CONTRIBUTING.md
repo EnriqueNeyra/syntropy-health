@@ -25,7 +25,7 @@ Pull requests from contributors who haven't signed can't be merged.
 
 ```bash
 git clone https://github.com/EnriqueNeyra/syntropy-health && cd syntropy-health
-./run.sh dev          # a local server with auto-reload at http://localhost:8000 (Python 3.12+)
+scripts/run.sh dev   # a local server with auto-reload at http://localhost:8000 (Python 3.12+)
 ```
 
 Use the built-in EHR simulator and the simulated Oura and WHOOP sources for data; never develop against real records.
@@ -47,6 +47,7 @@ app/
   cli.py             the syntropy-health command
   static/            the web app: ES modules and CSS, no build step
   data/              institution directory, lab catalog
+docker/              the Docker image: its Dockerfile, what it starts, and the check CI runs on it (docker-compose.yml stays at the top)
 desktop/             Mac and Windows apps
 scripts/             installers, directory refresh
 cloudflare-worker/   OAuth relay for Oura, WHOOP and Google Health, and where feedback from the app waits (+ tests)
@@ -58,8 +59,8 @@ See [How it works](https://health.syntropylabs.io/docs/) for how it fits togethe
 ## Before you open a pull request
 
 ```bash
-./run.sh test                      # the whole suite, offline, a few minutes (a process for each core)
-./run.sh lint                      # ruff
+scripts/run.sh test               # the whole suite, offline, a few minutes (a process for each core)
+scripts/run.sh lint               # ruff
 cd cloudflare-worker && npm test   # if you changed the relay worker
 ```
 

@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Syntropy Health launcher.
-#   ./run.sh            run locally (creates .venv on first use)  -> http://localhost:8000
-#   ./run.sh dev        run with auto-reload for development
-#   ./run.sh docker     build and start the Docker container
-#   ./run.sh down       stop the Docker container
-#   ./run.sh test       run the test suite
-#   ./run.sh lint       check the code with ruff
-#   ./run.sh mcp        start the MCP server on stdio (for AI assistants)
-#   ./run.sh directory  refresh the health-system directory from Epic, Oracle Health and eClinicalWorks
-#   ./run.sh check-sign-in  check that every health system (Epic, Oracle Health, eClinicalWorks) reaches its sign-in
+#   scripts/run.sh            run locally (creates .venv on first use)  -> http://localhost:8000
+#   scripts/run.sh dev        run with auto-reload for development
+#   scripts/run.sh docker     build and start the Docker container
+#   scripts/run.sh down       stop the Docker container
+#   scripts/run.sh test       run the test suite
+#   scripts/run.sh lint       check the code with ruff
+#   scripts/run.sh mcp        start the MCP server on stdio (for AI assistants)
+#   scripts/run.sh directory  refresh the health-system directory from Epic, Oracle Health and eClinicalWorks
+#   scripts/run.sh check-sign-in  check that every health system (Epic, Oracle Health, eClinicalWorks) reaches its sign-in
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."      # the repository's root
 mkdir -p data
 PORT="${PORT:-8000}"
 

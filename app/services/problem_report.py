@@ -12,7 +12,7 @@ from typing import Any, Optional
 
 from app.services import updates
 
-_INSTALLS = {"docker": "Docker", "source": "From a clone (./run.sh)", "linux": "Linux installer", "package": "uv or pipx"}
+_INSTALLS = {"docker": "Docker", "source": "From a clone (scripts/run.sh)", "linux": "Linux installer", "package": "uv or pipx"}
 
 
 def install() -> str:

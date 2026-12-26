@@ -1,0 +1,11 @@
+# Send Docker only what the Dockerfile copies, so local data, builds and scratch files never reach it. BuildKit, which every
+# current Docker builds with, looks for it here by this name. Its paths are from the repository's root.
+*
+!pyproject.toml
+!uv.lock
+!LICENSE
+!NOTICE
+!app/
+!docker/entrypoint.sh
+!docker/syntropy-health.sh
+**/__pycache__

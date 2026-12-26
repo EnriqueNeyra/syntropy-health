@@ -4,8 +4,8 @@
 
 ## How it was tested
 
-- [ ] `./run.sh test` passes (the suite is offline; EHR flows run against the simulator)
-- [ ] `./run.sh lint` passes
+- [ ] `scripts/run.sh test` passes (the suite is offline; EHR flows run against the simulator)
+- [ ] `scripts/run.sh lint` passes
 - [ ] Checked in the browser, light and dark, and at phone width if the web app changed
 
 ## Checklist

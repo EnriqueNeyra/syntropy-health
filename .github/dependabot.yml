@@ -25,8 +25,8 @@ updates:
       interval: monthly
     cooldown:
       default-days: 7
-  - package-ecosystem: docker      # the digests of the Python base image in the Dockerfile
-    directory: /
+  - package-ecosystem: docker      # the digests of the base images in docker/Dockerfile
+    directory: /docker
     schedule:
       interval: weekly
     cooldown:

@@ -59,8 +59,9 @@ def env_bool(name: str, default: bool = False) -> bool:
 
 
 def is_source_checkout() -> bool:
-    """Running from a clone of the repository (./run.sh), rather than installed or packaged."""
-    return (REPO_ROOT / "run.sh").exists() and not getattr(sys, "frozen", False)
+    """Running from a clone of the repository (scripts/run.sh), rather than installed or packaged. Compose's file is at the
+    top of every clone, and in nothing that's installed: people start the Docker version with it."""
+    return (REPO_ROOT / "docker-compose.yml").exists() and not getattr(sys, "frozen", False)
 
 
 def default_data_dir() -> Path:

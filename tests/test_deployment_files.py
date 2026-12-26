@@ -62,7 +62,7 @@ def test_upload_parsers_are_past_their_published_problems(name, floor):
 
 
 def test_every_place_that_uses_uv_uses_the_same_version():
-    found = set(re.findall(r"astral-sh/uv:(\d+\.\d+\.\d+)@", _read("Dockerfile")))
+    found = set(re.findall(r"astral-sh/uv:(\d+\.\d+\.\d+)@", _read("docker/Dockerfile")))
     found |= set(re.findall(r"^UV_VERSION=(\S+)", _read("scripts/install.sh"), re.M))
     found |= set(re.findall(r'^\$UvVersion = "(\S+)"', _read("scripts/install.ps1"), re.M))
     assert len(found) == 1, found
@@ -169,7 +169,7 @@ def test_the_installers_fetch_a_fixed_uv():
 
 
 def test_the_image_is_built_from_fixed_digests_and_the_lock():
-    dockerfile = _read("Dockerfile")
+    dockerfile = _read("docker/Dockerfile")
     bases = re.findall(r"^FROM (\S+)", dockerfile, re.M)
     assert bases and all(re.search(r"@sha256:[0-9a-f]{64}$", base) for base in bases), bases
     assert "uv export --frozen" in dockerfile and "pip install --require-hashes --no-deps" in dockerfile
@@ -536,19 +536,28 @@ def test_the_windows_setup_program_has_one_name_and_never_its_old_one():
 # ---------------------------------------------------------------------------
 
 def test_the_image_only_copies_what_docker_is_sent():
-    allowed = {line[1:].rstrip("/") for line in _read(".dockerignore").splitlines() if line.startswith("!")}
-    for sources in re.findall(r"^COPY (?!--from)(.+) \S+$", _read("Dockerfile"), re.M):
+    allowed = {line[1:].rstrip("/") for line in _read("docker/Dockerfile.dockerignore").splitlines() if line.startswith("!")}
+    for sources in re.findall(r"^COPY (?!--from)(.+) \S+$", _read("docker/Dockerfile"), re.M):
         for source in sources.split():
             assert source.rstrip("/") in allowed, source
 
 
+def test_every_build_of_the_image_uses_the_same_dockerfile():
+    """Also a rebuild of a release from when it was at the top: the whole of docker/ comes from main then."""
+    builds = [step["with"] for workflow in WORKFLOWS for job in yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"].values()
+              for step in job.get("steps", []) if "build-push-action" in step.get("uses", "")]
+    builds.append({"context": _compose()["build"]["context"], "file": _compose()["build"]["dockerfile"]})
+    assert len(builds) > 5 and {(b["context"], b.get("file")) for b in builds} == {(".", "docker/Dockerfile")}
+    assert "docker" in yaml.safe_load(_read(".github/workflows/docker-refresh.yml"))["env"]["PACKAGING"].split()
+
+
 def test_the_image_carries_the_licence_and_the_command():
-    dockerfile = _read("Dockerfile")
+    dockerfile = _read("docker/Dockerfile")
     assert re.search(r"^COPY LICENSE NOTICE ", dockerfile, re.M)
-    assert "COPY scripts/docker-syntropy-health.sh /usr/local/bin/syntropy-health" in dockerfile
+    assert "COPY docker/syntropy-health.sh /usr/local/bin/syntropy-health" in dockerfile
     if sys.platform != "win32":      # no executable bit there
-        assert (ROOT / "scripts" / "docker-syntropy-health.sh").stat().st_mode & 0o111
-        assert (ROOT / "scripts" / "docker-entrypoint.sh").stat().st_mode & 0o111
+        assert (ROOT / "docker" / "syntropy-health.sh").stat().st_mode & 0o111
+        assert (ROOT / "docker" / "entrypoint.sh").stat().st_mode & 0o111
 
 
 def test_the_apps_carry_the_licence():
@@ -583,7 +592,7 @@ def test_compose_limits_the_container_and_its_logs():
 
 
 def test_the_smoke_test_runs_with_the_same_limits_as_compose():
-    smoke = _read("scripts/docker_smoke.sh")
+    smoke = _read("docker/smoke.sh")
     for capability in _compose()["cap_add"]:
         assert f"--cap-add {capability}" in smoke
     assert "--cap-drop ALL" in smoke and "--security-opt no-new-privileges" in smoke
