@@ -3,7 +3,7 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
-## Unreleased
+## 1.9.7
 
 - **On Windows 11, updates install.** Puts right v1.9.6: Install and restart closed the app and nothing opened again, since
   Windows ended the installing part before it began. Every version so far did this, so **on Windows, install this one by hand once:**
