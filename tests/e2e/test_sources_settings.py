@@ -465,6 +465,25 @@ def test_a_phone_app_says_to_stay_while_files_are_on_their_way(browser, fresh_se
     c.close()
 
 
+def test_an_app_that_keeps_the_page_is_told_how_many_files_are_left(browser, fresh_server):
+    c = seed(fresh_server, simulated=False)
+    s = Session(browser, fresh_server, width="phone", user_agent=UA)
+    s.ctx.add_init_script(STAND_IN.replace('"menu"]', '"menu", "unsent"]'))
+    page = s.open("#/sources")
+    told = lambda: [m for m in page.evaluate("window.__sent") if m["type"] == "unsent"]      # noqa: E731
+    assert told() == []
+    sent = _held_back(page)
+    _drop(page, ("one.json", "application/json", _condition("n1")), ("bad.csv", "text/csv", b"a,b\n1,2"))
+    _until(page, lambda: sent)
+    assert [m["count"] for m in told()] == [2] and page.locator("#imp-status .src-stay").count() == 0
+    sent[0].continue_()
+    page.locator("#imp-status h2", has_text="1 of 2 files wasn't added").wait_for()
+    assert [m["count"] for m in told()] == [2, 1, 0]
+    assert [m.get("problem", "") for m in told()][:2] == ["", ""] and told()[-1]["problem"].startswith("bad.csv wasn't added to ")
+    s.close()
+    c.close()
+
+
 def test_the_first_screens_keep_the_ticks_in_their_lists(browser, fresh_server):
     s = Session(browser, fresh_server, sign_in=False)
     page = s.open("#/")

@@ -1,7 +1,7 @@
 // Files on their way into someone's record, kept apart from the page that shows them: leaving Sources loses none of those still
 // waiting, one that can't be read doesn't hold up the rest, and coming back says how each one went.
 import { api, get } from "./api.js";
-import { embedded, state as appState } from "./app.js";
+import { appBridge, appCan, embedded, state as appState } from "./app.js";
 import { sourceMark } from "./brands.js";
 import { html, icon, plural, toast } from "./ui.js";
 
@@ -22,6 +22,16 @@ export function filesFor(profile) {
 // Reloading or closing the window would lose what hasn't reached the server, so the browser asks first.
 const unsent = () => [...queues.values()].some((q) => q.rows().some((r) => ["waiting", "sending"].includes(r.state)));
 window.addEventListener("beforeunload", (e) => { if (unsent()) e.preventDefault(); });
+
+// An app that can keeps this page, once it's left, until it says there's nothing more to send, and shows the `problem` then.
+let toldUnsent = 0;
+function tellApp(problem) {
+  if (!appCan("unsent")) return;
+  const count = [...queues.values()].flatMap((q) => q.rows()).filter((r) => ["waiting", "sending"].includes(r.state)).length;
+  if (count === toldUnsent) return;
+  toldUnsent = count;
+  appBridge({ type: "unsent", count, ...(count || !problem ? {} : { problem }) });
+}
 
 /** The session has ended: what's still waiting is never sent, whoever signs in next, and doesn't hold up the page going. */
 export function stopFiles() { for (const q of queues.values()) q.stop(); }
@@ -46,7 +56,13 @@ function queue(profile, owner) {
     rows.push(...added);
     return added;
   };
-  const set = (row, change) => { Object.assign(row, change); page?.draw(); };
+  const notAdded = () => {
+    const missed = rows.filter((r) => NOT_ADDED.includes(r.state));
+    if (!missed.length) return "";
+    return missed.length > 1 ? `${missed.length} files weren't added to ${profile.name}'s records: ${missed.map((r) => r.name).join(", ")}.`
+      : `${missed[0].name} wasn't added to ${profile.name}'s records. ${missed[0].say}`;
+  };
+  const set = (row, change) => { Object.assign(row, change); tellApp(notAdded()); page?.draw(); };
   const stop = () => { ended = true; for (const r of rows) if (["waiting", "sending"].includes(r.state)) set(r, { state: "failed", say: SIGNED_OUT_FIRST, file: null }); };
 
   /** Once nothing is under way: said on the page if there's something to read, and otherwise in passing. */
@@ -143,6 +159,7 @@ function queue(profile, owner) {
         const problem = problemWith(file);
         return problem ? { name: file.name, state: "failed", say: problem } : { name: file.name, file };
       }));
+      tellApp();
       page?.draw();
       if (rows.some((r) => r.state === "waiting")) send(); else settle();
     },
@@ -216,7 +233,7 @@ export function filesList(rows) {
   if (!rows.length) return "";
   const working = rows.some((r) => WORKING.includes(r.state));
   // In the phone apps a page opened from the menu ends when it's closed, and what it hasn't sent goes with it.
-  const stay = embedded && rows.some((r) => ["waiting", "sending"].includes(r.state));
+  const stay = embedded && !appCan("unsent") && rows.some((r) => ["waiting", "sending"].includes(r.state));
   return html`<section class="src-group"><header><h2>${filesHeading(rows)}</h2>
       ${working ? "" : html`<button type="button" class="btn btn-ghost btn-icon btn-sm" data-action="files-seen" aria-label="Dismiss" title="Dismiss">${icon("x")}</button>`}</header>
     ${stay ? html`<p class="src-stay">Stay on Sources until they've been sent.</p>` : ""}
