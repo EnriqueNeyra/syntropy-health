@@ -47,6 +47,11 @@ dependencies = [
     "zeroconf>=0.136",      # announces syntropyhealth.local on the home network
     "tzdata>=2024.1",       # time zones where the system has none (Windows, slim containers)
     "segno>=1.6",           # draws the QR code a phone scans to pair (pure Python, no dependencies)
+    "pydicom>=3.0.1",       # reads medical images (DICOM): the files a hospital's imaging disc or download holds
+    "numpy>=2.1",           # the pixels of a scan as arrays: stacking slices, scaling to the units the scanner meant
+    "pylibjpeg>=2.0.1",     # pydicom's door to the compressed kinds of DICOM; the decoders are its plugins
+    "pylibjpeg-openjpeg>=2.4.0",    # the JPEG 2000 decoder (OpenJPEG, BSD), which most hospital exports need. Not pylibjpeg-libjpeg: that one is GPL
+    "python-gdcm>=3.2.6",   # GDCM (BSD; Apache-2.0 wheels): JPEG Lossless and JPEG-LS, common on hospital discs, which nothing else here reads
 ]
 
 [project.optional-dependencies]
@@ -112,3 +117,4 @@ ignore = ["E501", "E731", "E741"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["F811"]   # pytest fixtures imported from another test module, then named as arguments
+"scripts/body_figure/fit_skeleton.py" = ["E701", "E702"]   # a Blender script, written densely, a step to a line

@@ -96,6 +96,8 @@ html, body { margin: 0; padding: 0; }
 /* The scrollbar's room is kept on pages too short to scroll, so the layout doesn't shift sideways between sections
    where scroll bars take space (Windows, or a Mac with them always shown). The Mac app scrolls its main column instead. */
 :root:not([data-shell="mac"]) { scrollbar-gutter: stable; }
+/* Something full screen, or an open scan, is as wide as the page less that room, so it gives the room up meanwhile. */
+:root:has(:fullscreen), :root:has(.content.scan-room-page) { scrollbar-gutter: auto; }
 body {
   background: var(--bg); color: var(--text); font: 14px/1.5 var(--font-body);
   -webkit-font-smoothing: antialiased; min-height: 100vh;
@@ -790,6 +792,13 @@ select.input.input-sm { padding-right: 28px; }
 .input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"]) { -webkit-appearance: none; appearance: none; display: block;
   min-width: 0; min-height: 38px; }
 .input::-webkit-date-and-time-value { text-align: left; }
+/* An empty date field says so, as the menus beside it do: WebKit on a Mac draws today's date in grey, Chrome "mm/dd/yyyy".
+   A label over it, in its own colours, until it's focused or has a date. (Hiding the field's own text doesn't work: WebKit
+   keeps a date field's inner parts as they were styled when the field fills in.) */
+.date-field { position: relative; display: block; }
+.date-unset { display: none; position: absolute; inset: 1px; align-items: center; padding: 0 10px; border-radius: calc(var(--radius-sm) - 1px);
+  background: var(--surface); color: var(--text); pointer-events: none; }
+.date-field input[data-empty]:not(:focus) + .date-unset { display: flex; }
 .input[type="file"] { padding: 5px; color: var(--text-3); }
 .input::file-selector-button { margin-right: 10px; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); font: 600 12.5px var(--font-body); cursor: pointer; }
 .label { display: block; font-weight: 600; font-size: 12.5px; margin: 0 0 5px; color: var(--text-2); }
@@ -992,6 +1001,8 @@ html.keyboard-up .modal { max-height: 100%; }
 .drawer { background: var(--surface); height: 100vh; width: min(620px, 100vw); border-left: 1px solid var(--border); display: flex; flex-direction: column; animation: slide .18s ease; }
 @keyframes slide { from { transform: translateX(30px); opacity: .5; } }
 .toasts { position: fixed; bottom: 18px; right: 18px; z-index: 80; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 36px)); }
+/* The scans coming in, over the same corner of the page, so nothing on it moves as this comes and goes. */
+#scan-import { position: fixed; right: 18px; bottom: 18px; z-index: 40; width: min(380px, calc(100vw - 36px)); display: grid; gap: 8px; }
 .toast { background: var(--text); color: var(--bg); padding: 11px 14px; border-radius: 10px; box-shadow: var(--shadow-lg); font-size: 13px; animation: fade .2s ease; }
 .toast.bad { background: var(--bad); color: #fff; }
 .toast.good { background: var(--good); color: #fff; }
@@ -1772,7 +1783,7 @@ label.set-row, summary.set-row { cursor: pointer; }
     display: flex; position: fixed; bottom: 0; left: 0; right: 0; z-index: 30; background: var(--surface);
     border-top: 1px solid var(--border); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); justify-content: space-around;
   }
-  .toasts { bottom: calc(74px + env(safe-area-inset-bottom)); }
+  .toasts, #scan-import { bottom: calc(74px + env(safe-area-inset-bottom)); }
   .mobile-nav a, .mobile-nav button {
     display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10.5px; font-weight: 550; color: var(--text-3);
     padding: 4px 2px; text-decoration: none; min-width: 0; flex: 1; background: none; border: 0; cursor: pointer;
@@ -2031,7 +2042,7 @@ label.set-row, summary.set-row { cursor: pointer; }
    behind the bar and the last of it can still clear it. Anything pinned to the screen stays above the bar. */
 [data-embedded] { --inset-top: max(env(safe-area-inset-top), var(--app-inset-top, 0px)); --inset-bottom: max(env(safe-area-inset-bottom), var(--app-inset-bottom, 0px)); }
 [data-embedded] .content { padding: 16px 16px calc(28px + var(--inset-bottom)); }
-[data-embedded] .toasts { bottom: calc(12px + var(--inset-bottom)); }
+[data-embedded] :is(.toasts, #scan-import) { bottom: calc(12px + var(--inset-bottom)); }
 [data-embedded] .overlay { padding: calc(16px + var(--inset-top)) 16px calc(16px + var(--inset-bottom)); }
 [data-embedded] .modal { max-height: 100%; }
 [data-embedded] .drawer-overlay { padding: 0; }
@@ -2435,4 +2446,433 @@ a.insight-title:focus-visible { outline: 0; } a.insight-title:focus-visible::aft
   .lab-table td.lab-cell-value, .lab-table td.lab-cell-low { grid-column: 1; }
   .lab-table td.lab-cell-unit, .lab-table td.lab-cell-high { grid-column: 2 / 4; }
   .lab-table td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: 11.5px; color: var(--text-3); }
+}
+
+/* ---------- Scans ---------- */
+/* Imaging surfaces (the figure, the stage, every picture's well and the viewer) are dark in both themes, as a photo app
+   treats its pictures: a bright page around a scan washes out its greys. */
+:root { --scan-ink: #050507; --scan-raised: #111115; --scan-line: rgb(255 255 255 / .09); --scan-text: #ececef;
+  --scan-text-2: rgb(255 255 255 / .66); --scan-text-3: rgb(255 255 255 / .44); }
+
+/* The body, beside every scan: as tall as the window leaves under the page's heading, so the page scrolls only for the scans. */
+.scan-home { display: grid; grid-template-columns: clamp(272px, 30vw, 360px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.scan-body { position: sticky; top: 76px; height: clamp(420px, calc(100vh - 216px), 860px); border-radius: var(--radius); overflow: hidden;
+  background: radial-gradient(120% 70% at 50% 42%, #17171c 0%, var(--scan-ink) 70%); color: var(--scan-text); }
+.scan-figure { position: absolute; inset: 18px 10px 38px; }
+/* The figure faces us, so its right is at our left: each word is under its own foot. */
+.scan-body-side { position: absolute; bottom: 14px; left: calc(50% + var(--figure-shift, 0px)); font-size: 12px; font-weight: 550; color: var(--scan-text-3); }
+.scan-body-side:first-of-type { transform: translateX(calc(-100% - 14px)); }
+.scan-body-side:last-of-type { transform: translateX(14px); }
+.scan-right { display: grid; gap: 16px; min-width: 0; container-type: inline-size; }
+
+.figure-art { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.figure-lit { opacity: 0; transition: opacity .45s ease; }
+.figure-lit.on { opacity: 1; }
+.figure-hits { fill: transparent; stroke: transparent; cursor: pointer; }
+/* White over a dark edge, so it reads over the lit part and the dark alike. */
+.figure-slice line { stroke: #fff; stroke-width: 1.25; vector-effect: non-scaling-stroke; }
+.figure-slice line.under { stroke: rgb(0 0 0 / .75); stroke-width: 3.25; }
+.figure-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.figure-lines line { stroke: rgb(255 255 255 / .28); stroke-width: 1; transition: stroke .2s ease; }
+.figure-lines line:is(.lit, .on) { stroke: rgb(255 255 255 / .8); }
+.figure-labels { position: absolute; inset: 0; pointer-events: none; }
+.figure-label { position: absolute; transform: translateY(-50%); display: inline-flex; align-items: baseline; gap: 6px; padding: 3px 2px; border: 0; background: none;
+  color: var(--scan-text-2); font: 550 12.5px/1.2 var(--font-body); white-space: nowrap; cursor: pointer; pointer-events: auto; transition: color .2s ease; }
+.figure-label-n { color: var(--scan-text-3); font-size: 11.5px; font-variant-numeric: tabular-nums; transition: color .2s ease; }
+.figure-label-left { flex-direction: row-reverse; }
+.figure-label.lit, .figure-label[aria-pressed="true"] { color: #fff; }
+.figure-label.lit .figure-label-n, .figure-label[aria-pressed="true"] .figure-label-n { color: var(--scan-text-2); }
+.figure-label[aria-pressed="true"] { font-weight: 700; }
+@media (hover: hover) { .figure-label:hover { color: #fff; } }
+.figure-label:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 4px; }
+
+.scan-unseen { position: fixed; left: -2000px; top: 0; width: 640px; height: 640px; overflow: hidden; pointer-events: none; }
+.scan-unseen canvas, .scan-unseen video { width: 100%; height: 100%; }
+/* Every scan. */
+.scan-bar-list { display: grid; gap: 10px; }
+.scan-bar-list[hidden], #scan-unchecked:empty, .scan-grid:empty { display: none; }
+.scan-said { align-items: center; padding-right: 8px; }
+.scan-ask-check { margin: 0; align-items: center; flex-wrap: nowrap; }
+.scan-ask-check > .grow { flex-basis: 0; }
+/* On a phone too: the filters packed at the left, the count at the right. */
+.scan-bar-list .filters-row { justify-content: flex-start; flex-wrap: nowrap; }
+.scan-bar-list .filter-btn { flex: 0 1 auto; min-width: 0; }
+.scan-bar-list .filters-count { margin-left: auto; padding-left: 6px; }
+.scan-search .input { padding-right: 38px; }
+.scan-search .input::-webkit-search-cancel-button { display: none; }
+.scan-search .filter-x { top: 50%; transform: translateY(-50%); }
+.scan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 16px; }
+.scan-tile { display: flex; flex-direction: column; overflow: hidden; color: inherit; }
+@media (hover: hover) { .scan-tile:hover { background: color-mix(in srgb, var(--text) 2.5%, var(--surface)); text-decoration: none; } }
+.scan-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.scan-well { position: relative; display: grid; place-items: center; aspect-ratio: 1; background: #000; color: #6b6b75; overflow: hidden; }
+.scan-well > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-well-play, .scan-well-play > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.scan-well svg { width: 22px; height: 22px; }
+.scan-tile-text { display: flex; flex-direction: column; gap: 1px; padding: 10px 14px 12px; min-width: 0; }
+.scan-tile-text > b { font-weight: 550; line-height: 1.35; overflow-wrap: anywhere; }
+.scan-tile-text .meta { font-size: 13px; color: var(--text-3); }
+.scan-tile-place { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.scan-none { padding: 8px 2px; }
+#scan-import > * { margin: 0; box-shadow: var(--shadow-lg); }
+.scan-progress { display: grid; gap: 8px; }
+.scan-dropping #scan-list { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: var(--radius); }
+
+.scan-check-list { display: grid; gap: 18px; }
+.scan-check-row { display: flex; gap: 14px; align-items: flex-start; }
+.scan-check-row + .scan-check-row { padding-top: 18px; border-top: 1px solid var(--border); }
+.scan-thumb { display: grid; place-items: center; background: #000; color: #6b6b75; overflow: hidden; flex: none; }
+.scan-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.scan-thumb svg { width: 22px; height: 22px; }
+.scan-check-row .scan-thumb { width: 84px; height: 84px; border-radius: var(--radius-sm); }
+.scan-check-fields { display: flex; flex-wrap: wrap; gap: 10px 12px; margin-top: 10px; }
+.scan-check-fields label { flex: 1 1 150px; min-width: 0; }
+.scan-check-fields [hidden] { display: none; }
+.scan-check-name { margin-top: 8px; color: var(--warn); }
+.scan-check-others { margin-top: 16px; }
+
+/* A narrow column: each scan is a row. */
+@container (max-width: 400px) {
+  .scan-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .scan-tile { flex-direction: row; }
+  .scan-well { width: 96px; aspect-ratio: 1; flex: none; }
+  .scan-tile-text { justify-content: center; }
+}
+@media (max-width: 820px) {
+  .scan-home { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  /* The body at the left, its labels in a column to the right. It's 0.58 as wide as it's tall (the figure's own pictures). */
+  .scan-body { --tall: 236px; position: relative; top: 0; height: calc(var(--tall) + 46px); }
+  .scan-figure { inset: 14px 14px 32px 14px; }
+  .scan-body-side { bottom: 10px; left: calc(14px + var(--tall) * .29); }
+  .scan-body-bare .scan-body-side { left: 50%; }       /* no labels beside it: in the middle */
+  .scan-home-finding :is(.scan-body, #scan-unchecked) { display: none; }
+  .scan-body-side:first-of-type { transform: translateX(calc(-100% - 8px)); }
+  .scan-body-side:last-of-type { transform: translateX(8px); }
+  .scan-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .scan-tile { flex-direction: row; }
+  .scan-well { width: 104px; aspect-ratio: 1; flex: none; }
+  .scan-tile-text { justify-content: center; }
+  .scan-check-row .scan-thumb { width: 60px; height: 60px; }
+}
+
+/* ---------- A study: the viewer, full-bleed on black ---------- */
+/* The page fills the window and the app's own sidebar, top bar and tab bar step aside. They're back the moment it's left:
+   the class goes with the page. */
+.app:has(> .main > .content.scan-room-page) { grid-template-columns: minmax(0, 1fr); }
+.app:has(> .main > .content.scan-room-page) > .sidebar, .app:has(> .main > .content.scan-room-page) .mobile-nav { display: none !important; }
+.main:has(> .content.scan-room-page) { height: 100vh; height: var(--fill-height, 100dvh); overflow: hidden; background: var(--scan-ink); }
+.main:has(> .content.scan-room-page) > :not(.content) { display: none !important; }
+.content.scan-room-page { flex: 1; min-height: 0; padding: 0; display: flex; }
+/* Over a scan a message is in the middle, clear of the slice's number, and dark like the rest of the room. */
+:root:has(.content.scan-room-page) .toasts { bottom: calc(84px + max(var(--app-edge-bottom, 0px), env(safe-area-inset-bottom))); left: 50%; right: auto; transform: translateX(-50%); width: max-content; align-items: center; }
+:root:has(.content.scan-room-page) .toast { background: #2a2a31; color: #f4f4f5; box-shadow: 0 0 0 1px rgb(255 255 255 / .1), 0 12px 32px rgb(0 0 0 / .5); }
+:root:has(.content.scan-room-page) .toast.bad { background: #5c1f25; }
+:root:has(.toast) .scan-hint { visibility: hidden; }                /* a message has its place meanwhile */
+/* Over a scan the page's menus, tips and dialogs are dark too, as the phone's own are there. */
+:root:has(.content.scan-room-page) :is(.popover, .overlay) { --bg: #0b0b0e; --surface: #1a1a1f; --surface-2: #26262d; --surface-3: #2e2e35;
+  --border: rgb(255 255 255 / .1); --border-strong: rgb(255 255 255 / .18); --text: #f4f4f5; --text-2: #c4c4cb; --text-3: #9a9aa3;
+  --text-4: #8e8e98; --accent: #ff6b8b; --accent-fill: #e0294f; --accent-2: color-mix(in srgb, #ff6b8b 16%, #1a1a1f);
+  --accent-text: color-mix(in srgb, #ff6b8b 55%, #fff); --good: #34d399; --good-bg: rgba(16, 185, 129, .12); --warn: #fbbf24;
+  --warn-bg: rgba(245, 158, 11, .12); --bad: #f87171; --bad-bg: rgba(239, 68, 68, .12); --info: #38bdf8; --info-bg: rgba(14, 165, 233, .12);
+  --shadow: 0 1px 2px rgb(0 0 0 / .4); --shadow-lg: 0 20px 40px -12px rgb(0 0 0 / .8); color-scheme: dark; color: var(--text); }
+
+.scan-room { --scan-top: 52px; flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; position: relative;
+  background: var(--scan-ink); color: var(--scan-text); color-scheme: dark; padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+[data-embedded] .scan-room { padding-top: var(--inset-top); }
+.scan-room .progress { background: rgb(255 255 255 / .14); }
+.scan-room .progress > div { background: rgb(255 255 255 / .8); }
+
+/* Each part in its own row, so the viewer keeps the room's height when the top bar is the app's own (and hidden here). */
+.scan-room-top { grid-row: 1; display: flex; align-items: center; gap: 10px; height: var(--scan-top); padding: 0 12px; border-bottom: 1px solid var(--scan-line); min-width: 0; }
+.scan-room-body { grid-row: 2; }
+.scan-room-bar { grid-row: 3; }
+:root[data-shell="mac"] .scan-room-top { padding-left: 84px; }      /* the window's own buttons are there */
+.scan-room-name { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+.scan-room-name h1 { margin: 0; font-size: 15px; font-weight: 650; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan-room .meta { font-size: 12.5px; color: var(--scan-text-3); }
+.scan-room-name .facts { flex-wrap: nowrap; gap: 0 12px; min-width: 0; max-width: 100%; white-space: nowrap; }
+.scan-room-name .facts > :last-child:not(:first-child) { overflow: hidden; text-overflow: ellipsis; }
+.scan-room-actions { display: flex; gap: 4px; }
+.scan-room-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 11px; border: 1px solid transparent; border-radius: 8px;
+  background: none; color: var(--scan-text-2); font: 550 13px/1 var(--font-body); white-space: nowrap; cursor: pointer; text-decoration: none;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease; }
+.scan-room-btn svg { width: 16px; height: 16px; flex: none; }
+.scan-room-btn > svg:last-child:not(:first-child) { width: 13px; height: 13px; opacity: .6; }
+.scan-room-icon { width: 32px; padding: 0; }
+@media (hover: hover) { .scan-room-btn:hover { background: rgb(255 255 255 / .08); color: #fff; text-decoration: none; } }
+.scan-room-btn[aria-pressed="true"], .scan-room-btn[aria-expanded="true"] { background: rgb(255 255 255 / .14); color: #fff; }
+.scan-room-btn:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.scan-room-btn:disabled { opacity: .45; cursor: default; }
+.scan-room-primary { background: #fff; color: #000; }
+@media (hover: hover) { .scan-room-primary:hover { background: #e9e9ec; color: #000; } }
+
+.scan-room-body { display: grid; grid-template-columns: 236px minmax(0, 1fr) auto; min-height: 0; }
+.scan-room-single .scan-room-body { grid-template-columns: minmax(0, 1fr) auto; }
+.scan-room-single .scan-room-rail { display: none; }
+.scan-room-rail { min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 10px 8px 14px; border-right: 1px solid var(--scan-line); scrollbar-width: thin; }
+.scan-rail-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.scan-rail-head { padding: 14px 8px 6px; font-size: 11.5px; font-weight: 650; color: var(--scan-text-3); }
+.scan-series { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit;
+  text-align: left; cursor: pointer; }
+.scan-series-thumb { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 6px; overflow: hidden; background: #000;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .1); color: var(--scan-text-3); }
+.scan-series-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-series-thumb svg { width: 18px; height: 18px; }
+.scan-series-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.scan-series-text b { font-size: 13px; font-weight: 600; line-height: 1.3; color: var(--scan-text); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.scan-series-text .facts { font-size: 12px; color: var(--scan-text-3); gap: 0 10px; }
+@media (hover: hover) { .scan-series:hover { background: rgb(255 255 255 / .06); } }
+.scan-series[aria-pressed="true"] { background: rgb(255 255 255 / .1); }
+.scan-series[aria-pressed="true"] .scan-series-thumb { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .55); }
+.scan-series:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.scan-marks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.scan-mark { display: flex; align-items: flex-start; gap: 2px; border-radius: 9px; }
+@media (hover: hover) { .scan-mark:hover { background: rgb(255 255 255 / .06); } }
+.scan-mark-go { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 7px 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 9px; }
+.scan-mark-go:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.scan-mark-note { font-size: 13px; color: var(--scan-text); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.scan-mark .facts { gap: 0 12px; }
+.scan-mark-more { margin: 4px 2px 0 0; opacity: .7; }
+/* What else came with it: closed, a line. */
+.scan-also { display: flex; align-items: center; gap: 5px; width: 100%; margin-top: 8px; border: 0; border-radius: 9px; background: none; font-family: inherit; text-align: left; cursor: pointer; }
+.scan-also.scan-rail-head { padding-block: 8px; }
+.scan-also svg { width: 13px; height: 13px; transition: transform .15s ease; }
+.scan-also:not([aria-expanded="true"]) svg { transform: rotate(-90deg); }
+@media (hover: hover) { .scan-also:hover { color: var(--scan-text); } }
+.scan-also:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+
+.scan-room-center { position: relative; min-width: 0; min-height: 0; display: flex; }
+.scan-room-viewer { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.scan-room-viewer[hidden], .scan-room-text[hidden] { display: none; }
+.scan-room-text { flex: 1; min-height: 0; overflow-y: auto; padding: 28px clamp(18px, 4vw, 48px) 60px; display: grid; gap: 22px; align-content: start; justify-items: center; }
+.scan-text { display: grid; gap: 10px; width: 100%; max-width: 72ch; color: var(--scan-text); padding: 18px 20px; border: 1px solid var(--scan-line); border-radius: var(--radius); background: var(--scan-raised); }
+.scan-text h3 { margin: 0 0 4px; color: #fff; }
+.scan-text h4 { margin: 10px 0 2px; font-size: 12.5px; letter-spacing: .02em; color: var(--scan-text-3); font-weight: 650; }
+.scan-text section { display: grid; gap: 6px; }
+.scan-text p { margin: 0; line-height: 1.55; }
+.scan-text .small { color: var(--scan-text-3); }
+.scan-text-label { font-weight: 650; }
+.scan-corner { position: absolute; left: 10px; bottom: 30px; width: 82px; height: 136px; padding: 4px; background: radial-gradient(closest-side, rgb(0 0 0 / .7) 45%, transparent);   /* seen only over a picture, so no edge of its own */
+  pointer-events: none; }
+.scan-room-reading .scan-corner, .scan-room-reading .scan-disclaimer { display: none; }
+.scan-room-planes .scan-corner, .scan-room-filed .scan-corner, .scan-room-video .scan-corner { display: none; }
+/* A video brings its own controls, in its corners and along the bottom: the words are above it, clear of them all. */
+.scan-room-video .scan-disclaimer { top: 9px; bottom: auto; left: auto; right: 10px; }
+.scan-room-video .scan-room-bar { display: none; }
+.scan-current { position: absolute; left: 6px; top: 6px; max-width: calc(100% - 70px); color: var(--scan-text); text-shadow: 0 0 4px #000; }
+.scan-current[hidden], .scan-room-planes .scan-current { display: none; }
+.scan-notes { position: absolute; left: 14px; top: 12px; display: grid; gap: 4px; max-width: min(380px, 60%); font-size: 12px; color: var(--scan-text-2); pointer-events: none; }
+.scan-notes > * { pointer-events: auto; }
+.scan-notes:empty { display: none; }
+.scan-room-planes .scan-notes { top: 34px; }                     /* under the first pane's name */
+.scan-here { display: flex; align-items: flex-start; gap: 7px; color: var(--scan-text); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.scan-here svg { flex: none; width: 13px; height: 13px; margin-top: 2px; color: var(--scan-text-2); }
+.scan-disclaimer { position: absolute; left: 10px; bottom: 8px; padding: 3px 5px; border-radius: 5px; background: rgb(0 0 0 / .58); font-size: 10.5px; line-height: 1.1; color: var(--scan-text-2); pointer-events: none; }
+
+.scan-room-panel { width: 360px; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--scan-line); background: var(--scan-raised); }
+.scan-room-panel[hidden] { display: none; }
+.scan-panel-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 18px; border-bottom: 1px solid var(--scan-line); }
+.scan-panel-head h2 { flex: 1; margin: 0; font-size: 14px; font-weight: 650; color: #fff; }
+.scan-panel-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
+.scan-report { display: grid; gap: 18px; padding: 16px 18px 24px; align-content: start; }
+.scan-report section { display: grid; gap: 6px; }
+.scan-report { --text-3: var(--scan-text-3); --border: var(--scan-line); --surface-2: transparent; }      /* its text is set as Records sets it */
+.scan-report > h2 { margin: 0 0 -14px; font: 600 15px/1.35 var(--font-body); overflow-wrap: anywhere; }
+.scan-report h3 { margin: 0; font-size: 14px; }
+.scan-report .note-text { font-size: 13.5px; color: var(--scan-text-2); }
+.scan-report .note-text h3 { font-size: 13.5px; margin: 14px 0 4px; color: var(--scan-text); }
+.scan-report .scan-report-impression .note-text { font-size: 14.5px; color: var(--scan-text); }
+.scan-report > .scan-room-btn { justify-self: start; border-color: rgb(255 255 255 / .16); }
+
+.scan-ask { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.scan-ask-wait { padding: 24px 18px; }
+.scan-ask-start { display: grid; gap: 14px; padding: 18px; justify-items: start; }
+.scan-ask-start p, .scan-ask-note { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--scan-text-2); }
+.scan-ask-log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 18px; padding: 16px 18px; }
+.scan-ask-turn { display: grid; gap: 8px; }
+.scan-ask-q { justify-self: end; display: flex; align-items: flex-end; gap: 8px; max-width: 92%; }
+.scan-ask-q img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; flex: none; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12); }
+.scan-ask-q span { padding: 8px 12px; border-radius: 14px 14px 4px 14px; background: rgb(255 255 255 / .12); color: #fff; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.scan-ask-a { font-size: 13.5px; line-height: 1.6; color: var(--scan-text); overflow-wrap: anywhere; }
+.scan-ask-a p { margin: 0 0 8px; }
+.scan-ask-a.bad { color: #ff9b9b; }
+.scan-ask-by { font-size: 11.5px; color: var(--scan-text-3); }
+.scan-ask-dots { display: inline-block; width: 22px; height: 2px; border-radius: 1px; background: var(--scan-text-3); animation: scan-wait 1.2s ease-in-out infinite; }
+@keyframes scan-wait { 50% { opacity: .25; } }
+.scan-ask-form { display: flex; align-items: flex-end; gap: 6px; margin: 0 12px; padding: 6px; border: 1px solid rgb(255 255 255 / .16); border-radius: 12px; background: rgb(255 255 255 / .04); }
+.scan-ask-form:focus-within { border-color: rgb(255 255 255 / .4); }
+.scan-ask-form textarea { flex: 1; min-height: 32px; max-height: 140px; resize: none; border: 0; background: none; color: #fff; padding: 6px 6px; font-size: 13.5px; line-height: 1.4; box-shadow: none; }
+.scan-ask-form textarea:focus { outline: none; box-shadow: none; }
+.scan-ask-form textarea::placeholder { color: var(--scan-text-3); }
+.scan-ask-form textarea:placeholder-shown ~ button[aria-label="Send"] { opacity: .38; }
+.scan-ask-foot { margin: 8px 18px 0; font-size: 11px; color: var(--scan-text-3); }
+.scan-ask-foot:last-child { margin: 4px 18px 14px; }
+.scan-ask-foot a { color: var(--scan-text-2); }
+
+.scan-room-bar { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--scan-line);
+  overflow-x: auto; scrollbar-width: none; }
+[data-embedded] .scan-room-bar { padding-bottom: calc(10px + var(--inset-bottom)); }
+/* In the iPhone app the page already ends above the app's bars, unless the app runs it to the screen's edge and says how much to leave. */
+[data-native-nav] .scan-room-bar { padding-bottom: calc(10px + var(--app-edge-bottom, 0px)); }
+.scan-room-bar::-webkit-scrollbar { display: none; }
+.scan-room-bar > * { flex: none; }
+.scan-room-bar > .grow { flex: 1; }
+.scan-flat { display: inline-flex; align-items: center; padding: 0 4px; font-size: 13px; color: var(--scan-text-3); }
+.scan-flat .info-tip { color: var(--scan-text-3); }
+.scan-pick { border-color: rgb(255 255 255 / .14); color: var(--scan-text); }
+.scan-seg { background: rgb(255 255 255 / .06); border-color: rgb(255 255 255 / .08); }
+.scan-seg > button { color: var(--scan-text-2); }
+.scan-seg > button.active { background: rgb(255 255 255 / .16); color: #fff; box-shadow: none; }
+@media (hover: hover) { .scan-seg > button:hover { color: #fff; } }
+.scan-seg > button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+
+/* What's inside the viewer. */
+.scan-stage { position: relative; flex: 1; min-width: 0; min-height: 0; background: #000; color: var(--scan-text); user-select: none; -webkit-user-select: none; outline: none; overflow: hidden; }
+.scan-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.scan-solid, .scan-movie { position: absolute; inset: 0; width: 100%; height: 100%; }
+.scan-solid { touch-action: none; cursor: grab; }
+.scan-solid:active { cursor: grabbing; }
+.scan-solid.coming { opacity: 0; pointer-events: none; }
+/* Something else is on its way, and taking a while: what's on screen stays, dimmed, until that takes its place at once. */
+.scan-busy :is(.scan-canvas, .scan-solid:not(.coming), .scan-movie, .scan-edges) { opacity: .6; transition: opacity .25s ease; }
+.scan-canvas.going { opacity: 0; transition: opacity .2s ease; }        /* under the 3D picture as that comes in, from however dim it was */
+.scan-still { pointer-events: none; }
+.scan-room-landing :is(.scan-canvas, .scan-edges, .scan-held) { opacity: 0; }
+.scan-held { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.scan-held[hidden] { display: none; }
+.scan-line { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: rgb(255 255 255 / .14); pointer-events: none; }
+.scan-line > div { height: 100%; width: 0; background: rgb(255 255 255 / .8); transition: width .3s; }
+.scan-movie { object-fit: contain; background: #000; outline: none; }
+.scan-movie { top: 34px; height: calc(100% - 34px - var(--app-edge-bottom, 0px)); }
+.scan-movie[hidden], .scan-canvas[hidden] { display: none; }
+/* Placed beside the picture by the viewer. */
+.scan-edge { position: absolute; left: 0; top: 0; padding: 3px 6px; border-radius: 5px; background: rgb(0 0 0 / .58); font: 600 11.5px/1.1 var(--font-body); color: rgb(255 255 255 / .86); pointer-events: none; }
+.scan-edge:empty { display: none; }
+.scan-edges[hidden], .scan-panes[hidden] { display: none; }
+.scan-panes { position: absolute; inset: 0; pointer-events: none; }
+.scan-pane { position: absolute; }
+/* Words over a picture, on a dark ground of their own: a scan can be white under them. */
+.scan-pane-name, .scan-pane-edge { position: absolute; padding: 3px 6px; border-radius: 5px; background: rgb(0 0 0 / .58); color: rgb(255 255 255 / .86); font: 600 11.5px/1.1 var(--font-body); }
+.scan-pane-name { left: 8px; top: 8px; }
+.scan-pane-edge { transform: translateY(-50%); font-size: 11px; }
+.scan-pane-edge.out { background: none; transform: translate(-100%, -50%); }
+.scan-pane-edge.out[data-side="right"] { transform: translate(100%, -50%); }
+.scan-wait { position: absolute; left: 50%; top: 50%; width: min(220px, 60%); transform: translate(-50%, -50%); display: grid; gap: 12px; justify-items: center;
+  font-size: 13px; color: var(--scan-text); pointer-events: none; text-shadow: 0 0 4px #000; }
+.scan-wait .progress { width: 100%; }
+.scan-wait.low { top: auto; bottom: 26px; transform: translateX(-50%); }
+.scan-wait > span:empty { display: none; }
+.scan-wait .progress { background: rgb(255 255 255 / .14); height: 3px; }
+.scan-wait .progress > div { background: rgb(255 255 255 / .8); }
+.scan-message { position: absolute; inset: 0; background: #000; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--scan-text-2); }
+.scan-message[hidden], .scan-wait[hidden], .scan-line[hidden] { display: none; }
+/* The slice rail, down the right edge: a tick for each slice (or every few), where this one is with its number, and the
+   marked ones. Dragged or clicked to move through. */
+.scan-rail { position: absolute; right: 0; top: 40px; bottom: 40px; width: 44px; cursor: ns-resize; touch-action: none; }
+.scan-rail[hidden] { display: none; }
+.scan-rail:focus { outline: none; }
+.scan-rail:focus-visible .scan-thumb-mark { outline: 2px solid #fff; outline-offset: 3px; }
+.scan-ticks, .scan-rail-marks { position: absolute; inset: 0 12px 0 auto; width: 12px; }
+.scan-ticks i { position: absolute; right: 0; width: 8px; height: 1px; background: rgb(255 255 255 / .36); }
+.scan-rail-marks i { position: absolute; right: -8px; width: 4px; height: 7px; margin-top: -3px; border-radius: 1px; background: #fff; }
+.scan-thumb-mark { position: absolute; right: 10px; width: 22px; height: 4px; margin-top: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px rgb(0 0 0 / .7); }
+/* Which slice it is: in the same corner for every series, readable over a white picture too. */
+.scan-count { position: absolute; right: 8px; bottom: 8px; font: 600 13px/1 var(--font-body); color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap;
+  padding: 5px 7px; border-radius: 6px; background: rgb(0 0 0 / .78); pointer-events: none; }
+.scan-count:empty { display: none; }
+@media (hover: hover) { .scan-rail:hover .scan-ticks i { background: rgb(255 255 255 / .6); } }
+/* In 3D the rail cuts into the volume: a plain line, from "Cut" at the top, where nothing is. */
+.scan-cut-mark { display: none; }
+.scan-rail.cutting .scan-cut-mark { position: absolute; right: 9px; top: -24px; display: block; white-space: nowrap; font: 550 12px/1 var(--font-body); color: var(--scan-text-2); text-shadow: 0 0 4px #000; }
+.scan-rail.cutting .scan-ticks { right: 20px; width: 2px; border-radius: 1px; background: rgb(255 255 255 / .3); }
+@media (hover: hover) { .scan-rail.cutting:hover .scan-ticks { background: rgb(255 255 255 / .5); } }
+.scan-hint { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); margin: 0; padding: 8px 14px; border-radius: 9px; background: rgb(22 22 26 / .9); color: var(--scan-text);
+  font-size: 13px; line-height: 1.35; white-space: nowrap; pointer-events: none; }
+.scan-hint[hidden] { display: none; }
+.scan-light { position: absolute; right: 54px; bottom: 40px; width: min(260px, calc(100% - 60px)); display: grid; gap: 12px; padding: 14px; border-radius: 12px;
+  border: 1px solid rgb(255 255 255 / .1); background: rgb(22 22 26 / .94); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.scan-light[hidden] { display: none; }
+.scan-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.scan-preset { border: 1px solid rgb(255 255 255 / .14); border-radius: 8px; background: none; color: var(--scan-text); font: 550 12.5px/1 var(--font-body); padding: 7px 10px; cursor: pointer; justify-self: start; }
+@media (hover: hover) { .scan-preset:hover { background: rgb(255 255 255 / .1); color: #fff; } }
+.scan-preset.active { background: rgb(255 255 255 / .18); color: #fff; }
+.scan-preset:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.scan-dial { display: grid; gap: 6px; font-size: 12px; color: var(--scan-text-2); }
+.scan-dial input { width: 100%; accent-color: #fff; margin: 0; }
+.scan-clipbar { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(440px, calc(100% - 120px)); display: flex; align-items: center; gap: 10px;
+  padding: 5px 14px 5px 5px; border-radius: 12px; border: 1px solid rgb(255 255 255 / .1); background: rgb(22 22 26 / .86); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.scan-clipbar[hidden] { display: none; }
+.scan-clipbar input { flex: 1; min-width: 0; margin: 0; accent-color: #fff; }
+.scan-tool { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 9px; background: none; color: var(--scan-text); cursor: pointer; }
+.scan-tool svg { width: 16px; height: 16px; }
+@media (hover: hover) { .scan-tool:hover { background: rgb(255 255 255 / .1); } }
+.scan-tool:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+
+/* Opening a study: the page goes dark around the picture that was pressed, which grows into the viewer; the rest fades in around it. */
+.scan-dark { position: fixed; inset: 0; z-index: 44; background: var(--scan-ink); pointer-events: none; }
+/* The scrollbar's room is beside it, and stayed light. */
+:root:has(> body > .scan-dark), :root:has(.content.scan-room-page) { background: var(--scan-ink); scrollbar-color: var(--scan-ink) var(--scan-ink); }
+.scan-flight { position: fixed; z-index: 45; overflow: hidden; pointer-events: none; background: #000; }
+.scan-flight img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-room-enter :is(.scan-room-top, .scan-room-rail, .scan-room-bar, .scan-corner, .scan-disclaimer) { animation: scan-chrome-in .34s ease-out .14s both; }
+@keyframes scan-chrome-in { from { opacity: 0; } }
+
+/* A phone: the viewer takes the screen; series, marks, the report and Ask come up from the bottom in a sheet. */
+.scan-sheet-scrim { position: absolute; inset: 0; z-index: 4; background: rgb(0 0 0 / .4); }
+.scan-sheet-scrim[hidden], .scan-sheet[hidden] { display: none; }
+/* Each on a layer of its own: Android's web view otherwise drew the viewer's canvas over the lower part of a sheet. */
+.scan-sheet-scrim, .scan-sheet { will-change: transform; }
+.scan-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; max-height: min(78%, 640px); border-radius: 16px 16px 0 0;
+  background: var(--scan-raised); border-top: 1px solid var(--scan-line); padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -12px 40px rgb(0 0 0 / .5); }
+[data-embedded] .scan-sheet { padding-bottom: var(--inset-bottom); }
+[data-native-nav] .scan-sheet { padding-bottom: var(--app-edge-bottom, 0px); }
+/* Only as tall as the question until there's an answer to read: what it's about is the picture above it. */
+.scan-sheet:has(.scan-ask-turn) { height: min(78%, 640px); }
+.scan-sheet .scan-ask-log:not(:has(.scan-ask-turn)) { display: none; }
+.scan-sheet .scan-ask-form { margin-top: 4px; }
+.scan-sheet-scrim:has(+ .scan-sheet .scan-ask-form):not(:has(+ .scan-sheet .scan-ask-turn)) { background: none; pointer-events: none; }
+/* Typing a question: the sheet takes what the keyboard leaves, so the conversation stays in view above the field. */
+html.keyboard-up .scan-sheet:has(.scan-ask-form) { position: fixed; top: calc(var(--viewport-top, 0px) + var(--viewport-height, 100%)); bottom: auto; transform: translateY(-100%); padding-bottom: 0; }
+html.keyboard-up .scan-sheet:has(.scan-ask-turn) { position: fixed; top: var(--viewport-top, 0px); bottom: auto; transform: none; height: var(--viewport-height, 100%);
+  max-height: none; padding-bottom: 0; border-radius: 0; }
+.scan-sheet-grip { width: 36px; height: 4px; margin: 8px auto 0; border-radius: 2px; background: rgb(255 255 255 / .22); }
+.scan-sheet .scan-panel-head { border-bottom: 0; padding-top: 4px; }
+.scan-sheet .scan-panel-body > .scan-rail-list { padding: 0 8px; }
+.scan-sheet .scan-panel-body > .scan-rail-head { padding-inline: 16px; }
+.scan-sheet .scan-panel-body > .scan-marks { padding: 0 8px; }
+.scan-room-panel .scan-sheet-grip { display: none; }
+
+@media (max-width: 820px) {
+  .scan-room-top { padding: 0 6px; gap: 4px; }
+  .scan-room-name { flex-direction: column; align-items: flex-start; gap: 1px; padding-right: 8px; }
+  .scan-room-name h1 { font-size: 14.5px; max-width: 100%; }
+  .scan-room-name .facts { font-size: 12px; }
+  .scan-room-actions .scan-room-btn span { display: none; }
+  .scan-room-actions .scan-room-btn { width: 36px; padding: 0; }
+  .scan-room-body { grid-template-columns: minmax(0, 1fr); }
+  .scan-room-rail { display: none; }
+  .scan-room-panel { display: none !important; }
+  .scan-room-bar { gap: 8px 4px; padding-left: 8px; padding-right: 8px; min-height: 52px; flex-wrap: wrap; overflow: visible; }
+  .scan-views { flex: 1 0 100%; display: flex; }                    /* a row of its own, over the looks and the buttons */
+  .scan-views > button { flex: 1 1 auto; }
+  .scan-room-bar .scan-room-btn span { display: none; }
+  .scan-room-bar .scan-room-btn:has(> svg + span) { width: 36px; padding: 0; }
+  .scan-corner { width: 52px; height: 90px; left: 10px; bottom: 26px; }
+  .scan-room-planes .scan-disclaimer { width: 88px; line-height: 1.3; }        /* on two lines, beside the side view */
+  .scan-rail { top: 30px; bottom: 30px; }
+  /* Low and wide, so the picture it changes is in view, and in place of what's drawn under it. */
+  .scan-light { right: 10px; left: 10px; width: auto; bottom: 10px; gap: 4px; padding: 10px 14px; }
+  .scan-dial { grid-template-columns: 70px minmax(0, 1fr); align-items: center; min-height: 34px; }
+  .scan-light .scan-presets { justify-content: flex-end; }
+  .scan-room-lit :is(.scan-corner, .scan-disclaimer, .scan-rail, .scan-count) { visibility: hidden; }
+  .scan-clipbar { width: calc(100% - 90px); }
+  .scan-notes { top: 42px; left: 16px; max-width: calc(100% - 76px); }     /* under the series' name, clear of the slice rail */
+  .scan-hint { bottom: 34px; }
+}
+/* In the iPhone app the screen's own bar has the title, back and the buttons; the page is the viewer and its controls. */
+.scan-room-app .scan-room-top { display: none; }
+.scan-room-app { padding-top: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .scan-room-enter :is(.scan-room-top, .scan-room-rail, .scan-room-bar, .scan-corner, .scan-disclaimer) { animation: none; }
+  .figure-lit, .scan-also svg, .scan-canvas.going, .scan-busy :is(.scan-canvas, .scan-solid:not(.coming), .scan-movie, .scan-edges) { transition: none; }
 }

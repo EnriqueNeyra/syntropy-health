@@ -93,7 +93,7 @@ function detailRows(r) {
     case "procedures":
       return [status, ["Performed by", d.performers], ["Reason", d.reasons], ["Outcome", d.outcome], ["Body site", d.body_site]];
     case "reports":
-      return [status, ["Type", d.categories], ["Performed by", d.performer]];
+      return [...(r.resource_type === "ImagingStudy" ? [] : [status]), ["Type", d.categories], ["Performed by", d.performer], ["Images", d.images ? String(d.images) : null], ["Series", d.series_names]];
     case "notes":
       return [status, ["Type", d.type], ["Authors", d.authors]];
     case "care_team":
@@ -177,6 +177,7 @@ function recordBody(r, text, chart) {
       ${r.details?.body_stale ? html`<div class="banner warn small"><div class="grow">This changed at the source. Until the next sync, this is the earlier version.</div></div>` : ""}
       ${seriesLink(r) ? html`<div class="record-history">${chart ? html`<div class="record-chart ${chart.strip ? "strip" : ""}" data-history></div>` : ""}
         <a class="widget-more" href="${seriesLink(r)}">See history ${icon("chevronRight")}</a></div>` : ""}
+      ${r.scan_id ? html`<div class="record-history"><a class="btn btn-sm" href="#/scans/${encodeURIComponent(r.scan_id)}">${icon("layers")}<span>View the images</span></a></div>` : ""}
       ${reading ? "" : facts}
       ${visitBlock(r)}
       ${r.results?.some((x) => !x.text) ? section("Results", r.results.filter((x) => !x.text).map((x) => linkRow({ ...x, value_text: x.value_text || "—" }))) : ""}

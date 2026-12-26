@@ -9,7 +9,7 @@ const WORKING = ["waiting", "sending", "importing"];
 const NOT_ADDED = ["failed", "skipped"];
 const SIGNED_OUT_FIRST = "You were signed out before it was added. Add it again.";
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const signedInAs = () => (appState.status?.authenticated === false ? null : appState.status?.account?.id ?? "");
+export const signedInAs = () => (appState.status?.authenticated === false ? null : appState.status?.account?.id ?? "");
 
 const queues = new Map();
 /** One person's files, for whoever is signed in: someone else who signs in here isn't shown them. */
@@ -20,25 +20,49 @@ export function filesFor(profile) {
 }
 
 // Reloading or closing the window would lose what hasn't reached the server, so the browser asks first.
-const unsent = () => [...queues.values()].some((q) => q.rows().some((r) => ["waiting", "sending"].includes(r.state)));
+const scansGoing = new Set();         // discs and folders on their way from Scans, which sends its own
+const scansLost = new Set();          // those whose session ended first
+const unsent = () => scansGoing.size + [...queues.values()].flatMap((q) => q.rows()).filter((r) => ["waiting", "sending"].includes(r.state)).length;
 window.addEventListener("beforeunload", (e) => { if (unsent()) e.preventDefault(); });
+/** Scans: one more to send, from the moment it's added. `wanted` is false once the session it came in has ended: it's never sent
+ * then, and `lost` says the server found that out. `done` is called when it's there, or with what went wrong. */
+export function scansUnsent() {
+  const one = { owner: signedInAs() };
+  scansGoing.add(one);
+  tellApp();
+  return {
+    wanted: () => scansGoing.has(one),
+    done(problem) { if (!problem) scansLost.delete(one); if (scansGoing.delete(one)) tellApp(problem); },
+    lost() { if (scansGoing.delete(one)) { scansLost.add(one); tellApp(); } },
+  };
+}
 
 // An app that can keeps this page, once it's left, until it says there's nothing more to send, and shows the `problem` then.
 let toldUnsent = 0;
 function tellApp(problem) {
   if (!appCan("unsent")) return;
-  const count = [...queues.values()].flatMap((q) => q.rows()).filter((r) => ["waiting", "sending"].includes(r.state)).length;
+  const count = unsent();
   if (count === toldUnsent) return;
   toldUnsent = count;
   appBridge({ type: "unsent", count, ...(count || !problem ? {} : { problem }) });
 }
 
 /** The session has ended: what's still waiting is never sent, whoever signs in next, and doesn't hold up the page going. */
-export function stopFiles() { for (const q of queues.values()) q.stop(); }
+export function stopFiles() {
+  for (const q of queues.values()) q.stop();
+  for (const one of scansGoing) scansLost.add(one);
+  scansGoing.clear();
+  tellApp();
+}
 /** Reloads because someone is signed out, or may no longer see the same things: at once, with nothing asked. */
 export function startAgain() { stopFiles(); location.reload(); }
 /** Signed in after all, or again: how it went is said now, to the one whose files they were. */
-export function tellFiles() { for (const q of queues.values()) q.tell(); }
+export function tellFiles() {
+  for (const q of queues.values()) q.tell();
+  const lost = [...scansLost].filter((one) => one.owner === signedInAs());
+  lost.forEach((one) => scansLost.delete(one));
+  if (lost.length) toast("You were signed out before your scans were added. Add them again.", "bad");
+}
 
 function queue(profile, owner) {
   let rows = [];          // { id, name, state, say, notes, job }: the last batch, until it has been seen
@@ -89,7 +113,7 @@ function queue(profile, owner) {
     page?.draw();
   };
 
-  /** An Apple Health export takes the server a while: how far it is, then how it went. */
+  /** An Apple Health export or a scan takes the server a while: how far it is, then how it went. */
   const watch = async (row) => {
     let misses = 0;
     for (;;) {
@@ -108,8 +132,10 @@ function queue(profile, owner) {
         else set(row, { state: "failed", say: job.error });
         return;
       }
-      if (job.status === "completed") { set(row, { ...outcome(job.result || {}), keep: true }); return; }
-      set(row, { say: `Importing… ${plural(job.processed, "sample")} processed` });
+      const scans = job.kind === "imaging";
+      if (job.status === "completed") { set(row, { ...(scans ? scansOutcome : outcome)(job.result || {}), keep: true }); return; }
+      set(row, { say: !scans ? `Importing… ${plural(job.processed, "sample")} processed`
+        : job.result?.total ? `Reading ${job.processed.toLocaleString()} of ${plural(job.result.total, "image")}` : "Looking through the files…" });
     }
   };
 
@@ -118,7 +144,7 @@ function queue(profile, owner) {
     const form = new FormData();
     form.append("file", row.file);
     form.append("profile_id", profile.id);
-    const r = await api("/api/imports/file", { method: "POST", form });
+    const r = await api(row.scan ? "/api/imports/imaging" : "/api/imports/file", { method: "POST", form });
     row.file = null;
     if (r.job_id) {
       set(row, { state: "importing", job: r.job_id, say: "Importing…" });
@@ -153,11 +179,11 @@ function queue(profile, owner) {
 
   return {
     rows: () => rows,
-    /** Takes files in. `problemWith` says what's wrong with one that can't be sent, or "". */
-    add(files, problemWith) {
+    /** Takes files in. `problemWith` says what's wrong with one that can't be sent, or "". `scan`: they're pictures of one. */
+    add(files, problemWith, { scan = false } = {}) {
       add(files.map((file) => {
         const problem = problemWith(file);
-        return problem ? { name: file.name, state: "failed", say: problem } : { name: file.name, file };
+        return problem ? { name: file.name, state: "failed", say: problem } : { name: file.name, file, scan };
       }));
       tellApp();
       page?.draw();
@@ -218,6 +244,13 @@ function outcome(r) {
   const missing = r.warning || r.rejected || r.clinical?.not_read || r.unread || r.skipped_files?.length;
   return { state: missing ? "warned" : "added", notes,
     say: `Imported ${plural(r.inserted || 0, "new sample")} (${plural(r.samples || 0, "sample")} read)${r.clinical ? ` and ${plural(r.clinical.records, "clinical record")}` : ""}.` };
+}
+
+/** What a zip of scans brought in. Looking at them, and saying what they're of, is in Scans. */
+function scansOutcome(r) {
+  const added = (r.studies || []).filter((s) => s.series_added).length;
+  return { state: added ? "added" : "same", say: added ? `Added ${plural(added, "scan")}.` : "These scans are already here, so nothing changed.",
+    notes: [html`<a href="#/scans">Open Scans</a>`] };
 }
 
 /** The batch in a few words. */

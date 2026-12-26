@@ -9,6 +9,7 @@ import zipfile
 import pytest
 
 from app.services import backup_file
+from tests import dicom_phantom as phantom
 from tests.test_ccda_import import CCD
 from tests.test_damaged_imports import damaged
 from tests.test_data import CLINICAL, EXPORT_XML, _wait
@@ -77,3 +78,17 @@ def test_a_damaged_zip_says_so_however_it_was_packed(client, packed, name):
         z.writestr(name, CCD)
     r = _bring(client, damaged(out.getvalue(), name, at=0.2), "summary.zip")
     assert r.status_code == 400 and "again" in r.json()["detail"], r.text
+
+
+def test_scans_go_to_scans(client):
+    """A disc or a portal's zip of images, or one image on its own."""
+    disc = phantom.everything()
+    with zipfile.ZipFile(io.BytesIO(disc)) as z:
+        one = next(z.read(n) for n in z.namelist() if z.read(n)[128:132] == b"DICM" and "DICOMDIR" not in n)
+    r = _bring(client, disc, "from the portal.bin")
+    assert r.status_code == 200 and r.json()["kind"] == "imaging"
+    assert len(client.get("/api/scans").json()["studies"]) == 3
+    r = _bring(client, one, "IM000001")
+    assert r.json()["kind"] == "imaging"
+    assert client.get(f"/api/imports/{r.json()['job_id']}").json()["result"]["already_here"] == 1
+    assert [c["provider"] for c in client.get("/api/connections").json()["connections"]] == ["manual"]     # no source of their own

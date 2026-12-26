@@ -722,6 +722,57 @@ def t_goals(args: dict[str, Any]) -> Any:
     return {"goals": goals.progress(prof["id"], args.get("days", 7))}
 
 
+def t_list_scans(args: dict[str, Any]) -> Any:
+    from app.services import imaging as scans
+    from app.services import imaging_dicom as dicom
+    from app.store import imaging
+
+    prof = _profile(args)
+    studies = imaging.studies_for_profile(prof["id"])
+    series = imaging.series_of_studies([s["id"] for s in studies])
+    shown = []
+    for study in studies[args.get("_offset", 0):]:
+        mine = [s for s in scans.called(series[study["id"]]) if s["kind"] in dicom.SHOWN]
+        shown.append({"scan_id": study["id"], "title": scans.title_of(study), "date": study["study_date"], "kind": scans.modality_name(study.get("modalities") or []),
+                      "body_area": study["body_area"], "side": scans.side_of(study), "description": study["description"], "place": study["place"],
+                      "report_record_id": study["report_record_id"],
+                      "series": [{"series_id": s["id"], "name": s["name"], "kind": s["kind"], "images": s["images"], "plane": s["plane"]} for s in mine]})
+    return {"scans": shown, "_page": _page("scans", len(studies)), "images_allowed": scans.ai_allowed(prof["id"]),
+            "note": ("get_scan_images shows a series' pictures." if scans.ai_allowed(prof["id"]) else
+                     "The person hasn't let AI see their scans' pictures; they can turn it on in Scans. The reports are records: "
+                     "read them with get_record.")}
+
+
+def t_scan_images(args: dict[str, Any]) -> Any:
+    from app.services import imaging as scans
+    from app.store import imaging
+
+    prof = _profile(args)
+    study = imaging.get_study(args["scan_id"])
+    if not study or study["profile_id"] != prof["id"]:
+        raise ToolError("no_such_scan", f"There is no scan '{args['scan_id']}' for {prof['name']}.", hint="Scan ids come from list_scans.")
+    if not scans.ai_allowed(prof["id"]):
+        raise ToolError("not_allowed", f"{prof['name']} hasn't let AI see their scans' pictures. They can turn it on in Scans, in Syntropy Health.")
+    series = scans.called(imaging.series_of(study["id"]))
+    wanted = args.get("series_id")
+    if wanted:
+        chosen = next((s for s in series if s["id"] == wanted), None)
+        if not chosen:
+            raise ToolError("no_such_series", f"This scan has no series '{wanted}'.", valid=[s["id"] for s in series][:40])
+    else:
+        cover = scans.summary(study, series)["cover_series_id"]
+        chosen = next((s for s in series if s["id"] == cover), None)
+        if not chosen:
+            raise ToolError("no_pictures", "This scan has no pictures to show.")
+    pictures = scans.key_images(study["id"], chosen["id"], int(args.get("count") or 4), args.get("positions"))
+    if not pictures:
+        raise ToolError("no_pictures", "This series has no pictures to show.")
+    return {"scan": scans.title_of(study), "date": study["study_date"], "series": chosen["name"],
+            "pictures": [p["caption"] for p in pictures],
+            "note": "For viewing, not diagnosis: describe what the person asks about, and leave reading the images to their doctors.",
+            "_images": [{"data": base64.b64encode(p["jpeg"]).decode(), "mimeType": "image/jpeg"} for p in pictures]}
+
+
 PROFILE_ARG = {"profile": {"type": "string", "description": "Whose records: a name or id from list_profiles. Needed when this "
                                                             "connection can read more than one person; otherwise leave it out."}}
 CATEGORY_ENUM = records.CATEGORIES
@@ -803,6 +854,16 @@ TOOLS: dict[str, tuple[Callable[[dict[str, Any]], Any], str, dict[str, Any], lis
         "workout_type": {"type": "string", "description": "A workout name from list_workouts, e.g. 'Running'."}, **CURSOR_ARG}, []),
     "get_goals": (t_goals, "The person's daily goals (e.g. sleep, steps) and how many recent days met them.", {
         **PROFILE_ARG, "days": {"type": "integer", "minimum": 1, "maximum": 90, "default": 7}}, []),
+    "list_scans": (t_list_scans, "The person's scans (CT, MRI, X-ray, ultrasound…), newest first: each one's day, kind, part of "
+                   "the body, its series and the record holding its report, and whether they've let AI see the pictures.",
+                   {**PROFILE_ARG, **CURSOR_ARG}, []),
+    "get_scan_images": (t_scan_images, "Pictures from one of the person's scans, at about a screen's size: slices evenly through a "
+                        "series (or the ones asked for), or its pictures. Only if the person has let AI see their scans.", {
+        **PROFILE_ARG, "scan_id": {"type": "string", "description": "A scan's id, from list_scans."},
+        "series_id": {"type": "string", "description": "A series' id, from list_scans. Defaults to the scan's main series."},
+        "count": {"type": "integer", "minimum": 1, "maximum": 8, "default": 4},
+        "positions": {"type": "array", "items": {"type": "integer", "minimum": 1}, "maxItems": 12,
+                      "description": "Particular slices or pictures, counted from 1, instead of evenly spaced ones."}}, ["scan_id"]),
 }
 
 _ANY = {}
@@ -834,6 +895,8 @@ TOOL_DISPLAY: dict[str, tuple[str, dict[str, Any]]] = {
     "get_sleep_nights": ("Sleep by night", {"start": _TEXT, "end": _TEXT, "sources": _LIST, "nights": _LIST, "stats": _OBJECT}),
     "get_training_summary": ("Training summary", {"weeks": _LIST, "load": _OBJECT, "max_hr": _OBJECT, "zones": _LIST, "progress": _LIST, "bests": _ANY}),
     "get_goals": ("Goals", {"goals": _LIST}),
+    "list_scans": ("List scans", {"scans": _LIST, "images_allowed": {"type": "boolean"}, "note": _TEXT}),
+    "get_scan_images": ("Scan pictures", {"scan": _TEXT, "date": _TEXT, "series": _TEXT, "pictures": _LIST, "note": _TEXT}),
 }
 RESULT_FIELDS = {
     "person": {"type": "string", "description": "Whose records these are."},
@@ -851,6 +914,7 @@ RESULT_FIELDS = {
 _CLINICAL_TOOLS = {"search_records", "get_record", "list_lab_tests", "get_lab_trend"}
 _MEASURED_TOOLS = {"list_wearable_metrics", "get_daily_metric", "list_workouts", "get_health_journal", "get_sleep_nights",
                    "get_training_summary", "get_goals", "compare_measures"}
+_SCAN_TOOLS = {"list_scans", "get_scan_images"}        # a scan is only ever brought in by the person
 
 INSTRUCTIONS = (
     "Syntropy Health holds a person's own medical records (from their patient portals) and wearable data, stored locally. "
@@ -999,6 +1063,12 @@ def _check_arguments(tool: str, args: Any, props: dict[str, Any], required: list
         if schema.get("type") == "integer":
             clean[name] = _check_integer(name, value, schema, adjusted)
             continue
+        if schema.get("type") == "array":         # whole numbers, as a list or written out ("1, 24")
+            items = value if isinstance(value, list) else re.split(r"[\s,]+", value) if isinstance(value, str) else None
+            if items is None:
+                raise ToolError("bad_value", f"{name} has to be a list of whole numbers.")
+            clean[name] = [_check_integer(name, item, schema["items"], adjusted) for item in items if item not in ("", None)][:schema.get("maxItems", 50)]
+            continue
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             value = format(value, "g")
         if not isinstance(value, str):
@@ -1029,6 +1099,8 @@ def _check_arguments(tool: str, args: Any, props: dict[str, Any], required: list
 
 
 def _simulated_sources(tool: str, person_id: str) -> list[str]:
+    if tool in _SCAN_TOOLS:
+        return []
     def behind(kind: str) -> bool:
         return tool not in _CLINICAL_TOOLS | _MEASURED_TOOLS or (kind == "ehr") == (tool in _CLINICAL_TOOLS)
     return [c["display_name"] for c in connections.list_for_profile(person_id) if c["mode"] == "simulated" and behind(c["kind"])]
@@ -1080,13 +1152,13 @@ def _squeeze(out: dict[str, Any], budget: int) -> dict[str, Any]:
 # Text in results that someone or something other than this app wrote, and the most of it one field may carry. A long
 # narrative is paged by get_record, and shortened by the tools that list records. get_record pages whatever is over these.
 FREE_TEXT = {"narrative": None, "full_text": None, "note": 2000, "title": 300, "name": 300, "source_name": 200, "value_label": 300,
-             "value_text": 500, "comment": 2000, "reason": 500,
+             "value_text": 500, "comment": 2000, "reason": 500, "description": 300,
              # The same words under the names the tools give them, or short by nature: never shortened, only named.
              **dict.fromkeys(("match", "person_says", "details", "test", "panel", "result", "latest_result", "as_reported", "flag",
                               "interpretation", "reference_range", "ref_text", "status", "result_status", "unit", "unit_norm", "code",
                               "code_system", "source", "reported_by", "also_reported_by", "status_note", "med_reason", "full_name",
                               "gender", "identity_conflict", "event_type", "activity_type", "device_name",
-                              "sources", "text"))}
+                              "sources", "text", "place", "scan", "series", "pictures"))}
 
 
 def _holds_text(item: Any) -> bool:
@@ -1190,6 +1262,7 @@ class _Outcome:
     text: str
     is_error: bool
     payload: Optional[dict[str, Any]] = None
+    images: list[dict[str, Any]] = field(default_factory=list)     # pictures beside the text: {"data": base64, "mimeType"}
     code: Optional[str] = None
     args: dict[str, Any] = field(default_factory=dict)
     person_id: Optional[str] = None
@@ -1205,7 +1278,10 @@ def _run(tool: str, raw_args: Any, budget: int = RESULT_BUDGET) -> _Outcome:
     try:
         args, adjusted = _check_arguments(tool, raw_args, props, required)
         out.args = args
-        out.text = json.dumps(_finish(tool, _tidy(finite(fn(args))), args, adjusted, budget), default=str, ensure_ascii=False)
+        result = fn(args)
+        if isinstance(result, dict):
+            out.images = result.pop("_images", None) or []
+        out.text = json.dumps(_finish(tool, _tidy(finite(result)), args, adjusted, budget), default=str, ensure_ascii=False)
         out.is_error, out.payload = False, json.loads(out.text)     # the same in both forms, and always valid JSON
     except ToolError as exc:
         out.text, out.code = json.dumps(exc.body, ensure_ascii=False), exc.code
@@ -1362,7 +1438,9 @@ def _answer(method: str, params: dict[str, Any], msg_id: Any) -> dict[str, Any]:
             return {"content": [{"type": "text", "text": json.dumps(body)}], "isError": True}
         out = _run(name, params.get("arguments"))
         _record(name, out)
-        result: dict[str, Any] = {"content": [{"type": "text", "text": out.text}], "isError": out.is_error}
+        result: dict[str, Any] = {"content": [{"type": "text", "text": out.text},
+                                              *({"type": "image", "data": i["data"], "mimeType": i["mimeType"]} for i in out.images)],
+                                  "isError": out.is_error}
         if out.payload is not None:
             result["structuredContent"] = out.payload
         return result

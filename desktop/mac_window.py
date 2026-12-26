@@ -4,7 +4,7 @@ The Mac window: Syntropy Health's interface drawn edge to edge in a native windo
 - The title bar is transparent and the sidebar shows the system's sidebar material, with the window buttons in it, as in
   Mail or Notes. The page leaves room for them and says where the window can be dragged (html[data-shell=mac] in
   app.css, and desktopBridge in app.js).
-- A full menu bar with the usual shortcuts: Settings (⌘,), New Chat (⌘N), Find (⌘F), the sections (⌘1–⌘8), Back and
+- A full menu bar with the usual shortcuts: Settings (⌘,), New Chat (⌘N), Find (⌘F), the sections (⌘1–⌘9), Back and
   Forward (⌘[ ⌘]), Reload (⌘R) and text size (⌘+ ⌘− ⌘0). Right-clicking the Dock icon offers the menu bar item's choices.
 - The window remembers its size and place.
 - The app is in the Dock (and ⌘-Tab) only while its window is open. Closed, it runs on in the menu bar alone, like
@@ -55,13 +55,14 @@ log = logging.getLogger("syntropy.desktop")
 HANDLER = "syntropyDesktop"
 HELP_URL = "https://health.syntropylabs.io/docs/"
 # (title, route) for ⌘1 onwards, in the sidebar's order.
-SECTIONS = [("Overview", "overview"), ("Ask", "ask"), ("Trends", "trends"), ("Workouts", "workouts"),
+SECTIONS = [("Overview", "overview"), ("Ask", "ask"), ("Trends", "trends"), ("Scans", "scans"), ("Workouts", "workouts"),
             ("Journal", "journal"), ("Timeline", "timeline"), ("Records", "records"), ("Sources", "sources")]
 # Find… goes to the search of the page that's open, or to the one at the top where a page has none.
 FIND = ("[...document.querySelectorAll('.content input[type=search]'), document.querySelector('#top-search input')]"
         ".find((el) => el?.offsetParent)?.focus()")
 ZOOM_STEPS = [0.75, 0.85, 0.9, 1.0, 1.1, 1.2, 1.35, 1.5]
 BACK_ITEM = "syntropy.back"          # the toolbar's "‹ Syntropy Health" button, shown on other sites
+ASKED_TWICE = 1.0                    # seconds in which asking for the same file again is a double-click
 CLICK_COUNTS_FOR = 1.5               # seconds a person's click or key press lets a link leave the window
 AEVT, QUIT = int.from_bytes(b"aevt", "big"), int.from_bytes(b"quit", "big")     # the Apple event that asks an app to quit
 
@@ -204,7 +205,7 @@ class _Download(NSObject):
 
 
 class _PageDelegate(BrowserView.BrowserDelegate):
-    """pywebview's WebKit delegate, with five differences."""
+    """pywebview's WebKit delegate, with six differences."""
 
     def webView_didReceiveAuthenticationChallenge_completionHandler_(self, _webview, challenge, handler):
         # The joined server's door is trusted for its pinned key alone; everything else as the system decides.
@@ -212,7 +213,7 @@ class _PageDelegate(BrowserView.BrowserDelegate):
 
     def webView_decidePolicyForNavigationAction_decisionHandler_(self, webview, action, handler):
         # Another site opens in the sign-in sheet, and the window stays where it is.
-        if _current and _current.open_in_sheet(action):
+        if _current and (_current.open_in_sheet(action) or _current.asked_twice(action)):
             handler(WebKit.WKNavigationActionPolicyCancel)
         else:
             objc.super(_PageDelegate, self).webView_decidePolicyForNavigationAction_decisionHandler_(webview, action, handler)
@@ -227,6 +228,18 @@ class _PageDelegate(BrowserView.BrowserDelegate):
 
     def webView_navigationResponse_didBecomeDownload_(self, _webview, _response, download):
         download.setDelegate_(_Download.alloc().init().retain())
+
+    def webView_runOpenPanelWithParameters_initiatedByFrame_completionHandler_(self, webview, params, frame, handler):
+        # A folder chooser (Scans' "A folder or a disc"): pywebview's panel chooses files only. WebKit lists the folder's
+        # files for the page, each with its path inside it, as a browser does.
+        if not params.allowsDirectories():
+            return objc.super(_PageDelegate, self).webView_runOpenPanelWithParameters_initiatedByFrame_completionHandler_(
+                webview, params, frame, handler)
+        panel = AppKit.NSOpenPanel.openPanel()
+        panel.setCanChooseFiles_(False)
+        panel.setCanChooseDirectories_(True)
+        panel.setAllowsMultipleSelection_(False)
+        handler(panel.URLs() if panel.runModal() == AppKit.NSModalResponseOK else None)
 
     def webView_didFailProvisionalNavigation_withError_(self, _webview, _navigation, error):
         _report_load_failure(error)
@@ -294,6 +307,7 @@ class MacWindow:
         self.on_away_changed = on_away_changed
         self.pinned = pinned                                # the joined server and its key, when there is one
         self.person_acted_at = 0.0
+        self.asked_for = ("", 0.0)      # the last file the page asked for, and when
         if background:              # opened at login: only the menu bar item, from the start (this is the main thread)
             _set_in_dock(False)
         self._guard_pywebview()
@@ -372,6 +386,7 @@ class MacWindow:
         win.setContentView_(container)
         win.makeFirstResponder_(wk)
 
+        self._may_fill_screen(True)
         # No swiping back: WebKit slides the whole page, and here the page includes the sidebar. ⌘[ and ⌘] go back and forward.
         wk.setAllowsBackForwardNavigationGestures_(False)
         if self.zoom != 1.0:
@@ -454,6 +469,13 @@ class MacWindow:
             self.sheet.open(action.request())
         return True
 
+    def asked_twice(self, action: Any) -> bool:
+        """Whether a file is asked for by the second click of a double-click: each would open a save panel of its own."""
+        if not action.shouldPerformDownload():
+            return False
+        before, self.asked_for = self.asked_for, (_url_text(action.request().URL()), time.monotonic())
+        return before[0] == self.asked_for[0] and self.asked_for[1] - before[1] < ASKED_TWICE
+
     def _sign_in_ended(self, route: Optional[str]) -> None:
         self.sheet = None
         # The page gets its button back, in case it's still the one showing.
@@ -469,6 +491,10 @@ class MacWindow:
             self.run_js(f"location.hash = {json.dumps(route)}")
 
     def _location_changed(self) -> None:
+        # pywebview empties the web view as it closes the window, which isn't going to another site: the title bar that
+        # brings would make the frame macOS keeps for the next start shorter with each Quit.
+        if self.window.uid not in BrowserView.instances:
+            return
         url = _url_text(self.webview.URL())
         away = self.location.is_away(url)
         if away:
@@ -476,6 +502,7 @@ class MacWindow:
         if away == self.away:
             return
         self.away = away
+        self._may_fill_screen(not away)
         if self.on_away_changed:
             self.on_away_changed()
         win, toolbar = self.ns_window, self.ns_window.toolbar()
@@ -505,6 +532,13 @@ class MacWindow:
             win.setTitle_("Syntropy Health")           # until the page names itself again
         if not full_screen:
             win.setFrame_display_(frame, True)
+
+    def _may_fill_screen(self, on: bool) -> None:
+        """The app's page may (a scan, from its viewer), as in a browser: Esc brings the window back. Another site may not, or it
+        could draw the whole screen itself, without the bar that names it."""
+        preferences = self.webview.configuration().preferences()
+        if preferences.respondsToSelector_(b"setElementFullscreenEnabled:"):      # macOS 12.3 and later
+            preferences.setElementFullscreenEnabled_(on)
 
     def _back_item(self) -> Any:
         """The toolbar's back button: "‹ Syntropy Health", next to the window buttons."""

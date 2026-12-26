@@ -12,7 +12,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -69,9 +69,20 @@ async def import_apple_health(file: UploadFile = File(...), profile_id: Optional
     return {"job_id": job_id}
 
 
+@router.post("/imports/imaging")
+async def import_imaging(file: UploadFile = File(...), profile_id: Optional[str] = Form(None)) -> dict:
+    """Scans: a zip from a patient portal or of an imaging disc's files, or one DICOM file. Filed under the person's own
+    entries. Runs as a job like an Apple Health export: the page polls GET /imports/{job_id}."""
+    prof = await run_in_threadpool(resolve_profile, profile_id)
+    dest = imports.upload_dir() / f"{new_id('upload')}.scan"
+    imports.check_room(file.size)
+    await _keep_upload(file, dest)
+    return {"job_id": await imports.start_imaging_import(prof["id"], dest, file.filename or "scans.zip")}
+
+
 @router.post("/imports/file")
 async def import_file(file: UploadFile = File(...), profile_id: Optional[str] = Form(None)) -> dict:
-    """An Apple Health export, a health summary or a FHIR file, whichever it is: the person isn't asked to know."""
+    """An Apple Health export, a scan, a health summary or a FHIR file, whichever it is: the person isn't asked to know."""
     prof = resolve_profile(profile_id)
     name = file.filename or "file"
     dest = imports.upload_dir() / f"{new_id('upload')}.zip"
@@ -80,8 +91,8 @@ async def import_file(file: UploadFile = File(...), profile_id: Optional[str] = 
     handed_on = False
     try:
         kind = await run_in_threadpool(imports.kind_of, dest)
-        if kind == "apple_health":
-            job_id = await imports.start_apple_health_import(prof["id"], dest, name)
+        if start := {"apple_health": imports.start_apple_health_import, "imaging": imports.start_imaging_import}.get(kind):
+            job_id = await start(prof["id"], dest, name)
             handed_on = True      # the import deletes it
             return {"kind": kind, "job_id": job_id}
         with private_files.open_read(dest) as fh:
@@ -99,7 +110,7 @@ async def import_file(file: UploadFile = File(...), profile_id: Optional[str] = 
 
 @router.get("/imports")
 def list_imports(profile: Optional[str] = None) -> dict:
-    """This person's recent Apple Health imports, so a page can find one again after being left or after a restart."""
+    """This person's recent imports that ran as jobs, so a page can find one again after being left or after a restart."""
     prof = resolve_profile(profile)
     return {"imports": imports.recent_jobs(prof["id"])}
 
@@ -174,8 +185,14 @@ def export_csv(kind: str = "records", profile: Optional[str] = None) -> Streamin
                              headers={"Content-Disposition": f'attachment; filename="syntropy-{_person(prof)}-{kind}-{_stamp()}.csv"'})
 
 
+@router.get("/export/left-out/{ask}")
+def left_out(ask: str) -> dict:
+    """For a page that started a download (`ask` in its address): whether it's made, and what couldn't go in."""
+    return exports.what_was_left_out(ask)
+
+
 @router.get("/export/archive")
-def export_archive(background: BackgroundTasks, profile: Optional[str] = None) -> StreamingResponse:
+def export_archive(background: BackgroundTasks, profile: Optional[str] = None, ask: Optional[str] = Query(None, max_length=64)) -> StreamingResponse:
     """Everything kept about one person, for whoever manages them. Their chats are per account: this account's come along."""
     prof = resolve_profile(profile, "manage")
     principal = context.principal()
@@ -183,6 +200,7 @@ def export_archive(background: BackgroundTasks, profile: Optional[str] = None) -
     built = exports.build_archive(prof, principal.account_id if principal else None)
     with db() as conn:
         audit(conn, "user", "export.archive", None, prof["id"])
+    exports.note_made(ask, built.left_out)
     background.add_task(shutil.rmtree, built.folder, ignore_errors=True)
     filename = f"syntropy-{_person(prof)}-archive-{_stamp()}.zip"
     return StreamingResponse(private_files.stream(built.file), media_type="application/zip",

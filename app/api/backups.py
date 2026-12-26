@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 from pathlib import Path
 from typing import Optional
 
@@ -35,7 +33,7 @@ def status_of() -> dict:
     principal = context.principal()
     return {"last": backups.last(), "key_source": backups.key_source(), "min_passphrase": backup_file.MIN_PASSPHRASE,
             "needs_password": bool(principal and principal.device_id),
-            "data_dir": str(config.data_dir()), "schedule": backup_schedule.status(), **backup_schedule.folder_advice()}
+            "data_dir": str(config.data_dir()), "schedule": backup_schedule.status(), "about_bytes": backups.about_size(), **backup_schedule.folder_advice()}
 
 
 @router.get("/backups", dependencies=[owner])
@@ -134,26 +132,14 @@ async def _may_restore(request: Request) -> None:
         raise HTTPException(403, "Restore from this computer or your home network.")
 
 
-def _save(upload: UploadFile, folder: Path, name: str) -> Path:
-    target = folder / name
-    with open(target, "wb") as out:
-        shutil.copyfileobj(upload.file, out, 1024 * 1024)
-    return target
-
-
 def _check(file: UploadFile, passphrase: Optional[str], key_file: Optional[UploadFile]) -> dict:
-    data = config.data_dir()
-    holding = Path(tempfile.mkdtemp(dir=data, prefix=".restore-upload-"))
     try:
-        saved = _save(file, holding, Path(file.filename or "backup").name or "backup")
         key = key_file.file.read(backups.KEY_FILE_LIMIT) if key_file else None
-        return backups.check(saved, passphrase, key).report
+        return backups.check(file.file, passphrase, key, name=Path(file.filename or "backup").name or "backup").report
     except backups.BackupFileError as exc:
         raise HTTPException(400, str(exc)) from exc
     except backups.BackupProblem as exc:
         raise _problem(exc) from exc
-    finally:
-        shutil.rmtree(holding, ignore_errors=True)
 
 
 @router.post("/restore/check", dependencies=[Depends(_may_restore)])

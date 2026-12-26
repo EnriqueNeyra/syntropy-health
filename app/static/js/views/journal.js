@@ -1,7 +1,7 @@
 // The Journal: how the person feels, day by day. A quick daily check-in (mood, energy, stress) sits on top, the last
 // 30 days of it beside it, and below everything logged: check-ins, symptoms, notes, doses and cycle tracking, whether
-// logged here or in Apple Health on the iPhone. What devices measure or warn about (ECGs, heart notifications) is in
-// Trends; workouts have their own page.
+// logged here or in Apple Health on the iPhone, and the slices bookmarked in Scans. What devices measure or warn about (ECGs,
+// heart notifications) is in Trends; workouts have their own page.
 
 import { del, get, post, put } from "../api.js";
 import { setToolbar } from "../app.js";
@@ -13,8 +13,9 @@ const PAGE = 200;
 const STRIP_DAYS = 30;
 
 export const CATEGORY_LABELS = { notes: "Notes", symptoms: "Symptoms", stateOfMind: "Check-ins & mood", medication: "Medication",
-  cycle: "Cycle", other: "Other" };
-const CATEGORY_ICONS = { notes: "note", symptoms: "stethoscope", stateOfMind: "sparkles", medication: "pill", cycle: "heart", other: "list" };
+  cycle: "Cycle", scans: "Scans", other: "Other" };
+const CATEGORY_ICONS = { notes: "note", symptoms: "stethoscope", stateOfMind: "sparkles", medication: "pill", cycle: "heart", scans: "bookmark",
+  other: "list" };
 
 // Symptom names and ids match Apple Health's, so entries logged here and on the iPhone line up.
 const SYMPTOMS = [
@@ -100,6 +101,16 @@ export async function render({ el, params, state }) {
     profile: profile.id, view: "journal", ...rangeQuery(range), category: category || undefined, q: q || undefined, limit,
   });
   const loadRecent = () => get("/api/biometrics/events", { profile: profile.id, view: "journal", days: STRIP_DAYS, limit: 2000 });
+  // The slices bookmarked in Scans, in the same range, as entries that open the scan at that slice.
+  const loadMarks = () => {
+    const r = rangeQuery(range);
+    const from = new Date();
+    from.setDate(from.getDate() - Math.max(r.days, 1) + 1);
+    return get("/api/scans/marks", { profile: profile.id, ...(r.days > 0 ? { start: dayKey(from) } : { start: r.start, end: r.end }) })
+      .then(({ marks }) => marks.map((m) => ({ id: `mark:${m.id}`, mark: m, category: "scans", name: m.title, note: m.note,
+        start_date: new Date(m.created_at * 1000).toISOString() })), () => []);
+  };
+  let marks = [];
 
   const syncAddress = () => {
     const parts = [rangeHash(range), category ? `category=${category}` : ""].filter(Boolean);
@@ -203,6 +214,9 @@ export async function render({ el, params, state }) {
   const draw = () => {
     const cats = {};
     for (const row of res.summary) cats[row.category] = (cats[row.category] || 0) + row.count;
+    const needle = q.toLowerCase();
+    const found = marks.filter((m) => !needle || `${m.name} ${m.note || ""}`.toLowerCase().includes(needle));
+    if (found.length) cats.scans = found.length;
     $("#jr-cats", el).hidden = !Object.keys(cats).length && !category;
     mount($("#jr-cats", el), html`
       <button class="${category ? "" : "active"}" aria-pressed="${!category}" data-action="cat" data-cat="">All</button>
@@ -210,7 +224,11 @@ export async function render({ el, params, state }) {
         ${CATEGORY_LABELS[c] || c} <span class="n">${fmtNum(n, 0)}</span></button>`)}
       ${category && !cats[category] ? html`<button class="active" aria-pressed="true" data-action="cat" data-cat="${category}">${CATEGORY_LABELS[category]} <span class="n">0</span></button>` : ""}`);
 
-    const events = res.events;
+    // Marks go in by time. When the list is cut short, only those within what's shown, so none sits out of order.
+    const oldest = res.events.length >= limit ? res.events.at(-1)?.start_date : null;
+    const events = [...(category === "scans" ? [] : res.events),
+      ...(!category || category === "scans" ? found.filter((m) => !oldest || m.start_date >= oldest) : [])]
+      .sort((a, b) => (a.start_date < b.start_date ? 1 : a.start_date > b.start_date ? -1 : 0));
     const days = [];
     for (const e of events) {
       const k = dayKey(e.start_date);
@@ -230,7 +248,11 @@ export async function render({ el, params, state }) {
   };
 
   drawControls();
-  [res, recent] = await Promise.all([load(), loadRecent()]);
+  // Marks don't come from the journal's own list: "Scans" picked, only its counts are wanted, for the other chips.
+  const loadList = () => (category === "scans"
+    ? get("/api/biometrics/events", { profile: profile.id, view: "journal", ...rangeQuery(range), limit: 1 }).then((r) => ({ ...r, events: [] }))
+    : load());
+  [res, recent, marks] = await Promise.all([loadList(), loadRecent(), loadMarks()]);
   drawCheckin();
   drawMonth();
   draw();
@@ -240,14 +262,15 @@ export async function render({ el, params, state }) {
     syncAddress();
     const n = ++seq;
     return loadInto($("#jr-body", el), async () => {
-      const next = await load();
+      const [next, marked] = await Promise.all([loadList(), loadMarks()]);
       if (n !== seq) return;   // a newer choice is already loading
       res = next;
+      marks = marked;
       draw();
     });
   };
   const reloadAll = async () => {
-    [res, recent] = await Promise.all([load(), loadRecent()]);
+    [res, recent, marks] = await Promise.all([loadList(), loadRecent(), loadMarks()]);
     draft = null;
     dropDraft();
     drawCheckin(); drawMonth(); draw();
@@ -303,6 +326,7 @@ function checkinEntry({ mood, energy, stress, note, start }) {
 }
 
 function entryRow(e) {
+  if (e.mark) return markRow(e);
   const detail = e.event_type === "check_in" ? checkinDetail(e) : [];
   const level = e.category === "stateOfMind" && e.value != null ? moodLevel(e.value) : 0;
   return html`<button class="list-item clickable jr-row" data-action="entry" data-id="${e.id}">
@@ -315,6 +339,20 @@ function entryRow(e) {
     </div>
     <span class="small muted hide-narrow">${CATEGORY_LABELS[e.category] || e.category}</span>
   </button>`;
+}
+
+/** A slice bookmarked in Scans: opens the scan at that slice. */
+function markRow(e) {
+  const m = e.mark;
+  return html`<a class="list-item clickable jr-row" href="#/scans/${encodeURIComponent(m.study_id)}?mark=${encodeURIComponent(m.id)}">
+    <span class="ev-icon jr-icon scans">${icon("bookmark")}</span>
+    <div class="grow" style="min-width:0">
+      <div class="title">${m.title}</div>
+      ${m.note ? html`<div class="jr-note">${m.note}</div>` : ""}
+      ${facts(timeOf(e.start_date), `Bookmarked ${m.plane ? "slice" : "image"} ${m.position + 1}`)}
+    </div>
+    <span class="small muted hide-narrow">Scans</span>
+  </a>`;
 }
 
 /** What a device sent, with its details (State of Mind labels and so on). Read only. */

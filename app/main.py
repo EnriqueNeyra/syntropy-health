@@ -22,15 +22,15 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api import (agents, assistant, backups, biometrics, connections, data, desktop, directory, documents, feedback, insights, labs, profiles, records, settings,
                      system)
-from app.api import screens
+from app.api import scans, screens
 from app.core import auth, config, data_fixes, db, encryption, keystore, maintenance, security, settings as instance_settings
 from app.core import private_files, tls
 from app.core.uploads import DecompressUploads
-from app.services import backups as backups_service, imports, network, renormalize, scheduler, updates, wearable_fixes  # noqa: F401 - renormalize and wearable_fixes register data fixes
+from app.services import backups as backups_service, imaging as imaging_service, imaging_again, imports, network, renormalize, scheduler, updates, wearable_fixes  # noqa: F401 - imaging_again, renormalize and wearable_fixes register data fixes
 from app.services import door as door_module
 from app.services import ocr
 from app.services.door import door
-from app.store import biometrics as biometric_store, profiles as profile_store, sample_counts, search
+from app.store import biometrics as biometric_store, imaging as imaging_store, profiles as profile_store, sample_counts, search
 from app.simulator import server as simulator
 from app.core.sqlite import sqlite3
 
@@ -95,6 +95,7 @@ def _start_up() -> None:
     maintenance.check_at_start_up()
     search.at_start_up()
     imports.sweep_uploads()
+    imaging_store.at_start_up()
     scheduler.prune()
     if not instance_settings.get("setup.completed") or auth.password_missing():      # auth.setup_pending, read as cheaply
         log.warning("Your one-time setup code is %s. To set up from another computer, pair it with this code (in the Mac "
@@ -195,6 +196,7 @@ def _problem_response(request: Request, problem: str) -> Response:
 def _begin_work(app: FastAPI) -> None:
     """On the event loop: the scheduler's tasks belong to it."""
     app.state.working = True
+    imaging_service.begin_3d()
     maintenance.start()
     data_fixes.start()
     finish_deletes()
@@ -230,6 +232,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
     if not getattr(app.state, "working", False):
         return
+    await asyncio.to_thread(imaging_service.leave_3d)
     opening = getattr(app.state, "door_opening", None)
     if opening is not None and opening.get_loop() is asyncio.get_running_loop():
         await asyncio.gather(opening, return_exceptions=True)
@@ -313,7 +316,7 @@ def create_app() -> FastAPI:
     app.add_middleware(DecompressUploads)
 
     for module in (system, profiles, directory, settings, connections, records, biometrics, insights, data, backups, labs, documents, assistant, agents,
-                   desktop, screens, feedback):
+                   desktop, screens, scans, feedback):
         app.include_router(module.router)
     app.include_router(agents.mcp_router)
     app.include_router(profiles.accounts_router)

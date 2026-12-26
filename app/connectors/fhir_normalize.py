@@ -1216,6 +1216,48 @@ def normalize_diagnostic_report(res: dict[str, Any]) -> Optional[dict[str, Any]]
     return rec
 
 
+DICOM_UID = "urn:dicom:uid"
+_MODALITY_WORDS = {"CT": "CT", "MR": "MRI", "CR": "X-ray", "DX": "X-ray", "MG": "Mammogram", "US": "Ultrasound", "PT": "PET", "NM": "Nuclear medicine",
+                   "XA": "Angiogram", "RF": "Fluoroscopy"}
+
+
+def _coding_code(value: Any) -> Optional[str]:
+    """A modality is a Coding in R4 and a CodeableConcept in R5."""
+    if isinstance(value, dict):
+        return value.get("code") or first_code(value)
+    return None
+
+
+def normalize_imaging_study(res: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """The images from one visit to a scanner, filed with the reports as imaging. What it holds is counted, not read:
+    the pictures themselves are kept by Scans when they were brought in here, and stay at the hospital otherwise."""
+    if (res.get("status") or "").lower() in ("entered-in-error", "cancelled"):
+        return None
+    series = [s for s in res.get("series") or [] if isinstance(s, dict)]
+    modalities = [c for c in (_coding_code(m) for m in res.get("modality") or []) if c]
+    modalities = modalities or sorted({c for c in (_coding_code(s.get("modality")) for s in series) if c})
+    words = list(dict.fromkeys(_MODALITY_WORDS.get(m, m) for m in modalities))
+    procedure = next((concept_text(p) for p in res.get("procedureCode") or [] if concept_text(p)), None)
+    title = (res.get("description") or "").strip() or procedure or (f"{' and '.join(words)} images" if words else "Imaging study")
+    identifiers = [i for i in res.get("identifier") or [] if isinstance(i, dict) and i.get("value")]
+    uid = next((str(i["value"]).removeprefix("urn:oid:") for i in identifiers if i.get("system") == DICOM_UID), None)
+    accession = next((str(i["value"]) for i in identifiers if first_code(i.get("type")) == "ACSN"), None)
+    when = _date(res.get("started"))
+    images = res.get("numberOfInstances") or sum(int(s.get("numberOfInstances") or 0) for s in series) or None
+    rec = _base(res, "reports", title, status=res.get("status"), effective_at=when)
+    rec["details"] = {
+        "kind": "imaging", "images": images, "series": res.get("numberOfSeries") or len(series) or None,
+        "modalities": modalities, "modality_names": words, "accession": accession, "study_uid": uid,
+        "series_names": [str(s.get("description")) for s in series if s.get("description")][:40],
+        "categories": [], "performer": None, "performers": [], "result_refs": [], "full_text": None, "attachments": [],
+    }
+    # The scanner's own id for the study: the same images from two places are one study. Without one, the same name on the
+    # same day; two undated studies of the same name are two studies.
+    rec["dedup_key"] = f"img|{uid}" if uid else (f"{_name_key('img', None, title, 'Imaging study')}|{when[:10]}"
+                                                 if when and _name_key("img", None, title, "Imaging study") else None)
+    return rec
+
+
 _DATE_IN_TITLE = re.compile(r"(?<!\d)(?:(\d{1,2})/(\d{1,2})/(\d{4})|(\d{4})-(\d{2})-(\d{2}))(?!\d)")
 
 
@@ -1415,6 +1457,7 @@ NORMALIZERS: dict[str, Callable[..., Optional[dict[str, Any]]]] = {
     "Encounter": normalize_encounter,
     "Procedure": normalize_procedure,
     "DiagnosticReport": normalize_diagnostic_report,
+    "ImagingStudy": normalize_imaging_study,
     "DocumentReference": normalize_document_reference,
     "CareTeam": normalize_care_team,
     "CarePlan": normalize_care_plan,

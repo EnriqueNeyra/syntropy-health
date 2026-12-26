@@ -8,7 +8,7 @@ import { renderAiTab } from "./settings-ai.js";
 import { addressList, networkStatus, renderNetworkPanel } from "../network.js";
 import { renderUpdates } from "../updates.js";
 import { PHONE_ASKS, askPassword, confirmRemoval, confirmsWithPassword, phonePasswordField } from "../phone-password.js";
-import { importArchive, openBackupDialog, openRestoreDialog, openScheduleDialog, scheduleText } from "../backup.js";
+import { importArchive, openBackupDialog, openRestoreDialog, openScheduleDialog, scheduleText, tellLeftOut } from "../backup.js";
 import { PRIVACY_URL, SOURCE_URL, TERMS_URL } from "../consent.js";
 import { browserName, openFeedback } from "../feedback.js";
 import { startAgain } from "../incoming.js";
@@ -451,7 +451,7 @@ async function renderData(body, { state, redraw, at }) {
   const sheet = (kind) => `/api/export/csv?kind=${kind}&profile=${p.id}`;
   const backup = owner ? await get("/api/backups", undefined, { fresh: true }) : null;
   const last = backup?.last;
-  const failing = backup?.schedule.state?.last_error;
+  const { last_error: failing, left_out: leftOut } = backup?.schedule.state || {};
   mount(body, html`
     ${owner ? section("Backup", html`
       ${row("Download a backup", last ? `Last backup ${fmtDateTime(last.created_at)}${last.encrypted ? "" : ", not encrypted"}` : html`<span class="warn-text">No backup yet</span>`,
@@ -459,6 +459,7 @@ async function renderData(body, { state, redraw, at }) {
         html`<p>Everyone's data and the encryption key, in one file protected by a passphrase. It restores on any computer.</p>${household() ? html`<p>Everyone here sees each backup in their access log.</p>` : ""}`)}
       ${row("Scheduled backups", html`${scheduleText(backup.schedule)}
         ${failing ? html`<span class="bad-text">The last one failed. ${failing}</span>` : ""}
+        ${leftOut ? html`<span class="warn-text">${leftOut}</span>` : ""}
         ${backup.schedule.same_disk ? html`<span class="warn-text">Same disk as your data: a failed disk would take both.</span>` : ""}
         ${backup.schedule.scheduler_off ? html`<span class="warn-text">Can't run: the scheduler is off (SYNTROPY_SCHEDULER).</span>` : ""}`,
         html`${backup.schedule.enabled ? html`<button class="btn btn-sm btn-ghost" data-action="run-backup">Back up now</button>` : ""}
@@ -479,6 +480,7 @@ async function renderData(body, { state, redraw, at }) {
       html`<button class="btn btn-sm btn-danger" data-action="wipe">Delete…</button>`))}`);
   if (backup && at === "backup") reveal($("[data-action=backup]", body).closest("section"));
   $("#csv-kind", body).addEventListener("change", (e) => { e.target.parentElement.querySelector("a[download]").href = sheet(SHEETS[e.target.selectedIndex][0]); });
+  if (manages) tellLeftOut($('a[href*="/export/archive"]', body));
   $("#ar-file", body)?.addEventListener("change", (e) => {
     if (e.target.files[0]) importArchive(e.target.files[0], p.id, $("#ar-status", body), null);
   });
@@ -492,7 +494,8 @@ async function renderData(body, { state, redraw, at }) {
       let after;
       try { after = await post("/api/backups/schedule/run", password ? { password } : {}); }
       catch (err) { button.disabled = false; return toast(err.message, "bad"); }
-      toast(after.schedule.state.last_error ? `The backup failed: ${after.schedule.state.last_error}` : "Backed up", after.schedule.state.last_error ? "bad" : "good");
+      const { last_error: failed, left_out: missing } = after.schedule.state;
+      toast(failed ? `The backup failed: ${failed}` : missing ? `Backed up. ${missing}` : "Backed up", failed || missing ? "bad" : "good");
       redraw();
     },
     restore: () => openRestoreDialog({ needsPassword: backup.needs_password }),
@@ -503,7 +506,7 @@ async function renderData(body, { state, redraw, at }) {
 /** Everything about one person, deleted: typed out, and on a phone with the password. */
 function openWipe(p, redraw) {
   const m = modal({ title: `Delete all of ${p.name}'s data?`,
-    body: html`<p style="margin-bottom:10px">This permanently deletes their sources, records, wearable data, journal, goals, paired devices and
+    body: html`<p style="margin-bottom:10px">This permanently deletes their sources, records, scans, wearable data, journal, goals, paired devices and
         <b>everyone's AI conversations about them</b>. ${p.name} stays listed, with an empty record.</p>
       <p class="small muted" style="margin-bottom:12px">Backups already made still contain it. To keep a copy,
         <a href="/api/export/archive?profile=${p.id}" download>download everything for ${p.name}</a> first.</p>
@@ -657,7 +660,7 @@ function uninstallHint() {
   const shell = document.documentElement.dataset.shell;
   if (shell === "mac") return "To uninstall: Syntropy Health → Uninstall Syntropy Health… in the menu bar. It asks whether to delete the data too.";
   if (shell === "windows") return "To uninstall: Windows Settings → Apps. It asks whether to delete the data too.";
-  return html`Uninstalling leaves the data folder until you delete it.<a href="${SOURCE_URL}#uninstalling" target="_blank" rel="noopener">How to uninstall</a>`;
+  return html`Uninstalling leaves the data folder until you delete it.<a href="https://health.syntropylabs.io/server/#uninstall" target="_blank" rel="noopener">How to uninstall</a>`;
 }
 
 // What each access-log entry was, in words (the log keeps a short code for each: "sync.completed").
@@ -679,6 +682,8 @@ const AUDIT_ACTIONS = {
   "record.corrected": "Record corrected", "record.correction_removed": "Correction taken back", "record.restored": "Record put back",
   "record.self_reported": "Record added by hand", "records.renormalized": "Records tidied after an update", "document.added": "Document added",
   "screen.paired": "Computer or browser paired", "screen.revoked": "Computer or browser removed", "ai.provider_data_withdrawn": "Took back agreement to an online AI",
+  "scans.imported": "Scans added", "scan.moved": "Scan moved to someone else", "scan.marked": "Bookmarked in a scan", "scan.deleted": "Scan deleted",
+  "scan.exported": "Downloaded a scan", "scan.ai": "Changed whether AI may see scans",
   "agent.token_created": "AI app access created", "agent.token_revoked": "AI app access revoked",
 };
 function auditAction(action, actor) {
@@ -700,9 +705,10 @@ const AUDIT_DETAILS = {
   keep: (v) => `keeping the last ${v}`, expires_after_days: (v) => `for ${plural(v, "day")}`, enabled: (v) => (v ? "" : "password removed"),
   check: (v) => (v ? "looks for updates" : "doesn't look for updates"), auto: (v) => (v ? "installs them by itself" : "doesn't install them by itself"),
   method: (v) => (v === "ai" ? "by your AI" : "on this computer"), kind: (v) => ({ app: "the app", browser: "a browser" }[v] || v), vendor: (v) => String(v).replace(/^host:/, ""),
-  provider: (v) => String(v).replace(/^agent:/, ""), made: (v) => `made ${fmtDate(v)}`, seconds: (v) => plural(Math.round(v), "second"), tools: (v) => (v.length ? plural(v.length, "lookup") : ""), outcome: (v) => (v === "ok" ? "" : "didn't work"),
+  provider: (v) => String(v).replace(/^agent:/, ""), scan: () => "about a scan's picture", studies: (v) => plural(v, "scan"), files: (v) => plural(v, "file"),
+  date: (v) => fmtDate(v), on: (v) => (v ? "allowed" : "not allowed"), made: (v) => `made ${fmtDate(v)}`, seconds: (v) => plural(Math.round(v), "second"), tools: (v) => (v.length ? plural(v.length, "lookup") : ""), outcome: (v) => (v === "ok" ? "" : "didn't work"),
   ...Object.fromEntries(["lab", "folder", "file", "model"].map((k) => [k, String])),
-  ...Object.fromEntries(["id", "connection", "account", "profile", "record", "trigger", "password", "summary", "type", "text_read", "read_as", "engine", "key", "mode",
+  ...Object.fromEntries(["id", "connection", "account", "profile", "record", "trigger", "password", "summary", "type", "text_read", "read_as", "engine", "key", "mode", "to",
     "original_kept", "ms", "chars"].map((k) => [k, () => ""])),
 };
 

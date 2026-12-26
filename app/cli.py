@@ -232,6 +232,8 @@ def backup(dest: Optional[str], *, no_encrypt: bool = False, passphrase_file: Op
         sys.exit(f"Couldn't write the backup to {folder}: {exc}")
     print(f"Backed up to {result['path']}")
     print(f"It holds {result['holds']}.")
+    if result["left_out"]:
+        print(f"WARNING: {result['left_out']}")
     if result["key"] == "setting":
         print("The encryption key isn't in it: it comes from the SYNTROPY_SECRET_KEY setting. Keep that value somewhere safe "
               "too. Without it, nobody can sign in after a restore and saved sign-ins are lost.")
@@ -483,6 +485,8 @@ def _print_report(report: dict) -> None:
     made = f"made {report['created_at']}" if report.get("created_at") else "from an older version, with no date"
     print(f"{report['file']}: {made}" + (f" by version {report['app_version']}" if report.get("app_version") else ""))
     print(f"It holds {report['holds']}, and checks out as undamaged.")
+    if report["left_out"]:
+        print(f"WARNING: {report['left_out']}")
     if report["people"]:
         print(f"People: {', '.join(report['people'])}")
     if report["upgrade_needed"]:
@@ -1169,6 +1173,7 @@ def new_key() -> None:
     """When the encryption key is lost for good. Only from this computer, and only by someone who says so: a new key
     can't open anything saved with the old one."""
     from app.core import db, security
+    from app.store import imaging_objects
 
     db.ensure_migrated()
     if config.env("SYNTROPY_SECRET_KEY"):
@@ -1179,9 +1184,13 @@ def new_key() -> None:
               "stops the warning about them. Everyone sets a new password with `syntropy-health accounts reset-password NAME`, "
               "and sources and AI services need signing in to again.")
     else:
-        print("This starts a new encryption key. Your records are safe, but passwords, sign-ins to health systems and AI keys "
-              "saved with the old key stay unreadable: everyone sets a new password with `syntropy-health accounts "
-              "reset-password NAME`, and sources and AI services need signing in to again.")
+        # Scans' files are encrypted even where the database isn't. An old key that's still here opens them for the new one.
+        scans = imaging_objects.folder(make=False)
+        old = [k for k in (security.existing_key(), *(security.key_from_file(f.read_bytes()) for f in config.data_dir().glob("secret.key.replaced-*"))) if k]
+        lost = imaging_objects.opens(scans, old) is False
+        print(f"This starts a new encryption key. Your records are safe, but {'scans, ' if lost else ''}passwords, sign-ins to health systems "
+              "and AI keys saved with the old key stay unreadable: everyone sets a new password with `syntropy-health accounts "
+              f"reset-password NAME`, {'scans have to be deleted and added again, ' if lost else ''}and sources and AI services need signing in to again.")
         print("Don't do this if you can still find the old secret.key: putting it back fixes everything.")
     try:
         answer = input("Type NEW to go ahead: ")
@@ -1190,6 +1199,8 @@ def new_key() -> None:
     if answer.strip() != "NEW":
         sys.exit("Nothing was changed.")
     moved = security.start_new_key()
+    if not db.is_encrypted(config.db_path()):
+        imaging_objects.reseal(scans, security.master_key(), old)
     print(f"Done. The old key file was kept as {moved}." if moved else "Done.")
     print("Restart Syntropy Health if it's running.")
 

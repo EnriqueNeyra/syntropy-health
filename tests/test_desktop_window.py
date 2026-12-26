@@ -77,6 +77,12 @@ def test_the_apps_own_page_is_home_and_is_listened_to(seen):
     assert seen["home_requests"] == ["join"]
 
 
+def test_only_the_apps_own_page_may_fill_the_screen(seen):
+    # A scan, from its viewer. Another site could draw a sign-in of its own there, with nothing naming it.
+    assert seen["home_may_fill_the_screen"] is True and seen["back_home_may_fill_the_screen"] is True, story(seen)
+    assert seen["away_may_fill_the_screen"] is False, story(seen)
+
+
 def test_a_page_that_wont_load_is_reported(seen):
     assert any(seen["unloadable"] in failure[0] for failure in seen["failures"]), story(seen)
 
@@ -95,6 +101,11 @@ def test_pressing_cancel_in_the_save_panel_says_nothing(seen):
     assert seen["panel_asked_before_cancel"] == 1
     assert seen["reported_after_cancel"] == []
     assert seen["leftovers_after_cancel"] == []
+
+
+def test_a_double_click_on_a_download_asks_once_where_to_save_it(seen):
+    assert seen["panels_for_a_double_click"] == 1, story(seen)
+    assert seen["panels_once_asked_again"] == 2, story(seen)
 
 
 def test_a_plain_link_to_a_file_sends_the_sign_in_cookie(seen):
@@ -207,3 +218,9 @@ def test_with_no_window_on_screen_the_away_chrome_is_still_there(seen):
 
 def test_a_sheet_doesnt_stop_the_app_quitting(seen):
     assert seen["exit_code"] == 0
+
+
+def test_closing_leaves_the_window_its_size(seen):
+    # Closing gave the window another site's title bar, and so each Quit took that bar's height off what macOS keeps for the
+    # next start.
+    assert seen["kept_once_closed"] == seen["kept_before_closing"] != "None", story(seen)

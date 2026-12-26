@@ -12,6 +12,7 @@ import { openDocumentEntry } from "./document-entry.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import { clearPrintedLetter, openRecordsRequest } from "./records-request.js";
 import { leaveForSignIn } from "../sign-in.js";
+import { packFiles } from "../zip-store.js";
 
 const PLATFORM_LABELS = { epic: "Epic MyChart", cerner: "Oracle Health", athena: "athenahealth", healow: "healow", trubridge: "TruBridge", greenway: "Greenway", modmed: "ModMed", nextgen: "NextGen", practicefusion: "Practice Fusion", medhost: "MEDHOST", "smart-health-it": "SMART Health IT", custom: "FHIR server" };
 const WEARABLES = [
@@ -32,6 +33,7 @@ const androidAppHere = () => appState.status?.developer_mode || /SyntropyAndroid
 /** A source's name, without what its row says beside it: "(simulated)", "Imported", or the store a phone's data is from. */
 const PHONE_STORE = /^(Apple Health|Health Connect) · /;
 const shownName = (c) => (c.mode === "simulated" ? c.display_name.replace(/\s*\(simulated\)$/i, "")
+  : c.provider === "manual" ? "Added by you"         // results typed in, documents and scans
   : c.kind === "import" ? c.display_name.replace(/^Imported · /, "")
   : c.kind === "device" ? c.display_name.replace(PHONE_STORE, "") : c.display_name.replace(" · ", ", "));
 
@@ -40,7 +42,7 @@ function markOf(c) {
   const brand = c.kind === "wearable" ? c.provider
     : c.kind === "device" ? { android: "android", "healthkit-export": "" }[c.metadata?.platform] ?? "apple"
     : c.provider === "apple_health_export" ? "apple" : "";
-  const iconName = { wearable: "watch", device: "phone" }[c.kind] || (c.kind === "import" ? (c.provider === "manual" ? "flask" : "records") : "");
+  const iconName = { wearable: "watch", device: "phone" }[c.kind] || (c.kind === "import" ? (c.provider === "manual" ? "user" : "records") : "");
   return sourceMark({ brand, iconName, name: shownName(c) });
 }
 
@@ -535,16 +537,18 @@ function fileArea() {
       <span class="btn btn-sm">${touch ? "Choose a file" : "Choose a file…"}</span>
       <input type="file" id="imp-file" multiple aria-label="Choose files to add"></label>
     <ul class="src-takes">
-      <li><b>Lab reports and documents</b><span>PDF, photo or scan</span></li>
+      <li><b>Lab reports and documents</b><span>PDF or photo</span></li>
       <li><b>Patient portal downloads</b><span>C-CDA, XDM or FHIR</span></li>
+      <li><b>CTs, MRIs and other scans</b><span>zip or DICOM</span></li>
       ${embedded ? "" : html`<li><b>Apple Health${info("On your iPhone, open the Health app, tap your photo, then Export All Health Data.", "the Apple Health export")}</b><span>export.zip</span></li>`}
     </ul>
   </section>`;
 }
 
-/** For pages: a lab report, whose results are read and checked, or a document that's kept as it is. Resolves to null if closed. */
+/** For pages: a lab report, whose results are read and checked, a document that's kept as it is, or a scan. Resolves to null if closed. */
 function askWhat(files) {
   const many = files.length > 1;
+  const pictures = files.every((f) => !/^application\/pdf/.test(f.type) && !/\.pdf$/i.test(f.name));
   return new Promise((resolve) => {
     let picked = null;
     const m = modal({ title: many ? `Add ${files.length} files` : "Add this file", onClose: () => resolve(picked), body: html`
@@ -553,7 +557,9 @@ function askWhat(files) {
         <button type="button" class="choice" data-kind="lab" autofocus><span class="grow"><b>${many ? "Pages of one lab report" : "A lab report"}</b>
           <span>Its results are read, and you check each one before it's saved.</span></span>${icon("chevronRight")}</button>
         <button type="button" class="choice" data-kind="document"><span class="grow"><b>${many ? "Separate documents" : "Another document"}</b>
-          <span>Kept as it is: a letter, a dentist's records, an X-ray.</span></span>${icon("chevronRight")}</button>
+          <span>Kept as it is: a letter, a dentist's records.</span></span>${icon("chevronRight")}</button>
+        ${pictures ? html`<button type="button" class="choice" data-kind="scan"><span class="grow"><b>${many ? "Pictures of a scan" : "A picture of a scan"}</b>
+          <span>An X-ray or an ultrasound. It goes to Scans.</span></span>${icon("chevronRight")}</button>` : ""}
       </div>` });
     m.body.addEventListener("click", (e) => {
       const b = e.target.closest("[data-kind]");
@@ -745,6 +751,12 @@ export async function render({ el, params, state, navigate }) {
     const what = await askWhat(pages);
     if (what === "lab") openLabEntry(profile, (address) => navigate(address), { files: pages });
     else if (what === "document") openDocuments(pages);
+    else if (what === "scan") {
+      // Several are one scan: they go in as one file.
+      const scan = pages.length > 1 ? new File([await packFiles(pages.map((file) => ({ name: file.name, file })))], `${pages.length} pictures.zip`) : pages[0];
+      files.add([scan], () => "", { scan: true });
+      show("#imp-status");
+    }
   };
 
   const wireUploads = () => {

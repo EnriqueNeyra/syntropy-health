@@ -17,6 +17,7 @@ from tests import pauses
 @pytest.fixture(autouse=True)
 def no_other_fixes(monkeypatch):
     monkeypatch.setattr(data_fixes, "_fixes", {})
+    monkeypatch.setattr(data_fixes, "_works", {})
     data_fixes._stop.clear()
     yield
     data_fixes.stop()
@@ -128,6 +129,41 @@ def test_a_fix_that_makes_no_progress_is_stopped():
     data_fixes.register("stuck", lambda conn, cursor, size: 1)
     data_fixes.run_pending()
     assert _state("stuck")["state"] == "failed" and "never finish" in _state("stuck")["error"]
+
+
+def test_work_with_files_runs_once_after_the_others_and_holds_no_lock():
+    """Work that reads and draws files is called outside any transaction: others write meanwhile. It's done when it returns."""
+    ran = []
+
+    def work(stopping):
+        assert not stopping()
+        _rows(3)                                    # in a transaction of its own
+        ran.append("work")
+    data_fixes.register_work("drawn-again", work)
+    data_fixes.register("small", lambda conn, cursor, size: ran.append("small"))
+    data_fixes.run_pending()
+    data_fixes.run_pending()
+    assert ran == ["small", "work"]
+    assert _state("drawn-again")["state"] == "done" and _state("drawn-again")["attempts"] == 1
+    with pytest.raises(ValueError):
+        data_fixes.register("drawn-again", lambda conn, cursor, size: None)
+
+
+def test_work_that_is_stopped_or_fails_is_taken_up_at_the_next_start():
+    ran = []
+
+    def work(stopping):
+        ran.append(len(ran))
+        if len(ran) == 1:
+            data_fixes._stop.set()                  # the server is closed while it's at it
+        elif len(ran) == 2:
+            raise OSError("the disk went away")
+    data_fixes.register_work("drawn-again", work)
+    for state in ("running", "failed", "done", "done"):
+        data_fixes._stop.clear()
+        data_fixes.run_pending()
+        assert _state("drawn-again")["state"] == state
+    assert ran == [0, 1, 2]
 
 
 def test_the_same_name_cannot_be_two_fixes():

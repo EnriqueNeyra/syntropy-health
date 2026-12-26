@@ -286,6 +286,8 @@ const P = {
   sparkles: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   send: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
   stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="currentColor" stroke="none"/>',
+  play: '<path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.4-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor" stroke="none"/>',
+  pause: '<rect x="6.5" y="5" width="3.6" height="14" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.2" fill="currentColor" stroke="none"/>',
   key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/>',
   message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
@@ -323,6 +325,13 @@ const P = {
   pin: '<path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2v.8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
   pencil: '<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/>',
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+  scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="8" y="8" width="8" height="8" rx="1.5"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
+  bookmark: '<path d="M18 21l-6-4-6 4V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/>',
+  bookmarkOn: '<path d="M18 21l-6-4-6 4V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z" fill="currentColor"/>',
+  expand: '<path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M16 21h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>',
+  shrink: '<path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M16 21v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/>',
+  reset: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
   scale: '<path d="M16 16l3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1zM2 16l3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1zM7 21h10M12 3v18M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>',
 };
 export function icon(name, cls = "") {
@@ -351,6 +360,7 @@ const RECORD_KIND = {
 };
 /** What one record is, in a word or two. */
 export function recordKind(r) {
+  if (r.resource_type === "ImagingStudy") return "Scan";
   if (r.category === "reports") return { lab: "Lab report", imaging: "Imaging report" }[r.details?.kind] || "Report";
   return RECORD_KIND[r.category] || capitalize(String(r.category || "record").replace(/_/g, " "));
 }
@@ -512,6 +522,8 @@ const tellAppAboutDialogs = (open) => window.webkit?.messageHandlers?.syntropy?.
 
 /** Closes every open dialog and drawer: they belong to the page they were opened from (see route in app.js). */
 export function closeDialogs() { for (const close of [...openDialogs]) close(); }
+/** Whether one is open, for a page that has keys of its own. */
+export const dialogOpen = () => openDialogs.size > 0;
 
 // Everything behind the dialog on top is out of reach, for the keyboard and screen readers alike.
 const dialogStack = [];
@@ -649,6 +661,19 @@ export function modal({ title, body, footer = "", wide = false, drawer = false, 
   if (entry) {
     if (afterLeaving) afterLeaving.push(takeEntry);
     else takeEntry();
+  }
+  // A link in a drawer to another page closes the drawer and goes there. Closing steps back off the drawer's own entry,
+  // which takes a moment: followed at once, the link's new page would be the one stepped back from.
+  if (entry) {
+    overlay.addEventListener("click", (e) => {
+      const a = e.target.closest?.("a[href^='#/']");
+      if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || a.target === "_blank") return;
+      e.preventDefault();
+      close();
+      const go = () => { location.hash = a.getAttribute("href"); };
+      if (afterLeaving) afterLeaving.push(go);
+      else go();
+    });
   }
   document.addEventListener("keydown", onKey);
   openDialogs.add(close);
@@ -826,17 +851,23 @@ export function debounce(fn, ms = 250) {
   return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
 }
 
-// In the iPhone app a menu is the phone's own (an action sheet), when the app can show one (see appCan in app.js).
+// In the iPhone app a menu is the phone's own, when the app can show one (see appCan in app.js).
 let appMenuItems = null;
 let appMenuSeq = 0;
 
 function appMenu(items, button) {
   const handler = window.webkit?.messageHandlers?.syntropy;
   if (!handler || !document.documentElement.hasAttribute("data-native-nav") || !(window.SyntropyApp?.capabilities || []).includes("menu")) return false;
-  const entries = items.filter((it) => it !== "-");
+  const entries = [];
+  const shown = [];
+  items.forEach((it, i) => {
+    if (it === "-") return;
+    entries.push(it);
+    shown.push({ title: it.label, destructive: !!it.danger, checked: it.icon === "check", divided: items[i - 1] === "-" && shown.length > 0 });
+  });
   appMenuItems = { id: ++appMenuSeq, entries };
   const r = button?.getBoundingClientRect();       // where the menu points from
-  handler.postMessage({ type: "menu", id: appMenuItems.id, items: entries.map((it) => ({ title: it.label, destructive: !!it.danger })),
+  handler.postMessage({ type: "menu", id: appMenuItems.id, items: shown,
                         rect: r ? { x: r.left, y: r.top, width: r.width, height: r.height } : null });
   return true;
 }
@@ -875,9 +906,13 @@ export function dropdown(button, items, at = null) {
   const el = document.createElement("div");
   el.className = "popover dropdown";
   el.setAttribute("role", "menu");
+  // Where one row is checked, the others leave the check's space, so their words line up.
+  const checks = items.some((it) => it.icon === "check");
+  const role = (it) => (checks && it.run ? html`role="menuitemradio" aria-checked="${String(it.icon === "check")}"` : html`role="menuitem"`);
+  const mark = (it) => (it.icon ? icon(it.icon) : checks ? html`<svg aria-hidden="true"></svg>` : "");
   el.innerHTML = render(html`<div class="menu">${items.map((it, i) => it === "-" ? html`<div class="menu-sep" role="separator"></div>`
-    : it.href ? html`<a class="menu-item ${it.danger ? "danger" : ""}" role="menuitem" href="${it.href}">${it.icon ? icon(it.icon) : ""}<span>${it.label}</span></a>`
-    : html`<button class="menu-item ${it.danger ? "danger" : ""}" role="menuitem" data-i="${i}">${it.icon ? icon(it.icon) : ""}<span>${it.label}</span></button>`)}</div>`);
+    : it.href ? html`<a class="menu-item ${it.danger ? "danger" : ""}" role="menuitem" href="${it.href}">${mark(it)}<span>${it.label}</span></a>`
+    : html`<button class="menu-item ${it.danger ? "danger" : ""}" ${role(it)} data-i="${i}">${mark(it)}<span>${it.label}</span></button>`)}</div>`);
   document.body.appendChild(el);
   const r = button.getBoundingClientRect();
   const below = r.bottom + 6 + el.offsetHeight < window.innerHeight - 8;

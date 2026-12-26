@@ -66,6 +66,7 @@ export function openBackupDialog(info, onDone) {
       done = busyButton(e.currentTarget, "Making it…");
       const made = await api("/api/backups", { method: "POST", body, keepCache: true });
       m.setBody(html`<div class="bk-done">${icon("check")}<div class="grow"><p><b>Your backup is ready.</b> ${fmtSize(made.size_bytes)}, holding ${made.holds}.</p></div></div>
+        ${made.left_out ? html`<div class="banner warn">${icon("alert")}<div class="grow"><p>${made.left_out}</p></div></div>` : ""}
         ${made.key === "setting" ? html`<p class="small" style="margin-top:12px">The key for saved sign-ins isn't in it. Keep your SYNTROPY_SECRET_KEY value with your backups. Records in it can be read without one, by anyone who has the file.</p>` : ""}
         <p class="small" style="margin-top:12px;overflow-wrap:anywhere">The file is called ${made.filename}.</p>
         <p class="small muted" style="margin-top:12px">Store it somewhere other than this computer. It still holds anything you delete later.</p>`);
@@ -101,12 +102,19 @@ export function openScheduleDialog(info, onDone) {
           <option value="168" ${s.every_hours === 168 ? "selected" : ""}>Every week</option></select></div>
         <div class="field grow"><label class="label" for="sc-keep">Keep the last</label>
           <input class="input" id="sc-keep" type="number" min="1" max="100" value="${s.keep}"></div></div>
+      <div class="hint field" id="sc-room" role="status"></div>
       ${passphraseFields(info.min_passphrase, { optional: s.enabled })}
       ${info.needs_password ? passwordField("sc-password") : ""}
       <div class="hint">You'll need the passphrase to restore, so keep it somewhere else.${tip("The passphrase isn't saved. A key made from it is kept in the database, so backups can run with nobody here. That protects a lost drive or folder, not a backup from someone who can use this computer as you.", "the passphrase")}</div>`,
     footer: html`${s.enabled ? html`<button class="btn btn-danger" data-off>Turn off</button><span class="grow"></span>` : ""}
       <button class="btn" data-cancel>Cancel</button><button class="btn btn-primary" data-save>Save and back up now</button>`,
   });
+  const keep = $("#sc-keep", m.el);
+  const sayRoom = () => {         // a new one is made before the oldest goes
+    $("#sc-room", m.el).textContent = keep.value >= 1 ? `Needs about ${fmtSize(info.about_bytes * (Number(keep.value) + 1))} of room: ${fmtSize(info.about_bytes)} each, and one more while it's made.` : "";
+  };
+  keep.addEventListener("input", sayRoom);
+  sayRoom();
   $("[data-cancel]", m.el).addEventListener("click", m.close);
   $("[data-off]", m.el)?.addEventListener("click", async () => {
     try {
@@ -126,8 +134,8 @@ export function openScheduleDialog(info, onDone) {
       await api("/api/backups/schedule", { method: "PUT", body, keepCache: true });
       const after = await api("/api/backups/schedule/run", { method: "POST", body: password ? { password } : {}, keepCache: true });
       m.close();
-      const failed = after.schedule.state.last_error;
-      toast(failed ? `Saved, but the backup failed: ${failed}` : "Saved, and a backup was made", failed ? "bad" : "good");
+      const { last_error: failed, left_out: leftOut } = after.schedule.state;
+      toast(failed ? `Saved, but the backup failed: ${failed}` : leftOut ? `Saved, and a backup was made. ${leftOut}` : "Saved, and a backup was made", failed || leftOut ? "bad" : "good");
       onDone();
     } catch (err) { toast(err.message, "bad"); done?.(); }
   });
@@ -182,6 +190,7 @@ export function restoreSteps(root, { onCancel, onRestored, needsPassword = false
         ${r.connects ? html`<p class="small" style="margin-top:6px">Will be able to connect${r.connects.again ? " again" : ""}: ${r.connects.who}</p>` : ""}
         ${KIND_TEXT[r.kind] ? html`<p class="small" style="margin-top:6px">${KIND_TEXT[r.kind]}</p>` : ""}
         ${r.upgrade_needed ? html`<p class="small" style="margin-top:6px">It's upgraded to this version when restored.</p>` : ""}</div></div>
+      ${r.left_out ? html`<div class="banner warn">${icon("alert")}<div class="grow"><p>${r.left_out}</p></div></div>` : ""}
       <div class="${r.key.ok ? "bk-done" : "banner warn"}">${icon("shield")}<div class="grow"><p>${r.key.message}</p>
         ${r.key.ok ? "" : html`<div class="field" style="margin-top:10px"><label class="label" for="rs-key">The secret.key file</label>
           <input class="input" id="rs-key" type="file"><button class="btn btn-sm" data-recheck type="button" style="margin-top:8px">Check again with this key</button></div>
@@ -236,6 +245,28 @@ export function restoreSteps(root, { onCancel, onRestored, needsPassword = false
 export function openRestoreDialog({ needsPassword = false } = {}) {
   const m = modal({ title: "Restore from a backup", body: html`<div id="rs-steps"></div>` });
   restoreSteps($("#rs-steps", m.el), { onCancel: m.close, onRestored: startAgain, needsPassword });
+}
+
+// ------------------------------------------------------------------ what a download couldn't hold
+/** A download says nothing to the page it's started from, so the page asks once it's made, and says which scan had files
+    too damaged to go in. */
+export function tellLeftOut(link) {
+  link.addEventListener("click", async () => {
+    const ask = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+    const address = new URL(link.href);
+    address.searchParams.set("ask", ask);
+    link.href = address.href;
+    for (let tries = 0; tries < 900 && link.isConnected; tries++) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const r = await get(`/api/export/left-out/${ask}`, undefined, { fresh: true }).catch(() => null);
+      if (!r?.made) continue;
+      if (r.left_out) {
+        const m = modal({ title: "The download isn't complete", body: html`<p>${r.left_out}</p>`, footer: html`<button class="btn" data-ok>Close</button>` });
+        $("[data-ok]", m.el).addEventListener("click", m.close);
+      }
+      return;
+    }
+  });
 }
 
 // ------------------------------------------------------------------ an archive coming in

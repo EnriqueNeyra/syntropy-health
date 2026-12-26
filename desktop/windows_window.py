@@ -8,6 +8,9 @@ person stranded on a sign-in page:
   window when a person clicked it (sites.py).
 - pywebview's bridge, which any page can reach, is dropped. Only pages the app writes itself are listened to. (Joining
   a household server goes through this computer's own server instead: see app/api/desktop.py.)
+- Something a page puts full screen (a scan, from its viewer) takes the window full screen with it, as in a browser.
+- The app's page asking for a folder (Scans' "A folder or a disc") gets the window's own dialog. WebView2's ends with
+  "Upload 30 files to this site? ... Do this only if you trust the site", which nothing turns off.
 - A household server this computer joined is reached at its network door, HTTPS with a key nothing vouches for, which
   WebView2 reports as a certificate error. For that address alone, the error is passed over when the server shows the
   key this computer paired with (sites.PinnedServer), and the request is cancelled otherwise, whatever goes wrong while
@@ -24,8 +27,9 @@ person stranded on a sign-in page:
 - What pywebview leaves out that a Windows app has: the window opens whole and centered on the screen, and next time where
   it was left; it comes back from the tray or the taskbar the size it was; Ctrl with + - 0 zooms, and the zoom is kept;
   the browser's own keys (reload, print, back) work, and a right click offers copy and paste; the title bar follows the
-  app's theme. The page says which theme that is, the one thing it can tell the app (see on_page_message). A file being
-  saved keeps its ending, and the page says when it's there, where Edge's list of downloads would cover the page.
+  app's theme. The page says which theme that is (that, and asking for a folder, is all it can tell the app: see
+  page_said). A file being saved keeps its ending, and the page says when it's there, where Edge's list of downloads
+  would cover the page.
 - A runtime too old to report certificate errors at all can't hold a server to its key: the app then doesn't open a
   joined server (it says WebView2 needs updating), and the window refuses to go there.
 
@@ -50,6 +54,17 @@ SMALLEST = (900, 600)
 ZOOM = (0.5, 2.0)              # how far a kept zoom may go
 MENU_ITEMS = {"undo", "redo", "cut", "copy", "paste", "pasteAndMatchStyle", "selectAll", "copyLinkLocation", "spellCheckSuggestion"}
 Rect = tuple[int, int, int, int]       # x, y, width, height, in the screen's own pixels
+
+# Run in every page as it starts. A click on a folder input goes to WindowsWindow.choose_folder instead of WebView2's
+# dialog, in the app's own pages (they say which window they're in): another site's input keeps the browser's.
+ASK_FOR_FOLDER = """
+document.addEventListener("click", (e) => {
+  const input = e.target;
+  if (e.defaultPrevented || document.documentElement.dataset.shell !== "windows" || input.type !== "file" || !input.webkitdirectory) return;
+  e.preventDefault();
+  window.syntropyFolderInput = input;
+  window.chrome.webview.postMessage(JSON.stringify({ type: "choose-folder" }));
+});"""
 
 
 def _text(value: Any) -> str:
@@ -188,6 +203,8 @@ def guard_edge(edge_class: Any, module: Any, on_source: Callable[[str], None],
             if args.IsSuccess:
                 if not _subscribe(sender.CoreWebView2, "LaunchingExternalUriScheme", refuse_external_scheme):
                     log.info("This WebView2 runtime has no external scheme event")      # it asks the person itself
+                form = getattr(self, "form", None)
+                _subscribe(sender.CoreWebView2, "ContainsFullScreenElementChanged", lambda core, _a: follow_full_screen(form, core))
                 if on_view_ready:
                     on_view_ready(sender)
             elif on_view_failed:
@@ -281,6 +298,53 @@ def downloads_folder() -> Optional[str]:
 def refuse_external_scheme(_sender: Any, args: Any) -> None:
     args.Cancel = True
     log.warning("Refused a page's attempt to start another program")
+
+
+def follow_full_screen(form: Any, core: Any) -> None:
+    """A page put something full screen (a scan, from its viewer's button) or took it out: the window goes full screen
+    with it, or back, as a browser's would. WebView2 by itself only stretches it over the web view, under the title bar,
+    and this window has no other way to full screen. ``form`` is pywebview's window (its BrowserView).
+
+    pywebview's full screen leaves two things to do. For its shadow, a window has DWM drawing its frame (its non-client
+    rendering) one pixel inside each edge, which full screen shows as a see-through line round the screen: that's turned
+    off while full screen and on again after. And a maximized window comes back only as big as it was, no longer
+    maximized: it's maximized again, over the size it had before."""
+    try:
+        wanted = bool(core.ContainsFullScreenElement)
+        if form is None or wanted == bool(getattr(form, "is_fullscreen", False)):
+            return
+        shadow = bool(getattr(getattr(form, "pywebview_window", None), "shadow", True))
+        if wanted:
+            state = form.WindowState
+            form.syntropy_restore = form.RestoreBounds if state == type(state).Maximized else None
+            form.toggle_fullscreen()
+            if shadow:
+                frame_drawn(form, False)
+        else:
+            form.toggle_fullscreen()
+            if shadow:
+                frame_drawn(form, True)
+            restore = getattr(form, "syntropy_restore", None)
+            form.syntropy_restore = None
+            if restore is not None:
+                form.Bounds = restore
+                form.WindowState = type(form.WindowState).Maximized
+    except Exception:  # noqa: BLE001 - the page is still shown, over the web view
+        log.exception("Couldn't take the window into or out of full screen with the page")
+
+
+DWMWA_NCRENDERING_POLICY, DWMNCRP_DISABLED, DWMNCRP_ENABLED = 2, 1, 2
+SWP_FRAME_ONLY = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020     # no size, move, order or activation; the frame changed
+
+
+def frame_drawn(form: Any, drawn: bool) -> None:
+    """Whether DWM draws the window's frame: pywebview has it on, for a window's shadow."""
+    import ctypes
+
+    handle = form.Handle.ToInt32()
+    policy = ctypes.c_int(DWMNCRP_ENABLED if drawn else DWMNCRP_DISABLED)
+    ctypes.windll.dwmapi.DwmSetWindowAttribute(handle, DWMWA_NCRENDERING_POLICY, ctypes.byref(policy), ctypes.sizeof(policy))
+    ctypes.windll.user32.SetWindowPos(handle, None, 0, 0, 0, 0, SWP_FRAME_ONLY)
 
 
 class KeyChecks:
@@ -504,6 +568,10 @@ class WindowsWindow:
     def view_ready(self, view: Any) -> None:
         allow_keys_and_menus(view.CoreWebView2)
         try:
+            view.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(ASK_FOR_FOLDER)
+        except Exception:  # noqa: BLE001 - WebView2's own dialog, then
+            log.exception("Couldn't take over choosing a folder")
+        try:
             if self.prefs:
                 view.ZoomFactor = self.prefs.number("zoom", 1.0, *ZOOM)
                 view.ZoomFactorChanged += lambda *_: self.keep_zoom(view)
@@ -516,10 +584,13 @@ class WindowsWindow:
             self.prefs.set("zoom", zoom)
 
     def page_said(self, source: str, message: dict[str, Any]) -> None:
-        """Only the app's own pages, and only which theme they show: it colours the title bar and what's behind the page."""
-        if message.get("type") != "theme" or message.get("theme") not in ("light", "dark") or self.away:
+        """Only the app's own pages, and only two things: which theme they show, which colours the title bar and what's behind
+        the page, and that someone wants to choose a folder."""
+        if self.away or sites.origin(source) not in sites.home_origins(self.home_url()):
             return
-        if sites.origin(source) not in sites.home_origins(self.home_url()):
+        if message.get("type") == "choose-folder":
+            return self.choose_folder()
+        if message.get("type") != "theme" or message.get("theme") not in ("light", "dark"):
             return
         dark = message["theme"] == "dark"
         if dark == self.dark:
@@ -536,6 +607,39 @@ class WindowsWindow:
             form.browser.webview.DefaultBackgroundColor = self.home_colour
         except Exception:  # noqa: BLE001 - only colours
             log.exception("Couldn't match the title bar to the page")
+
+    # ----------------------------------------------------------------- choosing a folder
+    def choose_folder(self) -> None:
+        """The folder goes to the very input that was clicked, as if WebView2's own dialog had put it there. The input is
+        found before anyone's asked: should its page have gone by the time there's an answer, so has the input, and the
+        folder isn't given to whatever page came after it."""
+        core = self.keys.core
+
+        def found(answer: Optional[str]) -> None:
+            element = (json.loads(answer or "{}").get("result") or {}).get("objectId")
+            if element:
+                self.on_ui(lambda: self.give_folder(core, element))
+            else:
+                log.warning("Couldn't find the page's folder input")
+
+        devtools(core, "Runtime.evaluate", json.dumps({"expression": "window.syntropyFolderInput"}), found)
+
+    def give_folder(self, core: Any, element: str) -> None:
+        folder = self.ask_folder()
+        if not folder:
+            return
+
+        def given(answer: Optional[str]) -> None:
+            if answer is None:
+                log.warning("Couldn't give the page the folder that was chosen")
+
+        devtools(core, "DOM.setFileInputFiles", json.dumps({"files": [folder], "objectId": element}), given)
+
+    def ask_folder(self) -> Optional[str]:
+        from webview.platforms.winforms import OpenFolderDialog
+
+        chosen = OpenFolderDialog.show(self.form())       # opens where the last one was left
+        return _text(chosen[0]) if chosen else None
 
     # ----------------------------------------------------------------- saving a file
     def save_download(self, form: Any, args: Any) -> None:

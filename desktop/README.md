@@ -30,7 +30,7 @@ Uninstalling asks whether to delete that data too, and keeps it unless you say s
 Uninstall Syntropy Health…** quits, removes the login item, moves the app to the Trash and, if chosen, deletes the data
 folder and what the window kept (cookies, cache, window position); on Windows the uninstaller asks, and also stops
 anything still running from the app's folder and removes a `service install` made from it. Silent uninstalls keep the
-data. See [Uninstalling](../README.md#uninstalling).
+data. See [Uninstall](https://health.syntropylabs.io/server/#uninstall).
 
 Started with a command, the app acts as the `syntropy-health` command instead, without a window:
 `"Syntropy Health.app/Contents/MacOS/Syntropy Health" mcp` (AI apps' stdio MCP), `… backup /a/folder/on/another/drive`, `… restore FILE`, `… info`. On
@@ -104,8 +104,8 @@ Apple's grid (an 824-pixel tile on a 1024 canvas), so it sits at the same size a
 
 Windows builds run on GitHub Actions ([.github/workflows/apps.yml](../.github/workflows/apps.yml)): PyInstaller,
 then Inno Setup ([installer.iss](installer.iss)) makes a per-user installer that needs no administrator rights. CI
-builds both apps on every pull request, opens them, and on Windows installs, updates and uninstalls, so each CI run has
-them as artifacts. A tag like `v1.0.0` (matching `APP_VERSION`) runs [desktop.yml](../.github/workflows/desktop.yml), which builds
+builds both apps on every push to main, and the Windows one on every pull request, opens them, and on Windows installs,
+updates and uninstalls, so each CI run has them as artifacts. A tag like `v1.0.0` (matching `APP_VERSION`) runs [desktop.yml](../.github/workflows/desktop.yml), which builds
 them signed, fails if the Mac app isn't signed and notarized, and publishes a GitHub release with both apps, the Python
 wheel and `SHA256SUMS`: the version everyone's updates install. Without a code-signing
 certificate, Windows SmartScreen warns on first launch ("More info → Run anyway").

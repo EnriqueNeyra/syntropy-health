@@ -24,7 +24,7 @@ from app.api import system
 from app.core import config, db, keystore, maintenance, security, settings
 from app.core.sqlite import HAS_ENCRYPTION, sqlite3
 from app.services import backups, imports, scheduler
-from app.store import biometrics, connections, devices, profiles
+from app.store import biometrics, connections, devices, imaging, imaging_objects, profiles
 from tests.conftest import BASE, LOCAL_CLIENT, PASSPHRASE, _background_finished
 from tests.test_accounts import MARIA_PASSWORD, _join
 from tests.test_keystore import _new_keychain
@@ -46,6 +46,30 @@ def _note_in(database: Path, tmp_path: Path) -> str:
     finally:
         conn.close()
         shutil.rmtree(folder)
+
+
+def _add_scan(says: str) -> None:
+    """A scan whose one file says which records it belongs to."""
+    person = profiles.create_profile("Alex")["id"]
+    source = connections.create(person, "import", "manual", "Scans")["id"]
+    name, size = imaging_objects.put(says.encode())
+    with db.db() as conn:
+        conn.execute("INSERT INTO imaging_studies(id, profile_id, connection_id, study_uid, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)",
+                     (says, person, source, says))
+        conn.execute("INSERT INTO imaging_objects(id, study_id, role, media_type, size, object) VALUES (?, ?, 'original', 'x', ?, ?)", (says, says, size, name))
+
+
+def _scans() -> set[str]:
+    """What the scans of the database that's here say. Raises if one of their files isn't here or doesn't open."""
+    with db.read() as conn:
+        named = [r[0] for r in conn.execute("SELECT object FROM imaging_objects")]
+    imaging.sweep()             # as a start does, which mustn't clear the other database's
+    db.close_readers()          # one that's open would stop a restore here
+    return {imaging_objects.read_all(name).decode() for name in named}
+
+
+def _scan_files(data: Path) -> set[str]:
+    return {f.name for f in imaging_objects.files_in(data / "imaging" / "objects")}
 
 
 def _kept() -> list[Path]:
@@ -141,6 +165,7 @@ def two_computers(request, tmp_path, monkeypatch) -> tuple[Path, Path]:
         (tmp_path / says / "uploads" / "scan.pdf").write_text(says)
         settings.set("setup.completed", True)
         settings.set(NOTE, says)
+        _add_scan(says)
         if says == "backup":
             out = Path(backups.create(tmp_path / "out", passphrase=SECRET)["path"])
         _background_finished()      # the start's own counting has the database open, which would stop a restore here
@@ -216,6 +241,7 @@ def test_killed_after_any_step_nothing_is_lost_and_trying_again_works(two_comput
         in_place = _note_in(config.db_path(), tmp_path)
         kept = [_note_in(f / "syntropy.db", tmp_path) for f in _kept() if (f / "syntropy.db").exists()]
         assert in_place in ("here", "backup") and "here" in (in_place, *kept), after
+        assert _scans() == {in_place}, after        # one or the other, with its own scans
         uploads = [f.read_text() for f in config.data_dir().rglob("uploads*/scan.pdf")]
         assert "here" in uploads, after
         assert in_place == "here" or _alerts(), after      # and it's said that this isn't what was here
@@ -226,6 +252,8 @@ def test_killed_after_any_step_nothing_is_lost_and_trying_again_works(two_comput
         assert _note_in(safety / "syntropy.db", tmp_path) == "here" and (safety / "uploads" / "scan.pdf").read_text() == "here", after
         assert _note_in(config.db_path(), tmp_path) == "backup"
         assert (config.data_dir() / "uploads" / "scan.pdf").read_text() == "backup"
+        assert _scans() == {"backup"} and _scan_files(here) <= _scan_files(safety), after
+        assert len(_scan_files(config.data_dir())) == 1, after      # nothing is unfinished: the old ones are only in the copy
         assert not _alerts() and len(_kept()) <= backups.SAFETY_COPIES_KEPT, after
 
 
@@ -235,6 +263,8 @@ def test_killed_while_putting_an_earlier_one_back_nothing_is_lost_either(two_com
     *_, last = _killed_after_each_step(monkeypatch, here, out, tmp_path / "work", "swapping")
     assert "uploads" in last
     settings.set(NOTE, "used since")
+    _add_scan("used since")
+    since = _scan_files(config.data_dir()) - _scan_files(here)
     (config.data_dir() / "uploads" / "since.pdf").write_text("used since")
     db.close_readers()
     db.checkpoint()
@@ -246,12 +276,14 @@ def test_killed_while_putting_an_earlier_one_back_nothing_is_lost_either(two_com
         security.master_key()
         notes = [_note_in(f, tmp_path) for f in (config.db_path(), *(k / "syntropy.db" for k in _kept())) if f.exists()]
         assert {"here", "used since"} <= set(notes), after
+        assert _scans() == ({"here"} if notes[0] == "here" else {"backup", "used since"}), after
         done = backups.apply(backups.check(out, SECRET))
         safety = Path(done["safety_copy"])
         assert _note_in(safety / "syntropy.db", tmp_path) == "here" and (safety / "uploads" / "scan.pdf").read_text() == "here", after
         others = [k for k in _kept() if k != safety]
         assert "used since" in [_note_in(k / "syntropy.db", tmp_path) for k in others if (k / "syntropy.db").exists()], after
         assert any((k / "uploads" / "since.pdf").exists() for k in others), after
+        assert _scan_files(here) <= _scan_files(safety) and any(since <= _scan_files(k) for k in others), after
         assert not _alerts()
 
 

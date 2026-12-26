@@ -23,7 +23,7 @@ export function rowValue(r) {
 export const inWords = (value) => value.length > 24 && splitUnit(value) === value;
 
 // What a finished visit, a final report or a given vaccine always says isn't news. Whether a medication or condition is current is.
-const USUAL = ["final", "completed", "finished", "current"];
+const USUAL = ["final", "completed", "finished", "current", "available"];
 const STANDING = ["conditions", "medications", "allergies", "care_team", "care_plans", "goals", "devices", "coverage"];
 export function rowStatus(r) {
   if (!r.status) return "";

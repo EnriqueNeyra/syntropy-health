@@ -379,25 +379,30 @@ def _require_ocr() -> None:
                           f"called Tesseract. {install_advice()} PDFs from a lab's website work without it.")
 
 
-def page_previews(data: bytes, content_type: str, filename: str) -> list[dict[str, Any]]:
-    """A kept file's pages as images, for where a PDF or a HEIC can't be shown: the phone apps, and the Mac and Windows windows."""
-    kind = file_type(data, content_type, filename)
-    if kind != "application/pdf":
-        return [_preview(img) for img in _open_images(data, kind)] if kind else []
+def pdf_pages(data: bytes, width: float = PREVIEW_WIDTH, limit: int = MAX_PAGES) -> list[Any]:
+    """A PDF's pages as pictures (Pillow images), `width` points across at most: what's printed, as it's printed."""
     import pypdfium2
 
     try:
         with _pdfium:
             doc = pypdfium2.PdfDocument(data)
             pictures = []
-            for number in range(min(len(doc), MAX_PAGES)):
+            for number in range(min(len(doc), limit)):
                 page = doc[number]
-                pictures.append(_render(page, PREVIEW_WIDTH))
+                pictures.append(_render(page, width))
                 page.close()
             doc.close()
     except pypdfium2.PdfiumError as exc:
         raise ReportError("Couldn't open that PDF.") from exc
-    return [_preview(p) for p in pictures]
+    return pictures
+
+
+def page_previews(data: bytes, content_type: str, filename: str) -> list[dict[str, Any]]:
+    """A kept file's pages as images, for where a PDF or a HEIC can't be shown: the phone apps, and the Mac and Windows windows."""
+    kind = file_type(data, content_type, filename)
+    if kind != "application/pdf":
+        return [_preview(img) for img in _open_images(data, kind)] if kind else []
+    return [_preview(p) for p in pdf_pages(data)]
 
 
 def page_text(data: bytes, content_type: str, filename: str) -> str:

@@ -191,16 +191,24 @@ def run_now() -> dict[str, Any]:
             # The folder must be there: a drive that isn't plugged in mustn't fill the disk it's mounted on.
             if not folder.is_dir():
                 raise backups.BackupProblem(f"The backup folder {folder} isn't there. If it's on a drive, plug it in.")
-            result = backups.create(folder, seal_key=_seal_key(plan), made_by="schedule")
+            try:
+                result = backups.create(folder, seal_key=_seal_key(plan), made_by="schedule")
+            except backups.NoRoom:
+                if not _prune(folder, plan["keep"], plan):      # more than the number asked for, since it was lowered: those make room
+                    raise
+                result = backups.create(folder, seal_key=_seal_key(plan), made_by="schedule")
             pruned = _prune(folder, plan["keep"], plan)
             state = {**state, "last_attempt_at": started, "last_success_at": time.time(), "last_error": None, "last_error_at": None,
-                     "last_file": result["filename"], "last_size_bytes": result["size_bytes"], "holds": result["holds"], "pruned": pruned}
+                     "last_file": result["filename"], "last_size_bytes": result["size_bytes"], "holds": result["holds"], "pruned": pruned, "left_out": result["left_out"]}
         except db.StartupProblem as exc:
             if exc.kind == "restoring":
                 return status()
             if exc.kind == "damaged":
                 maintenance.note_damage(str(exc.__cause__ or exc))
             state = _failed(state, started, str(exc))
+        except backups.NoRoom as exc:
+            here = exc.folder == folder or _same_disk(folder)
+            state = _failed(state, started, f"{exc} Keep fewer, or choose another drive." if here else str(exc))
         except (backups.BackupProblem, OSError, sqlite3.Error) as exc:
             state = _failed(state, started, str(exc))
         settings.set(STATE_KEY, state)
@@ -258,6 +266,8 @@ def problems() -> list[dict[str, str]]:
         why = ("The server's scheduler is turned off (SYNTROPY_SCHEDULER), so they can't run." if not backups.config.scheduler_enabled()
                else "They run only while this server is on. Settings → Your data can run one now.")
         return [{"id": "backups-stopped", "title": "Scheduled backups have stopped", "text": f"{newest} {why}"}]
+    if state.get("left_out"):
+        return [{"id": "backups-not-whole", "title": "The last backup is missing part of a scan", "text": state["left_out"]}]
     return []
 
 

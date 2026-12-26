@@ -2,8 +2,8 @@ name: Apps
 
 # The Mac (.dmg) and Windows (setup .exe) apps, built and then used as people would: the command-line program answers,
 # the app opens its window (or only its menu bar or tray icon at login), and on Windows the setup program installs and
-# uninstalls. CI runs this on every pull request and push to main, so a change anywhere (the server is bundled in the
-# apps) is checked in the apps before it merges; the run's artifacts are the apps to try. The Release workflow runs it
+# uninstalls. CI runs this on every push to main, and the Windows half on every pull request, so a change anywhere (the server
+# is bundled in the apps) is checked in the apps; the run's artifacts are the apps to try. The Release workflow runs it
 # on a tag, where the Mac app is signed and notarized when the `release` environment has the certificates
 # (desktop.yml lists them); other builds are ad-hoc signed. Only a tag's apps carry the relay key (scripts/release_key.py).
 on:
@@ -14,6 +14,8 @@ permissions:
 
 jobs:
   mac:
+    # Not on a pull request, which would wait for one of GitHub's Macs (ci.yml, app-mac): on main, and for a release.
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest      # Apple silicon
     timeout-minutes: 60        # a few minutes, and for a release however long Apple takes to notarize it
     environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
@@ -123,6 +125,9 @@ jobs:
           python -m pytest -q tests/test_lab_ocr.py
           python -c "from app.services import ocr; assert ocr.engine() == 'vision', ocr.engine()"
           SYNTROPY_DATA_DIR="$RUNNER_TEMP/ocr-data" python scripts/check_app_ocr.py "desktop/dist/Syntropy Health.app/Contents/MacOS/Syntropy Health" vision
+      # Scans as hospitals compress them, made up here: their decoders are native code the packager has to find.
+      - name: Drawing scans
+        run: SYNTROPY_DATA_DIR="$RUNNER_TEMP/scans-data" python scripts/check_app_scans.py "desktop/dist/Syntropy Health.app/Contents/MacOS/Syntropy Health"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mac
@@ -195,6 +200,11 @@ jobs:
           python -c "from app.services import ocr; print('OCR engine:', ocr.engine())"
           python -m pytest -q tests/test_lab_ocr.py
           SYNTROPY_DATA_DIR="$RUNNER_TEMP/ocr-data" python scripts/check_app_ocr.py "desktop/dist/Syntropy Health/syntropy-health.exe" windows
+      # Scans as hospitals compress them, made up here: their decoders are native code the packager has to find, and need a
+      # runtime this machine has and a person's may not, so it also looks at whose was used.
+      - name: Drawing scans
+        shell: bash
+        run: SYNTROPY_DATA_DIR="$RUNNER_TEMP/scans-data" python scripts/check_app_scans.py "desktop/dist/Syntropy Health/syntropy-health.exe"
       - name: Installer
         shell: pwsh
         run: |

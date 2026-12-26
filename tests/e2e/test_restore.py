@@ -30,8 +30,11 @@ def test_why_a_restore_failed_stays_until_its_closed(browser, fresh_server, tmp_
     with page.expect_download() as made:
         page.locator("a.btn-primary[download]").click(timeout=60000)
     made.value.save_as(tmp_path / "backup.syntropy")
+    # Closing it draws the page again, and the buttons of the page before stop working a moment before they go.
+    page.evaluate("document.querySelector('#view').dataset.before = ''")
     page.keyboard.press("Escape")
     page.wait_for_selector(".modal", state="detached")
+    page.wait_for_selector("#view:not([data-before]):not([aria-busy]) [data-action=restore]")
 
     page.click("[data-action=restore]")
     page.set_input_files("#rs-file", tmp_path / "backup.syntropy")

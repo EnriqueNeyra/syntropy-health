@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import re
 import time
@@ -19,7 +21,8 @@ from app.api.deps import resolve_profile
 from app.core import auth, context
 from app.core.db import audit, db
 from app.services import ai, ai_agents, ai_local
-from app.store import chats
+from app.services import imaging as scans
+from app.store import chats, imaging
 
 # Setting up an AI (keys, servers) is for owners: it serves everyone on the server. Anyone can switch between the ones
 # set up, and each person agrees for themselves before an online AI sees their records.
@@ -202,21 +205,46 @@ class ExpectedAI(BaseModel):
     vendor: Optional[str] = Field(None, max_length=300)
 
 
+class ScanPicture(BaseModel):
+    """What the person is looking at in a scan, sent with their question: only for someone who has let AI see their scans."""
+    study_id: str = Field(..., max_length=80)
+    data: str = Field(..., max_length=8_000_000)            # the picture, base64
+    caption: str = Field(..., max_length=300)               # what it is: "Head CT, Mar 11, 2024 · Soft tissue · slice 12 of 40"
+
+
 class ChatRequest(BaseModel):
     profile_id: Optional[str] = None
     messages: list[ChatMessage] = Field(..., min_length=1, max_length=200)
     expect: Optional[ExpectedAI] = None      # the AI the page says this goes to: nothing is sent if it isn't that one
+    picture: Optional[ScanPicture] = None
+
+
+def _picture(prof: dict[str, Any], sent: Optional[ScanPicture]) -> Optional[dict[str, Any]]:
+    if sent is None:
+        return None
+    study = imaging.get_study(sent.study_id)
+    if not study or study["profile_id"] != prof["id"]:
+        raise HTTPException(404, "Not found")
+    if not scans.ai_allowed(prof["id"]):
+        # Turned off elsewhere while Ask was open: the header has the page offer the switch again.
+        raise HTTPException(403, f"{prof['name']} hasn't let AI see their scans.", headers={"X-Scans-AI": "off"})
+    try:
+        jpeg = scans.picture_for_ai(base64.b64decode(sent.data, validate=True))
+    except (ValueError, binascii.Error, OSError) as exc:
+        raise HTTPException(400, "That picture couldn't be read.") from exc
+    return {"jpeg": jpeg, "caption": re.sub(r"[\x00-\x1f\[\]]", " ", sent.caption).strip()[:300]}
 
 
 @router.post("/api/ai/chat")
 async def chat(req: ChatRequest) -> StreamingResponse:
     """Streams newline-delimited JSON events: tool (a lookup started), answer, error, done. Asking only reads."""
     prof = resolve_profile(req.profile_id, "view")
+    picture = _picture(prof, req.picture)
 
     async def events() -> AsyncIterator[bytes]:
         expect = req.expect.model_dump(exclude_none=True) if req.expect else None
         # Closed as soon as the person stops or leaves: an agent's process ends and the question stops counting.
-        async with aclosing(ai.chat(prof["id"], [m.model_dump() for m in req.messages], expect)) as answer:
+        async with aclosing(ai.chat(prof["id"], [m.model_dump() for m in req.messages], expect, picture)) as answer:
             async for event in answer:
                 yield (json.dumps(event, ensure_ascii=False) + "\n").encode()
 

@@ -19,6 +19,7 @@ import errno
 import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import tempfile
@@ -29,10 +30,11 @@ import zlib
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional, Union
+from typing import Any, BinaryIO, Callable, Iterable, Optional, Union
 
 from app.core import config, db, encryption, keystore, maintenance, private_files, security, settings
 from app.services import backup_file, restored_access
+from app.store import accounts, imaging, imaging_objects
 from app.services.backup_file import BackupFileError, Damaged, SealKey
 from app.core.sqlite import sqlite3
 
@@ -69,6 +71,14 @@ class BackupProblem(Exception):
 
 class NothingHere(BackupProblem):
     """Pointed at a folder with no records in it: an empty backup that looks like a real one is worse than an error."""
+
+
+class NoRoom(BackupProblem):
+    """`folder`'s disk is too full."""
+
+    def __init__(self, folder: Path, message: str) -> None:
+        super().__init__(message)
+        self.folder = folder
 
 
 class CheckExpired(BackupProblem):
@@ -146,7 +156,7 @@ def _describe(conn: sqlite3.Connection) -> dict[str, Any]:
     return {"people": names, "accounts": accounts, "setup_completed": bool(setup and json.loads(setup[0])),
             "counts": {"people": len(names), "sources": _count(conn, "connections"), "records": _count(conn, "clinical_records"),
                        "samples": _count(conn, "biometric_samples"), "workouts": _count(conn, "workouts"),
-                       "journal": _count(conn, "health_events"), "chats": _count(conn, "chats")}}
+                       "journal": _count(conn, "health_events"), "chats": _count(conn, "chats"), "scans": _count(conn, "imaging_studies")}}
 
 
 def _plural(n: int, word: str) -> str:
@@ -156,7 +166,8 @@ def _plural(n: int, word: str) -> str:
 def holds_text(info: dict[str, Any]) -> str:
     counts = info["counts"]
     return ", ".join((_plural(counts["people"], "person") if counts["people"] == 1 else f"{counts['people']:,} people",
-                      _plural(counts["records"], "record"), _plural(counts["samples"], "wearable sample")))
+                      _plural(counts["records"], "record"), _plural(counts["samples"], "wearable sample"),
+                      *([_plural(counts["scans"], "scan")] if counts.get("scans") else [])))
 
 
 # ---------------------------------------------------------------------------
@@ -166,11 +177,68 @@ def holds_text(info: dict[str, Any]) -> str:
 def _room_for(folder: Path, size: int, what: str) -> None:
     free = shutil.disk_usage(folder).free
     if free < size + _MARGIN:
-        raise BackupProblem(f"There isn't enough room in {folder} for {what}: it needs about {(size + _MARGIN) // 1048576:,} MB "
-                            f"and {free // 1048576:,} MB is free.")
+        raise NoRoom(folder, f"There isn't enough room in {folder} for {what}: it needs about {(size + _MARGIN) // 1048576:,} MB "
+                             f"and {free // 1048576:,} MB is free.")
 
 
-def _write_zip(out: Any, data: Path, snapshot: Path, manifest: dict[str, Any], key: Optional[bytes]) -> None:
+def about_size() -> int:
+    """How large a backup made now would be, about. Nearly all of what goes in is encrypted, so it doesn't get smaller."""
+    path, uploads = config.db_path(), config.data_dir() / "uploads"
+    return ((path.stat().st_size if path.exists() else 0) + imaging_objects.stored_bytes()
+            + sum(f.stat().st_size for f in uploads.rglob("*") if f.is_file() and not f.name.startswith(_TRANSIENT_UPLOAD)))
+
+
+def _write_scans(z: zipfile.ZipFile, plain: bool) -> set[str]:
+    """The files scans are kept in (app.store.imaging_objects). As they're stored, each encrypted with a key the key in this
+    backup opens; in a backup someone asked to have unencrypted, as what they hold, so that it needs no key to read. Each is
+    read through first, and a damaged one is left out: the rest still goes in. Returns the names of those that did."""
+    written = set()
+    for name in sorted(imaging_objects.names()):
+        try:
+            pieces = imaging_objects.whole(name)
+        except imaging_objects.Damaged as exc:
+            log.warning("A scan's file was left out of the backup: %s", exc)
+            continue
+        if plain:
+            with z.open(zipfile.ZipInfo(f"{imaging_objects.FOLDER}/plain/{name}", date_time=time.localtime()[:6]), "w", force_zip64=True) as member:
+                for piece in pieces:
+                    member.write(piece)
+        else:
+            z.write(imaging_objects.file_of(name), imaging_objects.path_in_backup(name), compress_type=zipfile.ZIP_STORED)
+        written.add(name)
+    return written
+
+
+def _not_whole(conn: sqlite3.Connection, present: set[str]) -> Optional[str]:
+    """The scans a database names files of that aren't `present`, in words, or None. Whose they are is said when there's more
+    than one person here, and only that where an owner can't see them."""
+    from app.services import imaging as scans
+
+    conn.row_factory = sqlite3.Row
+    try:
+        studies = sorted({r[1] for r in conn.execute("SELECT object, study_id FROM imaging_objects") if r[0] not in present})
+    except sqlite3.OperationalError:        # from a version before scans
+        return None
+    if not studies:
+        return None
+    people = dict(conn.execute("SELECT id, name FROM profiles").fetchall())
+    owners = [accounts._access_in(conn, a) for a in conn.execute("SELECT id, profile_id, role FROM accounts WHERE role = 'owner'").fetchall()]
+    names: list[str] = []
+    for study in studies:
+        whose, date, description, modalities, area, side = conn.execute(
+            "SELECT profile_id, study_date, description, modalities_json, body_area, side FROM imaging_studies WHERE id = ?", (study,)).fetchone()
+        name = scans.name_and_day({"modalities": json.loads(modalities or "[]"), "study_date": date, "description": description,
+                                   "body_area": area, "side": side})
+        if not all(whose in access for access in owners):
+            name = f"a scan of {people[whose]}'s"
+        elif len(people) > 1:
+            name += f" ({people[whose]})"
+        names.append(name)
+    return scans.listed(names)
+
+
+def _write_zip(out: Any, data: Path, snapshot: Path, manifest: dict[str, Any], key: Optional[bytes], plain: bool = False) -> set[str]:
+    """Returns the names of the scans' files that went in."""
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as z:
         z.writestr("manifest.json", json.dumps(manifest, indent=2))
         z.write(snapshot, "syntropy.db")
@@ -183,6 +251,7 @@ def _write_zip(out: Any, data: Path, snapshot: Path, manifest: dict[str, Any], k
                     z.write(f, (Path("uploads") / f.relative_to(uploads)).as_posix())
                 except FileNotFoundError:
                     pass
+        return _write_scans(z, plain)
 
 
 def _sync_folder(folder: Path) -> None:
@@ -233,6 +302,13 @@ def create(folder: Path, *, passphrase: Optional[str] = None, seal_key: Optional
            made_by: str = "settings", progress: Optional[Callable[[str], None]] = None) -> dict[str, Any]:
     """A whole backup in ``folder``. It appears under its final name only once it's complete and has been read back, so a
     backup that exists is one that was written in full. Raises BackupProblem, OSError or StartupProblem (damage)."""
+    # From the database's copy to the last scan written, no scan's file is deleted: each one the copy names is there.
+    with imaging.files_held():
+        return _create(folder, passphrase=passphrase, seal_key=seal_key, unencrypted=unencrypted, made_by=made_by, progress=progress)
+
+
+def _create(folder: Path, *, passphrase: Optional[str], seal_key: Optional[SealKey], unencrypted: bool, made_by: str,
+            progress: Optional[Callable[[str], None]]) -> dict[str, Any]:
     if not unencrypted and seal_key is None:
         seal_key = backup_file.new_seal_key(validate_passphrase(passphrase))
     path = config.db_path()
@@ -266,33 +342,41 @@ def create(folder: Path, *, passphrase: Optional[str] = None, seal_key: Optional
                     "key": key_note, **info}
         if progress:
             progress("Writing the backup…")
-        _room_for(folder, snapshot.stat().st_size, "the backup")
+        _room_for(folder, snapshot.stat().st_size + imaging_objects.stored_bytes(), "the backup")
         # Private from the moment it exists: not created with the default permissions and tightened afterwards.
         fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "wb") as out:
             if unencrypted:
-                _write_zip(out, data, snapshot, manifest, key)
+                written = _write_zip(out, data, snapshot, manifest, key, plain=True)
             else:
                 sealer = backup_file.Sealer(out, seal_key)      # type: ignore[arg-type]
-                _write_zip(sealer, data, snapshot, manifest, key)
+                written = _write_zip(sealer, data, snapshot, manifest, key)
                 sealer.close()
             out.flush()
             os.fsync(out.fileno())
         _read_back(partial, seal_key, unencrypted)
+        conn = db.open_copy(snapshot)
+        try:
+            not_whole = _not_whole(conn, written)
+        finally:
+            conn.close()
         os.replace(partial, final)
         _sync_folder(folder)
     except OSError as exc:
         partial.unlink(missing_ok=True)
         if exc.errno == errno.ENOSPC:
-            raise BackupProblem(f"The disk ran out of room while writing the backup to {folder}. Free up some space and try again.") from exc
+            raise NoRoom(folder, f"The disk ran out of room while writing the backup to {folder}. Free up some space and try again.") from exc
         raise
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    from app.services import imaging as scans
+
     result = {"path": str(final), "filename": final.name, "size_bytes": final.stat().st_size, "encrypted": not unencrypted,
-              "created_at": created_at, "made_by": made_by, "key": manifest["key"], "holds": holds_text(info), "counts": info["counts"]}
+              "created_at": created_at, "made_by": made_by, "key": manifest["key"], "holds": holds_text(info), "counts": info["counts"],
+              "left_out": scans.left_out_text(not_whole) if not_whole else None}
     _remember(result)
     return result
 
@@ -396,6 +480,10 @@ def _copy_limited(source: Any, target: Path, limit: int) -> None:
             out.write(chunk)
 
 
+# A scan's file as the store keeps it, or as it is in a backup made unencrypted (app.store.imaging_objects).
+_SCAN_FILE = re.compile(r"imaging/(?:objects/[0-9a-f]{2}|plain)/[0-9a-f]{64}")
+
+
 def _safe_member(name: str) -> bool:
     parts = name.split("/")
     return not ("\\" in name or ":" in name or ".." in parts or "" in parts)
@@ -417,7 +505,8 @@ def _unzip(archive: Any, folder: Path) -> tuple[dict[str, Any], Optional[bytes]]
             _room_for(folder, sum(m.file_size for m in members), "unpacking this backup")
             for m in members:
                 name = m.filename
-                allowed = name in ("manifest.json", "syntropy.db", "secret.key") or (name.startswith("uploads/") and _safe_member(name))
+                allowed = (name in ("manifest.json", "syntropy.db", "secret.key") or (name.startswith("uploads/") and _safe_member(name))
+                           or bool(_SCAN_FILE.fullmatch(name)))
                 if not allowed:
                     raise BackupFileError(f"This zip isn't a Syntropy Health backup: it holds something unexpected ({name}).")
                 if name == "secret.key":
@@ -450,9 +539,9 @@ def _read_manifest(folder: Path) -> dict[str, Any]:
     return {k: manifest[k] for k in ("created_at", "app_version", "key") if isinstance(manifest.get(k), str)} | {"format": FORMAT}
 
 
-def _unpack(file: Path, folder: Path, passphrase: Optional[str]) -> tuple[str, bool, dict[str, Any], Optional[bytes]]:
+def _unpack(file: Union[Path, BinaryIO], folder: Path, passphrase: Optional[str]) -> tuple[str, bool, dict[str, Any], Optional[bytes]]:
     """Returns its kind (current, older-zip or database-only), whether it was encrypted, its manifest and its key file."""
-    with open(file, "rb") as fh:
+    with open(file, "rb") if isinstance(file, Path) else file as fh:
         first = fh.read(32)
         fh.seek(0)
         if backup_file.is_sealed(first):
@@ -462,19 +551,19 @@ def _unpack(file: Path, folder: Path, passphrase: Optional[str]) -> tuple[str, b
             with private_files.create(path) as archive:
                 for chunk in backup_file.unseal(fh, passphrase):
                     archive.write(chunk)
+                fh.close()              # an upload is gone from the disk then, which leaves its room for what's unpacked
                 manifest, key = _unzip(archive, folder)
             path.unlink()
             return ("current" if manifest else "older-zip"), True, manifest, key
-    if first.startswith(_SQLITE_MAGIC):
-        _room_for(folder, file.stat().st_size, "unpacking this backup")
-        shutil.copyfile(file, folder / "syntropy.db")
-        return "database-only", False, {}, None
-    if zipfile.is_zipfile(file):
-        manifest, key = _unzip(file, folder)
-        return ("current" if manifest else "older-zip"), False, manifest, key
-    if _is_our_encrypted_copy(file):     # from pre-upgrade/, say
-        _room_for(folder, file.stat().st_size, "unpacking this backup")
-        shutil.copyfile(file, folder / "syntropy.db")
+        if not first.startswith(_SQLITE_MAGIC) and zipfile.is_zipfile(fh):
+            manifest, key = _unzip(fh, folder)
+            return ("current" if manifest else "older-zip"), False, manifest, key
+        database = folder / "syntropy.db"
+        _room_for(folder, fh.seek(0, os.SEEK_END), "unpacking this backup")
+        fh.seek(0)
+        with open(database, "wb") as out:
+            shutil.copyfileobj(fh, out, 1024 * 1024)
+    if first.startswith(_SQLITE_MAGIC) or _is_our_encrypted_copy(database):     # from pre-upgrade/, say
         return "database-only", False, {}, None
     raise BackupFileError("This isn't a Syntropy Health backup. It should be a .syntropy file, or a .zip or .db from an older version.")
 
@@ -504,7 +593,7 @@ def _keys_to_try(in_backup: Optional[bytes]) -> list[str]:
     return keys
 
 
-def _test_database(path: Path, keys: Optional[list[str]] = None) -> dict[str, Any]:
+def _test_database(path: Path, keys: Optional[list[str]] = None, scan_files: Iterable[str] = ()) -> dict[str, Any]:
     conn = None
     try:
         if db.is_encrypted(path) and not any(db.opens(path, k) for k in keys or []):
@@ -520,7 +609,7 @@ def _test_database(path: Path, keys: Optional[list[str]] = None) -> dict[str, An
         found = "; ".join(r[0] for r in conn.execute("PRAGMA integrity_check(5)").fetchall())
         if found != "ok":
             raise Damaged(found[:200])
-        return {"schema_version": version, "access": restored_access.read(conn), **_describe(conn)}
+        return {"schema_version": version, "access": restored_access.read(conn), "not_whole": _not_whole(conn, set(scan_files)), **_describe(conn)}
     except db.StartupProblem as exc:
         raise BackupFileError(str(exc)) from exc
     except sqlite3.DatabaseError as exc:
@@ -571,6 +660,12 @@ def _encrypted_key_report(database: Path, in_backup: Optional[bytes]) -> dict[st
 def _key_report(folder: Path, manifest: dict[str, Any], in_backup: Optional[bytes]) -> dict[str, Any]:
     """Will the restored data's passwords and sign-ins open? ``ok`` false means they won't, and restoring takes an explicit yes."""
     database = folder / "syntropy.db"
+    # The scans' files open with the key that comes with them, or with this computer's (app.store.imaging_objects).
+    if imaging_objects.opens(folder / imaging_objects.FOLDER / "objects", [k for k in (in_backup, security.existing_key()) if k]) is False:
+        return {"status": "scans-key", "ok": False, "included": in_backup is not None,
+                "message": "The scans in this backup were stored under another computer's encryption key, and it isn't in the "
+                           "backup. Restoring it would bring every scan back unreadable. Add that computer's secret.key file, "
+                           "or set SYNTROPY_SECRET_KEY to the value used there, then check again."}
     if db.is_encrypted(database):
         return _encrypted_key_report(database, in_backup)
     env = config.env("SYNTROPY_SECRET_KEY")
@@ -608,22 +703,26 @@ def _key_report(folder: Path, manifest: dict[str, Any], in_backup: Optional[byte
                        "secret.key file, add it and check again."}
 
 
-def check(file: Path, passphrase: Optional[str] = None, key_file: Union[Path, bytes, None] = None) -> Staged:
+def check(file: Union[Path, BinaryIO], passphrase: Optional[str] = None, key_file: Union[Path, bytes, None] = None,
+          name: Optional[str] = None) -> Staged:
     """Unpacks and tests a backup, changing nothing. The result stays ready for ``apply`` until it's used, discarded or an
-    hour has passed."""
+    hour has passed. An upload, called ``name``, is read where it is and closed: a large one kept twice may not fit."""
     clean_leftovers()
     folder = _private_folder(_RESTORE_PREFIX)
     try:
         kind, encrypted, manifest, in_backup = _unpack(file, folder, passphrase)
         its_key = _key_to_use(in_backup, key_file)
-        info = _test_database(folder / "syntropy.db", _keys_to_try(its_key))
+        kept = folder / imaging_objects.FOLDER
+        in_it = {f.name for f in kept.rglob("*") if f.is_file()} if kept.exists() else set()
+        info = _test_database(folder / "syntropy.db", _keys_to_try(its_key), in_it)
         key = _key_report(folder, manifest, its_key)
         uploads = sum(1 for f in (folder / "uploads").rglob("*") if f.is_file()) if (folder / "uploads").exists() else 0
         report = {
-            "id": secrets.token_urlsafe(16), "kind": kind, "encrypted": encrypted, "file": file.name,
+            "id": secrets.token_urlsafe(16), "kind": kind, "encrypted": encrypted, "file": name or getattr(file, "name", "backup"),
             "created_at": manifest.get("created_at"), "app_version": manifest.get("app_version"),
             "schema_version": info["schema_version"], "upgrade_needed": info["schema_version"] < db.newest_schema(),
-            "people": info["people"], "accounts": info["accounts"], "counts": info["counts"], "uploads": uploads,
+            "people": info["people"], "accounts": info["accounts"], "counts": info["counts"], "uploads": uploads, "scan_files": len(in_it),
+            "left_out": f"Some files of {info['not_whole']} aren't in it." if info["not_whole"] else None,
             "holds": holds_text(info), "key": key, "replaces": _what_is_here(), "sign_in": _sign_in_text(info, manifest),
             "connects": restored_access.said(info["access"], restored_access.here()),
         }
@@ -701,6 +800,26 @@ def _link_or_copy(source: Path, target: Path) -> None:
         shutil.copy2(source, target)
 
 
+def _add_scans(source: Path, target: Path, *, move: bool = False, missing: bool = False) -> None:
+    """The scans' files in ``source`` go in ``target`` as well, or only those ``missing`` there. A file is named after what's in
+    it and with which key, so those of two databases can be in one folder: whichever database is here, all of its scans are."""
+    source, target = source / "objects", target / "objects"
+    for file in imaging_objects.files_in(source):
+        there = target / file.relative_to(source)
+        # One file by two names is left alone: moving one onto the other would leave both.
+        if _same_file(file, there) or (missing and there.exists()):
+            continue
+        there.parent.mkdir(parents=True, exist_ok=True)
+        if move:
+            with open(file, "rb+") as fh:       # on the disk before the database that names it is
+                os.fsync(fh.fileno())
+        else:
+            whole = target / f".new-{file.name}"        # what a start clears, if this is cut off
+            _link_or_copy(file, whole)
+            file = whole
+        db.replace_file(file, there)
+
+
 def _prune_safety_copies(folder: Path) -> None:
     """All that's older than the copies made by the last restores that went through. Those that failed don't count: trying a few
     times would delete the copy the first of them pointed to."""
@@ -723,7 +842,7 @@ def _new_safety_folder(suffix: str = "") -> Path:
 
 
 def _keep_whats_here(folder: Path) -> None:
-    """The database, its log and the key's file. The uploads are moved there when their turn comes."""
+    """The database, its log, the key's file and the scans. The uploads are moved there when their turn comes."""
     path, key = config.db_path(), config.data_dir() / keystore.KEY_FILE
     if path.exists():
         db.checkpoint(path)      # so the copy kept is complete by itself, where possible
@@ -733,6 +852,7 @@ def _keep_whats_here(folder: Path) -> None:
     # Only where the key is beside the data anyway. Otherwise it stays in the system's store, with the keys it has replaced.
     if key.exists() and keystore.store_of_record() not in keystore.PROTECTED_STORES:
         shutil.copy2(key, folder / key.name)
+    _add_scans(config.data_dir() / imaging_objects.FOLDER, folder / imaging_objects.FOLDER)
 
 
 def _database_files(path: Path) -> list[Path]:
@@ -797,6 +917,12 @@ def _unfinished() -> list[tuple[Path, dict[str, Any]]]:
     return [(note.parent, _read_note(note.parent)) for note in sorted(root.glob(f"*/{_UNFINISHED}")) if _is_unfinished(note.parent)]
 
 
+def unfinished() -> bool:
+    """Whether what was here before a restore is still to be put back. Nothing may be cleared meanwhile by what the database here
+    doesn't name: it may be the other one."""
+    return bool(_unfinished())
+
+
 def _is_unfinished(aside: Path) -> bool:
     return (aside / _UNFINISHED).exists() and not (aside / _FINISHED).exists()
 
@@ -853,6 +979,7 @@ def _put_back_later(aside: Path, said: dict[str, Any]) -> tuple[Path, Optional[s
         for name in (*(f.name for f in _database_files(path)), keystore.KEY_FILE):
             with suppress(OSError):
                 (used / name).unlink(missing_ok=True)
+        shutil.rmtree(used / imaging_objects.FOLDER, ignore_errors=True)
     with suppress(OSError):
         used.rmdir()        # only when it's empty
     return used, left
@@ -874,9 +1001,18 @@ def _encrypt_what_came_in(item: Staged) -> None:
     """A database from before encryption, or from a plain zip, is encrypted before it takes the place of the one in use, with
     the key it will have from then on. If it can't be, the next start tries again, as for any unencrypted database."""
     database = item.folder / "syntropy.db"
+    key = None if security.explicit_source() else item.key
+    # Scans from a backup made unencrypted: files are always kept encrypted, whatever the database's setting.
+    scans = item.folder / imaging_objects.FOLDER
+    if (scans / "plain").is_dir():       # only then: asking for the key makes one where there's none
+        imaging_objects.seal_plain_copies(scans / "plain", scans / "objects", key or security.master_key())
+        shutil.rmtree(scans / "plain", ignore_errors=True)
+    # Sealed with the key that came with the backup, on a server that keeps its own (SYNTROPY_SECRET_KEY or a key file):
+    # sealed again with that one, or the scans would never open.
+    if key is None and item.key and imaging_objects.opens(scans / "objects", [security.master_key()]) is False:
+        imaging_objects.reseal(scans / "objects", security.master_key(), [item.key])
     if db.is_encrypted(database) or not encryption.enabled():
         return
-    key = None if security.explicit_source() else item.key
     try:
         encryption.encrypt_copy(database, security.database_key(key or security.master_key()))
     except (sqlite3.Error, OSError, db.StartupProblem) as exc:
@@ -890,11 +1026,11 @@ def _swap(item: Staged) -> tuple[Optional[Path], Optional[bytes]]:
     corrupted it. The key is saved first, keeping the old one, so that a crash midway still has one for whichever database is
     here. An OSError means everything is as it was, and a BackupProblem says what isn't."""
     data, path = config.data_dir(), config.db_path()
-    key, uploads = data / keystore.KEY_FILE, data / "uploads"
+    key, uploads, scans = data / keystore.KEY_FILE, data / "uploads", data / imaging_objects.FOLDER
     # Without it, putting things back if this fails couldn't open them. Its file may be gone while the server still has it.
     old_key = security.existing_key(strict=True) or security.key_remembered()
     aside = None
-    if path.exists() or key.exists() or uploads.exists():
+    if path.exists() or key.exists() or uploads.exists() or scans.exists():
         aside = _new_safety_folder()
         try:
             _note_unfinished(aside, replaced=False)     # first, so that half a copy never passes for a whole one
@@ -906,6 +1042,8 @@ def _swap(item: Staged) -> tuple[Optional[Path], Optional[bytes]]:
         log.info("What's here now is kept in %s while a backup is restored", aside)
     replaced = False
     try:
+        # Beside those that are here, which go once a start finds that the database doesn't name them (imaging.sweep).
+        _add_scans(item.folder / scans.name, scans, move=True, missing=True)
         if item.key and not security.explicit_source():
             security.adopt_key(item.key)
         # One kept for reuse holds the files open on Windows. Elsewhere it would take the new database's log for its own.
@@ -922,6 +1060,7 @@ def _swap(item: Staged) -> tuple[Optional[Path], Optional[bytes]]:
             _note_unfinished(aside, replaced=True)
         db.replace_file(restored, path)
         replaced = True
+        _add_scans(item.folder / scans.name, scans, move=True)      # the rest are here already, and may be damaged
         if aside and uploads.exists():
             db.replace_file(uploads, aside / "uploads")
         if (item.folder / "uploads").exists():
@@ -991,6 +1130,7 @@ def _put_back(aside: Optional[Path], old_key: Optional[bytes] = None, replaced: 
             part("the encryption key", [], lambda: db.remove_file(data / keystore.KEY_FILE))
             part("the encryption key", [], keystore.forget)
         part("the uploaded files", [], lambda: db.remove_folder(data / "uploads"))
+        part("the scans", [], lambda: db.remove_folder(data / imaging_objects.FOLDER))
         return _whats_left(left, aside) if left else None
     part("the database", database, lambda: _put_database_back(aside, path, replaced))
     needs_the_new_key = not old_key and "the database" in left
@@ -998,6 +1138,7 @@ def _put_back(aside: Optional[Path], old_key: Optional[bytes] = None, replaced: 
     if key_problem and security.existing_key() != old_key:
         left.setdefault("the encryption key", (key_problem, [keystore.KEY_FILE]))
     part("the uploaded files", [], lambda: _put_uploads_back(aside, data / "uploads", used))
+    part("the scans", [imaging_objects.FOLDER], lambda: _add_scans(aside / imaging_objects.FOLDER, data / imaging_objects.FOLDER))
     if left:
         return _whats_left(left, aside)
     with suppress(OSError):     # first: with only this left behind, the folder would say it's still needed

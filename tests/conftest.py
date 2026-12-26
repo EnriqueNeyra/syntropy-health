@@ -170,14 +170,17 @@ def writes_stay_off_the_event_loop(monkeypatch):
 # in the environment each time, so left running it works in the next test's: on Mac CI it once made that test's database,
 # with its key in a file, before the test had chosen the Keychain.
 BACKGROUND = {"daily-rebuild", "data-fixes", "db-maintenance", "finish-deletes", "sample-count", "sample-recount",
-              "directory-index", "import", "scheduled-backup"}
+              "directory-index", "import", "scans-3d", "scheduled-backup"}
 
 
 def _background_finished(seconds: float = 30) -> None:
     deadline = time.monotonic() + seconds
-    for thread in threading.enumerate():
-        if thread.name in BACKGROUND:
+    # Looked for again after each has finished: one can start another (a scan's import begins making what 3D needs).
+    while running := [t for t in threading.enumerate() if t.name in BACKGROUND]:
+        for thread in running:
             thread.join(max(0.0, deadline - time.monotonic()))
+        if time.monotonic() >= deadline:
+            return
 
 
 @pytest.fixture(autouse=True)

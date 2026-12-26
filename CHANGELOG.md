@@ -3,21 +3,8 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
-## Unreleased
+## 1.10.0
 
-- **A restore that fails or is cut off no longer puts what was there before at risk.** On any computer:
-  - Its key is kept at every step. On Windows, a restore stopped at the wrong moment could leave records that nothing opened.
-  - The copy from before is never deleted while it's still needed, however often you try again. The next restore puts it back
-    first.
-  - What went wrong stays on the page until you close it, and in Alerts until it's dealt with. It was gone after a few seconds.
-  - Nothing else reads or writes while the old records are put back, which could damage them.
-  - Deleting a person, their data or a source with its data waits while that copy is needed, and says what to do first. It would
-    have deleted the copy too.
-  - A delete that's still going when you restore a backup stops there. It could carry on in what the backup brought back, and
-    delete the copy from before. If the restore fails, the delete is finished once your records are back.
-- **On Windows, restoring a backup waits for a file that another program has open for a moment,** such as an antivirus scanner.
-  The restore stopped partway, and what it had changed wasn't all put back. If something ever can't be put back, the rest still
-  is, and it says what's missing and where the copy from before is kept.
 - **Ask checks with you before a server at home that can pass your questions on.** LiteLLM, Open WebUI, LocalAI and Jan can have a
   company's models behind them, and not every server says where its models run. Ask checks with you once, by the server's name and
   address, and says that nothing leaves your network only when the server has said that the model runs on it. Another server on the
@@ -37,6 +24,17 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   at the end.
 - **Trends looks like the Overview.** The numbers under a chart line up in columns, what's below it has the same headings and
   panels, and the period is beside the title. The value you point at is said above the lines rather than over them.
+- **Scans is a new page, for your CTs, MRIs, X-rays and ultrasounds.** Add the zip a patient portal gives you, the folder of an
+  imaging disc, or single files, here or in Sources. A figure shows where each scan is, and choosing a part shows its scans.
+  - Scroll through the slices, zoom, change the brightness, and bookmark a slice with a note. A CT with thin slices turns in 3D, and
+    a scan that can't says why.
+  - The radiologist's report is beside the pictures when your records have it. If it's another report, choose it in Edit details.
+  - AI sees someone's scans only once you let it, in Ask or in Settings. It's off until then. Ask then sends the picture on
+    screen with your question, and says to whom.
+  - Your files are kept exactly as they came, encrypted. You can download them again, and deleting a scan deletes them.
+  - Backups have your scans in them, so they're larger, and scheduled backups say how much room they need. A backup with scans
+    needs this version or later to restore: 1.9.7 and older refuse it.
+  - For viewing, not diagnosis.
 - **Back to Records is back to where you were,** with the rows you had loaded, also when the server is slow. A page that draws
   itself again with new data stays where you've scrolled to.
 - **One Add button in Records** has lab results, a lab report, a medication or allergy, and a document. In the iPhone app it's in
@@ -64,6 +62,21 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - A dialog's title takes a second line on a phone rather than being cut short.
 - A source that couldn't be removed no longer goes on saying "Removing…" until you leave the page.
 - If removing a source with its data is cut off, its days leave Trends too once that's finished. They stayed.
+- **A restore that fails or is cut off no longer puts what was there before at risk.** On any computer:
+  - Its key is kept at every step. On Windows, a restore stopped at the wrong moment could leave records that nothing opened.
+  - The copy from before is never deleted while it's still needed, however often you try again. The next restore puts it back
+    first.
+  - What went wrong stays on the page until you close it, and in Alerts until it's dealt with. It was gone after a few seconds.
+  - Nothing else reads or writes while the old records are put back, which could damage them.
+  - Deleting a person, their data or a source with its data waits while that copy is needed, and says what to do first. It would
+    have deleted the copy too.
+  - A delete that's still going when you restore a backup stops there. It could carry on in what the backup brought back, and
+    delete the copy from before. If the restore fails, the delete is finished once your records are back.
+- **On Windows, restoring a backup waits for a file that another program has open for a moment,** such as an antivirus scanner.
+  The restore stopped partway, and what it had changed wasn't all put back. If something ever can't be put back, the rest still
+  is, and it says what's missing and where the copy from before is kept.
+- **On a Mac, the window comes back the size you left it.** It was a little shorter each time you quit.
+- **"How to uninstall" in Settings opens the steps.** It opened the project's page on GitHub.
 
 ## 1.9.7
 

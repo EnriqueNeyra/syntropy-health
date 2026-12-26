@@ -186,7 +186,7 @@ export const WIDGETS = [
           ${n.groups.length ? html`<div class="new-groups">${n.groups.map((g) => html`<div class="new-group"><h3>${g.label}${g.count > 1 ? html` <span>${g.count}</span>` : ""}</h3>
             ${g.items.map((r) => html`<div class="new-item clickable" data-action="record" data-id="${r.id}" role="link" tabindex="0">
               <span class="title">${r.title}</span>${r.value_text ? html`<span class="value">${splitUnit(r.value_text)}${isFlagged(r.interpretation) ? html` <span class="out-of-range">${flagWord(r.interpretation)}</span>` : ""}</span>` : ""}
-              ${facts(fmtDate(r.effective_at), sourceName(r.source_name))}</div>`)}
+              ${facts(r.effective_at && fmtDate(r.effective_at), sourceName(r.source_name))}</div>`)}
             ${g.count > g.items.length ? html`<p class="meta">and ${g.count - g.items.length} more</p>` : ""}</div>`)}</div>` : ""}
           ${n.older ? html`<p class="widget-line muted">${plural(n.older, "older record")} also arrived.</p>` : ""}`,
         { beside: html`<button class="btn btn-sm" data-action="seen-new">Mark as seen</button>` });
@@ -467,7 +467,7 @@ export async function render({ el, state, navigate }) {
             <a class="btn btn-primary" href="#/sources?add=ehr">Find my health system</a></section>
           <div class="widget-panel">${[
             ["Connect a device", "Apple Health, Oura, WHOOP, Garmin or Google Health", "#/sources"],
-            ["Import a file", "A lab report, a portal download or an Apple Health export", "#/sources?add=import"],
+            ["Import a file", "A lab report, a scan, a portal download or an Apple Health export", "#/sources?add=import"],
           ].map(([t, text, href]) => html`<a class="list-item clickable" href="${href}"><span class="grow"><span class="title">${t}</span><span class="meta">${text}</span></span>${icon("chevronRight")}</a>`)}</div>
           <p class="onboard-note">${icon("shieldCheck")}<span>Everything stays on the computer that runs Syntropy Health.</span></p></div>`}`);
       return;

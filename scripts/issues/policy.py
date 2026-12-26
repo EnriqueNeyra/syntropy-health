@@ -107,6 +107,7 @@ OWNERS_ONLY = {
     "the app's core: sign-in, encryption, keys, the database, the version": ("app/core/*",),
     "backups": ("app/services/backup*.py", "app/api/backups.py", "app/static/js/backup.js", "tests/test_backup*.py",
                 "tests/test_*encryption*.py", "tests/test_keystore.py", "tests/test_private_files.py"),
+    "scans: files from anywhere are read, and kept encrypted": ("app/services/imaging*.py", "app/store/imaging*.py", "tests/test_scans*.py"),
     # ui.js turns text into HTML safely for every page, and api.js proves each request came from the app.
     "what every page rests on": ("app/static/js/ui.js", "app/static/js/api.js", "app/static/js/app.js"),
     "pairing and the network": (

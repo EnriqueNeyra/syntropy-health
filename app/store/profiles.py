@@ -9,7 +9,7 @@ from typing import Any, Optional
 
 from app.core import db as db_batches, security, settings
 from app.core.db import audit, db, discard_pre_upgrade_copies, note_deleted, read, new_id, row_to_dict, rows_to_dicts
-from app.store import sample_counts
+from app.store import imaging, sample_counts
 
 log = logging.getLogger("syntropy.profiles")
 
@@ -108,7 +108,7 @@ _UNFINISHED = "data.unfinished_deletes"
 def _person_settings(conn: Any, profile_id: str) -> None:
     for prefix in (f"overview.layout.{profile_id}", f"alerts.seen.{profile_id}", f"alerts.dismissed.{profile_id}", f"goals.{profile_id}",
                    f"insights.hidden.{profile_id}", f"training.max_hr.{profile_id}", f"report.preferences.{profile_id}", f"records.seen.{profile_id}",
-                   f"records.stopped.{profile_id}"):
+                   f"records.stopped.{profile_id}", f"scans.ai.{profile_id}"):
         settings.delete_prefix_in(conn, prefix)
 
 
@@ -179,6 +179,7 @@ def delete_profile(profile_id: str) -> None:
             conn.execute("UPDATE profiles SET is_default = 1 WHERE id = ?", (remaining["id"],))
     if account:     # an owner's password no longer opens the encryption key once they're gone (see security.recover_key)
         security.forget_owner_password(account["id"])
+    imaging.sweep()         # their scans' rows went with them: this removes the files, and so does the next start if it's cut off
     # With no profile row, finish_deletes picks up where this stops.
     _delete_loose(profile_id)
     sample_counts.forget()
@@ -200,6 +201,7 @@ def delete_all_data(profile_id: str) -> None:
         conn.execute("DELETE FROM record_overrides WHERE profile_id = ?", (profile_id,))
         _person_settings(conn, profile_id)
         audit(conn, "user", "profile.data_deleted", None, profile_id)
+    imaging.sweep()
     _delete_loose(profile_id, keep_revision=True)
     with db() as conn:
         _rollups_changed(conn, profile_id)
@@ -247,6 +249,7 @@ def finish_deletes() -> None:
     for profile_id in gone:
         log.info("Removing data left behind for a person who was deleted")
         _delete_loose(profile_id)
+    imaging.sweep()         # someone who had only scans leaves nothing above to go by
     if gone or row:
         sample_counts.forget()
         discard_pre_upgrade_copies(begun=begun)

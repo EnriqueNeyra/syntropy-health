@@ -1,9 +1,9 @@
 // Settings → AI: the AIs connected for Ask (models on this computer, providers with your own key, AI apps you're signed
 // in to here), which one is the default, connecting more, and access for other AI apps (MCP). Any number can be
 // connected; Ask's model menu switches between all of them.
-import { del, get, post } from "../api.js";
+import { del, get, post, put } from "../api.js";
 import { $, confirmDialog, fmtDate, fmtSince, html, icon, modal, mount, onAction, plural, toast, withInfo } from "../ui.js";
-import { askAiProvider, saveAi, vendorKey, whoGets } from "../consent.js";
+import { askAiProvider, sentTo, saveAi, vendorKey, whoGets } from "../consent.js";
 import { logo, logoId } from "../ai-logos.js";
 import { openModelPicker } from "../model-picker.js";
 import { PHONE_ASKS, askPassword } from "../phone-password.js";
@@ -24,12 +24,10 @@ const KEY_URL = { anthropic: "https://platform.claude.com/settings/keys", openai
 const SMALL_WINDOW = 12000;    // tokens; below this Ask offers the model fewer lookups
 const gb = (bytes) => (bytes ? `${(bytes / 1e9).toFixed(bytes >= 1e10 ? 0 : 1)} GB` : "");
 
-/** Where an AI sends what Ask gives it, in a sentence. */
-function whereText(c) {
-  if (c.kind === "agent") return `Questions and the records it looks up go to ${c.vendor}.`;
+/** Where an AI sends what Ask gives it, in a sentence. `scans` when it may be shown scans. */
+function whereText(c, scans) {
   if (c.kind === "local" && c.address?.private) return "Nothing leaves your network.";    // only when the server has said so
-  const to = c.kind === "local" || c.cloud_model ? c.vendor_name : c.label;
-  return c.tools === false ? `Questions and a summary of the record go to ${to}.` : `Questions and the records it looks up go to ${to}.`;
+  return `Questions and ${c.tools === false ? "a summary of the record" : "the records it looks up"} go to ${sentTo(c)}${scans ? ", and so does the picture on screen when you ask from a scan" : ""}.`;
 }
 
 /** Whether a model looks up what it needs or answers from a summary, where that's known. */
@@ -95,8 +93,12 @@ export async function renderAiTab(body, { state, redraw }) {
   /** Resolves to what to send with the AI's settings, which saves the agreement along with them, or to null if they don't agree. */
   const consent = async (name, vendor) => {
     if (cfg.cloud_acks.some((a) => a.vendor === vendor)) return {};
-    return (await askAiProvider(name, vendor)) ? { acknowledged: true, vendor } : null;
+    await scansKnown;
+    return (await askAiProvider(name, vendor, scansOn() ? "later" : "")) ? { acknowledged: true, vendor } : null;
   };
+  let scanChoices = [];
+  let scansKnown = null;        // resolves once they're here
+  const scansOn = () => scanChoices.some((c) => c.on);
   const isDefault = (id, agent) => cfg.configured && (agent ? cfg.provider === "agent" && cfg.agent_id === agent : cfg.provider === id);
 
   // A local model with little room at once: what that does to answers, and how to give it more.
@@ -107,6 +109,7 @@ export async function renderAiTab(body, { state, redraw }) {
       ${context.server === "ollama" ? "For more, raise the context length in Ollama's settings." : "For more, load it with a larger context length."}</span>`;
   };
   // ------------------------------------------------------------------ what Ask answers with
+  const whereHint = () => html`${whereText(cfg, scansOn())} ${toolsText(cfg)} ${windowNote()}`;
   const defaultRow = () => {
     if (!cfg.configured) {
       // Either nothing is connected, or an AI app already signed in here was found and hasn't been chosen yet.
@@ -117,7 +120,7 @@ export async function renderAiTab(body, { state, redraw }) {
     }
     const id = logoId({ provider: cfg.provider, agent: cfg.agent_id, label: cfg.label });
     return html`<div class="set-row ai-default"><div class="set-label"><div class="set-title">${owner ? "Default model" : "Your model"}</div>
-        <div class="set-hint">${whereText(cfg)} ${toolsText(cfg)} ${windowNote()}</div></div>
+        <div class="set-hint">${whereHint()}</div></div>
       <div class="set-control"><button class="btn ai-default-pick" id="default-pick" aria-haspopup="dialog" aria-expanded="false" title="${cfg.label}">
           ${logo(id, cfg.label, "", cfg.kind === "local" ? "monitor" : "globe")}<span class="truncate">${cfg.model_name || cfg.model}</span>${icon("chevronDown")}</button>
         ${owner ? html`<button class="btn btn-ghost" data-action="test-ai">Test</button>` : ""}</div></div>`;
@@ -211,12 +214,40 @@ export async function renderAiTab(body, { state, redraw }) {
       <div class="set-control"><button class="btn btn-sm btn-ghost" data-action="withdraw-ai" data-id="${a.vendor}" data-name="${a.name}">Take back</button></div></div>`),
     { tip: "These see your questions and the records Ask looks up, and people you share with can ask about you with them too. What one has already received stays under its own terms." }) : "");
 
+  // Whether AI may see each person's scans (`scanChoices`): off until someone who manages them turns it on. Only people with scans.
+  const scansList = () => {
+    const shown = scanChoices.filter((c) => c.scans || c.on);
+    if (!shown.length) return "";
+    const whose = (c) => (profiles.length === 1 ? "" : `${c.name}'s `);
+    return section("Scans", shown.map((c) => html`<label class="set-row"><div class="set-label"><div class="set-title">Let AI see ${whose(c)}scan images</div></div>
+      <div class="set-control"><span class="switch"><input type="checkbox" data-scan-ai="${c.id}" aria-label="Let AI see ${c.name}'s scan images" ${c.on ? "checked" : ""}><span></span></span></div></label>`),
+    { tip: "Ask sends the picture on screen with a question about it, and AI apps that read the records can see a few key images. Never the original files." });
+  };
+  scansKnown = Promise.all(profiles.filter((p) => p.access === "manage").map((p) => get("/api/scans/ai", { profile: p.id }, { fresh: true })
+    .then((r) => ({ id: p.id, name: p.name, ...r }), () => null)))
+    .then((found) => { scanChoices = found.filter(Boolean); if (body.isConnected && scanChoices.some((c) => c.scans || c.on)) draw(); });
+  body.addEventListener("change", async (e) => {
+    const box = e.target.closest("[data-scan-ai]");
+    if (!box) return;
+    const choice = scanChoices.find((c) => c.id === box.dataset.scanAi);
+    if (!choice) return;
+    // What's chosen is kept at once, and shown by the switch that's there afterwards: the page may be drawn again meanwhile.
+    choice.on = box.checked;
+    try { await put("/api/scans/ai", { profile_id: choice.id, on: choice.on }); }
+    catch (err) { choice.on = !choice.on; toast(err.message, "bad"); }
+    const now = [...body.querySelectorAll("[data-scan-ai]")].find((b) => b.dataset.scanAi === choice.id);
+    if (now) now.checked = choice.on;
+    const hint = $(".ai-default .set-hint", body);
+    if (hint && cfg.configured) mount(hint, whereHint());
+  });
+
   // Two things live here, and they go opposite ways: the AI that answers in Ask, and other AI apps reading the records.
   const draw = () => {
     mount(body, html`
       ${section("Ask", defaultRow(), { foot: cfg.cloud_acks.length ? "" : "Ask checks with you before sending anything to an AI outside your network." })}
       ${owner ? connectedList() : ""}
       ${agreements()}
+      ${scansList()}
       ${appsList()}`);
     if (chooser) mount(chooser.el.querySelector(".ai-kinds"), kinds());
   };

@@ -942,17 +942,21 @@ NEW_ITEMS_SHOWN = 5
 STOPPED_LOG_MOST = 1000
 NEW_OLD_HISTORY_DAYS = 90       # a record dated this long before the last look is old history that has just arrived, not news
 NEW_GROUPS = [("encounters", "New visits"), ("conditions", "New diagnoses"), ("medications", "New medications"), ("allergies", "New allergies"),
-              ("notes", "New notes"), ("labs", "New results"), ("reports", "New reports"), ("procedures", "New procedures"),
+              ("notes", "New notes"), ("labs", "New results"), ("reports", "New reports"), ("scans", "New scans"),
+              ("procedures", "New procedures"),
               ("immunizations", "New vaccines"), ("vitals", "New vital signs")]
 
 
 def new_since(profile_id: str, mark: float) -> dict[str, Any]:
     """What arrived after a moment: counts, titles and dates by kind. A source's first import is one line rather than years of history,
     and a record another source had already sent isn't new."""
-    columns = "r.id, r.dedup_key, r.category, r.title, r.effective_at, r.value_num, r.value_text, r.interpretation, r.source_name, r.connection_id, r.status"
+    columns = ("r.id, r.dedup_key, r.category, r.resource_type, r.title, r.effective_at, r.value_num, r.value_text, r.interpretation, r.source_name, "
+               "r.connection_id, r.status")
     stopped_ids = sorted({rid for rid, at in settings.get(stopped_key(profile_id)) or [] if at > mark})
     with read() as conn:
-        first_time = {r[0] for r in conn.execute("SELECT id FROM connections WHERE profile_id = ? AND created_at > ?", (profile_id, mark)).fetchall()}
+        # What the person entered by hand, scans included, is news by kind: "Imported from Entered by you" says nothing.
+        first_time = {r[0] for r in conn.execute("SELECT id FROM connections WHERE profile_id = ? AND created_at > ? AND provider != 'manual'",
+                                                 (profile_id, mark)).fetchall()}
         rows = rows_to_dicts(conn.execute(
             f"SELECT {columns} FROM clinical_records r WHERE r.profile_id = ? AND r.first_seen_at > ? AND NOT EXISTS "
             "(SELECT 1 FROM clinical_records o WHERE o.profile_id = r.profile_id AND o.dedup_key = r.dedup_key AND o.first_seen_at <= ?) "
@@ -983,8 +987,8 @@ def new_since(profile_id: str, mark: float) -> dict[str, Any]:
             imported.setdefault(row["connection_id"], {"source": row["source_name"], "count": brought[row["connection_id"]]})
         elif row["effective_at"] and row["effective_at"] < cutoff:
             older += 1
-        else:
-            by_category.setdefault(row["category"], []).append(row)
+        else:       # a scan is filed with reports, but it isn't one
+            by_category.setdefault("scans" if row["resource_type"] == "ImagingStudy" else row["category"], []).append(row)
     known = {key for key, _ in NEW_GROUPS}
     other = [row for key, group in by_category.items() if key not in known for row in group]
     groups = [(key, label, by_category.get(key, [])) for key, label in NEW_GROUPS] + [("medications_stopped", "Medications marked stopped", stopped), ("documents", "New documents", documents), ("other", "Other new records", other)]
@@ -1139,6 +1143,9 @@ def timeline_undated(profile_id: str, *, categories: Optional[list[str]] = None,
 
 TIMELINE_REPORT_KINDS = {"lab_reports": "json_extract(details_json, '$.kind') = 'lab'",
                          "imaging": "coalesce(json_extract(details_json, '$.kind'), '') != 'lab'"}
+# A scan's own record, once its radiologist's report is known: the report stands for both, and opens the images.
+BESIDE_ITS_REPORT = ("EXISTS (SELECT 1 FROM imaging_studies s JOIN clinical_records r ON r.id = s.report_record_id "
+                     "WHERE s.record_id = clinical_records.id)")
 TIMELINE_CATEGORIES = ("encounters", "labs", "conditions", "medications", "procedures", "immunizations", "notes", "reports", "allergies", "other")
 
 
@@ -1158,7 +1165,7 @@ def timeline(profile_id: str, *, categories: Optional[list[str]] = None, limit: 
     for clause in added:
         wanted += f" OR ({clause})"
     happened, today = on_the_timeline()
-    where = [f"({wanted})", "profile_id = ?", happened]
+    where = [f"({wanted})", "profile_id = ?", happened, f"NOT {BESIDE_ITS_REPORT}"]
     params: list[Any] = [*cats, profile_id, *today]
     if ids is not None:
         where.append(_ONE_OF_THESE)
@@ -1481,7 +1488,10 @@ def procedures_by_finished(rows: list[dict[str, Any]]) -> tuple[list[dict[str, A
 def report_history(profile_id: str) -> dict[str, Any]:
     """What a visit summary adds to the Overview's summary: surgery, imaging and smoking status."""
     finished, unfinished = procedures_by_finished(list_records(profile_id, "procedures", limit=1000)["items"])
-    imaging = [r for r in list_records(profile_id, "reports", limit=500)["items"] if (r.get("details") or {}).get("kind") == "imaging"]
+    with read() as conn:
+        beside = {r[0] for r in conn.execute(f"SELECT id FROM clinical_records WHERE profile_id = ? AND {BESIDE_ITS_REPORT}", (profile_id,))}
+    imaging = [r for r in list_records(profile_id, "reports", limit=500)["items"]
+               if (r.get("details") or {}).get("kind") == "imaging" and r["id"] not in beside]
     smoking = list_records(profile_id, code=SMOKING_STATUS_CODE, limit=1)["items"]
     return {"procedures": finished[:10], "procedures_more": max(0, len(finished) - 10), "procedures_unfinished": unfinished,
             "imaging": imaging[:5], "imaging_more": max(0, len(imaging) - 5), "smoking": smoking[0] if smoking else None}

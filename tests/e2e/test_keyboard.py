@@ -301,7 +301,7 @@ def test_the_numbers_stay_as_in_the_macs_menu_when_the_sidebar_is_arranged(windo
         assert keep({"groups": {"health": ["records", "journal", "workouts", "timeline", "trends"]}, "hidden": ["ask"]}).ok
         page = windows_app.open("#/overview")
         page.wait_for_selector("#nav a[href='#/ask']", state="detached")
-        for number, section in enumerate(["overview", "ask", "trends", "workouts", "journal", "timeline", "records", "sources"], 1):
+        for number, section in enumerate(["overview", "ask", "trends", "scans", "workouts", "journal", "timeline", "records", "sources"], 1):
             page.keyboard.press(f"Control+{number}")
             page.wait_for_function("(to) => location.hash.startsWith(to)", arg=f"#/{section}")
     finally:

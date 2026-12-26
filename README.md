@@ -86,7 +86,8 @@ Syntropy Health is in beta. It organizes your records; it doesn't diagnose anyth
 | **eClinicalWorks** practices (healow) | Patient-portal sign-in, read-only | No: a one-time import. Sign in again to update |
 | **Record files** from any portal: FHIR, C-CDA or CCD (`.xml`), XDM zips, Apple Health Records exports | Import the file under **Sources** | One import per file |
 | **Lab reports**, as a PDF or a photo of the paper | Read on your own computer (OCR), built into the Mac and Windows apps and the Docker image | One import per report |
-| **Any other document**, as a PDF, photo or scan: a dentist's or eye doctor's records, X-rays, letters | Kept as it is under **Records → Add a document**, and read on your own computer so search finds what it says | One import per document |
+| **CTs, MRIs, X-rays and ultrasounds**: a portal's zip, an imaging disc's folder, DICOM or NIfTI files, or pictures of a scan | Add them in **Scans**, or drop the file in **Sources** | One import per scan |
+| **Any other document**, as a PDF or photo: a dentist's or eye doctor's records, letters | Kept as it is under **Records → Add a document**, and read on your own computer so search finds what it says | One import per document |
 | **Apple Health**: iPhone, Apple Watch and the apps that write to it, like Garmin, Withings, Strava and Dexcom | The [iPhone app](https://apps.apple.com/us/app/syntropy-health-export-sync/id6817550646), or an export file | Yes, in the background with the iPhone app |
 | **Oura** and **WHOOP** | Sign in once | Yes |
 | **Garmin** | A Personal API key from Garmin Connect, pasted once. A new key when it runs out (30 days to a year) | Yes, a few times a day |
@@ -177,10 +178,10 @@ AI reads their records. Everything else works with no AI at all.
 
 ## Privacy and security
 
-- **No Syntropy cloud.** Your data lives in one SQLite database on your own hardware. Syntropy Labs never receives it,
+- **No Syntropy cloud.** Your data lives in one folder on your own hardware: a SQLite database, and the scans you add. Syntropy Labs never receives it,
   and this project's website has no analytics or trackers. The one thing you can send us is feedback, when you write some and
   press Send (Settings → About): it goes with the version and the kind of computer, and nothing from your records.
-- **Encrypted on disk** with SQLCipher. On a Mac or Windows PC the key is kept in the Keychain or Windows' protected
+- **Encrypted on disk:** the database with SQLCipher, scans file by file with AES-256-GCM. On a Mac or Windows PC the key is kept in the Keychain or Windows' protected
   storage; on Linux and Docker it stays beside the data unless you put it elsewhere. That protects a copy of the files,
   not a running computer, so keep FileVault or BitLocker on as well. Read
   [what this protects and what it can't](.github/SECURITY-MODEL.md).
@@ -199,7 +200,7 @@ AI reads their records. Everything else works with no AI at all.
 
 <br>
 
-Everything lives in one data folder, and the database is encrypted. On a Mac or Windows PC the key isn't in that folder,
+Everything lives in one data folder, and the database and scans in it are encrypted. On a Mac or Windows PC the key isn't in that folder,
 so a copy of the folder won't open on another computer: **use a backup to move your data**. An encrypted backup holds
 everything, including the key, so its passphrase is all a new computer needs. Keep backups somewhere only you can reach.
 

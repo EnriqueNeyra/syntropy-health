@@ -936,3 +936,21 @@ def test_macs_may_open_a_household_server_by_its_tailscale_name():
     spec = (Path(__file__).resolve().parent.parent / "desktop" / "syntropy-health.spec").read_text()
     assert '"ts.net": {"NSIncludesSubdomains": True, "NSExceptionAllowsInsecureHTTPLoads": True}' in spec
     assert '"NSAllowsLocalNetworking": True' in spec
+
+
+def test_both_apps_are_checked_for_drawing_scans_as_packaged():
+    # The Windows app was built without the C++ runtime its decoders need, and nothing said so.
+    apps = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "apps.yml").read_text()
+    assert [job.count("python scripts/check_app_scans.py") for job in apps.split("\n  windows:\n")] == [1, 1]
+
+
+def test_a_windows_server_without_the_app_finds_gdcms_runtime(tmp_path, monkeypatch):
+    from app.services import gdcm_runtime
+    added = []
+    monkeypatch.setattr(os, "add_dll_directory", added.append, raising=False)
+    monkeypatch.setattr(gdcm_runtime, "find_spec", lambda _name: types.SimpleNamespace(origin=str(tmp_path / "gdcm.py")))
+    gdcm_runtime.find()                 # packaged in the app: no such folder, and the runtime is beside the app's files
+    assert added == []
+    (tmp_path / "bin").mkdir()
+    gdcm_runtime.find()
+    assert added == [str(tmp_path / "bin")]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import time
 
 import pytest
@@ -304,3 +305,53 @@ def test_demo_data_alone_needs_no_backup(client):
     assert client.post("/api/connections/wearable", json={"provider": "oura", "mode": "simulated"}).status_code == 200
     _a_day_passes()
     assert not _owner_is_reminded(client)
+
+
+def test_a_backup_made_without_a_damaged_scan_counts_and_says_so(client, tmp_path):
+    from tests import dicom_phantom as phantom
+    from tests.test_scans import _bring_in, _damage
+    _bring_in(client, phantom.disc(phantom.ct_series(phantom.study("CT HEAD", "20240311", "ACC-1"), 2, "AXIAL"), junk=False))
+    _turn_on(client, tmp_path / "drive")
+    assert client.post("/api/backups/schedule/run").json()["schedule"]["state"]["left_out"] is None
+    _damage(client.get("/api/scans").json()["studies"][0]["id"])
+    state = client.post("/api/backups/schedule/run").json()["schedule"]["state"]
+    assert state["last_success_at"] and not state["last_error"] and "Head CT, Mar 11, 2024" in state["left_out"]
+    [alert] = backup_schedule.problems()
+    assert alert["title"] == "The last backup is missing part of a scan" and alert["text"] == state["left_out"]
+
+
+def test_the_dialog_can_say_how_much_room_backups_take(client, tmp_path):
+    from tests import dicom_phantom as phantom
+    from tests.test_scans import _bring_in
+    _bring_in(client, phantom.disc(phantom.ct_series(phantom.study("CT HEAD", "20240311", "ACC-1"), 2, "AXIAL"), junk=False))
+    about = client.get("/api/backups").json()["about_bytes"]
+    _turn_on(client, tmp_path / "drive")
+    real = client.post("/api/backups/schedule/run").json()["schedule"]["state"]["last_size_bytes"]
+    assert 0.8 * real < about < 1.25 * real
+
+
+def _full(monkeypatch, folder, room):
+    """The drive `folder` is on has room for `room` backups in all."""
+    real = shutil.disk_usage
+
+    def usage(path):
+        if str(path) != str(folder):
+            return real(path)
+        used = sum(1 for f in folder.glob("*.syntropy"))
+        return real(path)._replace(free=(room - used) * (backups._MARGIN + backups.about_size() * 2))
+    monkeypatch.setattr(backups.shutil, "disk_usage", usage)
+
+
+def test_with_no_room_left_it_says_to_keep_fewer_and_keeping_fewer_makes_room(client, tmp_path, monkeypatch):
+    folder = tmp_path / "drive"
+    _turn_on(client, folder, keep=4)
+    _named(monkeypatch, *(f"202601{n}-000000" for n in range(10, 20)))
+    _full(monkeypatch, folder, 4)
+    for _ in range(4):
+        assert not backup_schedule.run_now()["state"]["last_error"]
+    failed = backup_schedule.run_now()["state"]["last_error"]
+    assert "There isn't enough room" in failed and failed.endswith("is free. Keep fewer, or choose another drive.")
+    assert len(list(folder.glob("*.syntropy"))) == 4         # none goes that was to be kept
+    _turn_on(client, folder, keep=2)
+    assert not backup_schedule.run_now()["state"]["last_error"]
+    assert len(list(folder.glob("*.syntropy"))) == 2

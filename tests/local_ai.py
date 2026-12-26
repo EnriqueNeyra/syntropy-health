@@ -5,12 +5,14 @@ doesn't fit without saying so, and LM Studio and llama.cpp refuse it."""
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Optional
 
 CHARS = 3       # characters in a token, about
+PICTURE = 1_500     # tokens in a picture, about
 
 
 class LocalAI:
@@ -162,6 +164,7 @@ class LocalAI:
         if not native and path != "/v1/chat/completions":
             return http.send(404, {"error": "not found"})
         messages, tools = body["messages"], body.get("tools") or []
+        pictures = len(re.findall(r'[A-Za-z0-9+/=]{5000,}', json.dumps(messages)))
         if body.get("max_tokens") != 1:         # not the one that only loads it
             self.asked.append((path, body))
         if any(m["role"] == "user" and before["role"] in ("user", "tool") for before, m in zip(messages, messages[1:])):
@@ -175,7 +178,8 @@ class LocalAI:
         if not self.remote_host and not self.load(num_ctx):
             return http.send(500, {"error": "model requires more system memory (11.2 GiB) than is available (6.0 GiB)"})
         window = 262_144 if self.remote_host else self.loaded if self.kind in ("ollama", "lmstudio") else self.default
-        size = lambda sent: (len(json.dumps(sent)) + len(json.dumps(tools))) // CHARS
+        # A picture takes the same room whatever the length it's sent as.
+        size = lambda sent: (len(re.sub(r'[A-Za-z0-9+/=]{5000,}', "", json.dumps(sent))) + len(json.dumps(tools))) // CHARS + pictures * PICTURE
         if size(messages) > window:
             self.cut += 1
             if self.kind != "ollama":
