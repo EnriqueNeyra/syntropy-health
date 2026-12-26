@@ -3,11 +3,16 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
-## Unreleased
+## 1.10.1
 
-- **Charts are in your accent color again.** 1.9.7 had made them all blue. A result out of range is still a diamond, and it's dark (white in
-  dark mode) where the accent is red, orange or green, so it stands out from the line. Clicking a chart no longer puts a blue
-  box around it.
+- **Charts are in your accent color again.** 1.9.7 had made them all blue. A result out of range is still a diamond, and it's dark
+  (white in dark mode) where the accent is red, orange or green, so it stands out from the line. Clicking a chart no longer puts
+  a blue box around it.
+- **Scans on a phone.** Two quick taps on a slice zoom in and out, and a panel over the scan closes when you pull it down by its
+  top. The ends of the slice rail are easier to hold.
+- **A lost connection is said in plain words** in a scan, rather than in the browser's or as if the picture were broken.
+- **Restoring a backup keeps the file you chose** when the passphrase was wrong, so only the passphrase has to be typed again.
+- **An Overview with nothing to show yet says so,** and offers to add a source.
 
 ## 1.10.0
 

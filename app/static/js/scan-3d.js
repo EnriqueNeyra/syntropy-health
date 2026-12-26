@@ -5,6 +5,8 @@
 //
 // Nothing here measures or interprets: what's drawn is the scan's own numbers, in looks named by what they show.
 
+import { reachable, unreachableMessage } from "./api.js";
+
 const HOME = { azimuth: 210, elevation: 15 };      // from the front, a little to the person's right and from above
 const TURNTABLE = { frames: 36, side: 360 };
 const TOP = { azimuth: 0, elevation: 90, name: "top" };          // a cut from above
@@ -479,7 +481,9 @@ export function createSolid(stage, { before, download, waiting, say, onChange })
       if (err?.name === "AbortError" || mine !== turn) return;
       waiting(null);
       letHeldGo(0);
-      say(err.message && !/NiiVue|WebGL|undefined|null/i.test(err.message) ? err.message : "This series can't be shown in 3D here.");
+      const there = await reachable();
+      if (mine !== turn) return;
+      say(!there ? unreachableMessage() : err.message && !/NiiVue|WebGL|undefined|null/i.test(err.message) ? err.message : "This series can't be shown in 3D here.");
     }
   }
 
@@ -656,7 +660,8 @@ export function createSolid(stage, { before, download, waiting, say, onChange })
     } catch (err) {
       if (err?.name === "AbortError" || mine !== request) return;
       waiting(null);
-      say("This series can't be shown in 3D here.");
+      const there = await reachable();
+      if (mine === request) say(there ? "This series can't be shown in 3D here." : unreachableMessage());
     }
   }
 
