@@ -6,7 +6,7 @@
 import { api, get } from "../api.js";
 import { appBridge, nativeNav } from "../app.js";
 import { barChart, lineChart, responsive } from "../charts.js";
-import { emptyState, esc, facts, fmtDate, fmtDateTime, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, raw, sourceName, toast } from "../ui.js";
+import { emptyState, esc, facts, fmtDate, fmtDateTime, fmtDayTime, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, raw, sourceName, toast } from "../ui.js";
 import { amount } from "./trend-tools.js";
 import { convert, displayUnit, fmtMeasure, unitSystem } from "../units.js";
 import { rangeHash, rangeLabel, rangePicker, rangeQuery, readRange, saveRange, wireRange } from "../range.js";
@@ -199,7 +199,7 @@ export async function render({ el, params, state }) {
         </div>` : ""}
       </div>` : ""}` : ""}
       ${workouts.length ? html`<div class="wk-layout">
-        <div class="card">${byMonth.map((m) => html`
+        <div class="card wk-list">${byMonth.map((m) => html`
           <div class="list-head"><b>${m.label}</b><span class="facts"><span>${plural(m.items.length, "workout")}</span><span>${duration(m.items.reduce((t, w) => t + (w.duration_s || 0), 0))}</span></span></div>
           <div class="list">${m.items.map(workoutRow)}</div>`)}
           ${workouts.length >= limit ? html`<div class="card-body row between small muted"><span>Showing the latest ${fmtNum(workouts.length, 0)}</span>
@@ -295,7 +295,7 @@ function workoutRow(w) {
   return html`<button class="list-item clickable wk-row" data-action="workout" data-id="${w.id}">
     <span class="ev-icon">${icon(workoutIcon(w.name))}</span>
     <div class="grow" style="min-width:0"><div class="title truncate">${w.name}</div>
-      ${facts(fmtDateTime(w.start_date), [sourceName(w.source_name), also].filter(Boolean).join(", "), w.has_route && "Route")}</div>
+      ${facts(fmtDayTime(w.start_date), [sourceName(w.source_name), also].filter(Boolean).join(", "), w.has_route && "Route")}</div>
     <span class="wk-stats hide-narrow">${stats.map((s) => html`<span>${s && amount(...s.split(" "))}</span>`)}</span>
     <b class="small wk-duration">${duration(w.duration_s)}</b></button>`;
 }

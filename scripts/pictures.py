@@ -33,21 +33,21 @@ QUESTION = "How has my A1c changed, and how did I sleep this week?"
 ZONE = f"Etc/GMT{-((9 - datetime.now(timezone.utc).hour + 12) % 24 - 12):+d}"
 # The app says over each page that the data is simulated. The README and the website say it beside the pictures. The version
 # would be out of date a week later.
-STYLE = ("#sim-note, .toast, .src-title .tag, #sidebar-footer .faint { display: none !important } * { caret-color: transparent !important } "
+STYLE = ("#sim-note, .toast, .src-title .tag, #sidebar-footer .faint, .msg-by { display: none !important } * { caret-color: transparent !important } "
          ":root { scrollbar-gutter: auto !important }")
 
 DESKTOP, PHONE = (1200, 780), (390, 780)
 CHART = "#tr-detail > .card"
-# For the README: name, page, window, and the part of the page (all of it when there's none).
+# For the README: name, page, window, the part of the page (all of it when there's none) and how much of its height.
 FOR_README = [
-    ("overview", "#/overview", (1120, 740), None),
-    ("trends", "#/trends/labs?code=4548-4", (1280, 900), CHART),
-    ("sleep", "#/trends/sleep?metric=sleep_duration", (1280, 900), CHART),
-    ("ask", "{ask}", (1180, 869), "#ask-chat"),
-    ("sources", "#/sources", (700, 812), None),
+    ("overview", "#/overview", (1120, 748), None, None),
+    ("trends", "#/trends/labs?code=4548-4", (1280, 900), CHART, 600),
+    ("sleep", "#/trends/sleep?metric=sleep_duration", (1280, 900), CHART, 578),
+    ("workouts", "#/workouts", (634, 1300), ".wk-top", None),
+    ("ask", "{ask}", (1180, 777), "#ask-chat", None),
 ]
 FOR_WEBSITE = [
-    (name + suffix, page, size, None)
+    (name + suffix, page, size, None, None)
     for name, page in [("overview", "#/overview"), ("trends", "#/trends/labs?code=4548-4"), ("sleep", "#/trends/sleep?metric=sleep_duration"),
                        ("workouts", "#/workouts"), ("records", "#/records"), ("timeline", "#/timeline"), ("sources", "#/sources"), ("ask", "{ask}")]
     for suffix, size in (("", DESKTOP), ("-phone", PHONE))
@@ -56,11 +56,11 @@ FOR_WEBSITE = [
 
 def fill(server: Server) -> None:
     """The app's sample person, as the person who set this server up."""
-    from app.connectors import oura
+    from app.connectors import oura, whoop
     from app.services import sample_data, sync
     from app.store import connections, profiles
 
-    who, simulate = sample_data.PERSONAS["alex"], oura.simulate
+    who, simulate, ran = sample_data.PERSONAS["alex"], oura.simulate, whoop.simulate
     with server.client() as c:
         c.post("/api/setup", json={"password": PASSWORD, "profile_name": who.full_name, "birth_date": who.birth_date, "timezone": ZONE,
                                    "accept_terms": True}).raise_for_status()
@@ -72,7 +72,8 @@ def fill(server: Server) -> None:
             asyncio.run(sample_data.add())
         # And what many people have beside that: a second wearable, and an iPhone that sends what's in Apple Health.
         band = connections.create(me["id"], "wearable", "whoop", "WHOOP", mode="simulated")
-        asyncio.run(sync.sync_connection(band["id"], "initial"))
+        with patch.object(whoop, "simulate", lambda **k: without_heart_rate(ran(**{**k, "seed": "pictures"}))):
+            asyncio.run(sync.sync_connection(band["id"], "initial"))
         phone = c.post("/api/devices/pair", json={"code": c.post("/api/devices/pairing-code", json={}).json()["code"],
                                                   "device_name": "Alex's iPhone"}).raise_for_status().json()
         now = datetime.now(timezone.utc)
@@ -81,6 +82,14 @@ def fill(server: Server) -> None:
                     "start_date": (at := (now - timedelta(weeks=week, hours=2)).isoformat()), "end_date": at} for week in range(104)]
         c.post("/api/ingest/wearables", headers={"X-Syntropy-Device-Token": phone["device_token"]},
                json={"device_id": "pictures", "device_name": "Alex's iPhone", "sync_trigger": "manual", "samples": weights}).raise_for_status()
+
+
+def without_heart_rate(data: dict[str, Any]) -> dict[str, Any]:
+    """Made-up workouts have only an average, which would put a whole week in one zone."""
+    for workout in data["workout"]:
+        for measure in ("average_heart_rate", "max_heart_rate"):
+            workout["score"].pop(measure)
+    return data
 
 
 def answer(messages: list[dict[str, Any]], _tools: list) -> dict[str, Any]:
@@ -137,7 +146,7 @@ def relabel(route: Any) -> None:
     route.fulfill(response=got, body=got.text().replace(" (simulated)", "") if "json" in got.headers.get("content-type", "") else None)
 
 
-def take(shot: Session, server: Server, address: str, size: tuple[int, int], part: str | None) -> bytes:
+def take(shot: Session, server: Server, address: str, size: tuple[int, int], part: str | None, height: int | None) -> bytes:
     page = shot.page
     page.set_viewport_size({"width": size[0], "height": size[1]})
     page.goto(f"{server.url}/{address}")
@@ -147,7 +156,12 @@ def take(shot: Session, server: Server, address: str, size: tuple[int, int], par
     page.evaluate("Promise.all([document.fonts.ready, ...[...document.images].filter((i) => i.loading !== 'lazy').map((i) => i.decode().catch(() => {}))])")
     page.wait_for_timeout(1200)                         # charts are drawn and pictures have faded in
     page.evaluate("document.querySelector('.chat-log')?.scrollTo(0, 0)")        # a conversation opens at its end
-    return page.locator(part).first.screenshot() if part else page.screenshot()
+    if not part:
+        return page.screenshot()
+    box = page.locator(part).first.bounding_box()
+    edge = 0 if part != ".wk-top" else 8                # two cards: the picture ends in the page round them
+    return page.screenshot(full_page=True, clip={"x": box["x"] - edge, "y": box["y"] - edge, "width": box["width"] + 2 * edge,
+                                                 "height": height or box["height"] + 2 * edge})
 
 
 def main() -> None:
@@ -175,8 +189,8 @@ def main() -> None:
                         shot.ctx.request.put(f"{server.url}/api/ai/config", headers=CSRF,
                                              data={"provider": "local", "base_url": f"{ai.url}/v1", "model": ai.model})
                         chat = ask(shot)
-                    for to, name, page, size, part in wanted:
-                        save(take(shot, server, page.format(ask=chat), size, part), to / f"{name}{'-dark' if dark else ''}.webp", dark)
+                    for to, name, page, size, part, height in wanted:
+                        save(take(shot, server, page.format(ask=chat), size, part, height), to / f"{name}{'-dark' if dark else ''}.webp", dark)
                     assert not shot.errors, shot.errors
         finally:
             ai.close()

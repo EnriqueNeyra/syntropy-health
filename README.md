@@ -1,20 +1,23 @@
 <div align="center">
 
-<img src="app/static/img/icon.svg" alt="" width="72" height="72">
+<img src="app/static/img/icon.svg" alt="" width="80" height="80">
 
 # Syntropy Health
 
-**A self-hosted personal health record.** Connect MyChart and your other patient portals, Apple Health, Oura, WHOOP and Garmin,
-and see all your health data in one place, on your own computer.
+**All your health data in one place, on your own computer.**<br>
+MyChart and other patient portals, Apple Health, Oura, WHOOP and Garmin. Free, open source and self-hosted.
 
-<a href="https://health.syntropylabs.io/download/mac"><img src="https://img.shields.io/badge/Download_for_Mac-3D444D?style=for-the-badge&logo=apple&logoColor=white" alt="Download for Mac" height="32"></a>
-<a href="https://health.syntropylabs.io/setup/#windows"><img src="https://img.shields.io/badge/Download_for_Windows-3D444D?style=for-the-badge" alt="Download for Windows" height="32"></a>
-<a href="https://apps.apple.com/us/app/syntropy-health-export-sync/id6817550646"><img src="https://img.shields.io/badge/Get_the_iPhone_app-3D444D?style=for-the-badge&logo=appstore&logoColor=white" alt="Get the iPhone app on the App Store" height="32"></a>
+<a href="https://health.syntropylabs.io/download/mac"><img src=".github/images/buttons/mac.svg" alt="Download for Mac" height="44"></a>&nbsp;
+<a href="https://health.syntropylabs.io/setup/#windows"><img src=".github/images/buttons/windows.svg" alt="Download for Windows" height="44"></a>&nbsp;
+<a href="https://apps.apple.com/us/app/syntropy-health-export-sync/id6817550646"><img src=".github/images/buttons/iphone.svg" alt="Get the iPhone app on the App Store" height="44"></a>
 
-[Linux and Docker](#get-started) · [Website](https://health.syntropylabs.io/) · [Setup guide](https://health.syntropylabs.io/setup/) · [Changelog](CHANGELOG.md)
+[Linux and Docker](#install) · [Website](https://health.syntropylabs.io/) · [Setup guide](https://health.syntropylabs.io/setup/) · [How it works](https://health.syntropylabs.io/docs/) · [Changelog](CHANGELOG.md)
 
-[![Latest release](https://img.shields.io/github/v/release/EnriqueNeyra/syntropy-health?label=release)](https://github.com/EnriqueNeyra/syntropy-health/releases/latest)
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/EnriqueNeyra/syntropy-health?label=release&color=0969da)](https://github.com/EnriqueNeyra/syntropy-health/releases/latest)
+[![Tests](https://img.shields.io/github/actions/workflow/status/EnriqueNeyra/syntropy-health/ci.yml?branch=main&label=tests)](https://github.com/EnriqueNeyra/syntropy-health/actions/workflows/ci.yml)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-0a7a5a)](LICENSE)
+[![SMART on FHIR](https://img.shields.io/badge/SMART_on_FHIR-R4-e8590c)](https://hl7.org/fhir/R4/)
+[![MCP server](https://img.shields.io/badge/MCP-server-7048e8)](https://health.syntropylabs.io/mcp/)
 
 </div>
 
@@ -25,101 +28,92 @@ and see all your health data in one place, on your own computer.
   </picture>
 </p>
 
-It's free and open source. You don't need an account with us, and we never receive your records. It's in beta. It isn't a
-medical device and doesn't give medical advice.
+## Connect what you already use
 
-## What it connects to
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/connects-dark.webp">
+  <img src=".github/images/connects.webp" alt="Patient portals: MyChart, Oracle Health, athenahealth and healow. Phone and wearables: Apple Health, Oura, WHOOP and Garmin. Files: lab reports, medical records, CTs, MRIs and X-rays, and an Apple Health export. AI: Claude, Ollama, LM Studio and Cursor." width="1120">
+</picture>
 
-- **Patient portals in the United States:** about 2,700 hospitals and clinics on Epic (MyChart) or Oracle Health, and
-  athenahealth practices. Sign in to your portal, and new results keep coming in. About 17,000 eClinicalWorks (healow)
-  practices work too, but you sign in again for each update. The VA and the Indian Health Service aren't supported.
-- **Apple Health and Apple Watch,** through the free [iPhone app](https://apps.apple.com/us/app/syntropy-health-export-sync/id6817550646).
-  It sends new data to your computer in the background. An Android app is on the way.
-- **Oura, WHOOP and Garmin.** Fitbit and Pixel Watch need [some setup of your own](https://health.syntropylabs.io/server/#wearables).
-- **Files:** records from any portal (FHIR or C-CDA), lab reports as a PDF or a photo, and scans (DICOM).
-- **AI:** models on your computer with Ollama or LM Studio, your own API key, or apps like Claude and Cursor through MCP.
+You sign in the way you always do, with no developer account to register, and new data keeps coming in. Patient portals work
+with hospitals and clinics in the United States. [What each one brings in](https://health.syntropylabs.io/#integrations)
 
-## What it does
+## See it all together
 
-- **Everything together.** Labs, medications, conditions, visits and notes from all your patient portals, next to your sleep,
-  heart rate and workouts. If two sources have the same result, you see it once.
-- **Lab results over the years.** Each test on a chart, with the lab's own range and where every result came from.
-- **Questions.** Ask an AI about your records: one on your own computer, or one you already use. It can look things up, but
-  can't change anything. Everything else works without AI.
-- **Family.** Keep a record for each person, and choose who can see it.
-- **Export.** Print a summary for a doctor's visit, or take your records with you as FHIR or CSV.
-- **Scans.** Open your CTs, MRIs and X-rays. For viewing, not diagnosis.
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/images/sources-dark.webp">
-    <img src=".github/images/sources.webp" alt="Sources: two clinics, an iPhone with Apple Health, an Oura Ring and WHOOP, all up to date" width="400">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/images/sleep-dark.webp">
-    <img src=".github/images/sleep.webp" alt="Thirty nights of deep, light and REM sleep from an Oura Ring" width="400">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/images/trends-dark.webp">
-    <img src=".github/images/trends.webp" alt="Five years of hemoglobin A1c results on a chart, with the lab's reference range" width="400">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/images/ask-dark.webp">
-    <img src=".github/images/ask.webp" alt="Ask answering a question about A1c and sleep from the person's own records, with a table of results" width="400">
-  </picture>
-</p>
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Lab results</b><br>Years of them, from every hospital, on one chart.<br>
+      <picture><source media="(prefers-color-scheme: dark)" srcset=".github/images/trends-dark.webp"><img src=".github/images/trends.webp" alt="Five years of hemoglobin A1c results on a chart, with the lab's reference range"></picture>
+    </td>
+    <td width="50%" valign="top">
+      <b>Sleep</b><br>Night by night, from your ring, band or watch.<br>
+      <picture><source media="(prefers-color-scheme: dark)" srcset=".github/images/sleep-dark.webp"><img src=".github/images/sleep.webp" alt="Thirty nights of deep, light and REM sleep from an Oura Ring"></picture>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>Workouts</b><br>Training load and weekly volume.<br>
+      <picture><source media="(prefers-color-scheme: dark)" srcset=".github/images/workouts-dark.webp"><img src=".github/images/workouts.webp" alt="Training load this week against a usual week, and hours of exercise week by week"></picture>
+    </td>
+    <td width="50%" valign="top">
+      <b>Ask</b><br>Answers from your own records.<br>
+      <picture><source media="(prefers-color-scheme: dark)" srcset=".github/images/ask-dark.webp"><img src=".github/images/ask.webp" alt="Ask answering a question about A1c and sleep from the person's own records, with a table of results"></picture>
+    </td>
+  </tr>
+</table>
 
 <sub>The person in these pictures is made up.</sub>
 
-## Get started
+## Private by design
 
-**Mac** (Apple silicon, macOS 12 or later): [download the app](https://health.syntropylabs.io/download/mac).
+- **It stays with you.** Records go straight from the hospital or device to your computer. There's no account to make with us.
+- **Encrypted.** Everything is encrypted on disk with AES-256, and opens with your password. A phone or another computer
+  connects only after you pair it with a code.
+- **AI is optional.** It can read your records but never change them. With a model on your own computer, nothing leaves your
+  network. With an online one, such as Claude, what it looks up goes to that company, and the app asks you first.
+- **Yours to take.** Back it up on a schedule, print a summary for a visit, or export everything as FHIR or CSV.
 
-**Windows** (10 or 11), in PowerShell:
+Hospitals and wearables need a fixed address to return a sign-in to. That's a [small relay](cloudflare-worker), whose code is
+here too. It keeps no sign-ins and never sees your records. More in the [security model](.github/SECURITY-MODEL.md) and
+[network model](.github/NETWORK-MODEL.md).
+
+## Install
+
+**Mac** (Apple silicon, macOS 12 or later): [download the app](https://health.syntropylabs.io/download/mac) and open it.
+
+**Windows** (10 or 11): use the [installer](https://health.syntropylabs.io/setup/#windows), or in PowerShell:
 
 ```powershell
 irm https://health.syntropylabs.io/install.ps1 | iex
 ```
 
-Or [download the installer](https://health.syntropylabs.io/download/windows). It isn't signed yet, so Windows may say it
-"protected your PC". Choose **More info**, then **Run anyway**.
-
-**Linux:**
+**Linux** ([the script](scripts/install.sh)):
 
 ```sh
 curl -fsSL https://health.syntropylabs.io/install.sh | sudo sh
 ```
 
-**Docker:**
+**Docker**, with your server's own address in place of `192.168.1.10`:
 
 ```sh
-git clone https://github.com/EnriqueNeyra/syntropy-health && cd syntropy-health
-mkdir data && docker compose up -d
+docker run -d --name syntropy-health --restart unless-stopped \
+  -p 127.0.0.1:8000:8000 -p 8443:8443 \
+  -e SYNTROPY_NETWORK_ADDRESS=192.168.1.10 \
+  -v syntropy-data:/data ghcr.io/enriqueneyra/syntropy-health
 ```
 
-On Linux and Docker, open <http://localhost:8000> on that computer to set it up. If you'd like to see it first, choose
+On Linux and Docker, then open <http://localhost:8000> on that computer. To try it without any records of your own, choose
 **Look around with sample data**.
 
-The [setup guide](https://health.syntropylabs.io/setup/) has each step, a server without a screen and your phone included.
-<a id="uninstalling"></a>The [server guide](https://health.syntropylabs.io/server/) covers backups, updates, using it away from
-home, and uninstalling.
-
-## Privacy
-
-- Your records go straight from the hospital or device to your computer. Signing in to Oura or WHOOP passes through a
-  [small relay](cloudflare-worker) of ours, which keeps nothing from it.
-- The database is encrypted, and opening the app takes a password. Phones and other computers have to be paired first.
-- An AI outside your network sees what you ask and what it looks up, so each person is asked before that happens.
-- Keep a [backup](https://health.syntropylabs.io/server/#backups) somewhere else. We can't recover your records for you.
-
-More: [what the encryption protects, and what it can't](.github/SECURITY-MODEL.md) and
-[who can reach your server](.github/NETWORK-MODEL.md).
+<a id="uninstalling"></a>The [setup guide](https://health.syntropylabs.io/setup/) goes through each step. The
+[server guide](https://health.syntropylabs.io/server/) covers backups, updates, using it away from home and uninstalling.
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](.github/CONTRIBUTING.md), and please keep real
+Bug reports, ideas and pull requests are welcome: start with [CONTRIBUTING.md](.github/CONTRIBUTING.md), and please keep real
 health information out of issues. Report security problems [privately](.github/SECURITY.md).
 
-## License
-
-[AGPL-3.0](LICENSE). The name and logo aren't included: see [NOTICE](NOTICE). The phone apps aren't open source.
+Syntropy Health is made by [Enrique Neyra](https://github.com/EnriqueNeyra), an engineer in San Diego. The code here is
+[AGPL-3.0](LICENSE); the name and logo are Syntropy Labs' own ([NOTICE](NOTICE)), and the phone apps are free but not open source. It isn't a
+medical device and doesn't give medical advice.

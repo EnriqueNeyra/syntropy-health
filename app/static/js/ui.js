@@ -123,6 +123,7 @@ document.addEventListener("keydown", (ev) => {
 const DATE_FMT = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric" });
 const DATE_SHORT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const DATETIME_FMT = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const DAY_TIME_FMT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 const MONTH_FMT = new Intl.DateTimeFormat(undefined, { year: "numeric", month: "short" });
 
@@ -151,6 +152,8 @@ export function fmtDateTime(value) {
   const d = parseDate(value);
   return d ? DATETIME_FMT.format(d) : "—";
 }
+/** Without the year, for a list under headings that say it. */
+export const fmtDayTime = (value) => { const d = parseDate(value); return d ? DAY_TIME_FMT.format(d) : "—"; };
 export function fmtAgo(value) {
   const d = parseDate(value);
   if (!d) return "never";
