@@ -289,7 +289,7 @@ def check() -> dict[str, Any]:
     else:
         settings.set("updates.latest", latest)
         settings.set("updates.error", None)
-        if _progress.get("state") == "failed" and (failed := _taking or (failed_update() or {}).get("version")) and overtaken(failed):
+        if _progress.get("state") == "failed" and (failed := _taking or (failed_update() or {}).get("version")) and _another_is_out(failed):
             set_progress(None)      # what went wrong was about another version
     settings.set("updates.checked_at", time.time())
     return status()
@@ -303,14 +303,19 @@ Installer = Callable[[dict[str, Any], bool], None]     # (release, automatic) â†
 _installer: Optional[Installer] = None
 _progress: dict[str, Any] = {}
 _taking: Optional[str] = None       # the version that _progress is about
-_asked = False                      # the owner pressed Install while one was waiting for the window to close
+_asked = False                      # the owner pressed Install while one was on its way by itself
 _lock = threading.Lock()
 
 
-def overtaken(version: str) -> bool:
-    """A check since then found another release in its place: a newer one, or the one before it when it was taken back."""
+def _another_is_out(version: str) -> bool:
     latest = settings.get("updates.latest")
     return bool(latest) and latest["version"] != version
+
+
+def overtaken(version: str) -> bool:
+    """Whether a check since install() took this release found another in its place: a newer one, or the one before it when it was
+    taken back. Never so for one that the menu of an app without a server of its own took: what's remembered here is old then."""
+    return _taking == version and _another_is_out(version)
 
 
 def set_installer(fn: Optional[Installer]) -> None:
@@ -376,7 +381,7 @@ def status() -> dict[str, Any]:
         "auto": auto_on(),
         "method": method(),
         # One that's downloaded and waiting is dropped once another is out (desktop/updater.py), within half a minute.
-        "progress": None if not _progress or (_progress["state"] == "waiting" and _taking and overtaken(_taking)) else _progress,
+        "progress": None if not _progress or (_progress["state"] == "waiting" and _taking and _another_is_out(_taking)) else _progress,
         "releases_url": RELEASES_URL,
     }
 
@@ -394,9 +399,9 @@ def install(automatic: bool = False) -> dict[str, Any]:
     if not _installer:
         raise RuntimeError("This installation doesn't install updates itself.")
     with _lock:
-        if not automatic and _progress.get("state") == "waiting" and hasattr(_installer, "install_now"):
+        if not automatic and _progress.get("state") in ("downloading", "waiting") and hasattr(_installer, "install_now"):
             _asked = True
-            _installer.install_now()      # downloaded and waiting for the window to close: the owner says now
+            _installer.install_now()      # it doesn't wait for the window to close, or not any longer: the owner says now
             return status()
         if _progress.get("state") not in (None, "failed"):
             return status()

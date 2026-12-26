@@ -163,12 +163,13 @@ def test_reopening_and_turning_it_off_throws_the_prepared_copy_away(mac, monkeyp
 
 
 @pytest.mark.parametrize("press", [True, False])
-def test_a_download_waiting_for_the_window_is_dropped_once_another_release_is_out(mac, fresh_state, press):
+def test_a_download_waiting_for_the_window_is_dropped_once_another_release_is_out(mac, fresh_state, monkeypatch, press):
     """A newer one, or the one before when this was taken back: neither closing the window nor Install puts it in."""
     from app.core import settings
     u, state = mac
     release = _release()
     settings.set("updates.latest", release)
+    monkeypatch.setattr(updates, "_taking", release["version"])
 
     def another_comes_out():
         settings.set("updates.latest", {**release, "version": "99.9.9"})
@@ -177,6 +178,16 @@ def test_a_download_waiting_for_the_window_is_dropped_once_another_release_is_ou
     _once_waiting(state, another_comes_out)
     u(release, True)
     assert state.progress == ["downloading", "waiting", None] and not state.swapped and not state.quit.is_set()
+
+
+def test_the_menus_update_goes_in_whatever_this_computers_own_database_remembers(mac, fresh_state):
+    """An app that opens another computer's server asks GitHub itself. Its own database still has what was out before it joined."""
+    from app.core import settings
+    u, state = mac
+    release = _release()
+    settings.set("updates.latest", {**release, "version": "1.0.0"})
+    u(release, False)
+    assert state.progress == ["downloading", "installing"] and state.swapped == [False]
 
 
 def test_refuses_a_download_that_doesnt_match(mac):
@@ -1118,6 +1129,9 @@ def test_installing_while_waiting_wakes_the_installer(fresh_state):
     assert not woken
     updates.install()
     assert woken == [True]
+    updates.set_progress("downloading")      # by itself: once it's here, it doesn't wait for the window
+    updates.install()
+    assert woken == [True, True]
 
 
 def test_asking_clears_the_failure(fresh_state):
