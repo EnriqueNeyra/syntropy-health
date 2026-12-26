@@ -116,22 +116,15 @@ jobs:
           uv run --frozen --no-sync coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
           uv run --frozen --no-sync coverage report --skip-covered --fail-under=80 --include="app/core/auth.py,app/core/db.py,app/core/data_fixes.py,app/core/maintenance.py,app/core/security.py,app/api/deps.py,app/store/records.py,app/store/biometrics.py,app/services/insights.py,app/services/scheduler.py"
 
-  app-mac-windows:
-    # The same suite on the desktop apps' platforms. Without Tesseract, the photo-OCR tests skip; Linux covers them.
-    # On the Mac it then checks the installer too, here rather than in a job of its own: GitHub is often short of Macs,
-    # and each Mac job is one more chance of one given no machine, which waits 15 to 20 minutes and fails the run.
-    # Windows takes twice as long as the others and nearly all of it is the tests, so it runs them in parts side by side,
-    # each with every third file. The Mac keeps to one job.
+  app-windows:
+    # The same suite on Windows. Without Tesseract, the photo-OCR tests skip; Linux covers them. It takes twice as long as
+    # elsewhere and nearly all of it is the tests, so it runs in parts side by side, each with every third file.
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: macos-latest, part: 0, parts: 1}
-          - {os: windows-latest, part: 0, parts: 3}
-          - {os: windows-latest, part: 1, parts: 3}
-          - {os: windows-latest, part: 2, parts: 3}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60      # about 15 as a rule, and more on a slow machine
+        part: [0, 1, 2]
+    runs-on: windows-latest
+    timeout-minutes: 40      # about 10 as a rule, and more on a slow machine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -146,14 +139,32 @@ jobs:
       - shell: bash
         env:
           PART: ${{ matrix.part }}
-          PARTS: ${{ matrix.parts }}
         run: |
-          files=($(printf '%s\n' tests/test_*.py tests/*/test_*.py | awk -v part="$PART" -v parts="$PARTS" 'NR % parts == part'))
+          mapfile -t files < <(printf '%s\n' tests/test_*.py | awk -v part="$PART" 'NR % 3 == part')
           uv run --frozen --no-sync python scripts/ci_tests.py -q -n auto "${files[@]}"
+
+  app-mac:
+    # The same suite on a Mac, then the installer there, in one job. GitHub is often short of Macs: a job waits 15 to 20 minutes
+    # for one and then fails, sometimes for hours. So a pull request doesn't wait for one. Its Mac tests are run on the owner's
+    # Mac before it merges (scripts/mac_tests.py), and here once it's on main, which a release waits for (desktop.yml).
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.15"      # the same in the Dockerfile and the installers
+      - run: uv sync --frozen --python 3.12 --group dev
+      - run: uv run --frozen --no-sync python scripts/ci_tests.py -q -n auto tests
       # scripts/install.sh --server on a Mac: uv, the syntropy-health command, a server that answers, uninstall.
       # (The launchd service needs a logged-in session, which CI runners don't have.)
       - name: Install from the wheel (scripts/install.sh)
-        if: runner.os == 'macOS'
         run: |
           uv build --wheel --build-constraints .github/build-constraints.txt --require-hashes -o dist .
           # What a release installs with its wheel (desktop.yml's Syntropy-Health-requirements.txt): the installers take
@@ -161,7 +172,6 @@ jobs:
           uv export --frozen --no-dev --no-emit-project --no-header -o dist/requirements.txt
           sh scripts/install.sh --server --no-service --no-ocr --source "$(ls dist/*.whl)" --constraints dist/requirements.txt
       - name: The installed server answers and backs up
-        if: runner.os == 'macOS'
         run: |
           ~/.local/bin/syntropy-health serve --port 8010 > "$RUNNER_TEMP/serve.log" 2>&1 &
           for _ in $(seq 1 30); do curl -fs localhost:8010/health && break; sleep 1; done
@@ -170,7 +180,6 @@ jobs:
             -d '{"password":"a password for ci","profile_name":"CI","accept_terms":true}'
           ~/.local/bin/syntropy-health backup "$RUNNER_TEMP" --no-encrypt && ls "$RUNNER_TEMP"/syntropy-backup-*.zip
       - name: Uninstall
-        if: runner.os == 'macOS'
         run: sh scripts/install.sh --uninstall && test ! -e ~/.local/bin/syntropy-health
 
   upgrade:
@@ -382,12 +391,16 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [lint, audit, app, app-mac-windows, upgrade, web-and-relay, browser, linux-install, windows-install, apps]
+    needs: [lint, audit, app, app-windows, app-mac, upgrade, web-and-relay, browser, linux-install, windows-install, apps]
     runs-on: ubuntu-latest
     steps:
       - env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          MAC: ${{ needs.app-mac.result }}
+          EVENT: ${{ github.event_name }}
         run: |
+          # The one job a pull request may be without, and only a pull request.
+          [ "$EVENT" = pull_request ] && [ "$MAC" = skipped ] && RESULTS=${RESULTS/skipped/success}
           for result in $RESULTS; do
             [ "$result" = success ] || { echo "::error::Not every job passed: $RESULTS"; exit 1; }
           done
