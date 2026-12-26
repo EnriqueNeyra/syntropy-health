@@ -120,12 +120,18 @@ jobs:
     # The same suite on the desktop apps' platforms. Without Tesseract, the photo-OCR tests skip; Linux covers them.
     # On the Mac it then checks the installer too, here rather than in a job of its own: GitHub is often short of Macs,
     # and each Mac job is one more chance of one given no machine, which waits 15 to 20 minutes and fails the run.
+    # Windows takes twice as long as the others and nearly all of it is the tests, so it runs them in parts side by side,
+    # each with every third file. The Mac keeps to one job.
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - {os: macos-latest, part: 0, parts: 1}
+          - {os: windows-latest, part: 0, parts: 3}
+          - {os: windows-latest, part: 1, parts: 3}
+          - {os: windows-latest, part: 2, parts: 3}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60      # 15 to 20 as a rule, and nearly 40 on a slow Windows machine
+    timeout-minutes: 60      # about 15 as a rule, and more on a slow machine
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -137,7 +143,13 @@ jobs:
         with:
           version: "0.11.15"      # the same in the Dockerfile and the installers
       - run: uv sync --frozen --python 3.12 --group dev
-      - run: uv run --frozen --no-sync python scripts/ci_tests.py -q -n auto tests
+      - shell: bash
+        env:
+          PART: ${{ matrix.part }}
+          PARTS: ${{ matrix.parts }}
+        run: |
+          files=($(printf '%s\n' tests/test_*.py tests/*/test_*.py | awk -v part="$PART" -v parts="$PARTS" 'NR % parts == part'))
+          uv run --frozen --no-sync python scripts/ci_tests.py -q -n auto "${files[@]}"
       # scripts/install.sh --server on a Mac: uv, the syntropy-health command, a server that answers, uninstall.
       # (The launchd service needs a logged-in session, which CI runners don't have.)
       - name: Install from the wheel (scripts/install.sh)

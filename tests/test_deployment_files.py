@@ -261,6 +261,21 @@ def test_every_test_that_needs_playwright_runs_in_the_browser_job():
     assert checked < next(i for i, run in enumerate(runs) if "scripts/ci_tests.py -q" in run)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the jobs on Linux and the Mac check it")
+def test_the_mac_and_every_windows_part_together_leave_no_test_out():
+    job = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]["app-mac-windows"]
+    step = next(s for s in job["steps"] if "ci_tests.py" in s.get("run", ""))
+    assert step["env"] == {"PART": "${{ matrix.part }}", "PARTS": "${{ matrix.parts }}"} and step["shell"] == "bash"
+    assert step["run"].rstrip().endswith('ci_tests.py -q -n auto "${files[@]}"')
+    chooses = step["run"].split("uv run")[0] + 'printf "%s\\n" "${files[@]}"'
+    everything = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").rglob("test_*.py"))
+    for system in ("macos-latest", "windows-latest"):
+        parts = [subprocess.run(["bash", "-c", chooses], cwd=ROOT, env={**os.environ, "PART": str(m["part"]), "PARTS": str(m["parts"])},
+                                capture_output=True, text=True, check=True).stdout.split()
+                 for m in job["strategy"]["matrix"]["include"] if m["os"] == system]
+        assert all(parts) and sorted(sum(parts, [])) == everything
+
+
 @pytest.mark.skipif(os.name == "nt", reason="the job runs on Linux")
 def test_the_browser_jobs_parts_leave_no_test_out():
     job = yaml.safe_load(_read(".github/workflows/ci.yml"))["jobs"]["browser"]
