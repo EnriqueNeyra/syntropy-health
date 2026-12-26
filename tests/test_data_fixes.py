@@ -9,9 +9,13 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core import data_fixes, db
+import app.main  # noqa: F401 - registers the app's own fixes
+from app.core import data_fixes, db, settings
 from tests.conftest import BASE, LOCAL_CLIENT
 from tests import pauses
+
+
+APPS_OWN = data_fixes._fixes      # as app.main registers them; each test starts without any
 
 
 @pytest.fixture(autouse=True)
@@ -19,6 +23,7 @@ def no_other_fixes(monkeypatch):
     monkeypatch.setattr(data_fixes, "_fixes", {})
     monkeypatch.setattr(data_fixes, "_works", {})
     data_fixes._stop.clear()
+    settings.set("setup.completed", True)       # in use, so there can be something to correct
     yield
     data_fixes.stop()
     data_fixes._stop.clear()
@@ -197,6 +202,46 @@ def test_the_server_runs_them_in_the_background_and_answers_meanwhile():
         while _state("slow")["state"] != "done" and time.monotonic() < deadline:
             time.sleep(0.01)
         assert _state("slow")["state"] == "done"
+
+
+def _stored() -> list:
+    """Everything in the database but what's noted about the fixes themselves."""
+    with db.read() as conn:
+        names = conn.execute("SELECT name, type, sql FROM sqlite_master WHERE name NOT LIKE '%data_fixes%' ORDER BY name").fetchall()
+        return [(name, sql, kind == "table" and [tuple(row) for row in conn.execute(f'SELECT * FROM "{name}"')]) for name, kind, sql in map(tuple, names)]
+
+
+def test_on_a_server_nobody_has_set_up_they_are_one_write_that_leaves_what_running_each_would(tmp_path, monkeypatch):
+    """Setting up waits for the write lock. Two writes for each fix, back to back, kept it waiting for 16 seconds on a slow
+    Windows computer, and then setup said the database is busy."""
+    assert len(APPS_OWN) > 10
+    writes = []
+    take = db._take_write_lock
+    monkeypatch.setattr(db, "_take_write_lock", lambda conn, path: (writes.append(1), take(conn, path))[1])
+    left = {}
+    for how in ("together", "each"):
+        monkeypatch.setenv("SYNTROPY_DATA_DIR", str(tmp_path / how))
+        monkeypatch.setattr(data_fixes, "_fixes", dict(APPS_OWN))
+        if how == "each":
+            monkeypatch.setattr(data_fixes, "_run_together", lambda: None)
+        with db.db() as conn:
+            conn.execute("DELETE FROM app_settings")
+        writes.clear()
+        data_fixes.run_pending()
+        assert {f["state"] for f in data_fixes.status()} == {"done"}
+        left[how] = (len(writes), _stored())
+    assert left["together"][0] == 1 and left["each"][0] >= 2 * len(APPS_OWN) > 20
+    assert left["together"][1] == left["each"][1]
+
+
+def test_one_with_something_to_do_on_a_server_nobody_has_set_up_runs_as_usual():
+    settings.set("setup.completed", False)
+    _rows(300)
+    data_fixes.register("nothing", lambda conn, cursor, size: None)
+    data_fixes.register("double", _doubler())
+    data_fixes.run_pending()
+    assert _count_changed() == 300
+    assert _state("nothing")["state"] == _state("double")["state"] == "done"
 
 
 def test_shutting_down_stops_between_steps():

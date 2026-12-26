@@ -48,7 +48,7 @@ import time
 from functools import partial
 from typing import Any, Callable, Optional
 
-from app.core import db
+from app.core import db, settings
 from app.core.sqlite import sqlite3
 
 log = logging.getLogger("syntropy.data_fixes")
@@ -85,6 +85,10 @@ def _load_state(conn: sqlite3.Connection, name: str) -> Optional[sqlite3.Row]:
 def _begun(name: str) -> tuple[bool, Any]:
     """Notes that a fix is running. Whether it still has to, and its cursor."""
     now = time.time()
+    with db.read() as conn:         # at most starts they all are, and that takes no write lock to see
+        row = _load_state(conn, name)
+        if row and row["state"] == "done":
+            return False, None
     with db.db() as conn:
         row = _load_state(conn, name)
         if row and row["state"] == "done":
@@ -133,8 +137,38 @@ def _run_fix(name: str, step: Step) -> None:
         log.info("Data fix %s finished", name)
 
 
+class _NotTogether(Exception):
+    pass
+
+
+def _run_together() -> None:
+    """On a server nobody has set up, every fix in one write: there's nothing stored to correct, so each ends within a step or two.
+    One at a time they take two writes each with no gap between, and on a slow computer that went on for so long that
+    whoever was setting it up meanwhile was told the database is busy. If one turns out to have more to do, or fails, none
+    of this is kept and they run as usual."""
+    now = time.time()
+    try:
+        with db.db() as conn:
+            if settings.get("setup.completed") or conn.execute("SELECT 1 FROM data_fixes LIMIT 1").fetchone():
+                return
+            for name, step in _fixes.items():
+                cursor, steps = step(conn, None, 1), 1
+                while cursor is not None:
+                    if steps == 3:
+                        raise _NotTogether(name)
+                    cursor, steps = step(conn, json.loads(json.dumps(cursor)), 1), steps + 1
+                conn.execute("INSERT INTO data_fixes(name, state, steps, attempts, started_at, updated_at, finished_at) "
+                             "VALUES (?, 'done', ?, 1, ?, ?, ?)", (name, steps, now, now, now))
+        log.info("Nothing stored to correct yet")
+    except _NotTogether as exc:
+        log.info("Data fix %s has something to do here, so they run one at a time", exc)
+    except Exception:  # noqa: BLE001 - run_pending says which fix failed, and records it
+        log.info("The data fixes couldn't run together, so they run one at a time", exc_info=True)
+
+
 def run_pending() -> None:
     """Every fix that hasn't finished here. One failing doesn't stop the others; it stays failed until the next start."""
+    _run_together()
     for name, run in [*((n, partial(_run_fix, n, step)) for n, step in _fixes.items()), *((n, partial(_run_work, n, work)) for n, work in _works.items())]:
         if _stop.is_set():
             return
