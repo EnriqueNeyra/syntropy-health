@@ -635,8 +635,8 @@ def _move_older_agreements(conn: Any, cursor: Any, size: int) -> Any:
         name = ai_agents.AGENTS[setting("ai.agent")]["vendor"]
     elif provider in PROVIDERS and PROVIDERS[provider].get("custom_url"):
         address = setting(f"ai.base_url.{provider}") or ""
-        # At home nobody was asked about "A model on your computer", so what they agreed to was something else.
-        asked = provider != "local" or ai_local.private_by_name(ai_local.host_of(address)) is False
+        # Of a server at home Ask said that nothing leaves the network, so what they had agreed to was another AI.
+        asked = ai_local.private_by_name(ai_local.host_of(address)) is False
         if (server := ai_local.server_of(address)) and asked:
             vendor = f"host:{server}"
             name = f"{setting(f'ai.label.{provider}') or PROVIDERS[provider]['label']} ({server})"
@@ -661,29 +661,24 @@ def _name_ports_in_agreements(conn: Any, cursor: Any, size: int) -> Any:
     """An agreement to a server used to name its computer alone. It stays good for the address that's saved when this runs."""
     rows = conn.execute("SELECT key, value FROM app_settings WHERE (key = 'ai.cloud_acks' OR key LIKE 'ai.cloud_acks.%') AND key > ? "
                         "ORDER BY key LIMIT ?", (cursor or "", size)).fetchall()
-
-    def setting(name: str) -> Any:
-        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (name,)).fetchone()
-        return json.loads(row[0]) if row else None
-
-    addresses = []      # (its computer, its address, the only name the agreement may have, or None for any)
+    addresses: dict[str, list[str]] = {}
     for provider in ("custom", "local"):
-        host = ai_local.host_of(address := setting(f"ai.base_url.{provider}") or "")
-        private = ai_local.private_by_name(host) if provider == "local" else False
-        # Nobody was asked about "A model on your computer" at home, so what they agreed to was something else there. Where the name
-        # doesn't say whether it's at home, the agreement has to be the one Ask had for it.
-        if host and not private:
-            label = str(setting("ai.label.local") or PROVIDERS["local"]["label"]).strip()[:60]
-            addresses.append((host, ai_local.server_of(address), f"{label} ({host})" if private is None else None))
+        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (f"ai.base_url.{provider}",)).fetchone()
+        if not (host := ai_local.host_of(address := json.loads(row[0]) if row else "")):
+            continue
+        servers = addresses.setdefault(f"host:{host}", [])
+        # Nobody was asked about "A model on your computer" at home, whatever the agreement says: it was to something else there, or
+        # moved there by _move_older_agreements. Where only looking the name up would say whether it's at home, Ask asks once more.
+        if provider != "local" or ai_local.private_by_name(host) is False:
+            servers.append(ai_local.server_of(address))
     for key, value in rows:
         saved = json.loads(value)
         now: dict[str, Any] = {}
         for vendor, entry in saved.items():
             computer = vendor.removeprefix("host:")
-            servers = [server for host, server, name in addresses if vendor == f"host:{host}" and name in (None, entry.get("name"))]
-            for server in servers:
+            for server in addresses.get(vendor, []):
                 now[f"host:{server}"] = {**entry, "name": str(entry.get("name") or vendor).replace(f"({computer})", f"({server})")}
-            if not servers:
+            if vendor not in addresses:
                 now[vendor] = entry
         if now != saved:
             conn.execute("UPDATE app_settings SET value = ?, updated_at = ? WHERE key = ?", (json.dumps(now), time.time(), key))

@@ -341,7 +341,8 @@ def test_an_older_agreement_stays_good_only_for_the_ai_selected_then(client):
     ("local", "http://nas.local:4000/v1", None),
     ("local", "http://nas.example.com:4000/v1", None),          # at home or not, only looking it up would say
     ("local", "http://8.8.8.8:4000/v1", ["host:8.8.8.8:4000"]),
-    ("custom", "http://nas.local:4000/v1", ["host:nas.local:4000"]),
+    ("custom", "http://nas.local:4000/v1", None),
+    ("custom", "http://8.8.8.8:4000/v1", ["host:8.8.8.8:4000"]),
 ])
 def test_an_older_agreement_isnt_to_a_model_at_home_that_nobody_was_asked_about(client, provider, address, vendors):
     """What they had agreed to was a company, chosen before it. The agreement of those days named nobody."""

@@ -580,7 +580,6 @@ def as_agreed_before(chart, addresses, **entry):
     account = chart.get("/api/status").json()["account"]["id"]
     for provider, address in addresses.items():
         settings.set(f"ai.base_url.{provider}", address)
-        settings.set(f"ai.label.{provider}", "Mine")
     agreed = {f"host:{urlsplit(a).hostname}": {"at": 123.0, "name": f"Mine ({urlsplit(a).hostname})", **entry} for a in addresses.values()}
     settings.set(f"ai.cloud_acks.{account}", {"openai": {"at": 1.0, "name": "OpenAI"}, **agreed})
     cursor = None
@@ -603,8 +602,8 @@ def test_an_agreement_from_before_the_port_counted_still_holds_for_its_address(c
 @pytest.mark.parametrize("addresses, vendors", [
     ({"custom": "https://ai.example/v1"}, ["host:ai.example"]),
     ({"custom": "https://ai.example:8443/v1"}, ["host:ai.example:8443"]),
-    ({"local": "http://ai.example:8000/v1"}, ["host:ai.example:8000"]),          # on the internet it was asked about either way
-    ({"custom": "https://ai.example/v1", "local": "https://ai.example:8443/v1"}, ["host:ai.example", "host:ai.example:8443"]),
+    ({"local": "http://8.8.8.8:8000/v1"}, ["host:8.8.8.8:8000"]),          # on the internet it was asked about either way
+    ({"custom": "https://8.8.8.8/v1", "local": "https://8.8.8.8:8443/v1"}, ["host:8.8.8.8", "host:8.8.8.8:8443"]),
     ({"custom": "http://[fd00::20]:4000/v1"}, ["host:[fd00::20]:4000"]),
 ])
 def test_older_agreements_are_kept_for_every_address_they_covered(chart, addresses, vendors):
@@ -615,12 +614,14 @@ def test_older_agreements_are_kept_for_every_address_they_covered(chart, address
         assert ai.VENDOR_KEY.match(vendor)
 
 
-@pytest.mark.parametrize("named, kept_for", [("Study", "nas.example.com:1234"), ("Mine", "nas.example.com:4000")])
-def test_an_agreement_to_another_server_there_isnt_one_to_the_model_on_your_computer(chart, named, kept_for):
-    """Only looking nas.example.com up would say that it's at home, where Ask never asked about "A model on your computer"."""
-    addresses = {"local": "http://nas.example.com:4000/v1", **({"custom": "http://nas.example.com:1234/v1"} if named == "Study" else {})}
-    kept = as_agreed_before(chart, addresses, name=f"{named} (nas.example.com)")
-    assert list(kept) == ["openai", f"host:{kept_for}"] and kept[f"host:{kept_for}"]["name"] == f"{named} ({kept_for})"
+@pytest.mark.parametrize("local", ["http://nas.local:4000/v1", "https://nas.local/v1", "https://nas.tail1.ts.net/v1", "http://10.0.0.5:4000/v1", "https://10.0.0.5/v1",
+                                   "http://nas.example.com:4000/v1", "https://nas.example.com/v1"])       # only looking the last one up would say
+@pytest.mark.parametrize("custom", [None, 1234])
+def test_no_agreement_from_before_is_to_a_model_at_home(chart, local, custom):
+    """Ask never asked about "A model on your computer" at home. One that names it was given for another AI, and moved there by an update."""
+    host = urlsplit(local).hostname
+    kept = as_agreed_before(chart, {"local": local, **({"custom": f"http://{host}:{custom}/v1"} if custom else {})})
+    assert list(kept) == ["openai", *([f"host:{host}:{custom}"] if custom else [])]
 
 
 @BOTH
