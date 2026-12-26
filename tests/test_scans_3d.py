@@ -276,9 +276,10 @@ def test_a_kind_corrected_while_its_3d_is_being_made_leaves_nothing_of_the_old_k
     assert not [o for o in imaging.objects_of(study["id"]) if o["role"] in (imaging.VOLUME_3D, imaging.MESH)]
 
 
-def test_a_ct_has_surfaces_of_skin_and_bone(client, thick_ct):
+def test_a_ct_has_surfaces_of_skin_and_bone(client, thick_ct, monkeypatch):
     from app.services import imaging as scans
     from app.store import imaging
+    monkeypatch.setattr(imaging, "_WAITS", (1,) * 300)
     study, stack = thick_ct
     scans.forget_3d(study["id"])
     base = f"/api/scans/{study['id']}/series/{stack['id']}/mesh"
@@ -297,7 +298,8 @@ def test_a_ct_has_surfaces_of_skin_and_bone(client, thick_ct):
     names = [o["object"] for o in imaging.objects_of(study["id"])]
     assert client.delete(f"/api/scans/{study['id']}").status_code == 200
     from app.store import imaging_objects
-    until = time.monotonic() + 60       # on Windows one that's being read goes once it isn't (3D for a desktop is made meanwhile)
+    # On Windows one that's being read goes once it isn't: 3D for a desktop is made meanwhile, for minutes on a slow machine.
+    until = time.monotonic() + 240
     while (left := set(names) & set(imaging_objects.names())) and time.monotonic() < until:
         time.sleep(0.1)
     assert not left
