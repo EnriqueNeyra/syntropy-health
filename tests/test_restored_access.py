@@ -351,3 +351,18 @@ def test_what_has_run_out_is_not_counted():
         INSERT INTO agent_tokens VALUES ('a', NULL, NULL), ('b', NULL, {far}), ('c', NULL, 5), ('d', 5, NULL);""")
     assert restored_access.read(conn).live["agent_tokens"].keys() == {"a", "b"}
     conn.close()
+
+
+def test_someone_who_turned_off_ai_seeing_their_scans_keeps_it_off(client):
+    """A restore brings back what was agreed to when the backup was made. It doesn't agree again for anyone."""
+    seen = lambda: client.get("/api/scans/ai").json()["on"]  # noqa: E731
+    client.put("/api/scans/ai", json={"on": True})
+    raw = _backup(client)
+    client.put("/api/scans/ai", json={"on": False})
+    _put_back(client, raw)
+    assert seen() is False
+
+    client.put("/api/scans/ai", json={"on": True})      # left on since: nothing to keep off
+    raw = _backup(client)
+    _put_back(client, raw)
+    assert seen() is True

@@ -1,10 +1,13 @@
 # PyInstaller build for the Mac and Windows apps:  pyinstaller desktop/syntropy-health.spec
 # Mac: dist/Syntropy Health.app. Windows: dist/Syntropy Health/ with "Syntropy Health.exe" (the app) and
 # "syntropy-health.exe" (the same program with a console, for the command line and AI apps' stdio MCP).
+import re
 import sys
+from importlib.metadata import distribution
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.depend.bindepend import get_imports
+from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH).parent
 sys.path.insert(0, str(ROOT))
@@ -18,8 +21,15 @@ datas = [
     (str(ROOT / "app" / "core" / "migrations"), "app/core/migrations"),
     (str(ROOT / "app" / "data"), "app/data"),
     (str(DESKTOP / "icons"), "icons"),
+    # Scans: pydicom finds the JPEG 2000 decoder (most discs' compression) through pylibjpeg's plugin entry points, which
+    # live in the packages' metadata. Without it the app reads such a disc and can't draw a single image.
+    *copy_metadata("pydicom"), *copy_metadata("pylibjpeg"), *copy_metadata("pylibjpeg-openjpeg"),
+    *copy_metadata("python-gdcm"),      # its license, which has to come with it (NOTICE). NumPy's comes by itself
 ]
-hidden = [*collect_submodules("app"), *collect_submodules("uvicorn"), *collect_submodules("zeroconf"), "ifaddr", "sqlcipher3.dbapi2", "sqlcipher3._sqlite3", "tray", "updater", "sites", "own_pages", "recovery", "joined_server"]
+hidden = [*collect_submodules("app"), *collect_submodules("uvicorn"), *collect_submodules("zeroconf"), "ifaddr", "sqlcipher3.dbapi2", "sqlcipher3._sqlite3", "tray", "updater", "sites", "own_pages", "recovery", "joined_server",
+          *collect_submodules("pylibjpeg"), *collect_submodules("openjpeg"),
+          # GDCM, for JPEG Lossless and JPEG-LS discs: pydicom imports it only when such a file comes, so name it here.
+          "gdcm", "_gdcm.gdcmswig"]
 if sys.platform == "win32":
     hidden += ["pystray._win32", "webview.platforms.edgechromium", "webview.platforms.winforms", "windows_window"]
 elif sys.platform == "darwin":
@@ -34,6 +44,20 @@ pyz = PYZ(a.pure)
 
 version = None
 if sys.platform == "win32":
+    # Microsoft's C++ runtime, which GDCM needs. PyInstaller takes it from the computer that builds the app, when that has
+    # one, and only warns when it hasn't: then the app draws no JPEG Lossless or JPEG-LS scan on a computer without it.
+    # python-gdcm brings its own, in a folder PyInstaller doesn't look in, so what's missing comes from there, and
+    # msvcp140.dll always does: the app is the same whatever built it.
+    runtime = re.compile(r"(msvcp|vcruntime|concrt)140(_\w+)?\.dll", re.IGNORECASE)
+    brought = Path(distribution("python-gdcm").locate_file("bin"))
+    needs = {name.lower() for _, path, kind in a.binaries for name, _ in get_imports(path) if runtime.fullmatch(name)}
+    missing = needs - ({name.lower() for name, _, _ in a.binaries} - {"msvcp140.dll"})
+    for name in missing:
+        if not (brought / name).is_file():
+            raise SystemExit(f"The app needs {name} (Microsoft's C++ runtime) and python-gdcm no longer brings it in {brought}. "
+                             "Without it the app can't draw every scan on a computer that doesn't have it.")
+    a.binaries = [b for b in a.binaries if b[0].lower() not in missing] + [(name, str(brought / name), "BINARY") for name in sorted(missing)]
+
     # What Windows calls the app in its own messages (notifications, the firewall's question, Task Manager), and the file's
     # Properties. Without it they show the file's name.
     from PyInstaller.utils.win32.versioninfo import (FixedFileInfo, StringFileInfo, StringStruct, StringTable, VarFileInfo,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.metadata
 import json
 import os
 import re
@@ -476,6 +477,9 @@ def test_the_image_carries_the_licence_and_the_command():
 def test_the_apps_carry_the_licence():
     spec = _read("desktop/syntropy-health.spec")
     assert '(str(ROOT / "LICENSE"), ".")' in spec and '(str(ROOT / "NOTICE"), ".")' in spec
+    for package in ("pydicom", "pylibjpeg", "pylibjpeg-openjpeg", "python-gdcm"):       # NOTICE says each one's license is in its .dist-info folder
+        assert f'copy_metadata("{package}")' in spec
+        assert any(f.name.startswith(("LICENSE", "LICENCE")) for f in importlib.metadata.files(package) or [])
 
 
 def test_compose_has_no_syntax_older_composes_refuse():

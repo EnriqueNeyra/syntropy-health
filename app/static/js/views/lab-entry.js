@@ -179,7 +179,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     const fromReport = Boolean(readAs);
     mount(review, html`<div class="stack">
       ${readAs ? html`<div class="banner warn small"><div class="grow">${readAs === "text" ? "Check each row against the page before saving."
-          : "Photos and scans are read with mistakes. Check each row against the page before saving."}
+          : "Photos and scanned pages are read with mistakes. Check each row against the page before saving."}
           ${hard ? ` ${hard === 1 ? "1 row was" : `${hard} rows were`} hard to read and ${hard === 1 ? "is" : "are"} marked.` : ""}</div></div>` : ""}
       ${notes.map((n) => html`<div class="banner info small"><div class="grow">${n}</div></div>`)}
       <div class="grid grid-2 lab-when">
@@ -232,12 +232,12 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
   const failureSays = () => html`<div class="grow">${failure}</div>
     ${retry.length && aiReads() ? html`<button class="btn btn-sm" data-read="ai">${icon("sparkles")} Read with ${ai.label}</button>` : ""}`;
   const dropHint = () => html`Read on your own server. Nothing is saved until you've checked it.
-    ${reader.ocr ? "" : html`Photos and scans need a reader such as Tesseract. ${reader.install}`}
+    ${reader.ocr ? "" : html`Photos and scanned pages need a reader such as Tesseract. ${reader.install}`}
     ${aiReads() ? html`${ai.label} is usually better with blurry photos: you can choose it after the first read.`
       : ai.configured ? "" : html`For hard-to-read photos, <a href="#/settings/ai">add an AI</a>.`}`;
   const readingSays = () => (reading?.how === "ai" ? `With ${ai.label}.${ai.provider === "agent" ? " This can take a minute." : ""}`
     : reader.warming ? "Getting this computer's reader ready. That takes about a minute, once after each update."
-      : "On this computer. A photo or scan takes a few seconds a page.");
+      : "On this computer. A photo or a scanned page takes a few seconds a page.");
 
   const setZoom = (to, around = null) => {
     const box = $(".lab-pages", source);

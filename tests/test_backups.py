@@ -984,6 +984,35 @@ def test_settings_downloads_an_encrypted_backup_and_does_not_keep_it(client, mon
     assert client.get("/api/backups").json()["last"]["encrypted"] is True
 
 
+@pytest.mark.parametrize("sealed", [True, False])
+def test_an_uploaded_backup_is_on_the_disk_once_while_it_s_unpacked(client, monkeypatch, sealed):
+    """With scans in it, one kept twice more than it has to be doesn't fit."""
+    from starlette import formparsers
+
+    from app.core import private_files
+    _owner_data(client)
+    (config.data_dir() / "uploads").mkdir(exist_ok=True)
+    (config.data_dir() / "uploads" / "paper.pdf").write_bytes(os.urandom(6_000_000))
+    raw = client.get(client.post("/api/backups", json={"passphrase": SECRET} if sealed else {"unencrypted": True}).json()["download"]).content
+    uploads, seen = [], []
+
+    class Upload(private_files.Spool):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            uploads.append(self)
+    monkeypatch.setattr(formparsers, "SpooledTemporaryFile", Upload)
+    unzip = backups._unzip
+
+    def watched(archive, folder):
+        kept = sum(f.stat().st_size for d in config.data_dir().glob(".restore-*") for f in d.rglob("*") if f.is_file())
+        seen.append(kept + sum(u.size for u in uploads if not u.closed))
+        return unzip(archive, folder)
+    monkeypatch.setattr(backups, "_unzip", watched)
+    report = _check(client, raw, passphrase=SECRET if sealed else None)
+    assert report.status_code == 200 and report.json()["file"] == "backup.syntropy"
+    assert len(seen) == 1 and seen[0] < 1.2 * len(raw)
+
+
 def test_deleting_someone_clears_copies_waiting_to_be_downloaded_or_restored(client):
     pid = _owner_data(client)["profile"]
     address = client.post("/api/backups", json={"unencrypted": True}).json()["download"]

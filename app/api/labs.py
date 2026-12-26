@@ -339,7 +339,7 @@ def on_file(body: OnFile) -> dict:
 def delete_result(record_id: str) -> dict:
     rec = records.get_record(record_id)
     conn = connections.get(rec["connection_id"]) if rec else None
-    if not rec or not conn or conn["provider"] != MANUAL_PROVIDER:
+    if not rec or not conn or conn["provider"] != MANUAL_PROVIDER or rec["resource_type"] == "ImagingStudy":       # a scan is deleted from Scans
         raise HTTPException(404, "Only results you entered yourself can be deleted here.")
     check_access(rec["profile_id"], "manage")
     records.delete_record(record_id)

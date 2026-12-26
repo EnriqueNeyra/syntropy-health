@@ -10,7 +10,7 @@ from tests.e2e.conftest import CSRF, Session, seed
 from tests.e2e.test_bridge import STAND_IN, UA
 from tests.e2e.test_smoke import AXE, SETTINGS, _axe
 
-USUAL = ["overview", "ask", "trends", "workouts", "journal", "timeline", "records", "sources", "settings"]
+USUAL = ["overview", "ask", "trends", "scans", "workouts", "journal", "timeline", "records", "sources", "settings"]
 MAC = "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) SyntropyHealthDesktop/1.9 (Mac)"
 MODULE = "/static/js/sidebar.js"
 NAV = [["top", None, ["overview", "ask"]], ["health", "Your health", ["trends", "workouts", "journal"]], ["manage", "Manage", ["sources", "settings"]]]
@@ -101,6 +101,18 @@ def test_an_arrangement_from_another_version_still_fits(open_session):
     assert arranged(page, {"hidden": ["settings", "overview", "ask"]})[1] == ["ask"]
 
 
+def test_scans_has_a_place_for_those_who_arranged_theirs_before_it_existed(open_session, server):
+    """In the sidebar and in what the phone apps are told: after Trends, wherever they put that, with what they hid still hidden."""
+    s, phone = open_session(), open_session(width="phone", user_agent=UA)
+    older = {"groups": {"top": ["overview", "ask"], "health": ["records", "journal", "trends", "workouts", "timeline"],
+                        "manage": ["sources", "settings"]}, "hidden": ["journal"]}
+    assert s.ctx.request.put(f"{server.url}/api/preferences", data={"sidebar": older}, headers=CSRF).ok
+    assert shown(s.open()) == ["overview", "ask", "records", "trends", "scans", "workouts", "timeline", "sources", "settings"]
+    phone.ctx.add_init_script(STAND_IN)
+    sections = phone.open().evaluate("window.__sent.filter((m) => m.type === 'sections').at(-1).sections")
+    assert "scans" in [x["route"] for x in sections] and [x["route"] for x in sections if x["hidden"]] == ["journal"]
+
+
 def test_only_an_order_that_differs_is_kept(open_session):
     page = open_session().open()
     kept = page.evaluate("""async ([nav, module]) => {
@@ -127,7 +139,7 @@ def test_a_section_is_dragged_to_another_place(open_session, look):
     page.wait_for_function("""() => { const top = (k) => document.querySelector(`.nav-row[data-key=${k}]`).getBoundingClientRect().top;
       return top('trends') > document.querySelector('.nav-slot').getBoundingClientRect().top + 20; }""")
     saved(page, page.mouse.up)
-    assert shown(page) == ["overview", "ask", "records", "trends", "workouts", "journal", "timeline", "sources", "settings"]
+    assert shown(page) == ["overview", "ask", "records", "trends", "scans", "workouts", "journal", "timeline", "sources", "settings"]
     assert page.locator(".nav-slot, .dragging").count() == 0
     assert page.evaluate("[...document.querySelectorAll('#nav [data-key]')].every((e) => !e.style.transform)")
     done(page)
@@ -163,7 +175,7 @@ def test_a_group_can_be_emptied_and_filled_again(open_session):
         page.mouse.move(x, to, steps=10)
         page.wait_for_timeout(50)
         saved(page, page.mouse.up)
-    assert page.eval_on_selector_all(".nav-rows", "els => els.map((e) => e.children.length)") == [0, 7, 2]
+    assert page.eval_on_selector_all(".nav-rows", "els => els.map((e) => e.children.length)") == [0, 8, 2]
     done(page)
     assert page.eval_on_selector_all("#nav .nav-label", "els => els.map((e) => e.textContent)") == ["Your health", "Manage"]
     customize(page)
@@ -386,7 +398,7 @@ def test_editing_outlives_a_change_of_page_and_theme(open_session):
     customize(page)
     page.click("#theme-btn")
     s.open("#/journal")
-    assert page.locator("#nav.nav-edit .nav-row").count() == 9
+    assert page.locator("#nav.nav-edit .nav-row").count() == len(USUAL)
     # The sidebar goes with a narrow window, and the editor with it.
     page.set_viewport_size({"width": 500, "height": 800})
     page.set_viewport_size({"width": 1280, "height": 800})
@@ -426,7 +438,7 @@ def test_the_phones_bottom_bar_follows(open_session, server):
     page.click(".nav-grip[data-id=timeline]")
     saved(page, lambda: page.click(".dropdown >> text=Move to top"))
     assert bar(page) == ["timeline", "overview", "ask", "trends"]
-    assert page.locator(".sheet .nav-row").count() == 9, "a press in the menu closed the sheet"
+    assert page.locator(".sheet .nav-row").count() == len(USUAL), "a press in the menu closed the sheet"
     page.click("[data-action=nav-done]")
     page.wait_for_selector(".sheet", state="detached")
     page.click("#mobile-nav [data-action=more]")
@@ -466,7 +478,7 @@ def test_a_finger_scrolls_on_a_row_and_drags_by_its_grip(browser, open_session):
     swipe(".sheet .nav-row[data-key=workouts]", 100)
     assert page.eval_on_selector_all(".sheet .nav-row", rows) == USUAL
     saved(page, lambda: swipe(".sheet .nav-grip[data-id=workouts]", -46))
-    assert page.eval_on_selector_all(".sheet .nav-row", rows)[2:4] == ["workouts", "trends"]
+    assert page.eval_on_selector_all(".sheet .nav-row", rows)[2:5] == ["trends", "workouts", "scans"]
 
 
 def test_the_phone_apps_keep_every_section(open_session, server):

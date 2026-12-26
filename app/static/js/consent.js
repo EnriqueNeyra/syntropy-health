@@ -34,15 +34,20 @@ export function whoGets(label, address, to) {
   return { vendor, name: vendor === own ? `${label} (${own.slice(5)})` : vendor === "host:ollama.com" ? "Ollama Cloud" : to };
 }
 
+/** Where an AI in use sends what it's given, by name, from its settings as the server gives them. */
+export const sentTo = (c) => (c.kind === "agent" ? c.vendor : c.kind === "local" || c.cloud_model ? c.vendor_name : c.label) || c.vendor_name || "the AI you use";
+
 /** Only the question. Settings saves the answer together with the AI's settings, so nobody has agreed to one that was never connected.
- * A server at an address someone typed can run the model itself or pass the questions on, so what's said is true of both. */
-export function askAiProvider(name, vendor) {
+ * A server at an address someone typed can run the model itself or pass the questions on, so what's said is true of both.
+ * `picture` says a scan's picture goes too: "now" when it's asked from a scan, "later" where scans may be asked about. */
+export function askAiProvider(name, vendor, picture = "") {
+  const also = { now: " the picture on screen,", later: " the picture on screen when you ask from a scan," }[picture] || "";
   const typed = vendor.startsWith("host:") && vendor !== "host:ollama.com";
   return confirmDialog(`Send your questions to ${name}?`, typed
-    ? html`${name} will see your questions, your name and birth date, and the health records Ask looks up to answer them, or a summary of
+    ? html`${name} will see your questions,${also} your name and birth date, and the health records Ask looks up to answer them, or a summary of
       the record if the model can't look things up. If it passes them on to a company that runs the model, that company's own terms and
       privacy policy apply. You can take this back in Settings → AI.`
-    : html`${name} will see your questions, your name and birth date, and the health records Ask looks
+    : html`${name} will see your questions,${also} your name and birth date, and the health records Ask looks
       up to answer them. ${name}'s own terms and privacy policy apply. You can take this back in Settings → AI.`, { confirmLabel: "I understand" });
 }
 
@@ -57,8 +62,8 @@ export async function saveAi(settings) {
 }
 
 /** Asked once for each company or server, before Ask first uses it. Resolves true once confirmed. */
-export async function confirmAiProvider(name, vendor) {
-  const ok = await askAiProvider(name, vendor);
+export async function confirmAiProvider(name, vendor, picture = "") {
+  const ok = await askAiProvider(name, vendor, picture);
   if (ok) await post("/api/ai/acknowledge", { vendor, name });
   return ok;
 }

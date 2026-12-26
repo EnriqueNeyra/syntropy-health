@@ -67,3 +67,41 @@ The names and logos are trademarks of their owners, shown only to identify their
 The Windows app and the Docker image read iPhone photos (HEIC) with libheif (https://github.com/strukturag/libheif) and libde265
 (https://github.com/strukturag/libde265), through pi-heif, under the GNU Lesser General Public License version 3. The Mac app
 reads them with macOS and includes neither.
+
+Scans are read with pydicom (https://github.com/pydicom/pydicom), Copyright (c) 2008-2020 Darcy Mason and pydicom contributors,
+pylibjpeg (https://github.com/pydicom/pylibjpeg) and pylibjpeg-openjpeg (https://github.com/pydicom/pylibjpeg-openjpeg),
+Copyright (c) 2020-2024 scaramallion, all under the MIT License; OpenJPEG (https://www.openjpeg.org/), Copyright (c) 2002-2014
+Universite catholique de Louvain (UCL) and its other authors, under the BSD 2-Clause License; and NumPy (https://numpy.org/),
+Copyright (c) 2005-2025 NumPy Developers, under the BSD 3-Clause License and the licenses of the parts it includes. Scans
+compressed as JPEG Lossless or JPEG-LS are read with GDCM (https://github.com/malaterre/GDCM), through python-gdcm under the
+Apache License 2.0. In the Mac, Windows and Docker builds each one's full license comes with it, in its package's .dist-info
+folder. GDCM includes CharLS, OpenJPEG, zlib, expat and the Independent JPEG Group's libjpeg (this software is based
+in part on the work of the Independent JPEG Group), each under its own BSD-style license. GDCM's license:
+
+  Copyright (c) 2006-2016 Mathieu Malaterre
+  Copyright (c) 1993-2005 CREATIS
+  (CREATIS = Centre de Recherche et d'Applications en Traitement de l'Image)
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+  following conditions are met: Redistributions of source code must retain the above copyright notice, this list of
+  conditions and the following disclaimer. Redistributions in binary form must reproduce the above copyright notice, this
+  list of conditions and the following disclaimer in the documentation and/or other materials provided with the
+  distribution. Neither name of Mathieu Malaterre, or CREATIS, nor the names of any contributors (CNRS, INSERM, UCB,
+  Universite Lyon I), may be used to endorse or promote products derived from this software without specific prior
+  written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES,
+  INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+  DISCLAIMED. IN NO EVENT SHALL THE AUTHORS OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+  OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+  CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+GDCM's part of the Windows app needs Microsoft's Visual C++ runtime, which comes with it (msvcp140.dll, from python-gdcm):
+Copyright (c) Microsoft Corporation, Distributable Code under the Microsoft Visual Studio license terms.
+
+The viewer for scans in 3D, app/static/vendor/niivue, is NiiVue (https://github.com/niivue/niivue), Copyright (c) 2026 NiiVue,
+under the BSD 2-Clause License in that folder. The body in Scans (app/static/img/body) is drawn from Blender Studio's Human Base
+Meshes (https://www.blender.org/download/demo-files/), CC0 1.0.

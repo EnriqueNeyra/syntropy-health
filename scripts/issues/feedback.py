@@ -95,9 +95,9 @@ insomnia itch lightheaded lump migraine nausea nauseous nauseated numb numbness 
 sneeze snore sore soreness spasm spot stiffness swallow sweat swell swelling swollen symptomatic tenderness tingle tinnitus tired tiredness tremor twitch unwell
 vertigo vomit weakness wheeze wound
 
-abdomen abdominal ankle artery belly bladder bone bowel brain breast breath breathe chest ear elbow eyes eyesight feet foot groin hair hearing hip intestine
-jaw kidney knee leg liver lung mouth neck nerve nose ovary pancreas pelvic pelvis penis prostate rhythm shoulder sight spine stomach teeth testicle throat toe
-tongue tonsil tooth uterus vagina vein womb
+abdomen abdominal ankle arm artery belly bladder bone bowel brain breast breath breathe chest ear elbow eyes eyesight feet foot forearm groin hair hearing hip intestine
+jaw kidney knee leg liver lung mouth neck nerve nose organ ovary pancreas pelvic pelvis penis prostate rhythm shoulder sight skeleton skin skull spine stomach teeth testicle thigh throat
+tissue toe tongue tonsil tooth uterus vagina vein vessel womb wrist
 
 addiction adhd aids alcohol alcoholic allergic alzheimer anemia anorexia apnea arrhythmia arthritis asthma autism autoimmune blind blindness bulimia
 cancer celiac concussion covid deaf deafness dementia diabetes diabetic disability disease disorder drug eczema epilepsy epileptic fibromyalgia flu fracture
@@ -122,8 +122,8 @@ marijuana narcotic nicotine opiate opioid painkiller pill sedative statin steroi
 albumin bilirubin calcium cholesterol cortisol creatinine electrolyte estrogen ferritin glucose hematocrit hemoglobin ketone lipid lymphocyte magnesium
 metals osmolality platelet potassium progesterone sodium stool testosterone triglyceride urinalysis urine vitamin
 
-aunt baby babies boyfriend brother child children cousin dad daughter died father fiance girlfriend grandchild grandchildren granddaughter grandfather grandma
-grandmother grandpa grandson husband infant kid mom mother mum nephew niece parent partner sibling sister son spouse teen teenager toddler twin uncle widow
+aunt baby babies boyfriend brother child children cousin dad daughter died father female fiance girlfriend grandchild grandchildren granddaughter grandfather grandma
+grandmother grandpa grandson husband infant kid male mom mother mum nephew niece parent partner sibling sister son spouse teen teenager toddler twin uncle widow
 wife wives""")
 # The same, said in words that are each the app's own. A summary with one of these is for a person to read.
 _SOMEONE = r"\b(?:user|person|patient|sender|writer|reporter|someone|he|she)\s(?:(?:also|now|still|often)\s)?"
@@ -148,7 +148,7 @@ _NAMES_TOO = frozenset("April Art August Bill Chance Chase Dean Drew Faith Frank
                        "Pat Penny Pierce Ray Reed Rich Rob Robin Rose Ruby Sharp Skip Sky Sue Summer Tag Victor Violet Wade Will".split())
 _PROPER = frozenset("""Syntropy Health GitHub iPhone iPad iPhones iPads iOS iPadOS macOS Android Mac Macs Windows Linux Docker Chrome Safari Firefox Edge Opera Apple Google
 Pixel Oura WHOOP Garmin Fitbit Withings Epic MyChart Claude OpenAI ChatGPT Ollama Codex Gemini PDF PDFs CSV JSON XML ZIP CCDA FHIR DICOM MCP AI URL QR USB Tab VPN PIN
-ID IDs OK API BMI HRV REM UI US UK I English Spanish French German Portuguese Italian Overview Ask Timeline Records Trends Workouts Journal Sources Settings Alerts
+ID IDs OK API BMI HRV REM UI US UK I English Spanish French German Portuguese Italian Overview Ask Timeline Records Scans Trends Workouts Journal Sources Settings Alerts
 People General Wearables Security Developer Log Connect Watch Face Touch Tailscale Bluetooth Wi Fi TV""".split())
 _TOKEN = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*|\d+(?:[.,:/%-]\d+)*|.", re.S)
 _SOURCES = ("CHANGELOG.md", "README.md", ".github/CONTRIBUTING.md", "app/static/js/**/*.js")

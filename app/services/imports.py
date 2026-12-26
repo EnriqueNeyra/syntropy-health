@@ -1,5 +1,5 @@
 """
-File imports (Apple Health export, FHIR bundles) with background job tracking.
+File imports (Apple Health export, FHIR bundles, scans) with background job tracking.
 
 Uploads are written to ``<data_dir>/uploads`` and processed on a thread of their own; the UI polls ``/api/imports/{job_id}`` for
 progress. Uploaded files are deleted once processed, or at the next start if the server stopped first. A server that's stopping
@@ -14,6 +14,7 @@ import contextvars
 import hashlib
 import itertools
 import json
+import errno
 import logging
 import shutil
 import threading
@@ -26,8 +27,8 @@ from xml.etree.ElementTree import ParseError
 from fastapi import HTTPException
 
 from app.connectors import apple_health, fhir_normalize
-from app.core import config, data_fixes, private_files
-from app.core.db import db, dumps, new_id, read, rows_to_dicts
+from app.core import alone, config, data_fixes, private_files
+from app.core.db import audit, db, dumps, new_id, read, rows_to_dicts
 from app.services import ccda, sync
 from app.store import activity, biometrics, connections, lab_catalog, record_files, records
 from app.core.sqlite import sqlite3
@@ -41,6 +42,7 @@ _jobs: dict[str, dict[str, Any]] = {}
 _jobs_lock = threading.Lock()
 NO_ROOM = "There isn't enough disk space for this file. Free up some space and try again."
 INTERRUPTED = "This import stopped when Syntropy Health was closed or restarted. What it had read so far is kept. Import the file again to finish: nothing is counted twice."
+SCANS_INTERRUPTED = "Adding scans stopped when Syntropy Health was closed or restarted. Add them again: what's here already isn't added twice."
 STOPPED_EARLY = ("This file stops partway or has a fault at {where}, so the import stopped there. What came before it was imported. "
                  "If records are missing, export from the Health app again, or copy the file again.")
 CANT_READ = "This file couldn't be read as an Apple Health export ({detail}). Export it from the Health app again, or copy the file again."
@@ -116,10 +118,12 @@ def _update(job_id: str, **fields: Any) -> None:
 def recover_at_start_up() -> None:
     """Nothing is importing when the server starts. A job that says otherwise was cut off, and its run with it, and the copy of
     the upload it was reading is of no more use: it can be gigabytes of someone's health data, and backups would include it."""
+    if not alone.only_server():         # another one on the same folder: what's importing is its
+        return
     now = time.time()
     with db() as conn:
-        conn.execute("UPDATE import_jobs SET status = 'interrupted', error = ?, finished_at = ? WHERE status IN ('queued', 'running')",
-                     (INTERRUPTED, now))
+        conn.execute("UPDATE import_jobs SET status = 'interrupted', error = CASE kind WHEN 'imaging' THEN ? ELSE ? END, finished_at = ? "
+                     "WHERE status IN ('queued', 'running')", (SCANS_INTERRUPTED, INTERRUPTED, now))
         conn.execute("UPDATE sync_runs SET status = 'error', finished_at = ?, error = ? WHERE trigger = 'import' AND status = 'running'",
                      (now, INTERRUPTED))
         conn.execute("DELETE FROM import_jobs WHERE started_at < ?", (now - 90 * 86400,))
@@ -243,15 +247,17 @@ def import_fhir_file(profile_id: str, filename: str, raw: bytes) -> dict[str, An
 
 def kind_of(path: Path) -> str:
     """Which import reads an uploaded file, by what's in it rather than its name: "apple_health" for the Health app's export
-    (in any language), and "records" for a health summary or FHIR file, whose own import says what's wrong with anything else.
-    Raises ValueError for Syntropy Health's own files, which are brought in somewhere else."""
-    from app.services import backup_file, exports
+    (in any language), "imaging" for DICOM, and "records" for a health summary or FHIR file, whose own import says what's wrong
+    with anything else. Raises ValueError for Syntropy Health's own files, which are brought in somewhere else."""
+    from app.services import backup_file, exports, imaging, imaging_dicom
 
     with private_files.open_read(path) as fh:
         head = fh.read(64 * 1024)
     if head.startswith(backup_file.MAGIC):
         raise ValueError("This is a backup of Syntropy Health. To restore it, open Settings → Your data.")
     if head[:4] != b"PK\x03\x04":
+        if imaging_dicom.looks_like_dicom(head):
+            return "imaging"
         return "apple_health" if apple_health.is_export(head) else "records"
     try:
         with private_files.open_read(path) as fh, zipfile.ZipFile(fh) as archive:
@@ -260,6 +266,8 @@ def kind_of(path: Path) -> str:
                 raise ValueError("This is everything about one person, from another Syntropy Health. To bring it in, open Settings → Your data.")
             if apple_health.find_export(archive) or any("clinical-records/" in name for name in names):
                 return "apple_health"
+            if imaging.holds_dicom(archive):
+                return "imaging"
     except apple_health.UNREADABLE as exc:
         raise ValueError("This zip file couldn't be opened. It may be incomplete: copy or download it again.") from exc
     return "records"
@@ -344,6 +352,66 @@ def _run_archive(job_id: str, profile_id: str, account_id: Optional[str], path: 
             _running.pop(threading.current_thread(), None)
         path.unlink(missing_ok=True)
         private_files.forget(path)
+
+
+async def start_imaging_import(profile_id: str, path: Path, filename: str) -> str:
+    job_id = await asyncio.to_thread(_new_job, "imaging", filename, profile_id)
+    _start_thread(_run_imaging, job_id, profile_id, path, filename)
+    return job_id
+
+
+def _run_imaging(job_id: str, profile_id: str, path: Path, filename: str, stop: Optional[threading.Event] = None) -> None:
+    """Scans from a zip or a single file (app.services.imaging). `processed` counts image files handled, and while it
+    runs the result says how many there are."""
+    from app.api.labs import _manual_connection
+    from app.services import imaging
+    from app.store import imaging as imaging_store
+
+    stop = stop or threading.Event()
+
+    def progress(done: int, total: int) -> None:
+        if stop.is_set():
+            raise _Stopped
+        if total:
+            _update(job_id, processed=done, result={"total": total})
+
+    result: Optional[dict[str, Any]] = None
+    _update(job_id, status="running")
+    try:
+        result = imaging.import_upload(profile_id, _manual_connection(profile_id)["id"], imaging.ADDED, path, filename, progress)
+        with db() as conn:
+            audit(conn, "user", "scans.imported", {"studies": len(result["studies"]), "files": result["files"]}, profile_id)
+        _update(job_id, status="completed", finished_at=time.time(), result=result,      # last, so a finished job has written all it will
+                inserted=sum(1 for s in result["studies"] if s["series_added"]))
+    except _Stopped:
+        log.warning("Stopped a scan import because the server is stopping")
+        _update(job_id, status="interrupted", finished_at=time.time(), error=SCANS_INTERRUPTED, result=None)
+    except ValueError as exc:
+        _update(job_id, status="error", finished_at=time.time(), error=str(exc), result=None)
+    except OSError as exc:
+        full = exc.errno in (errno.ENOSPC, errno.EDQUOT)
+        if not full:
+            log.exception("Scan import failed")
+        _update(job_id, status="error", finished_at=time.time(), result=None,
+                error=NO_ROOM if full else "The scans couldn't be saved on this computer. Nothing was changed by the part that failed.")
+    except Exception as exc:  # noqa: BLE001
+        log.exception("Scan import failed")
+        _update(job_id, status="error", finished_at=time.time(), error=f"The import stopped on something unexpected ({type(exc).__name__}).", result=None)
+    finally:
+        try:
+            imaging_store.sweep()       # files a series stored before it failed, which no row names
+        except (OSError, sqlite3.Error):
+            pass
+        with _jobs_lock:
+            _running.pop(threading.current_thread(), None)
+        path.unlink(missing_ok=True)
+        private_files.forget(path)
+    try:
+        for study in result["studies"] if result else []:         # what 3D is drawn from takes a while to make, so it's begun now
+            if study["series_added"] and study.get("cover_series_id"):
+                imaging.make_3d_ahead(study["id"], study["cover_series_id"], "desktop")
+    except sqlite3.Error:
+        log.info("The new scans' 3D views will be made when they're opened", exc_info=True)
 
 
 def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, stop: Optional[threading.Event] = None) -> None:
@@ -487,7 +555,7 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
 def sweep_uploads() -> None:
     """At start-up, when nothing can be importing: what an import that was cut off, or couldn't delete, left behind."""
     folder = config.data_dir() / "uploads"
-    for leftover in folder.iterdir() if folder.is_dir() else []:
+    for leftover in folder.iterdir() if folder.is_dir() and alone.only_server() else []:
         try:
             if leftover.is_file():
                 leftover.unlink()

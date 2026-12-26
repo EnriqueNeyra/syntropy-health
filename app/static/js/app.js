@@ -24,6 +24,7 @@ const ROUTES = {
   trends: { label: "Trends", icon: "trends", symbol: "chart.line.uptrend.xyaxis", tab: true, load: () => import("./views/trends.js") },
   workouts: { label: "Workouts", icon: "activity", symbol: "figure.run", load: () => import("./views/workouts.js") },
   journal: { label: "Journal", icon: "book", symbol: "book", load: () => import("./views/journal.js") },
+  scans: { label: "Scans", icon: "layers", symbol: "square.stack.3d.up", load: () => import("./views/scans.js") },
   sources: { label: "Sources", icon: "sources", symbol: "point.3.connected.trianglepath.dotted", load: () => import("./views/sources.js") },
   report: { label: "Visit summary", icon: "printer", symbol: "doc.richtext", load: () => import("./views/report.js") },
   prepare: { label: "Prepare for a visit", icon: "note", symbol: "checklist", load: () => import("./views/prepare.js") },
@@ -39,13 +40,13 @@ const ROUTES = {
 // rather than taking a place of its own (on phones and in the iPhone app too).
 const NAV = [
   ["top", null, ["overview", "ask"]],
-  ["health", "Your health", ["trends", "workouts", "journal", "timeline", "records"]],
+  ["health", "Your health", ["trends", "scans", "workouts", "journal", "timeline", "records"]],
   ["manage", "Manage", ["sources", "settings"]],
 ];
 const SECTIONS = NAV.flatMap(([, , keys]) => keys);
 // The phone tab bar: the everyday places (checking in is a daily habit), the rest under More.
 const MOBILE = ["overview", "trends", "journal", "ask"];
-const MORE = ["records", "workouts", "timeline", "sources", "settings"];
+const MORE = ["records", "scans", "workouts", "timeline", "sources", "settings"];
 // Old addresses (bookmarks, links from earlier versions) and where they live now.
 const MOVED = { activity: "journal" };
 const phoneWidth = window.matchMedia("(max-width: 820px)");
@@ -681,17 +682,26 @@ function renderShell() {
   }
   // Android's web view measures every viewport unit as 0 when its app leaves its height unset (apps before 1.1), which would
 // leave a page that fills the screen, like Ask, with no height at all: that page's height comes from the window instead.
+// The iPhone app's spare screens load before they're shown, at a sliver of their height: measured again as they grow, and
+// as each page opens, since a screen put in place doesn't always say it was resized.
 if (nativeNav) {
   const probe = document.createElement("div");
   probe.style.cssText = "position:absolute;visibility:hidden;width:1px;height:100vh";
-  document.documentElement.append(probe);
-  const unmeasured = !probe.getBoundingClientRect().height;
-  probe.remove();
-  if (unmeasured) {
-    const fill = () => document.documentElement.style.setProperty("--fill-height", `${window.innerHeight}px`);
-    fill();
-    window.addEventListener("resize", fill);
-  }
+  const fill = () => {
+    document.documentElement.append(probe);
+    const unmeasured = !probe.getBoundingClientRect().height;
+    probe.remove();
+    if (unmeasured) document.documentElement.style.setProperty("--fill-height", `${window.innerHeight}px`);
+    else document.documentElement.style.removeProperty("--fill-height");
+  };
+  fill();
+  window.addEventListener("resize", fill);
+  document.addEventListener("page-shown", fill, true);
+  // Something pinned to the screen's edges changes size with it, whether or not a resize is announced.
+  const edges = document.createElement("div");
+  edges.style.cssText = "position:fixed;inset:0;visibility:hidden;pointer-events:none;z-index:-1";
+  document.documentElement.append(edges);
+  new ResizeObserver(fill).observe(edges);
 }
 
 if (nativeNav) {
@@ -804,10 +814,12 @@ async function route(opts) {
   markActive(name);
   drawSimulatedNote(name);
   if (shownHash && shownHash !== location.hash) scrollMemo.set(shownHash, pageScroller().scrollTop);
+  const within = Boolean(shownHash) && shownHash !== location.hash;
   shownHash = location.hash;
   // A new entry in the browser's history has no state yet: one that does was reached with Back or Forward.
   const restoreTo = history.state?.seen && !keepScroll ? scrollMemo.get(location.hash) : undefined;
-  if (!history.state?.seen) history.replaceState({ ...history.state, seen: true }, "");
+  // `within`: the page before this one is the app's too, so a page's own back button can go to it.
+  if (!history.state?.seen) history.replaceState({ ...history.state, seen: true, within }, "");
   const newSection = name !== shownRoute && shownRoute !== null;
   document.title = name === "overview" ? "Syntropy Health" : `${def.label} — Syntropy Health`;
   desktopBridge({ type: "title", title: document.title });
@@ -932,13 +944,14 @@ function renderAlertsPage() {
   renderPanel(view);
 }
 
-// Links to another section become new screens in the app. Links within this section (a tab, a filter) stay here.
+// Links to another section become new screens in the app. Links within this section (a tab, a filter) stay here,
+// unless the link says it opens a screen of its own (data-screen: one scan out of the list of them).
 if (nativeNav) {
   document.addEventListener("click", (e) => {
     const a = e.target.closest("a[href^='#/'], a[href='#']");
     if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey) return;
     const hash = a.getAttribute("href") === "#" ? "#/overview" : a.getAttribute("href");
-    if (routeOf(hash) === parseHash().route) return;
+    if (routeOf(hash) === parseHash().route && !a.hasAttribute("data-screen")) return;
     e.preventDefault();
     closePopover();
     appBridge({ type: "visit", hash });
@@ -946,7 +959,7 @@ if (nativeNav) {
   // Saved changes may show on the app's other screens (a new lab result on Overview); it refreshes them.
   onDataChanged(() => appBridge({ type: "changed" }));
   // iOS's swipe back starts anywhere on a screen. Something that drags sideways keeps the drag while it's held.
-  const DRAGS_SIDEWAYS = ".chart svg, .dash-handle, .dash-corner";
+  const DRAGS_SIDEWAYS = ".chart svg, .dash-handle, .dash-corner, .scan-canvas, .scan-solid, .scan-movie, .scan-clipbar, .scan-slider, .scan-light";
   let holdingSwipe = false;
   document.addEventListener("touchstart", (e) => {
     if (!e.target.closest?.(DRAGS_SIDEWAYS)) return;
@@ -975,8 +988,9 @@ window.SyntropyShell = nativeNav ? {
   /** The phone's Back: closes what's open over the page, as Escape does. Says whether there was anything to close. */
   back() {
     const panel = window.matchMedia("(max-width: 1023px)").matches && document.querySelector(".ask-split[data-side='open']");
-    if (!document.querySelector(".overlay, .popover") && !panel) return false;
-    (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    const overScan = document.querySelector(".scan-room :is(.scan-sheet, .scan-light):not([hidden])");
+    if (!document.querySelector(".overlay, .popover") && !panel && !overScan) return false;
+    (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     return true;
   },
   /** Something changed elsewhere: draw this section again from fresh data. */
@@ -996,7 +1010,7 @@ window.SyntropyShell = nativeNav ? {
 } : undefined;
 
 // The sections in the iPhone app's order: its tabs first (as they're laid out), then More's list.
-const APP_SECTIONS = ["overview", "trends", "ask", "records", "workouts", "journal", "timeline", "report", "prepare", "sources", "settings"];
+const APP_SECTIONS = ["overview", "trends", "ask", "records", "scans", "workouts", "journal", "timeline", "report", "prepare", "sources", "settings"];
 
 /** The sections, for the app's tabs and More: the server decides what there is. All of them, in the app's own order: the app
  * has its own choice of tabs, and one that went missing here would take its tab away. `hidden` says what's out of the sidebar. */

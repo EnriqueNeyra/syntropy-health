@@ -62,7 +62,7 @@ export async function openDocumentEntry(profile, onSaved, { file: given = null, 
       ${failure ? html`<div class="banner bad small" role="alert"><div class="grow">${failure}</div></div>` : ""}
       <label class="drop-zone doc-drop" data-doc-drop>
         ${icon("upload")}<div><b>${touch ? "Choose a document" : "Drop a document here, or click to choose one"}</b>
-          <div class="small muted">PDF, photo or scan, up to ${Math.floor(offered.max_bytes / 1048576)} MB.</div></div>
+          <div class="small muted">PDF or photo, up to ${Math.floor(offered.max_bytes / 1048576)} MB.</div></div>
         <input type="file" id="doc-file" accept="${REPORT_FILES}" aria-label="Choose a document"></label>
       ${touch ? html`<label class="btn doc-camera">${icon("image")} Take a photo of a page
         <input type="file" id="doc-camera" accept="image/*" capture="environment" aria-label="Take a photo of a page"></label>` : ""}</div>`);
@@ -128,7 +128,7 @@ export async function openDocumentEntry(profile, onSaved, { file: given = null, 
     const hint = $("[data-reader-hint]", m.el);
     if (!reader.ocr) {
       hint.hidden = false;
-      mount(hint, html`This computer can't read photos and scans yet, so search finds them by name only. ${reader.install}`);
+      mount(hint, html`This computer can't read photos and scanned pages yet, so search finds them by name only. ${reader.install}`);
     }
   }).catch((err) => { m.close(); toast(err.message, "bad"); });
   if (given) { await ready; useFile(given); }

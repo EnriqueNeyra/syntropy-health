@@ -1,6 +1,7 @@
 """
 What still lets someone in after a restore: phones, computers and browsers paired with the server, AI apps' tokens, codes
-waiting to be used. A backup holds them as they were when it was made, and some may have been taken away since.
+waiting to be used. A backup holds them as they were when it was made, and some may have been taken away since. So may
+AI's leave to see someone's scans.
 
 Over the same server's database, whatever that one records as removed stays gone, and the restored one remembers it, so the
 next restore knows too. Only what's recorded: something this database has never heard of may be from a backup newer than it
@@ -36,6 +37,7 @@ class Access:
     codes: dict[str, set[str]] = field(default_factory=dict)
     removed: set[str] = field(default_factory=set)
     people_gone: set[str] = field(default_factory=set)
+    no_ai_scans: set[str] = field(default_factory=set)      # settings of people who've turned off AI seeing their scans
 
 
 def _rows(conn: Any, query: str) -> Optional[list[dict[str, Any]]]:
@@ -91,8 +93,9 @@ def read(conn: Any) -> Access:
     server, remembered = _setting(conn, settings.SERVER_ID), _setting(conn, REMOVED)
     people = {r["id"] for r in _rows(conn, "SELECT id FROM profiles") or []}
     mentioned = {r["profile_id"] for r in _rows(conn, "SELECT DISTINCT profile_id FROM audit_log WHERE profile_id IS NOT NULL") or []}
+    no_ai_scans = {r["key"] for r in _rows(conn, "SELECT key FROM app_settings WHERE key LIKE 'scans.ai.%' AND value = 'false'") or []}
     return Access(server if isinstance(server, str) else None, people, live, codes,
-                  (revoked | _said_in_log(conn) | set(remembered if isinstance(remembered, list) else ())) - held, mentioned - people)
+                  (revoked | _said_in_log(conn) | set(remembered if isinstance(remembered, list) else ())) - held, mentioned - people, no_ai_scans)
 
 
 def here(path: Optional[Path] = None, *, read_only: bool = False) -> Optional[Access]:
@@ -182,6 +185,7 @@ def _leave_out(conn: Any, there: Access, current: Access) -> None:
     conn.executemany("UPDATE agent_tokens SET revoked_at = ? WHERE id = ?", [(time.time(), i) for i in gone.get("agent_tokens", ())])
     for table, codes in there.codes.items():        # used or withdrawn since, or one to make again
         conn.executemany(f"DELETE FROM {table} WHERE code_hash = ?", [(c,) for c in codes - current.codes.get(table, set())])
+    conn.executemany("UPDATE app_settings SET value = 'false' WHERE key = ?", [(key,) for key in current.no_ai_scans])
     _remember(conn, there.removed | current.removed | {i for ids in gone.values() for i in ids})
 
 

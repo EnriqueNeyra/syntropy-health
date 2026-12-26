@@ -103,6 +103,7 @@ MAX_CALLS_PER_ROUND = 16
 CHARS_PER_TOKEN = 3
 REPLY_ROOM_CHARS = 3_600
 MIN_RESULT_CHARS = 1_200
+PICTURE_CHARS = 4_500           # what a picture takes of the window, about 1,500 tokens whatever the length it's sent as
 NOT_LOOKED_UP_CHARS = 200       # what's said in place of a result there's no room for
 SMALL_WINDOW = 12_000
 TINY_WINDOW = 7_000
@@ -118,7 +119,9 @@ RETRY_ATTEMPTS = 3
 RETRY_BASE_S = 1.0
 RETRY_LONGEST_S = 20.0
 # The assistant reads one person's data; choosing people is the app's job, not the model's.
-HIDDEN_TOOLS = {"list_profiles"}
+# list_profiles: Ask is about one person. get_scan_images: its pictures can't come back through a lookup here (Ask is
+# shown the picture on screen with the question instead, when the person has let AI see their scans).
+HIDDEN_TOOLS = {"list_profiles", "get_scan_images"}
 # Assumed context window for hosted models answering without tools (all current ones allow far more).
 HOSTED_CONTEXT_TOKENS = 32_000
 # The most lookup results one question sends a hosted model (about 65,000 tokens). Each round of lookups sends all the
@@ -1810,6 +1813,7 @@ TOOL_LABELS = {
     "get_sleep_nights": "Reviewing sleep night by night",
     "get_training_summary": "Reviewing training load",
     "get_goals": "Checking goals",
+    "list_scans": "Looking through scans",
 }
 
 
@@ -2022,11 +2026,16 @@ def summary_context(profile_id: str, budget_chars: int) -> str:
     return "\n".join(lines)
 
 
+def _said_chars(content: Any) -> int:
+    """How much of a model's window something said takes, in characters. A picture isn't read as the text it's sent as."""
+    return len(content) if isinstance(content, str) else sum(len(p["text"]) if p["type"] == "text" else PICTURE_CHARS for p in content)
+
+
 async def _context_budget(cfg: dict[str, Any], turns: list[dict[str, Any]]) -> int:
     """Characters of snapshot the model's context window leaves room for (about 3 characters per token, cautiously)."""
     room = await _make_room(cfg)
     tokens = room["tokens"] or HOSTED_CONTEXT_TOKENS
-    history = sum(len(t["content"]) for t in turns) // 3
+    history = sum(_said_chars(t["content"]) for t in turns) // 3
     free = tokens - (700 if _which_tools(room)[1] else 1500) - 1200 - history      # the instructions, room for the reply, the conversation
     # A model on someone's own computer reads every character of this before its first word, whatever it has room for.
     return max(2500, min(LOCAL_SNAPSHOT_CHARS if _own_model(cfg) else 80_000, free * 3))
@@ -2037,10 +2046,10 @@ def _trim_for_small_context(turns: list[dict[str, Any]], max_chars: int) -> list
     kept: list[dict[str, Any]] = []
     total = 0
     for t in reversed(turns):
-        if kept and total + len(t["content"]) > max_chars:
+        if kept and total + _said_chars(t["content"]) > max_chars:
             break
         kept.insert(0, t)
-        total += len(t["content"])
+        total += _said_chars(t["content"])
     while kept and kept[0]["role"] != "user":
         kept.pop(0)
     return kept or turns[-1:]
@@ -2063,7 +2072,8 @@ def _closing(cfg: dict[str, Any], reply: Reply) -> list[dict[str, Any]]:
 
 
 def _request_chars(system: str, tools: list[dict[str, Any]], messages: list[dict[str, Any]]) -> int:
-    return len(system) + len(json.dumps(tools)) + sum(len(json.dumps(m, default=str)) for m in messages)
+    return len(system) + len(json.dumps(tools)) + sum(_said_chars(m["content"]) if isinstance(m.get("content"), list) else len(json.dumps(m, default=str))
+                                                       for m in messages)
 
 
 async def _window(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -2264,9 +2274,10 @@ def _summary_ack_event(cfg: dict[str, Any], profile_id: str) -> dict[str, Any]:
 
 
 async def chat(profile_id: str, history: list[dict[str, Any]],
-               expect: Optional[dict[str, Any]] = None) -> AsyncIterator[dict[str, Any]]:
+               expect: Optional[dict[str, Any]] = None, picture: Optional[dict[str, Any]] = None) -> AsyncIterator[dict[str, Any]]:
     """Answers with the chosen AI, yielding progress events and finally the answer. With ``expect``, sends nothing if the
-    AI in use isn't the one the page is showing."""
+    AI in use isn't the one the page is showing. ``picture`` is what the person is looking at in a scan, asked about:
+    {"jpeg": bytes, "caption": str}, checked already (they've let AI see their scans)."""
     cfg = await asyncio.to_thread(config, include_key=True, chat=True)
     if not cfg.get("configured"):
         yield {"type": "error", "message": "Choose an AI for the assistant in Settings → AI first."}
@@ -2303,6 +2314,10 @@ async def chat(profile_id: str, history: list[dict[str, Any]],
     if not turns or turns[-1]["role"] != "user":
         yield {"type": "error", "message": "Ask a question first."}
         return
+    if picture:
+        said = (f"[The person is looking at this picture in Syntropy Health's scan viewer: {picture['caption']}. It's shown for "
+                "viewing, not diagnosis: describe what they ask about in plain words, and leave reading it to their doctors.]")
+        turns[-1] = {**turns[-1], "content": f"{said}\n\n{turns[-1]['content']}"}
     used: list[str] = []
     started = time.time()
     mode = "agent" if cfg["provider"] == "agent" else ("snapshot" if cfg.get("tools") is False else "tools")
@@ -2319,12 +2334,15 @@ async def chat(profile_id: str, history: list[dict[str, Any]],
     try:
         if mode == "agent":
             async for event in ai_agents.run(cfg["agent_id"], profile_id, system_prompt(profile), turns,
-                                             cfg["agent_model"] or None):
+                                             cfg["agent_model"] or None, pictures=[picture["jpeg"]] if picture else None):
                 if event["type"] == "tool":
                     used.append(event["name"])
                     event = {"type": "tool", "name": event["name"], "label": _tool_label(event["name"], event["args"])}
                 yield event
         else:
+            if picture:
+                turns[-1] = {**turns[-1], "content": [{"type": "image", "media_type": "image/jpeg", "data": base64.b64encode(picture["jpeg"]).decode()},
+                                                      {"type": "text", "text": turns[-1]["content"]}]}
             async with _client() as client:
                 # A large model can take a minute to read from disk.
                 async for event in _waiting_for(asyncio.ensure_future(_make_room(cfg)), f"Loading {cfg['model']}…"):
@@ -2360,7 +2378,7 @@ async def chat(profile_id: str, history: list[dict[str, Any]],
         def record() -> None:
             with db() as conn:
                 audit(conn, "ai", "ai.chat", {"provider": f"agent:{cfg['agent_id']}" if mode == "agent" else cfg.get("provider"),
-                                              "model": cfg.get("model"), "mode": mode, "tools": used,
+                                              "model": cfg.get("model"), "mode": mode, "tools": used, **({"scan": True} if picture else {}),
                                               "seconds": round(time.time() - started, 1)}, profile_id)
         await asyncio.to_thread(record)
     if mode == "snapshot":

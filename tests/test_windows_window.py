@@ -140,6 +140,50 @@ def test_the_menu_only_edits_and_copies(names, left):
     assert args.Handled is (left == "")          # an empty menu isn't shown
 
 
+# ----------------------------------------------------------------- choosing a folder (tests/e2e/test_windows_folder.py: the page's side)
+@pytest.fixture
+def folders(win, monkeypatch):
+    """The window with a page that has a folder input, and a person who chooses `seen.folder` in the dialog."""
+    seen = SimpleNamespace(calls=[], asked=0, folder="E:\\", page='{"result": {"type": "object", "objectId": "7"}}')
+
+    def devtools(_core, method, params, done):
+        seen.calls.append((method, json.loads(params)))
+        done(seen.page if method == "Runtime.evaluate" else "{}")
+
+    def ask():
+        seen.asked += 1
+        return seen.folder
+
+    monkeypatch.setattr(windows_window, "devtools", devtools)
+    win.keys, win.on_ui, win.ask_folder = SimpleNamespace(core=object()), lambda fn: fn(), ask
+    return seen
+
+
+def test_a_chosen_folder_goes_to_the_input_that_was_clicked(win, folders):
+    # WebView2's own dialog ends with "Upload 30 files to this site? ... Do this only if you trust the site."
+    win.page_said(HOME + "/#/scans", {"type": "choose-folder"})
+    assert folders.asked == 1
+    assert folders.calls == [("Runtime.evaluate", {"expression": "window.syntropyFolderInput"}),
+                             ("DOM.setFileInputFiles", {"files": ["E:\\"], "objectId": "7"})]
+
+
+def test_choosing_no_folder_does_nothing(win, folders):
+    folders.folder = None
+    win.page_said(HOME + "/#/scans", {"type": "choose-folder"})
+    assert folders.asked == 1 and [method for method, _ in folders.calls] == ["Runtime.evaluate"]
+
+
+def test_only_the_apps_page_with_an_input_asks_for_a_folder(win, folders):
+    win.page_said("https://mychart.example.org/", {"type": "choose-folder"})
+    win.away = True
+    win.page_said(HOME + "/", {"type": "choose-folder"})
+    assert folders.calls == []
+    win.away = False
+    folders.page = '{"result": {"type": "undefined"}}'       # its page has gone
+    win.page_said(HOME + "/", {"type": "choose-folder"})
+    assert folders.asked == 0
+
+
 # ----------------------------------------------------------------- saving a file
 class Event(list):
     def __iadd__(self, handler):

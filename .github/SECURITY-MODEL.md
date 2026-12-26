@@ -10,7 +10,8 @@ Reporting a problem: see [SECURITY.md](SECURITY.md).
 
 ## The short version
 
-- The database file, its write-ahead log and the copies the app keeps of it are encrypted with AES-256 (SQLCipher).
+- The database file, its write-ahead log and the copies the app keeps of it are encrypted with AES-256 (SQLCipher). Scans
+  are kept beside it, each file encrypted on its own (AES-256-GCM) with keys that come from the same master key.
 - The key lives outside the data folder where the system offers somewhere better: the macOS Keychain, or Windows' protected
   storage (DPAPI). On Linux and Docker it stays in a file beside the data unless you put it elsewhere, and then the
   encryption protects little: use full-disk encryption there.
@@ -43,6 +44,7 @@ Reporting a problem: see [SECURITY.md](SECURITY.md).
 | Holds health data | Before | Now |
 |---|---|---|
 | The database (records, chats, journal, documents kept with records, search index) | Plain SQLite | Encrypted pages |
+| Scans (`imaging/`): the original files and the pictures and volumes the viewer draws | Not kept: scans are newer | Each file encrypted (AES-256-GCM). Names are keyed hashes, so they don't show what a file is or that two people hold the same scan |
 | `-wal` log | Plain | Encrypted pages |
 | `-shm` | Page numbers only | The same. No record content |
 | Sorting and temporary tables | Temporary files for large sorts | In memory only (`temp_store`), so never on disk unencrypted |

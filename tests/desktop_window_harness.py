@@ -250,10 +250,12 @@ def scenario():
     until(lambda: any(step[1] == "served" and step[3] == "/own" for step in results["trace"]) and not on_main(mac.webview.isLoading), 30)
     time.sleep(1)
     results["home"] = state()
+    results["home_may_fill_the_screen"] = main_js("Boolean(document.fullscreenEnabled)")
 
     # What a foreign page can open with script alone.
     go_to_away()
     results["away"] = state()
+    results["away_may_fill_the_screen"] = main_js("Boolean(document.fullscreenEnabled)")
     trace("away", results["away"])
     for target in ("x-apple.systempreferences:com.apple.preference.security", "ssh://evil.example/", "smb://evil.example/share",
                    "vscode://file/etc/hosts", "javascript:alert(1)", "https://example.test/scripted"):
@@ -312,6 +314,7 @@ def scenario():
     window.load_url(f"{HOME}/page")
     until(lambda: (url() or "").endswith("/page") and not mac.away)
     results["back_home"] = state()
+    results["back_home_may_fill_the_screen"] = main_js("Boolean(document.fullscreenEnabled)")
     # The page may still be loading, and a message sent to the one on its way out goes nowhere: ask until the title shows it arrived.
     title = lambda: on_main(lambda: str(mac.ns_window.title()))  # noqa: E731
     deadline = time.monotonic() + 15
@@ -352,6 +355,19 @@ def scenario():
     results["reported_after_cancel"] = list(results.get("reported", []))
     results["leftovers_after_cancel"] = sorted(p.name for p in folder.iterdir() if ".part" in p.name)
 
+    # A double-click on a download asks for one file. Asking again later is asking again.
+    asked = Panel.asked
+    Panel.answer = AppKit.NSModalResponseCancel
+    js("var d=document.createElement('a');d.href='/backup.bin';d.download='';document.body.appendChild(d);d.click();setTimeout(()=>d.click(),150);", 0.2)
+    until(lambda: Panel.asked > asked)
+    time.sleep(1.5)
+    results["panels_for_a_double_click"] = Panel.asked - asked
+    js("d.click();", 0.2)
+    until(lambda: Panel.asked > asked + 1)
+    time.sleep(1)
+    results["panels_once_asked_again"] = Panel.asked - asked
+    Panel.answer = AppKit.NSFileHandlingPanelOKButton
+
     # Saving over an existing file, and a download that breaks part way.
     Panel.dest = str(folder / "kept.bin")
     Path(Panel.dest).write_bytes(b"OLD")
@@ -372,9 +388,10 @@ def scenario():
 
     sign_in_sheet()
 
-    Path(sys.argv[1]).write_text(json.dumps(results, default=str))
     # AppKit won't quit with a sheet open, and says nothing: this run only ends if the app deals with that.
     open_sheet("/page")
+    results["kept_before_closing"] = on_main(kept_frame)
+    Path(sys.argv[1]).write_text(json.dumps(results, default=str))
     AppHelper.callAfter(mac.quit_app)
 
 
@@ -418,6 +435,11 @@ def bar():
 def window_state():
     return on_main(lambda: {"frame": str(mac.ns_window.frame()), "style": int(mac.ns_window.styleMask()), "title": str(mac.ns_window.title()),
                             "back": any(str(i.itemIdentifier()) == "syntropy.back" for i in mac.ns_window.toolbar().items())})
+
+
+def kept_frame():
+    """The window's place as macOS keeps it for the next start. (The window itself can say otherwise while it closes.)"""
+    return str(AppKit.NSUserDefaults.standardUserDefaults().stringForKey_("NSWindow Frame Syntropy Health"))
 
 
 def open_sheet(path):
@@ -618,6 +640,9 @@ def sign_in_sheet():
 def _traced_location_changed(changed=mac._location_changed):
     changed()
     trace("address", mac_window._url_text(mac.webview.URL()), mac.away, str(mac.ns_window.title()))
+    if "kept_before_closing" in results:        # pywebview empties a web view as it closes its window
+        results["kept_once_closed"] = kept_frame()
+        Path(sys.argv[1]).write_text(json.dumps(results, default=str))
 
 
 def started():

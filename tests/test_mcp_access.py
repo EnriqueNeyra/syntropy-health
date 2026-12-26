@@ -116,7 +116,7 @@ def _every_tool(record):
     return {"list_profiles": {}, "get_health_summary": {}, "search_records": {"query": "hypertension"}, "get_record": {"record_id": record},
             "list_lab_tests": {}, "get_lab_trend": {"test": "LDL"}, "list_wearable_metrics": {}, "get_daily_metric": {"metric": "step_count"},
             "list_workouts": {}, "get_health_journal": {}, "get_insights": {}, "compare_measures": {"a": "step_count", "b": "sleep_duration"},
-            "get_sleep_nights": {}, "get_training_summary": {}, "get_goals": {}}
+            "get_sleep_nights": {}, "get_training_summary": {}, "get_goals": {}, "list_scans": {}, "get_scan_images": {"scan_id": "scan_x"}}
 
 
 def test_the_matrix_covers_every_tool():
@@ -161,7 +161,7 @@ def test_with_access_every_tool_reads_the_chart_it_was_asked_for(household):
         for person in ("Alex", "Maria"):
             result = _rpc(client, token, tool, {**args, "profile": person})
             if result["isError"]:      # nothing by that name on this person's chart, which it says
-                assert json.loads(result["content"][0]["text"])["code"] == "unknown_test", (tool, person)
+                assert json.loads(result["content"][0]["text"])["code"] in ("unknown_test", "no_such_scan"), (tool, person)
                 continue
             assert json.loads(result["content"][0]["text"])["person"] == person, (tool, person)
 

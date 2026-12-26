@@ -511,6 +511,7 @@ samples.ndjson    every wearable sample, one JSON object per line
 workouts.ndjson   every workout with its heart rate and route, one JSON object per line
 journal.ndjson    the journal and device events with notes, one JSON object per line
 documents/        PDFs, images and original health summaries that came with records; documents.json says whose
+scans/            medical images exactly as they were brought in (DICOM), a folder to a study; scans.json says which is which
 corrections.json  what this person said about entries in their record: not taking, taken differently, wrong, or a note
 goals.json        daily goals
 chats.ndjson      {whose} conversations with the assistant, one JSON object per line
@@ -584,6 +585,113 @@ def _write_documents(z: zipfile.ZipFile, profile_id: str) -> int:
     return len(index)
 
 
+def _write_scans(z: zipfile.ZipFile, profile_id: str) -> tuple[int, Optional[str]]:
+    """Each scan's files exactly as they were brought in, under the names they came with (a volume's header names its data
+    file), a folder to a study, with an index saying what the person confirmed or told about each. Not compressed again:
+    the images already are. Returns how many scans, and in words which of them had files too damaged to go in."""
+    from app.services import imaging as scans
+    from app.store import imaging, imaging_objects
+
+    index, not_whole = [], []
+    for number, study in enumerate(imaging.studies_for_profile(profile_id), 1):
+        folder, files, missing, used = f"scans/{number:03d}", 0, 0, set()
+        for original in imaging.objects_of(study["id"], role=imaging.ORIGINAL):
+            try:
+                pieces = imaging_objects.whole(original["object"])
+            except imaging_objects.Damaged as exc:       # or lost from the disk: the rest of the archive still comes
+                log.warning("A scan's file was left out of the person's archive: %s", exc)
+                missing += 1
+                continue
+            files += 1
+            name = scans.name_in_zip(original.get("name") or "", files, used)
+            with z.open(zipfile.ZipInfo(f"{folder}/{name}", date_time=time.localtime()[:6]), "w", force_zip64=True) as member:
+                for piece in pieces:
+                    member.write(piece)
+        if missing:
+            not_whole.append(scans.name_and_day(study))
+        marks = [{"series_uid": m["series_uid"], "plane": m["plane"], "position": m["position"], "range": (m.get("view") or {}).get("range"),
+                  "note": m["note"], "created_at": m["created_at"]} for m in imaging.marks_of(study["id"])]
+        index.append({"folder": folder, "files": files, "missing": missing, "confirmed": bool(study["confirmed_at"]), "modalities": study.get("modalities") or [],
+                      **{k: study.get(k) for k in ("study_uid", "study_date", "description", "body_area", "side")}, "marks": marks})
+    z.writestr("scans.json", json.dumps(index, indent=2, ensure_ascii=False))
+    return len(index), scans.left_out_text(scans.listed(not_whole)) if not_whole else None
+
+
+def _read_scans(z: zipfile.ZipFile, profile_id: str, unread: _Unread) -> int:
+    """The scans in an archive, through the same door as a disc's files: read for what they are, kept, and filed. What
+    the person had confirmed or told about each comes back with it. Each study's folder is read by itself, as it was
+    brought in: pictures beside another study's DICOM files aren't a viewer program's."""
+    from app.api.labs import _manual_connection
+    from app.api.scans import KINDS
+    from app.services import imaging as scans
+    from app.services import imaging_dicom
+    from app.store import imaging
+
+    index = unread.whole("scans", "scans.json")
+    index = [i for i in index if isinstance(i, dict)] if isinstance(index, list) else []
+    folders = {n.split("/", 2)[1] for n in z.namelist() if n.startswith("scans/") and n.count("/") >= 2 and not n.endswith("/")}
+    unread.missing["scans"] += sum(1 for i in index if (i.get("files") or i.get("missing")) and str(i.get("folder")).removeprefix("scans/") not in folders)
+    if any(i.get("missing") for i in index):        # files that were damaged where the archive was made
+        unread.damaged.add("scans")
+    connection, new = _manual_connection(profile_id)["id"] if folders else None, 0
+    for folder in sorted(folders):
+        try:
+            result = scans.bring_in(profile_id, connection, scans.ADDED, scans.zip_entries(z, f"scans/{folder}/"), lambda done, total: None)
+        except scans.NothingFound:
+            unread.missing["scans"] += 1
+            continue
+        if result["unreadable"]:        # some of its pictures: what could be read is here
+            unread.damaged.add("scans")
+        new += sum(1 for s in result["studies"] if s["new"])
+    areas, kinds = dict(imaging_dicom.BODY_AREAS), dict(KINDS)
+    for item in index:
+        study = imaging.find_study(profile_id, item["study_uid"]) if isinstance(item.get("study_uid"), str) else None
+        if study:
+            _restore_marks(study["id"], item.get("marks"))
+        if not study or study["confirmed_at"]:
+            continue
+        fields: dict[str, Any] = {}
+        if study["study_uid"].startswith(scans.FROM_FILES):       # what the person told about files that don't say
+            told = item.get("modalities")
+            if isinstance(told, list) and len(told) == 1 and told[0] in kinds:
+                imaging.set_modality(study["id"], told[0])
+            if isinstance(item.get("study_date"), str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", item["study_date"]):
+                fields["study_date"] = item["study_date"]
+            if isinstance(item.get("description"), str) and item["description"].strip():
+                fields["description"] = item["description"].strip()[:120]
+        if item.get("body_area") in areas:
+            fields["body_area"] = item["body_area"]
+            fields["side"] = item.get("side") if item.get("side") in ("left", "right") and item["body_area"] in imaging_dicom.SIDED_AREAS else None
+            fields["confirmed_at"] = time.time() if item.get("confirmed") else None
+        if fields:
+            imaging.update_study(study["id"], **fields)
+            scans.file_record(study["id"])
+            scans.link_report(study["id"])
+    return new
+
+
+def _restore_marks(study_id: str, marks: Any) -> None:
+    """The slices the person had marked in a study, with their notes: the ones not here already."""
+    from app.store import imaging
+
+    have = {(m["series_uid"], m["plane"], m["position"], m["note"]) for m in imaging.marks_of(study_id)}
+    for mark in marks[:500] if isinstance(marks, list) else []:
+        if not isinstance(mark, dict) or not isinstance(mark.get("series_uid"), str) or not isinstance(mark.get("position"), int):
+            continue
+        plane = mark.get("plane") if mark.get("plane") in ("axial", "coronal", "sagittal") else None
+        note = mark["note"].strip()[:2000] or None if isinstance(mark.get("note"), str) else None
+        if (mark["series_uid"][:200], plane, mark["position"], note) in have or not 0 <= mark["position"] <= 1_000_000:
+            continue
+        shade = mark.get("range")
+        view = ({"range": [float(v) for v in shade]} if isinstance(shade, list) and len(shade) == 2
+                and all(isinstance(v, (int, float)) and math.isfinite(v) for v in shade) else None)
+        made = imaging.add_mark(study_id, mark["series_uid"][:200], plane, mark["position"], view, note)
+        when = mark.get("created_at")
+        if isinstance(when, (int, float)) and 0 < when < time.time() + 86400:
+            imaging.set_mark_time(made["id"], float(when))
+        have.add((mark["series_uid"][:200], plane, mark["position"], note))
+
+
 def _implausible(info: zipfile.ZipInfo) -> bool:
     # A person's own export reaches over 200 to 1 on repeated letters, while deflate tops out near 1030 to 1
     return info.file_size > 1024 * 1024 and info.file_size > max(info.compress_size, 1) * 1000
@@ -604,7 +712,7 @@ def _whole_member(z: zipfile.ZipFile, name: str) -> bytes:
 _DAMAGED = UNREADABLE_ZIP
 _KINDS = {"records": ("health record", "health records"), "samples": ("sample", "samples"), "workouts": ("workout", "workouts"),
           "journal": ("journal entry", "journal entries"), "goals": ("goal", "goals"), "chats": ("conversation", "conversations"),
-          "documents": ("document", "documents"), "corrections": ("correction", "corrections")}
+          "documents": ("document", "documents"), "scans": ("scan", "scans"), "corrections": ("correction", "corrections")}
 
 
 DAMAGED_ARCHIVE = "This archive is damaged. Copy the file again, or download it again."
@@ -749,6 +857,7 @@ def _one_record(kind: str, homes: list[tuple[str, str]]) -> bool:
 class BuiltArchive:
     file: private_files.PrivateFile
     folder: Path
+    left_out: Optional[str] = None      # which scans had files too damaged to go in, for the person
 
 
 def build_archive(profile: dict[str, Any], account_id: Optional[str]) -> BuiltArchive:
@@ -775,6 +884,7 @@ def build_archive(profile: dict[str, Any], account_id: Optional[str]) -> BuiltAr
             z.writestr("goals.json", json.dumps(person_goals, indent=2))
             counts["goals"] = len(person_goals)
             counts["documents"] = _write_documents(z, profile_id)
+            counts["scans"], left_out = _write_scans(z, profile_id)
             said = list(record_overrides.for_profile(profile_id).values())
             z.writestr("corrections.json", json.dumps(said, indent=2, ensure_ascii=False))
             counts["corrections"] = len(said)
@@ -787,13 +897,30 @@ def build_archive(profile: dict[str, Any], account_id: Optional[str]) -> BuiltAr
                 "schema_version": db.newest_schema(), "created_at": made,
                 "person": {k: profile.get(k) for k in ("id", "name", "relationship", "birth_date", "sex")},
                 "counts": counts, "sources": sources}, indent=2, ensure_ascii=False))
-            z.writestr("README.txt", _README.format(name=profile["name"], date=date, whose="this account's" if account_id else "these"))
+            z.writestr("README.txt", _README.format(name=profile["name"], date=date, whose="this account's" if account_id else "these")
+                       + (f"\n{left_out}\n" if left_out else ""))
     except BaseException:
         target.close()
         shutil.rmtree(folder, ignore_errors=True)
         raise
     target.finish()
-    return BuiltArchive(target, folder)
+    return BuiltArchive(target, folder, left_out)
+
+
+_made: dict[str, Optional[str]] = {}
+
+
+def note_made(ask: Optional[str], left_out: Optional[str]) -> None:
+    """A download says nothing to the page it was started from. So the page puts a word of its own in the address, and asks
+    with it, once the file is made, what was left out."""
+    if ask:
+        _made[ask] = left_out
+        while len(_made) > 200:
+            _made.pop(next(iter(_made)), None)
+
+
+def what_was_left_out(ask: str) -> dict[str, Any]:
+    return {"made": ask in _made, "left_out": _made.get(ask)}
 
 
 # ---------------------------------------------------------------------------
@@ -895,7 +1022,8 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
                                "goals_kept": 0, "chats": 0, "chats_kept": 0, "chats_skipped": 0}
         unread = _Unread(z, manifest)
         placed: dict[tuple[str, str, str], tuple[str, str]] = {}
-        if resources := unread.whole("records", "fhir.json", _bundle_resources):
+        # A scan's own record is filed again with its images (scans/): this copy would be a second one with nothing behind it.
+        if resources := [r for r in unread.whole("records", "fhir.json", _bundle_resources) or [] if not _is_a_scans(r)]:
             out["clinical"] = sync.import_fhir_resources(profile_id, "Imported archive", resources, as_of=as_of, placed=placed)
             unread.missing["records"] += out["clinical"]["not_read"]
             out["newer_here"] += out["clinical"]["newer_here"]
@@ -930,6 +1058,7 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
         for chat, _ in unread.rows("chats", "chats.ndjson"):
             out[_bring_in_chat(profile_id, account_id, chat)] += 1
         out["documents"] = _read_documents(z, profile_id, unread, placed, as_of)
+        out["scans"] = _read_scans(z, profile_id, unread)
         if (wanted := unread.whole("corrections", "corrections.json")) is not None:
             out["corrections"] = record_overrides.bring_in(profile_id, wanted if isinstance(wanted, list) else [])
         if said := unread.said():
@@ -937,6 +1066,10 @@ def import_archive(profile_id: str, account_id: Optional[str], path: Path, on_pr
         if unread.damaged:
             out["warning"] = DAMAGED_ARCHIVE
     return out
+
+
+def _is_a_scans(res: dict[str, Any]) -> bool:
+    return res.get("resourceType") == "ImagingStudy" and str(res.get("id") or "").startswith("scan-")
 
 
 def _bundle_resources(raw: bytes) -> list[dict[str, Any]]:

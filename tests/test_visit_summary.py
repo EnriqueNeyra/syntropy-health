@@ -19,7 +19,7 @@ def pid(client):
 
 
 def _source(pid, name="Lab"):
-    return connections.create(pid, "import", "manual", name)["id"]
+    return connections.create(pid, "import", "fhir_file", name)["id"]
 
 
 def _lab(pid, src, rid, value, interp=None, code=None, title=None, day="2026-09-01", **extra):
@@ -322,6 +322,16 @@ def test_a_first_import_is_one_line(client, pid):
         _rec(pid, src, f"l{i}", "labs", f"Test {i}", day="2010-01-01")
     found = _new(client, pid)
     assert found["imported"] == [{"source": "Clinic", "count": 30}] and found["groups"] == []
+
+
+def test_what_the_person_entered_is_news_by_kind_not_an_import(client, pid):
+    assert _new(client, pid)["imported"] == []
+    mine = connections.create(pid, "import", "manual", "Entered by you")["id"]
+    _rec(pid, mine, "r1", "reports", "Radiology report")
+    _rec(pid, mine, "s1", "reports", "MRI Lumbar Spine", resource_type="ImagingStudy")       # a scan is filed with reports
+    found = _new(client, pid)
+    assert found["imported"] == [] and [(g["label"], [i["title"] for i in g["items"]]) for g in found["groups"]] == [
+        ("New reports", ["Radiology report"]), ("New scans", ["MRI Lumbar Spine"])]
 
 
 def test_a_first_import_counts_what_it_brought_including_what_another_source_also_sent(client, pid):

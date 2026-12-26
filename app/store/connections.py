@@ -9,7 +9,7 @@ from typing import Any, Optional
 
 from app.core import security
 from app.core.db import audit, db, read, dumps, new_id, row_to_dict, rows_to_dicts
-from app.store import profiles, sample_counts
+from app.store import imaging, profiles, sample_counts
 
 PUBLIC_FIELDS = (
     "id", "profile_id", "kind", "provider", "institution_id", "display_name", "mode",
@@ -264,6 +264,7 @@ def disconnect(connection_id: str, delete_data: bool = False) -> None:
               {"id": connection_id, "name": row["display_name"]}, row["profile_id"])
     if delete_data:
         sample_counts.forget()
+        imaging.sweep()     # scans filed under it went with it: this removes their files
 
 
 # ---------------------------------------------------------------------------

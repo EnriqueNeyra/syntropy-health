@@ -1,0 +1,8 @@
+NiiVue, the viewer behind Scans. BSD 2-Clause (LICENSE; LICENSE.fsleyes-plugin-mrs covers one bundled part).
+
+Package   @niivue/niivue 1.0.0-rc.306, from https://registry.npmjs.org/@niivue/niivue/-/niivue-1.0.0-rc.306.tgz
+Integrity sha512-rvE65YGpPVzPZP2moTMTW3zY0STFBlNErE0PCuHWxtHZCwhnpsz9/TjVK7+b+DkndWoRFXDFEK0pOtHSTqYRdA==
+Copied    the package's dist/standalone folder, unchanged (its build for pages with no bundler)
+
+To update: download the new tarball, check its integrity against the registry, and replace this folder with its
+dist/standalone. Nothing here is edited by hand.

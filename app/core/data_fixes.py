@@ -26,6 +26,11 @@ crash can never apply a step without remembering it, or the other way round. ``c
 holds the write lock for well under a second (see ``db.write_in_batches``), so use it as the LIMIT. Return ``None``
 when there's nothing left. Returning the same cursor twice counts as a failure, since it would never finish.
 
+A fix that has to read or draw files can't be done in such a transaction. Register it with ``register_work``: it's called
+once, outside any, as ``work(stopping)``, and is done when it returns. It writes in short transactions of its own, asks
+``stopping()`` often and returns when that's true, and carries on where it was the next time by what it finds done.
+These run last, since one can take minutes.
+
 Names are permanent: a name that has finished on a database never runs there again, and a fix that changes needs a new
 one. Keep the code of a fix for as long as someone might upgrade from a version without it. Register at import time, in a
 module ``app.main`` imports. Fixes run in the order they were registered. They only run in the server, not in the
@@ -40,6 +45,7 @@ import json
 import logging
 import threading
 import time
+from functools import partial
 from typing import Any, Callable, Optional
 
 from app.core import db
@@ -48,8 +54,10 @@ from app.core.sqlite import sqlite3
 log = logging.getLogger("syntropy.data_fixes")
 
 Step = Callable[[sqlite3.Connection, Any, int], Any]
+Work = Callable[[Callable[[], bool]], None]
 
 _fixes: dict[str, Step] = {}
+_works: dict[str, Work] = {}
 _thread: Optional[threading.Thread] = None
 _stop = threading.Event()
 
@@ -59,26 +67,51 @@ class _NoProgress(Exception):
 
 
 def register(name: str, step: Step) -> None:
-    if name in _fixes and _fixes[name] is not step:
+    if name in _works or _fixes.get(name, step) is not step:
         raise ValueError(f"A data fix named {name} is already registered.")
     _fixes[name] = step
+
+
+def register_work(name: str, work: Work) -> None:
+    if name in _fixes or _works.get(name, work) is not work:
+        raise ValueError(f"A data fix named {name} is already registered.")
+    _works[name] = work
 
 
 def _load_state(conn: sqlite3.Connection, name: str) -> Optional[sqlite3.Row]:
     return conn.execute("SELECT * FROM data_fixes WHERE name = ?", (name,)).fetchone()
 
 
-def _run_fix(name: str, step: Step) -> None:
+def _begun(name: str) -> tuple[bool, Any]:
+    """Notes that a fix is running. Whether it still has to, and its cursor."""
     now = time.time()
     with db.db() as conn:
         row = _load_state(conn, name)
         if row and row["state"] == "done":
-            return
+            return False, None
         conn.execute("INSERT INTO data_fixes(name, state, attempts, started_at, updated_at) VALUES (?, 'running', 1, ?, ?) "
                      "ON CONFLICT(name) DO UPDATE SET state = 'running', attempts = attempts + 1, error = NULL, updated_at = ?",
                      (name, now, now, now))
-        cursor = json.loads(row["cursor_json"]) if row and row["cursor_json"] else None
     log.info("Running data fix %s", name)
+    return True, json.loads(row["cursor_json"]) if row and row["cursor_json"] else None
+
+
+def _run_work(name: str, work: Work) -> None:
+    if not _begun(name)[0]:
+        return
+    work(_stop.is_set)
+    if _stop.is_set():
+        return
+    stamp = time.time()
+    with db.db() as conn:
+        conn.execute("UPDATE data_fixes SET steps = steps + 1, updated_at = ?, state = 'done', finished_at = ? WHERE name = ?", (stamp, stamp, name))
+    log.info("Data fix %s finished", name)
+
+
+def _run_fix(name: str, step: Step) -> None:
+    to_do, cursor = _begun(name)
+    if not to_do:
+        return
 
     def one_step(conn: sqlite3.Connection, cursor: Any, size: int) -> Any:
         # Read again here: this write lock is what keeps a second server on this file from repeating a step.
@@ -102,11 +135,11 @@ def _run_fix(name: str, step: Step) -> None:
 
 def run_pending() -> None:
     """Every fix that hasn't finished here. One failing doesn't stop the others; it stays failed until the next start."""
-    for name, step in list(_fixes.items()):
+    for name, run in [*((n, partial(_run_fix, n, step)) for n, step in _fixes.items()), *((n, partial(_run_work, n, work)) for n, work in _works.items())]:
         if _stop.is_set():
             return
         try:
-            _run_fix(name, step)
+            run()
         except Exception as exc:  # noqa: BLE001 - whatever a fix raises, the server and the other fixes carry on
             log.exception("Data fix %s failed; it will be tried again at the next start", name)
             try:
@@ -122,7 +155,7 @@ def status() -> list[dict[str, Any]]:
     with db.read() as conn:
         rows = {r["name"]: dict(r) for r in conn.execute("SELECT * FROM data_fixes")}
     out = []
-    for name in _fixes:
+    for name in (*_fixes, *_works):
         row = rows.get(name)
         out.append({"name": name, "state": row["state"] if row else "pending", "steps": row["steps"] if row else 0,
                     "attempts": row["attempts"] if row else 0, "error": row["error"] if row else None,
@@ -135,7 +168,7 @@ def start() -> None:
     if _thread and _thread.is_alive():
         return
     _stop.clear()
-    if not _fixes:
+    if not _fixes and not _works:
         return
     _thread = threading.Thread(target=run_pending, daemon=True, name="data-fixes")
     _thread.start()

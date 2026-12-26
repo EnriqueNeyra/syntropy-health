@@ -1,0 +1,1 @@
+export{t as ubuntu}from"../../chunks/fonts-CCe63nPV.js";

@@ -17,7 +17,7 @@ from app.connectors import fhir_normalize
 from app.core import auth, context, settings
 from app.core.db import audit, db, new_id
 from app.services import insights, lab_report
-from app.store import activity, connections, record_facets, record_files, record_overrides, records, search
+from app.store import imaging, activity, connections, record_facets, record_files, record_overrides, records, search
 
 log = logging.getLogger("syntropy.records")
 router = APIRouter(prefix="/api", tags=["records"], dependencies=[Depends(auth.require_user)])
@@ -111,6 +111,12 @@ def get_record(record_id: str) -> dict:
     check_access(rec["profile_id"])
     conn = connections.get(rec["connection_id"])
     rec["editable"] = bool(conn and conn["provider"] == "manual")   # what the person typed in can be deleted
+    # A study's own record, or the radiologist's report matched to one: the page links to the images. The record is the
+    # scan's and goes when the scan is deleted, from Scans.
+    scan = imaging.study_for_record(record_id)
+    rec["scan_id"] = scan["id"] if scan else None
+    if scan and scan.get("record_id") == record_id:
+        rec["editable"] = False
     rec["files"] = record_files.for_record(rec["connection_id"], rec["resource_type"], rec["resource_id"])
     report = _report_read_from(rec)
     if report:

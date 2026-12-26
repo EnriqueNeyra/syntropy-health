@@ -1,0 +1,322 @@
+"""Where scans are kept: files on disk, outside the database, each encrypted with a key of its own.
+
+A scan is too large for the database: a single CT runs to hundreds of megabytes, and everything in the database is
+copied whole into each backup and each copy made before an upgrade. So the images live under ``<data dir>/imaging/objects``
+and the database only says which file belongs to what (the imaging_objects table).
+
+Each file is the same bytes whoever stores them, so it's named after its contents and kept once: bringing the same disc
+in twice adds nothing. The name is a keyed hash, so a file's name says nothing about what's in it to someone who only
+has the disk.
+
+The layout of a file:
+  8 bytes   "SYNIMG1\\n"
+  12 + 56   a nonce, then the file's own key and its length, sealed with the store's key (from the master key)
+  then      the contents in pieces of 256 KiB, each sealed with the file's key (AES-256-GCM; the piece's number is its
+            nonce, so pieces can't be swapped or repeated, and the sealed length catches a file cut short)
+Pieces of a fixed size mean any part of a file can be read without decrypting what comes before it, which is what lets
+the viewer ask for a range."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import secrets
+import struct
+import time
+from pathlib import Path
+from typing import BinaryIO, Iterable, Iterator, Optional
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from app.core import config, security
+
+MAGIC = b"SYNIMG1\n"
+PIECE = 256 * 1024
+HELD = 64 * PIECE                                # up to this much is held in memory rather than read twice
+_TAG = 16
+_HEADER = len(MAGIC) + 12 + 32 + 8 + _TAG        # 76 bytes
+FOLDER = "imaging"
+
+
+class Damaged(OSError):
+    """The file isn't what was stored: cut short, changed, or sealed with another key."""
+
+
+def folder(make: bool = True) -> Path:
+    path = config.data_dir() / FOLDER / "objects"
+    if make:
+        path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _path(name: str) -> Path:
+    if not (len(name) == 64 and all(c in "0123456789abcdef" for c in name)):
+        raise ValueError("not an object name")
+    return folder() / name[:2] / name
+
+
+def _store_key() -> bytes:
+    return security.derived_key("imaging-store")
+
+
+def _name_of(digest: bytes) -> str:
+    return hmac.new(security.derived_key("imaging-names"), digest, hashlib.sha256).hexdigest()
+
+
+def _seal(pieces: Iterable[bytes], out: BinaryIO, store_key: bytes) -> tuple[bytes, int]:
+    """Writes one file in the store's form. Returns the hash of what went in, and its length."""
+    key, digest, length = secrets.token_bytes(32), hashlib.sha256(), 0
+    sealer = AESGCM(key)
+    out.write(b"\0" * _HEADER)                      # the header goes in last, once the length is known
+    index, held = 0, bytearray()
+    for piece in pieces:
+        digest.update(piece)
+        length += len(piece)
+        held += piece
+        while len(held) >= PIECE:
+            out.write(sealer.encrypt(index.to_bytes(12, "big"), bytes(held[:PIECE]), None))
+            del held[:PIECE]
+            index += 1
+    if held:
+        out.write(sealer.encrypt(index.to_bytes(12, "big"), bytes(held), None))
+    nonce = secrets.token_bytes(12)
+    out.seek(0)
+    out.write(MAGIC + nonce + AESGCM(store_key).encrypt(nonce, key + struct.pack(">Q", length), MAGIC))
+    out.flush()
+    os.fsync(out.fileno())
+    return digest.digest(), length
+
+
+def put(data: bytes | Iterable[bytes]) -> tuple[str, int]:
+    """Keeps the bytes and returns the file's name and length. The same bytes again are the same file."""
+    pieces = [data] if isinstance(data, (bytes, bytearray, memoryview)) else data
+    waiting = folder() / f".new-{secrets.token_hex(8)}"
+    fd = os.open(waiting, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            digest, length = _seal(pieces, out, _store_key())
+        name = _name_of(digest)
+        target = _path(name)
+        if target.exists() and _sound(name):
+            waiting.unlink()
+        else:
+            made = not target.parent.exists()
+            target.parent.mkdir(exist_ok=True)
+            os.replace(waiting, target)
+            # The database names the file as soon as this returns: the rename has to survive a power cut too.
+            _sync_folder(target.parent)
+            if made:
+                _sync_folder(target.parent.parent)
+        return name, length
+    except BaseException:
+        waiting.unlink(missing_ok=True)
+        raise
+
+
+def _sound(name: str) -> bool:
+    try:
+        whole(name)
+        return True
+    except Damaged:         # so what was just brought in takes its place
+        return False
+
+
+def _sync_folder(path: Path) -> None:
+    if os.name == "nt":             # Windows can't open a folder to flush it; NTFS logs the rename itself
+        return
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def seal_plain_copies(plain: Path, objects: Path, master: Optional[bytes] = None) -> int:
+    """For a backup that was made unencrypted: each file in `plain`, named as it was in the store, is put into
+    `objects` in the store's form, under the key the server will have (`master`, or the one in use). The plain copies
+    are removed as they go."""
+    store_key = security.derived_key("imaging-store", master)
+    done = 0
+    for source in sorted(plain.iterdir()) if plain.is_dir() else []:
+        name = source.name
+        if not (len(name) == 64 and all(c in "0123456789abcdef" for c in name)):
+            continue
+        target = objects / name[:2] / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with open(source, "rb") as file, os.fdopen(fd, "wb") as out:
+            _seal(iter(lambda: file.read(PIECE), b""), out, store_key)
+        source.unlink()
+        done += 1
+    return done
+
+
+def files_in(objects: Path) -> Iterator[Path]:
+    """The files of a store, this one or one that came in a backup."""
+    for file in sorted(objects.glob("??/*")) if objects.is_dir() else []:
+        if len(file.name) == 64 and all(c in "0123456789abcdef" for c in file.name):
+            yield file
+
+
+def _header_key(head: bytes, store_keys: list[bytes]) -> Optional[tuple[bytes, bytes]]:
+    """The file's own key and length, opened with whichever of `store_keys` it was sealed with, and that store key."""
+    if len(head) != _HEADER or head[:8] != MAGIC:
+        return None
+    for store_key in store_keys:
+        try:
+            return AESGCM(store_key).decrypt(head[8:20], head[20:], MAGIC), store_key
+        except InvalidTag:
+            continue
+    return None
+
+
+def opens(objects: Path, masters: list[bytes]) -> Optional[bool]:
+    """Whether a store's files (a backup's, before it's restored) open with one of these master keys: None when it has
+    none. One file is enough to tell, since they're all sealed with the key in use when they were stored."""
+    first = next(files_in(objects), None)
+    if first is None:
+        return None
+    with open(first, "rb") as file:
+        return _header_key(file.read(_HEADER), [security.derived_key("imaging-store", m) for m in masters if m]) is not None
+
+
+def reseal(objects: Path, master: bytes, others: list[bytes]) -> int:
+    """For a backup restored on a server that keeps its own key: each file sealed under one of `others` is sealed again
+    under `master`. Only the header changes (the file's own key, wrapped again); its pieces stay as they are."""
+    keep = security.derived_key("imaging-store", master)
+    known = [keep, *(security.derived_key("imaging-store", m) for m in others if m and m != master)]
+    done = 0
+    for path in files_in(objects):
+        with open(path, "r+b") as file:
+            found = _header_key(file.read(_HEADER), known)
+            if found is None or found[1] == keep:       # under no key known here, or under the right one already
+                continue
+            nonce = secrets.token_bytes(12)
+            file.seek(0)
+            file.write(MAGIC + nonce + AESGCM(keep).encrypt(nonce, found[0], MAGIC))
+            file.flush()
+            os.fsync(file.fileno())
+        done += 1
+    return done
+
+
+def path_in_backup(name: str) -> str:
+    return f"{FOLDER}/objects/{name[:2]}/{name}"
+
+
+def file_of(name: str) -> Path:
+    """Where a file is on disk, as stored (encrypted): for copying it whole into a backup."""
+    return _path(name)
+
+
+def _open(name: str) -> tuple[object, AESGCM, int]:
+    try:
+        file = open(_path(name), "rb")
+    except FileNotFoundError as exc:
+        raise Damaged("A scan's file is missing from this computer.") from exc
+    head = file.read(_HEADER)
+    try:
+        if len(head) != _HEADER or head[:8] != MAGIC:
+            raise Damaged("A scan's file isn't in the form it was stored in.")
+        opened = AESGCM(_store_key()).decrypt(head[8:20], head[20:], MAGIC)
+    except InvalidTag as exc:
+        file.close()
+        raise Damaged("A scan's file was stored with a different encryption key.") from exc
+    except Damaged:
+        file.close()
+        raise
+    return file, AESGCM(opened[:32]), struct.unpack(">Q", opened[32:])[0]
+
+
+def size(name: str) -> int:
+    file, _, length = _open(name)
+    file.close()
+    return length
+
+
+def read(name: str, start: int = 0, end: Optional[int] = None) -> Iterator[bytes]:
+    """The file's bytes from `start` up to (not including) `end`, a piece at a time. Only the pieces asked for are
+    read and decrypted."""
+    file, opener, length = _open(name)
+    try:
+        end = length if end is None else min(end, length)
+        index = start // PIECE
+        while index * PIECE < end:
+            file.seek(_HEADER + index * (PIECE + _TAG))
+            sealed = file.read(min(PIECE, length - index * PIECE) + _TAG)
+            try:
+                plain = opener.decrypt(index.to_bytes(12, "big"), sealed, None)
+            except InvalidTag as exc:
+                raise Damaged("A scan's file is damaged.") from exc
+            first = index * PIECE
+            yield plain[max(start - first, 0): end - first]
+            index += 1
+    finally:
+        file.close()
+
+
+def read_all(name: str) -> bytes:
+    return b"".join(read(name))
+
+
+def whole(name: str) -> Iterable[bytes]:
+    """The file's bytes for a zip, read through before the first is handed out: a damaged file raises here, while none of
+    it is in the zip yet. A large one is read twice, and never held."""
+    try:
+        if size(name) <= HELD:
+            return [read_all(name)]
+        for _ in read(name):
+            pass
+    except Damaged:
+        raise
+    except OSError as exc:              # a bad place on the disk
+        raise Damaged("A scan's file can't be read from the disk.") from exc
+    return read(name)
+
+
+def delete(names: Iterable[str]) -> int:
+    """Removes files. The caller has made sure nothing refers to them any more."""
+    gone = 0
+    for name in names:
+        try:
+            _path(name).unlink()
+            gone += 1
+        except (FileNotFoundError, ValueError):
+            pass
+    return gone
+
+
+def names() -> Iterator[str]:
+    """Every file in the store."""
+    home = folder(make=False)
+    if not home.is_dir():
+        return
+    for shelf in home.iterdir():
+        if shelf.is_dir():
+            for f in shelf.iterdir():
+                if len(f.name) == 64:
+                    yield f.name
+
+
+def clear_unfinished(older_than: float = 3600.0) -> None:
+    """Files a stopped import left half written."""
+    home = folder(make=False)
+    for f in home.glob(".new-*") if home.is_dir() else []:
+        try:
+            if time.time() - f.stat().st_mtime > older_than:
+                f.unlink()
+        except OSError:
+            pass
+
+
+def stored_bytes() -> int:
+    """How much disk the store takes."""
+    total = 0
+    for name in names():
+        try:
+            total += _path(name).stat().st_size
+        except OSError:
+            pass
+    return total

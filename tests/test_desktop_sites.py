@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import enum
 import json
 import sys
 import threading
@@ -199,6 +200,63 @@ def test_windows_refuses_external_schemes(edge):
     args = SimpleNamespace(Cancel=False)
     core.LaunchingExternalUriScheme.handlers[0](None, args)
     assert args.Cancel is True
+
+
+class _WindowState(enum.Enum):          # WinForms' FormWindowState, as far as the window uses it
+    Normal = 0
+    Maximized = 2
+
+
+def _full_screen_window(edge, monkeypatch, state=_WindowState.Normal, shadow=True):
+    """A pywebview window whose full screen does what pywebview's does to it: back from it, it's a normal window."""
+    core = SimpleNamespace(ContainsFullScreenElementChanged=Event(), ContainsFullScreenElement=False)
+    form = SimpleNamespace(is_fullscreen=False, toggles=0, WindowState=state, Bounds="as maximized", RestoreBounds="before",
+                           pywebview_window=SimpleNamespace(shadow=shadow), frame=[])
+
+    def toggle():
+        form.is_fullscreen, form.toggles = not form.is_fullscreen, form.toggles + 1
+        if not form.is_fullscreen:
+            form.WindowState = _WindowState.Normal
+    form.toggle_fullscreen = toggle
+    monkeypatch.setattr(windows_window, "frame_drawn", lambda f, drawn: f.frame.append(drawn))
+    edge.instance.form = form
+    edge.instance.on_webview_ready(SimpleNamespace(CoreWebView2=core), SimpleNamespace(IsSuccess=True))
+    return core, form, core.ContainsFullScreenElementChanged.handlers[0]
+
+
+def test_windows_goes_full_screen_with_the_page_and_back(edge, monkeypatch):
+    core, form, changed = _full_screen_window(edge, monkeypatch)
+    core.ContainsFullScreenElement = True
+    changed(core, None)
+    changed(core, None)                                     # told again: it stays full screen
+    assert form.is_fullscreen and form.toggles == 1
+    assert form.frame == [False]                           # no see-through line round the screen
+    core.ContainsFullScreenElement = False
+    changed(core, None)
+    assert not form.is_fullscreen and form.toggles == 2
+    assert form.frame == [False, True] and form.WindowState is _WindowState.Normal and form.Bounds == "as maximized"
+    form.toggle_fullscreen = lambda: 1 / 0                 # a window that can't: the page stays as it was
+    core.ContainsFullScreenElement = True
+    changed(core, None)
+
+
+def test_windows_comes_back_from_full_screen_maximized_if_it_was(edge, monkeypatch):
+    core, form, changed = _full_screen_window(edge, monkeypatch, state=_WindowState.Maximized)
+    core.ContainsFullScreenElement = True
+    changed(core, None)
+    core.ContainsFullScreenElement = False
+    changed(core, None)
+    # Maximized again, over the size it had before it was maximized, as if full screen had never happened.
+    assert form.WindowState is _WindowState.Maximized and form.Bounds == "before"
+
+
+def test_windows_without_a_shadow_keeps_its_frame_in_full_screen(edge, monkeypatch):
+    core, form, changed = _full_screen_window(edge, monkeypatch, shadow=False)
+    core.ContainsFullScreenElement = True
+    changed(core, None)
+    core.ContainsFullScreenElement = False
+    changed(core, None)
+    assert form.toggles == 2 and form.frame == []
 
 
 def test_windows_ready_survives_a_runtime_without_that_event(edge):

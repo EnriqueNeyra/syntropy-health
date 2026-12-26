@@ -64,7 +64,8 @@ def master_key() -> bytes:
 _KEY_ADVICE = ("Put the file back, or take it from a backup with `syntropy-health restore BACKUP-FILE --key-only`, and start "
                "Syntropy Health again. If there's no backup, run "
                "`syntropy-health key new`: your records are safe, everyone then sets a new password with "
-               "`syntropy-health accounts reset-password NAME`, and health systems and AI services need signing in to again.")
+               "`syntropy-health accounts reset-password NAME`, health systems and AI services need signing in to again, and scans "
+               "have to be deleted and added again.")
 # An encrypted database has no such way out, and nothing here should suggest one.
 ENCRYPTED_KEY_ADVICE = ("To get it back: enter your Syntropy Health password if you're asked for it, or run "
                         "`syntropy-health key recover`; or take the key from any backup made with this version with "
@@ -616,6 +617,12 @@ def recover_key(password: str) -> bool:
 
 def _derive(purpose: str) -> bytes:
     return hmac.new(master_key(), purpose.encode(), hashlib.sha256).digest()
+
+
+def derived_key(purpose: str, key: Optional[bytes] = None) -> bytes:
+    """A 32-byte key for one purpose, from the master key (or from `key`, for files on their way to a server that will
+    have that one): each thing kept outside the database gets its own."""
+    return hmac.new(key, purpose.encode(), hashlib.sha256).digest() if key else _derive(purpose)
 
 
 def _fernet() -> Fernet:
