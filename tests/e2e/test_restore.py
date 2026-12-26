@@ -38,6 +38,10 @@ def test_why_a_restore_failed_stays_until_its_closed(browser, fresh_server, tmp_
 
     page.click("[data-action=restore]")
     page.set_input_files("#rs-file", tmp_path / "backup.syntropy")
+    page.fill("#rs-pass", "not the passphrase")
+    page.click("[data-check]")
+    page.locator("#rs-steps .banner.bad").wait_for(timeout=60000)
+    assert page.evaluate("document.querySelector('#rs-file').files[0].name") == "backup.syntropy"      # it needn't be chosen again
     page.fill("#rs-pass", PASSPHRASE)
     page.click("[data-check]")
     page.locator("#rs-type").fill("RESTORE", timeout=60000)

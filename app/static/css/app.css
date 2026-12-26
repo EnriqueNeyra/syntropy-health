@@ -2770,6 +2770,7 @@ a.insight-title:focus-visible { outline: 0; } a.insight-title:focus-visible::aft
    marked ones. Dragged or clicked to move through. */
 .scan-rail { position: absolute; right: 0; top: 40px; bottom: 40px; width: 44px; cursor: ns-resize; touch-action: none; }
 .scan-rail[hidden] { display: none; }
+.scan-rail::before { content: ""; position: absolute; inset: -22px 0; }        /* its ends can be held by all of a fingertip */
 .scan-rail:focus { outline: none; }
 .scan-rail:focus-visible .scan-thumb-mark { outline: 2px solid #fff; outline-offset: 3px; }
 .scan-ticks, .scan-rail-marks { position: absolute; inset: 0 12px 0 auto; width: 12px; }
@@ -2835,7 +2836,9 @@ a.insight-title:focus-visible { outline: 0; } a.insight-title:focus-visible::aft
 html.keyboard-up .scan-sheet:has(.scan-ask-form) { position: fixed; top: calc(var(--viewport-top, 0px) + var(--viewport-height, 100%)); bottom: auto; transform: translateY(-100%); padding-bottom: 0; }
 html.keyboard-up .scan-sheet:has(.scan-ask-turn) { position: fixed; top: var(--viewport-top, 0px); bottom: auto; transform: none; height: var(--viewport-height, 100%);
   max-height: none; padding-bottom: 0; border-radius: 0; }
-.scan-sheet-grip { width: 36px; height: 4px; margin: 8px auto 0; border-radius: 2px; background: rgb(255 255 255 / .22); }
+.scan-sheet-grip { position: relative; width: 36px; height: 4px; margin: 8px auto 0; border-radius: 2px; background: rgb(255 255 255 / .22); }
+.scan-sheet-grip::before { content: ""; position: absolute; inset: -8px -60px; }
+.scan-sheet :is(.scan-sheet-grip, .scan-panel-head) { touch-action: none; user-select: none; -webkit-user-select: none; }
 .scan-sheet .scan-panel-head { border-bottom: 0; padding-top: 4px; }
 .scan-sheet .scan-panel-body > .scan-rail-list { padding: 0 8px; }
 .scan-sheet .scan-panel-body > .scan-rail-head { padding-inline: 16px; }

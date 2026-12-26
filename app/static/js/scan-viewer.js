@@ -7,6 +7,7 @@
 // measures, marks or interprets: the controls around it (views/scans.js) say what to show, and hear what's shown.
 
 import { createSolid, hideWorker, onDrag, ownWheel, showWorker } from "./scan-3d.js";
+import { unreachableMessage } from "./api.js";
 import { html, icon, mount } from "./ui.js";
 
 const KINDS = { 2: Uint8Array, 4: Int16Array, 512: Uint16Array, 16: Float32Array };
@@ -24,6 +25,8 @@ const SCREEN = { axial: [[-1, 0, 0], [0, -1, 0]], coronal: [[-1, 0, 0], [0, 0, -
 const LETTERS = [["R", "L"], ["A", "P"], ["H", "F"]];
 // What the edges of a picture are called, in plain words: the body's own right and left, front and back, head and feet.
 const WORDS = { R: "Right", L: "Left", A: "Front", P: "Back", H: "Head", F: "Feet" };
+/** What to say of a download that failed. A browser's own words for a server that can't be reached ("Load failed") help nobody. */
+const wentWrong = (err, otherwise) => (err instanceof TypeError ? unreachableMessage() : err?.message || otherwise);
 const MAX_ZOOM = 12;
 const ZOOM_STEP = 1.3;
 const WAIT_MS = 700;         // a download shorter than this says nothing: a bar that comes and goes at once is only a flicker
@@ -644,11 +647,11 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
     tell();
   }
 
-  /** Moving through by hand, which is all the hint was for. */
+  /** Moving through by hand, which is all the hint was for, whether or not it was up. */
   function moveTo(index) {
     const was = shown?.index;
     showIndex(index);
-    if (shown?.index !== was && !hint.hidden) learned(HINT_KEY);
+    if (shown?.kind === "stack" && shown.index !== was) learned(HINT_KEY);
   }
 
   /** How to move through a stack, or turn it in 3D, until someone has. */
@@ -662,8 +665,11 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
     hint.textContent = solidly ? (touchy() ? "Drag to turn, pinch to zoom" : "Drag to turn, scroll to zoom")
       : touchy() ? "Drag up or down for more slices" : "Scroll or drag to move through the slices";
   }
+  const learnt = new Set();
   const learned = (key) => {
     hint.hidden = true;
+    if (learnt.has(key)) return;
+    learnt.add(key);
     try { localStorage.setItem(key, "1"); } catch { /* told again next time */ }
   };
 
@@ -845,7 +851,7 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
       if (quick) sharpen(shown, url, asked === null ? null : { plane, index: asked, opened: shown.index }, share);
       if (at?.mode) setMode(at.mode);
     },
-    (err) => err.message || "This series couldn't be loaded.");
+    (err) => wentWrong(err, "This series couldn't be loaded."));
   };
 
   /** Brings in the whole of a series whose small copy is on screen, and puts it in that one's place: the same slice at the
@@ -889,7 +895,7 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
       view = { zoom: 1, x: 0, y: 0 };
       showIndex(index);
     },
-    (err) => err.message || "This series couldn't be loaded.");
+    (err) => wentWrong(err, "This series couldn't be loaded."));
 
   const imageOf = (url) => new Promise((resolve, reject) => {
     const image = new Image();
@@ -959,7 +965,7 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
     } catch (err) {
       if (err?.name === "AbortError" || shown !== mine || mine.index !== index) return;
       waiting(null);
-      say(err.message || "This clip couldn't be loaded.");
+      say(wentWrong(err, "This clip couldn't be loaded."));
     }
   }
 
@@ -1313,10 +1319,23 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
     else if (shown.kind === "stack" || shown.kind === "pictures") zoomAt(factor, ev.clientX, ev.clientY);
   }
 
+  // Two quick taps: an iPhone's web view tells of them as taps only, never as a double click.
+  let tap = null, tapped = null, twiceAt = -Infinity;
+  const near = (a, ev, by) => Math.hypot(ev.clientX - a.x, ev.clientY - a.y) < by;
+  function onTap(ev) {
+    const quick = tap && ev.type === "pointerup" && ev.timeStamp - tap.at < 300 && near(tap, ev, 10);
+    const second = quick && tapped && ev.timeStamp - tapped.at < 400 && near(tapped, ev, 30);
+    tapped = quick && !second ? { x: ev.clientX, y: ev.clientY, at: ev.timeStamp } : null;
+    tap = null;
+    if (second) { twiceAt = ev.timeStamp; onDouble(ev); }
+  }
+  const onDoubleClick = (ev) => { if (ev.timeStamp - twiceAt > 500) onDouble(ev); };       // an Android phone says both
+
   function onDown(ev) {
     if (!shown || changing || ev.button > 1 || shown.mode === "3d") return;
     canvas.setPointerCapture(ev.pointerId);
     pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    tap = ev.pointerType === "touch" && pointers.size === 1 ? { x: ev.clientX, y: ev.clientY, at: ev.timeStamp } : null;
     toggleLight(false);
     const points = [...pointers.values()];
     if (shown.mode === "planes" && points.length < 2) {
@@ -1380,6 +1399,7 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
     // One finger lifted after a pinch: the other goes on moving the picture, from where it is.
     const [left] = pointers.values();
     gesture = left && shown?.mode !== "planes" && view.zoom > 1.001 ? { kind: "move", x: left.x, y: left.y } : null;
+    onTap(ev);
   }
 
   function onDouble(ev) {
@@ -1520,7 +1540,7 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
   canvas.addEventListener("pointermove", onMove);
   canvas.addEventListener("pointerup", onUp);
   canvas.addEventListener("pointercancel", onUp);
-  canvas.addEventListener("dblclick", onDouble);
+  canvas.addEventListener("dblclick", onDoubleClick);
   for (const kind of ["gesturestart", "gesturechange", "gestureend"]) stage.addEventListener(kind, onPinch, { passive: false });
   rail.addEventListener("pointerdown", railDown);
   rail.addEventListener("pointermove", railMove);

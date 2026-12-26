@@ -3,6 +3,14 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **Scans on a phone.** Two quick taps on a slice zoom in and out, and a panel over the scan closes when you pull it down by its
+  top. The ends of the slice rail are easier to hold.
+- **A lost connection is said in plain words** in a scan, rather than in the browser's.
+- **Restoring a backup keeps the file you chose** when the passphrase was wrong, so only the passphrase has to be typed again.
+- **An Overview with nothing to show yet says so,** and offers to add a source.
+
 ## 1.10.0
 
 - **Ask checks with you before a server at home that can pass your questions on.** LiteLLM, Open WebUI, LocalAI and Jan can have a
