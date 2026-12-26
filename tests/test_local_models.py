@@ -580,6 +580,7 @@ def as_agreed_before(chart, addresses, **entry):
     account = chart.get("/api/status").json()["account"]["id"]
     for provider, address in addresses.items():
         settings.set(f"ai.base_url.{provider}", address)
+        settings.set(f"ai.label.{provider}", "Mine")
     agreed = {f"host:{urlsplit(a).hostname}": {"at": 123.0, "name": f"Mine ({urlsplit(a).hostname})", **entry} for a in addresses.values()}
     settings.set(f"ai.cloud_acks.{account}", {"openai": {"at": 1.0, "name": "OpenAI"}, **agreed})
     cursor = None
@@ -612,6 +613,14 @@ def test_older_agreements_are_kept_for_every_address_they_covered(chart, address
     assert [a["vendor"] for a in chart.get("/api/ai/config").json()["cloud_acks"]] == ["openai", *vendors]
     for vendor in vendors:
         assert ai.VENDOR_KEY.match(vendor)
+
+
+@pytest.mark.parametrize("named, kept_for", [("Study", "nas.example.com:1234"), ("Mine", "nas.example.com:4000")])
+def test_an_agreement_to_another_server_there_isnt_one_to_the_model_on_your_computer(chart, named, kept_for):
+    """Only looking nas.example.com up would say that it's at home, where Ask never asked about "A model on your computer"."""
+    addresses = {"local": "http://nas.example.com:4000/v1", **({"custom": "http://nas.example.com:1234/v1"} if named == "Study" else {})}
+    kept = as_agreed_before(chart, addresses, name=f"{named} (nas.example.com)")
+    assert list(kept) == ["openai", f"host:{kept_for}"] and kept[f"host:{kept_for}"]["name"] == f"{named} ({kept_for})"
 
 
 @BOTH

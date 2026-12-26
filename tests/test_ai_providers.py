@@ -337,6 +337,24 @@ def test_an_older_agreement_stays_good_only_for_the_ai_selected_then(client):
     assert not client.get("/api/ai/config").json()["cloud_ack"]
 
 
+@pytest.mark.parametrize("provider, address, vendors", [
+    ("local", "http://nas.local:4000/v1", None),
+    ("local", "http://nas.example.com:4000/v1", None),          # at home or not, only looking it up would say
+    ("local", "http://8.8.8.8:4000/v1", ["host:8.8.8.8:4000"]),
+    ("custom", "http://nas.local:4000/v1", ["host:nas.local:4000"]),
+])
+def test_an_older_agreement_isnt_to_a_model_at_home_that_nobody_was_asked_about(client, provider, address, vendors):
+    """What they had agreed to was a company, chosen before it. The agreement of those days named nobody."""
+    account = client.get("/api/status").json()["account"]["id"]
+    settings.set(f"ai.cloud_ack.{account}", 123.0)
+    settings.set("ai.provider", provider)
+    settings.set(f"ai.base_url.{provider}", address)
+    with db() as conn:
+        assert ai._move_older_agreements(conn, None, 10) == 1
+    assert settings.get(f"ai.cloud_ack.{account}") is None
+    assert (list(settings.get(f"ai.cloud_acks.{account}") or {}) or None) == vendors
+
+
 def test_a_lab_report_needs_the_agreement_of_the_person_its_about(raw_client, vendor):
     client, maria, maria_id = _app_with_people(raw_client)
     _connect(client)
