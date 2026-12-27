@@ -177,6 +177,10 @@ a store, and none can be made to need less (`scripts/phones.py`).
 GitHub enforces no checks in those two, so `python -m scripts.land OWNER/REPOSITORY NUMBER` is how to merge there: only what passed.
 `python -m scripts.upkeep` with a repository's name lists what's stuck in it, the website being behind a release included.
 
+The maintainer's Mac runs what's on main between releases: `python -m scripts.latest_here follow` builds each commit there that CI
+passed and puts it in the installed app's place once its window is closed or the Mac has been idle for half an hour, or takes it back if it doesn't come up. `status` says
+where it is, and `stop` goes back to releases.
+
 ## Releasing
 
 With the `AUTO_RELEASE` repository variable set to `on`, this happens by itself, at most once a week, when there's something
