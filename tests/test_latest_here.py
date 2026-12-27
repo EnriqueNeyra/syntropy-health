@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+pytest.importorskip("fcntl", reason="it's for a Mac")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "desktop"))
 import updater  # noqa: E402
 
@@ -69,7 +70,7 @@ class _Mac(latest_here.Mac):
         if self.opened[-1] == NEW:
             self.db.write_text("upgraded")
         self.running = self.opened[-1] not in self.broken
-        if self.running:
+        if self.running and (self.opened[-1] == NEW or self.db.read_text() == "records"):      # else it says its data is too new, and stays
             updater.started_fine(self.data / "updates")
 
 
@@ -118,8 +119,9 @@ class Cut(BaseException):
     """The Mac was shut down here."""
 
 
+@pytest.mark.parametrize("since", ["nothing", "closed", "opened at login"])
 @pytest.mark.parametrize("broken", [(), (NEW,)])
-def test_cut_off_anywhere_the_next_look_puts_it_right(tmp_path, monkeypatch, broken):
+def test_cut_off_anywhere_the_next_look_puts_it_right(tmp_path, monkeypatch, broken, since):
     """At every step that changes something, and once more at every step of putting it right."""
     left = [0]
 
@@ -133,7 +135,7 @@ def test_cut_off_anywhere_the_next_look_puts_it_right(tmp_path, monkeypatch, bro
 
     def cut(patch, after):
         left[0] = after
-        for where, names in ((latest_here.Path, ("rename", "replace", "write_text", "unlink")), (latest_here, ("clear", "run", "keep_copy")),
+        for where, names in ((latest_here.Path, ("rename", "replace", "write_text", "unlink")), (latest_here, ("clear", "run", "keep_copy", "put")),
                              (_Mac, ("quit", "end", "open"))):
             for name in names:
                 patch.setattr(where, name, cutting(getattr(where, name)))
@@ -158,10 +160,12 @@ def test_cut_off_anywhere_the_next_look_puts_it_right(tmp_path, monkeypatch, bro
             mac = _Mac(folder, monkeypatch, broken=broken)
             _built(folder)
             cut_off = attempt(lambda: _swap(mac, folder), first)
-            if cut_off and second % 2 and not (folder / "place/swap-done").exists():
+            if cut_off and since != "nothing" and not (folder / "place/swap-done").exists():
                 mac.running = False             # it was a shutdown, so the app is closed as well (once it's done, that's as it should be)
+                if since == "opened at login" and mac.app.exists():
+                    mac.open(False)
             began = (folder / "place/swap-forward").exists()
-            again = cut_off and attempt(lambda: latest_here.settle(mac, folder / "place", **_watch()), second // 2)
+            again = cut_off and attempt(lambda: latest_here.settle(mac, folder / "place", **_watch()), second)
             try:
                 latest_here.settle(mac, folder / "place", **_watch())
             except latest_here.TakenBack:
@@ -172,13 +176,45 @@ def test_cut_off_anywhere_the_next_look_puts_it_right(tmp_path, monkeypatch, bro
             assert mac.db.read_text() == ("upgraded" if now == NEW else "records"), where
             if broken:
                 assert now == "v1.2.3", where
-            assert mac.running or not (began or mac.opened), where
+            assert mac.running or not began or (now == NEW and latest_here.started(mac)), where
             assert not any(".before" in name or ".bad" in name for name in _around(mac)), where
             if not again:
                 break
         if not cut_off:
             break
-    assert first > 15 and tried > 60, (first, tried)
+    assert first > 15 and tried > 100, (first, tried)
+
+
+def test_one_that_started_is_never_taken_back(tmp_path, monkeypatch):
+    """Quit by somebody, or not answering, right after: what was saved with it since would be put aside."""
+    mac = _Mac(tmp_path, monkeypatch)
+    _built(tmp_path)
+    mac.works = lambda: False
+    start = mac.open
+
+    def open_and_quit(window):
+        start(window)
+        mac.running = False
+    mac.open = open_and_quit
+    _swap(mac, tmp_path)
+    assert latest_here.installed(mac.app) == NEW and mac.db.read_text() == "upgraded" and mac.opened == [NEW]
+
+
+@pytest.mark.parametrize("stage", ["swap-forward", "swap-back"])
+@pytest.mark.parametrize("state", ["", "{}", "[]", None])
+def test_a_damaged_note_does_not_keep_the_app_away(tmp_path, monkeypatch, stage, state):
+    mac = _Mac(tmp_path, monkeypatch)
+    folder = tmp_path / "place" / stage
+    folder.mkdir(parents=True)
+    if state is not None:
+        (folder / "state.json").write_text(state)
+    mac.running = False
+    mac.app.rename(latest_here.beside(mac.app)[1])       # cut off between the two renames
+    try:
+        latest_here.settle(mac, tmp_path / "place", **_watch())
+    except latest_here.TakenBack:
+        assert stage == "swap-back"
+    assert mac.running and _around(mac) == ["Syntropy Health.app"] and list((tmp_path / "place").iterdir()) == []
 
 
 def test_an_app_that_will_not_quit_is_left_alone(tmp_path, monkeypatch):
@@ -214,6 +250,8 @@ def test_it_makes_way_for_somebody_who_comes_back_and_for_the_apps_own_update(tm
 
 def test_a_slow_start_gets_a_last_look(tmp_path, monkeypatch):
     mac = _Mac(tmp_path, monkeypatch)
+    (mac.data / "updates").mkdir()
+    (mac.data / "updates/update-attempt.json").write_text("{}")
     late = iter([0, 100, 200, 300, 400])
     assert latest_here.came_up(mac, starting=50, tick=0, clock=lambda: next(late)) == ""
     mac.works = lambda: False

@@ -280,12 +280,15 @@ def swap(mac: Mac, new: Path, place: Path, commit: str, *, version: str, still: 
     updates, forward = mac.data / "updates", place / "swap-forward"
     attempt = updates / "update-attempt.json"
     updates.mkdir(exist_ok=True)
-    if attempt.exists() and time.time() - attempt.stat().st_mtime < 2 * STARTING:
-        raise Wait("the app's own update is done")
+
+    def its_own() -> str:
+        return "the app's own update is done" if attempt.exists() and time.time() - attempt.stat().st_mtime < 2 * STARTING else ""
+    if why := its_own():
+        raise Wait(why)
     for left in (staged, old):
         clear(left)
     run("ditto", new, staged)
-    if why := still():                 # copying it took a while
+    if why := still() or its_own():    # copying it took a while
         clear(staged)
         raise Wait(why)
     # Everything that going back needs is written now, while there's room. In the updater's words, so the app that's back also puts
@@ -295,12 +298,12 @@ def swap(mac: Mac, new: Path, place: Path, commit: str, *, version: str, still: 
     ready = place / "swap-ready"
     clear(ready)
     ready.mkdir(parents=True)
-    (ready / "state.json").write_text(json.dumps({"commit": commit, "window": mac.window_open()}))
-    (ready / "update-attempt.json").write_text(json.dumps({"version": after, "from": "main", "at": began}))
-    (ready / "update-result.json").write_text(json.dumps({"outcome": "rolled-back", "detail": "The newest version from main didn't start here."}))
+    put(ready / "state.json", json.dumps({"commit": commit, "window": mac.window_open()}))
+    put(ready / "update-attempt.json", json.dumps({"version": after, "from": "main", "at": began}))
+    put(ready / "update-result.json", json.dumps({"outcome": "rolled-back", "detail": "The newest version from main didn't start here."}))
     for mark in ("update-ok", "update-bad"):
         (updates / mark).unlink(missing_ok=True)
-    attempt.write_text(json.dumps({"version": version, "from": "main", "at": began}))      # so the new app says how its start went
+    put(attempt, json.dumps({"version": version, "from": "main", "at": began}))      # so the new app says how its start went
     ready.rename(forward)
     try:
         mac.quit()
@@ -317,6 +320,29 @@ def clear(path: Path) -> None:
     shutil.rmtree(path, ignore_errors=True)
 
 
+def put(path: Path, text: str) -> None:
+    """Really on the disk, so a power cut can't leave it empty."""
+    with open(path, "w") as file:
+        file.write(text)
+        file.flush()
+        fcntl.fcntl(file, fcntl.F_FULLFSYNC)
+
+
+def told(folder: Path) -> dict:
+    """Which commit a swap is for and whether the window was open. Putting things right matters more than knowing either."""
+    try:
+        state = json.loads((folder / "state.json").read_text())
+        return {"commit": str(state["commit"]), "window": bool(state["window"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"commit": "", "window": False}
+
+
+def started(mac: Mac) -> bool:
+    """The new app said that it started: it puts this file away then (updater.started_fine). From there on it's never taken back, since
+    what's been saved with it would be put aside too."""
+    return not (mac.data / "updates/update-attempt.json").exists()
+
+
 def settle(mac: Mac, place: Path, **watch: Any) -> None:
     """Finishes the swap that's under way, if any, or undoes it: right after the apps changed places, or at the next look when the last
     one was cut off. Every step can be done again."""
@@ -324,7 +350,7 @@ def settle(mac: Mac, place: Path, **watch: Any) -> None:
     forward, back, done = (place / f"swap-{what}" for what in ("forward", "back", "done"))
     updates, why = mac.data / "updates", "it was cut off while going back"
     if forward.exists():
-        window = json.loads((forward / "state.json").read_text())["window"]
+        window = told(forward)["window"]
         if not old.exists() or not mac.app.exists():       # the new one never ran
             if not mac.app.exists():
                 old.rename(mac.app)
@@ -334,16 +360,17 @@ def settle(mac: Mac, place: Path, **watch: Any) -> None:
             forward.rename(done)
         else:
             try:
-                if not mac.pids():
+                if not mac.pids() and not started(mac):
                     mac.open(window)
                 why = came_up(mac, **watch)
             except (Stop, OSError) as exc:
                 why = str(exc)
             forward.rename(back if why else done)
     if back.exists():
-        state = json.loads((back / "state.json").read_text())
-        if old.exists():
+        state = told(back)
+        if old.exists() or (back / "update-attempt.json").exists():      # the old one may have been opened too early to put its database back
             mac.end()
+        if old.exists():
             if mac.app.exists():
                 mac.app.rename(mac.app.with_name(f".{mac.app.name}.bad-{time.time_ns()}"))
             old.rename(mac.app)
@@ -354,7 +381,7 @@ def settle(mac: Mac, place: Path, **watch: Any) -> None:
             mac.open(state["window"])
         back.rename(done)
         settle(mac, place)
-        raise TakenBack(f"{state['commit'][:8]} was taken back: {why}")
+        raise TakenBack(f"{state['commit'][:8] or 'the new version'} was taken back: {why}")
     if done.exists():
         for left in (staged, old, *mac.app.parent.glob(f".{mac.app.name}.bad-*")):
             clear(left)
@@ -367,6 +394,8 @@ def came_up(mac: Mac, starting: float = STARTING, tick: float = 2, clock: Callab
     until, gone, well, bad = clock() + starting, 0.0, 0, mac.data / "updates/update-bad"
     while True:
         late = clock() >= until
+        if started(mac):
+            return ""
         if bad.exists():
             return bad.read_text(errors="replace")[:300]
         well = well + 1 if mac.works() else 0
@@ -410,8 +439,7 @@ def look(at_once: bool = False) -> str:
     # Gone when this is. Without it the Mac can fall asleep half way.
     subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())], stdin=subprocess.DEVNULL)
     try:
-        if cut_off := next(PLACE.glob("swap-forward/state.json"), next(PLACE.glob("swap-back/state.json"), None)):
-            commit = json.loads(cut_off.read_text())["commit"]
+        commit = told(PLACE / "swap-forward")["commit"] or told(PLACE / "swap-back")["commit"]
         settle(mac, PLACE)
         commit, here = passed(), installed(mac.app)
         if here == commit:
@@ -433,7 +461,7 @@ def look(at_once: bool = False) -> str:
         if commit:
             so_far = TRIES if isinstance(exc, TakenBack) else tries(commit) + 1
             note(failed=commit, tries=so_far, why=str(exc))
-            if so_far >= TRIES:
+            if so_far == TRIES:
                 subprocess.run(["osascript", "-e", 'display notification "The newest development version did not install. You still have the one before it." with title "Syntropy Health"'],
                                capture_output=True, stdin=subprocess.DEVNULL)
         raise Stop(str(exc)) from exc
@@ -493,6 +521,7 @@ def main(arguments: list[str]) -> int:
             elif what == "stop":
                 subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}/{LABEL}"], capture_output=True)
                 AGENT.unlink(missing_ok=True)
+                clear(PLACE / "before")
                 say("stopped following main")
             else:
                 say(look(at_once=what == "now"))
