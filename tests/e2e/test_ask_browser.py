@@ -1140,7 +1140,7 @@ window.SyntropyApp = { capabilities: ["toolbar", "composer", "scroll", "sections
 
 
 def _phone_menu(page):
-    return page.evaluate("() => window.sent.filter((m) => m.type === 'toolbar').at(-1).items.find((i) => i.id === 'history').menu")
+    return page.evaluate("() => window.sent.filter((m) => m.type === 'toolbar').at(-1).items.find((i) => i.id === 'more').menu")
 
 
 def test_the_phone_apps_conversations_menu_can_rename_and_pin(browser, app):
@@ -1158,12 +1158,15 @@ def test_the_phone_apps_conversations_menu_can_rename_and_pin(browser, app):
     assert page.locator("#ask-side, #chat-text").count() == 0
     assert page.evaluate("() => window.sent.filter((m) => m.type === 'composer').at(-1).visible") is True
     assert page.locator(".chat-foot").inner_text().endswith("doesn't give medical advice.")
-    assert [i["id"] for i in _phone_menu(page)[-1]["items"]] == ["chat:rename", "chat:pin", "chat:delete"]
+    # One menu holds the AI, what can be done with this conversation, and the others: the title keeps its room.
+    assert page.evaluate("() => window.sent.filter((m) => m.type === 'toolbar').at(-1).items.map((i) => i.id)") == ["more", "new"]
+    assert _phone_menu(page)[0]["items"][0]["id"] == "model" and _phone_menu(page)[0]["items"][0]["menu"]
+    assert [i["id"] for i in _phone_menu(page)[1]["items"]] == ["chat:rename", "chat:pin", "chat:delete"]
     with page.expect_response(lambda r: r.request.method == "PATCH"):
         page.evaluate("() => window.SyntropyShell.action('chat:pin')")
     assert _saved_chat(api, chat_id)["pinned"] is True
-    page.wait_for_function("() => window.sent.filter((m) => m.type === 'toolbar').at(-1).items.find((i) => i.id === 'history').menu.at(-1).items[1].title.startsWith('Unpin')")
-    assert _phone_menu(page)[0]["items"][0]["title"] == "On the phone" and _phone_menu(page)[0]["items"][0]["symbol"] == "pin.fill"
+    page.wait_for_function("() => window.sent.filter((m) => m.type === 'toolbar').at(-1).items.find((i) => i.id === 'more').menu[1].items[1].title.startsWith('Unpin')")
+    assert _phone_menu(page)[-1]["items"][0]["title"] == "On the phone" and _phone_menu(page)[-1]["items"][0]["symbol"] == "pin.fill"
     page.evaluate("() => window.SyntropyShell.action('chat:rename')")
     page.fill(".modal input", "Named on the phone")
     with page.expect_response(lambda r: r.request.method == "PATCH"):

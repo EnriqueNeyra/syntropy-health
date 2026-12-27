@@ -181,7 +181,7 @@ async function renderGeneral(body, { settings, redraw, at }) {
       { foot: settings.sync.scheduler_enabled ? "" : html`<span class="warn-text">Off where Syntropy Health was started (SYNTROPY_SCHEDULER=false). Update each source by hand in Sources.</span>` }) : ""}
     ${isOwner() ? section("Updates", html`<div id="upd-panel" class="upd-panel"><div class="skeleton" style="height:64px"></div></div>`, { cls: "upd-card" }) : ""}
     ${section("About", html`
-      ${limited() ? "" : row("Getting started", "",
+      ${limited() || nativeNav ? "" : row("Getting started", "",
         html`<button class="btn btn-sm" data-action="onboarding">Show the setup steps</button>`)}
       ${row("Version", "", html`<span class="set-value">${settings.version}</span>`)}
       ${row("Feedback", "", html`<button class="btn btn-sm" data-action="feedback">Send feedback…</button>`)}

@@ -1,7 +1,7 @@
 name: Rollout
 
 # Releases, from what's merged to what everyone has, with no one in between.
-#   next     when something is waiting under Unreleased in the changelog, at most once a day: a pull request with the next
+#   next     when something is waiting under Unreleased in the changelog, at most once a week: a pull request with the next
 #            version, which merges itself once its checks pass (scripts/release.py). Only with the AUTO_RELEASE repository
 #            variable set to "on", and the app that the Issues workflow writes with. By hand it does the same now, whatever
 #            the variable says, and no tag is needed: what stops a release still does, and the run says what that is

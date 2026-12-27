@@ -290,7 +290,7 @@ export async function renderAiTab(body, { state, redraw }) {
 
   const opened = { key: (id) => connectKey({ id, cfg, providers, consent, done: redraw }),
     local: (address) => connectLocal({ address, cfg, detected, consent, done: redraw }),
-    agent: (id) => connectAgent({ agent: agents.agents.find((a) => a.id === id), cfg, consent, done: redraw,
+    agent: (id, manage) => connectAgent({ manage, agent: agents.agents.find((a) => a.id === id), cfg, consent, done: redraw,
       refresh: async () => { await lookAgain(); return agents.agents.find((a) => a.id === id); } }) };
 
   body.addEventListener("click", (e) => {
@@ -310,7 +310,7 @@ export async function renderAiTab(body, { state, redraw }) {
 
   const off = onAction(body, {
     "add-ai": addAi,
-    manage: ({ id }) => (id.startsWith("agent:") ? opened.agent(id.slice(6)) : id === "local" ? opened.local(providers.local.base_url) : opened.key(id)),
+    manage: ({ id }) => (id.startsWith("agent:") ? opened.agent(id.slice(6), true) : id === "local" ? opened.local(providers.local.base_url) : opened.key(id)),
     "make-default": ({ id }) => {
       if (id.startsWith("agent:")) return choose({ provider: "agent", agent: id.slice(6), model: null }, agents.agents.find((a) => a.id === id.slice(6))?.label);
       const p = providers[id];
@@ -586,7 +586,7 @@ function connectLocal({ address, cfg, detected, consent, done }) {
 }
 
 /** An AI app already on this computer (Claude Code, Codex CLI, Antigravity CLI), on the person's own plan. */
-function connectAgent({ agent, cfg, consent, done, refresh }) {
+function connectAgent({ manage = false, agent, cfg, consent, done, refresh }) {
   const isDefault = cfg.configured && cfg.provider === "agent" && cfg.agent_id === agent.id;
   const { m, form, connectBtn } = connectModal({
     logoKey: logoId({ provider: "agent", agent: agent.id }), title: agent.label,
@@ -610,7 +610,7 @@ function connectAgent({ agent, cfg, consent, done, refresh }) {
           ${defaultToggle(cfg, isDefault)}`}
       <details class="ai-terms"><summary>Terms and privacy</summary><p class="small muted">${a.terms}</p></details>`);
     connectBtn.disabled = !ready;
-    connectBtn.textContent = isDefault ? "Save" : "Connect";
+    connectBtn.textContent = isDefault || manage ? "Save" : "Connect";
   };
   draw();
   form.addEventListener("click", async (e) => {

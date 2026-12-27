@@ -125,7 +125,9 @@ export function setComposer(options) {
 
 /** Scrolls the app's screen: to the bottom (a conversation), only if it's already near there when `follow` is set. */
 export function appScroll(to, { animated = true, follow = false } = {}) {
-  return appCan("scroll") && appBridge({ type: "scroll", to, animated, follow });
+  // Where the page's content ends: a short page counts as a whole screen to the app, which would scroll it out of sight.
+  const end = Math.ceil(($("#view")?.getBoundingClientRect().bottom ?? 0) + window.scrollY);
+  return appCan("scroll") && appBridge({ type: "scroll", to, animated, follow, end });
 }
 
 /** A light tap of the phone's haptics: "selection" (moving through choices), "light", "medium" or "success". */
@@ -828,6 +830,7 @@ async function route(opts) {
   // The app's toolbar and message field belong to the page that set them; a page drawn again in place sets its own.
   if (!keepScroll && toolbarShown) setToolbar([]);
   if (!keepScroll && composerHandlers) setComposer(null);
+  document.documentElement.toggleAttribute("data-about-server", name === "settings" || name === ALERTS);
   const next = document.createElement("main");
   next.className = "content";
   // Being drawn: for screen readers, which wait until it's ready to read it out.

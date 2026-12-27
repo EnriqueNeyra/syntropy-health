@@ -39,6 +39,7 @@ export function openBackupDialog(info, onDone) {
   let finished = false;
   const m = modal({
     title: "Download a backup",
+    dirty: true,
     onClose: () => { if (finished) onDone?.(); },      // redrawing the page closes dialogs, and this one has a link in it
     body: html`
       <p class="muted" style="margin-bottom:14px">Everything here, for everyone, in one file that restores on any computer.
@@ -91,6 +92,7 @@ export function openScheduleDialog(info, onDone) {
   const s = info.schedule;
   const m = modal({
     title: "Scheduled backups",
+    dirty: true,
     body: html`
       <div class="field"><label class="label" for="sc-folder">Folder</label>
         <input class="input" id="sc-folder" value="${s.folder || ""}" placeholder="${info.folder_example}" autocapitalize="off" spellcheck="false">

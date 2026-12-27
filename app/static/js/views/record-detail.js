@@ -319,7 +319,7 @@ function wire(el, r, text, { leave, done }) {
     const asked = r.category === "reports"
       ? ["Delete report", `Delete ${r.title} and its original file? The results read from it stay.`]
       : r.category === "notes" ? ["Delete document", `Delete ${r.title} and its file?`]
-      : ["Delete result", `Delete ${r.title} from ${fmtDate(r.effective_at)}?`];
+      : [r.category === "labs" ? "Delete result" : "Delete record", `Delete ${r.title}${r.effective_at ? ` from ${fmtDate(r.effective_at)}` : ""}?`];
     if (!(await confirmDialog(asked[0], asked[1], { confirmLabel: "Delete", danger: true }))) return;
     try { await del(`/api/labs/${encodeURIComponent(r.id)}`); } catch (err) { toast(err.message, "bad"); return; }
     toast("Deleted");

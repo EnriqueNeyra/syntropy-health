@@ -4,6 +4,8 @@ import { api, get, post } from "../api.js";
 import { $, $$, fieldsChanged, fmtDate, html, icon, modal, mount, toast } from "../ui.js";
 import { confirmAiProvider } from "../consent.js";
 
+const nativeNav = document.documentElement.hasAttribute("data-native-nav");
+
 const NUMBER = /^-?\d+(\.\d+)?$/;
 const today = () => new Date().toLocaleDateString("en-CA");   // YYYY-MM-DD in local time
 const MAX_BYTES = 15 * 1024 * 1024;
@@ -104,7 +106,8 @@ function addressOfAdded(res, results, collected) {
  */
 export async function openLabEntry(profile, onSaved, { file: given = null, files: givenFiles = null, report = false } = {}) {
   const chosenFirst = [...(givenFiles || []), ...(given ? [given] : [])];
-  let rows = [{}, {}, {}];
+  const blank = () => (nativeNav ? [{}] : [{}, {}, {}]);
+  let rows = blank();
   let mode = chosenFirst.length || report ? "report" : "type";
   let collected = today();
   let monthOnly = "";       // "2026-10" when the report names the month and not the day
@@ -186,22 +189,22 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
         <div class="field"><label class="label" for="lab-date">Date collected</label>
           <input class="input ${fromReport && !collected ? "lab-unsure" : ""}" type="date" id="lab-date" value="${collected}" max="${today()}" required>
           ${fromReport && !collected ? html`<div class="small lab-hard" data-date-note>${icon("alert")} ${monthOnly ? `The report says ${fmtDate(monthOnly)}, and not the day.` : "Not found on the report."}</div>` : ""}</div>
-        <div class="field"><label class="label" for="lab-name">Lab or clinic (optional)</label><input class="input" id="lab-name" value="${lab}" placeholder="${fromReport ? "" : "e.g. Quest Diagnostics"}"></div>
+        <div class="field"><label class="label" for="lab-name">Lab or clinic (optional)</label><input class="input" id="lab-name" value="${lab}" placeholder="${fromReport ? "" : "e.g. Quest"}"></div>
       </div>
       <div class="table-wrap"><table class="table lab-table">
         <thead><tr><th>Test</th><th>Result</th><th>Unit</th><th>Range low</th><th>Range high</th><th aria-label="Remove row"></th></tr></thead>
         <tbody>${rows.map((r, i) => html`<tr class="lab-row ${r.skip ? "lab-left-out" : ""}" data-i="${i}" data-loinc="${r.loinc || ""}" data-flag="${r.flag || ""}" data-date="${r.date || ""}" data-matched="${r.matched || ""}">
-          <td class="lab-cell-test"><input class="input ${r.unsure?.includes("test") ? "lab-unsure" : ""}" data-k="test" id="lab-test-${i}" value="${r.test || ""}" placeholder="${fromReport ? "" : "e.g. Ferritin"}" aria-label="Test"
+          <td class="lab-cell-test" data-label="Test"><input class="input ${r.unsure?.includes("test") ? "lab-unsure" : ""}" data-k="test" id="lab-test-${i}" value="${r.test || ""}" placeholder="${fromReport ? "" : "e.g. Ferritin"}" aria-label="Test"
               role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" autocapitalize="off" spellcheck="false">
             ${noteFor(r, i)}</td>
-          <td class="lab-cell-value" data-label="Result"><input class="input ${r.unsure?.includes("value") ? "lab-unsure" : ""}" data-k="value" id="lab-value-${i}" value="${r.value ?? ""}" placeholder="${fromReport ? "" : "48"}" aria-label="Result" inputmode="decimal"></td>
+          <td class="lab-cell-value" data-label="Result"><input class="input ${r.unsure?.includes("value") ? "lab-unsure" : ""}" data-k="value" id="lab-value-${i}" value="${r.value ?? ""}" placeholder="${fromReport ? "" : "48"}" aria-label="Result" autocapitalize="off" autocomplete="off"></td>
           <td class="lab-cell-unit" data-label="Unit"><input class="input ${r.unsure?.includes("unit") ? "lab-unsure" : ""}" data-k="unit" id="lab-unit-${i}" value="${r.unit || ""}" placeholder="${fromReport ? "" : "ng/mL"}" aria-label="Unit" autocapitalize="off" spellcheck="false"></td>
           <td class="lab-cell-low" data-label="Range low"><input class="input ${r.unsure?.includes("range") ? "lab-unsure" : ""}" data-k="ref_low" id="lab-ref_low-${i}" value="${r.ref_low ?? ""}" aria-label="Range low"></td>
           <td class="lab-cell-high" data-label="Range high"><input class="input ${r.unsure?.includes("range") ? "lab-unsure" : ""}" data-k="ref_high" id="lab-ref_high-${i}" value="${r.ref_high ?? ""}" aria-label="Range high"></td>
           <td class="lab-cell-remove"><button class="btn btn-ghost btn-icon btn-sm" data-remove="${i}" aria-label="Remove row">${icon("x")}</button></td></tr>`)}</tbody>
       </table></div>
       <div><button class="btn btn-sm" data-add>${icon("plus")} Add another test</button></div>
-      <p class="hint">Ranges are optional, typed the way labs print them: "&lt;200" or "3.5-5.0".</p>
+      <p class="hint">Ranges are optional. A range like "&lt;200" has only a high end.</p>
     </div>`);
     review.scrollTop = keep;
     const count = rows.filter((r) => !r.skip && r.test && String(r.value ?? "").trim()).length;
@@ -446,7 +449,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     }
     for (const r of bad) notes.push(`${r.file.name} wasn't read: ${r.error}`);
     if (!found && !rows.length) {
-      rows = [{}, {}, {}];
+      rows = blank();
       notes.push(how === "local" && aiReads() ? `No results were found. Type them in, or read it with ${ai.label}.` : "No results were found. Type them in, or try a sharper photo.");
     } else if (!found && add) toast("No new results were found on those pages.");
     await checkOnFile();

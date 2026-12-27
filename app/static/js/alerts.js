@@ -109,7 +109,7 @@ function collect({ profile, summary, connections, status }) {
       const store = c.metadata?.platform === "android" ? "Health Connect" : "Apple Health";
       out.push({ id: `conn:${c.id}:stale:${Math.floor(c.last_sync_at / 86400)}`, level: "warn", icon: "phone",
                  title: `No ${store} data since ${fmtDate(c.last_sync_at)}`,
-                 text: `Open the Syntropy Health app on ${c.display_name} to catch up.`,
+                 text: "Open the Syntropy Health app on that phone to catch up.",
                  href: "#/sources", action: "Open Sources" });
     } else if (isStale(c)) {
       out.push({ id: `conn:${c.id}:old:${Math.floor(c.last_sync_at / 86400)}`, level: "info", icon: "sources", title: `${c.display_name} last synced ${fmtDate(c.last_sync_at)}`,

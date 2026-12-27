@@ -1186,6 +1186,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
   const askNote = (heading, note, saveLabel, keep) => {
     const m = modal({
       title: heading,
+      dirty: true,
       body: html`<label class="field"><span class="label">Note</span>
         <textarea class="input" rows="3" maxlength="2000" placeholder="Optional" data-note>${note}</textarea></label>`,
       footer: html`<button class="btn" type="button" data-cancel>Cancel</button><button class="btn btn-primary" type="button" data-save>${saveLabel}</button>`,

@@ -29,7 +29,7 @@ from scripts.land import state
 
 HERE = "EnriqueNeyra/syntropy-health"
 SETTLED = timedelta(hours=3)        # before this, whoever started something is probably still at it
-UNRELEASED = timedelta(days=3)      # finished work goes out within a day (scripts/release.py), so after this something's in the way
+UNRELEASED = timedelta(days=10)     # finished work goes out within a week (scripts/release.py), so after this something's in the way
 NEW = timedelta(hours=24) + SETTLED
 GIVEN_UP = timedelta(days=7)        # an update that hasn't passed by then won't by itself
 YOUNG = timedelta(days=5)           # a bad version of a package is usually caught within days (.github/dependabot.yml waits as long)

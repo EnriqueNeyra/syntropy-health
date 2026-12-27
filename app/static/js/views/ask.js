@@ -787,8 +787,8 @@ export async function render({ el, state, params, navigate }) {
   const renameDialog = (id) => {
     const c = chats.find((x) => x.id === id);
     if (!c) return;
-    const m = modal({ title: "Rename conversation", body: html`<input class="input" type="text" maxlength="120" aria-label="Conversation name" value="${c.title}">`,
-                      footer: html`<button class="btn" type="button" data-no>Cancel</button><button class="btn btn-primary" type="button" data-yes>Save</button>` });
+    const m = modal({ title: "Rename conversation", dirty: true, body: html`<input class="input" type="text" maxlength="120" aria-label="Conversation name" value="${c.title}">`,
+                      footer: html`<button class="btn" type="button" data-cancel>Cancel</button><button class="btn btn-primary" type="button" data-yes>Save</button>` });
     const field = $("input", m.body);
     const save = () => {
       const title = field.value.trim();
@@ -796,7 +796,7 @@ export async function render({ el, state, params, navigate }) {
       if (title && title !== c.title) changeChat(id, { title });
     };
     field.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); save(); } });
-    $("[data-no]", m.el).addEventListener("click", () => m.close());
+    $("[data-cancel]", m.el).addEventListener("click", () => m.close());
     $("[data-yes]", m.el).addEventListener("click", save);
   };
 
@@ -821,18 +821,18 @@ export async function render({ el, state, params, navigate }) {
     const saved = chats.find((c) => c.id === chatId);
     const ordered = [...chats.filter((c) => c.pinned), ...chats.filter((c) => !c.pinned)];
     setToolbar([
-      { id: "model", title: name.length > 16 ? `${name.slice(0, 15).trim()}…` : name, accessibilityLabel: `AI: ${byline(current)}. Choose another`,
-        menu: choices ? [...modelSections, manage] : [{ items: [{ id: "model:loading", title: "Finding your models…", disabled: true }] }, manage] },
-      { id: "history", title: "Conversations", symbol: "clock.arrow.circlepath", menu: [
-        { title: chats.length ? `Conversations about ${profile.name}` : null, items: chats.length
-          ? ordered.slice(0, 30).map((c) => ({ id: `chat:${c.id}`, title: c.title, subtitle: `${fmtAgo(c.updated_at)}, ${plural(c.messages, "message")}`,
-                                               ...(c.pinned ? { symbol: "pin.fill" } : {}), checked: c.id === chatId, run: () => openChat(c.id) }))
-          : [{ id: "chat:none", title: "No saved conversations yet", disabled: true }] },
+      { id: "more", title: "Conversations and AI", symbol: "ellipsis", menu: [
+        { items: [{ id: "model", title: name, symbol: "sparkles",
+                    menu: choices ? [...modelSections, manage] : [{ items: [{ id: "model:loading", title: "Finding your models…", disabled: true }] }, manage] }] },
         ...(saved ? [{ items: [
           { id: "chat:rename", title: "Rename Conversation", symbol: "pencil", run: () => renameDialog(chatId) },
           { id: "chat:pin", title: saved.pinned ? "Unpin Conversation" : "Pin Conversation", symbol: saved.pinned ? "pin.slash" : "pin", run: () => changeChat(chatId, { pinned: !saved.pinned }) },
           { id: "chat:delete", title: "Delete Conversation", symbol: "trash", destructive: true, run: () => deleteChat(chatId) },
         ] }] : []),
+        { title: chats.length ? `Conversations about ${profile.name}` : null, items: chats.length
+          ? ordered.slice(0, 30).map((c) => ({ id: `chat:${c.id}`, title: c.title, subtitle: `${fmtAgo(c.updated_at)}, ${plural(c.messages, "message")}`,
+                                               ...(c.pinned ? { symbol: "pin.fill" } : {}), checked: c.id === chatId, run: () => openChat(c.id) }))
+          : [{ id: "chat:none", title: "No saved conversations yet", disabled: true }] },
       ] },
       { id: "new", title: "New Chat", symbol: "square.and.pencil", run: newChat },
     ]);

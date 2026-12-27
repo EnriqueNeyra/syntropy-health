@@ -4,9 +4,10 @@
 
 A release is a pull request that moves the version and the changelog's Unreleased heading: once its checks pass it merges
 itself, tag-release.yml tags it, desktop.yml publishes it on trial, and rollout.yml offers it to everyone a day later.
-Everything merged since the last one goes out together, at most once a day. `why_not` is everything that stops it.
+Everything merged since the last one goes out together, at most once a week. `why_not` is everything that stops it. A fix
+that people can't wait for is a pull request made by hand, like a bigger version (1.10.0).
 To hold off, put `<!-- not yet: why -->` under Unreleased. After a release that was held or taken back, nothing goes out until
-something there says what was put right, naming it ("Puts right v1.2.3: ..."): what was wrong is still on main until then. A bigger version (1.10.0) is a pull request made by hand.
+something there says what was put right, naming it ("Puts right v1.2.3: ..."): what was wrong is still on main until then.
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from scripts.issues.github import GitHub, Problem, when
 
 ROOT = Path(__file__).resolve().parents[1]
 QUIET = timedelta(hours=3)            # with nothing merged: whoever is merging several things has finished
-APART = timedelta(hours=20)           # so it's once a day, about the same time
+APART = timedelta(days=6, hours=20)   # so it's once a week, on the same day
 SIGN_IN_CHECK = timedelta(days=18)    # a release refuses one over 21 days old, and takes an hour or two to get there
 
 
@@ -50,10 +51,10 @@ def why_not(*, releases: list[dict], merged: list[datetime], main_passed: bool, 
         why.append("one is underway: " + ", ".join(underway))
     if last["prerelease"] and not rollout.held(last):
         why.append(f"{last['tag_name']} is on trial")
+    elif now - when(last["published_at"]) < APART and not rollout.held(last):
+        why.append(f"{last['tag_name']} came out in the last week")
     if wrong := rollout.still_wrong(releases, unreleased(changelog)):
         why.append(f"{', '.join(wrong)} was stopped, and nothing under Unreleased says \"Puts right {wrong[-1]}\"")
-    if now - when(last["published_at"]) < APART and not rollout.held(last):
-        why.append(f"{last['tag_name']} came out in the last day")
     if merged and now - max(merged) < QUIET:
         why.append("something was merged in the last three hours")
     if not main_passed:

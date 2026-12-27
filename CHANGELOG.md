@@ -3,6 +3,24 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **In the iPhone app, pages look like the rest of the app.** Cards, headings, lists, buttons and fields have the phone's own shape,
+  size and type, and a value ends where its card's text does.
+- **Ask's title has room in the iPhone app.** Conversations and the choice of AI are in one menu beside New Chat.
+- **In the iPhone app, forms slide up from the bottom of the screen**, as wide as the screen, and close at the top right.
+- **The Journal says what its figures are.** Mood, energy and stress over the last 30 days are named as averages, the button to
+  update a check-in waits until something has changed, and the choices keep their whole names with large text. In the iPhone app the last
+  30 days appear once there's something in them, and the filter stays within the page.
+- **Typing in the iPhone app's forms stays in view.** The field being typed in is always above the keyboard, moving to the next one
+  brings it along, and closing a form with something typed asks first. A lab result can be typed as words, such as "Negative" or "<5".
+- **More forms ask before what you typed is discarded:** a goal, the maximum heart rate, a scan's note, a conversation's name and
+  the backup settings. The button that goes back to the form says "Keep editing".
+- **Preparing for a visit says which journal entries it lists:** symptoms.
+- **Someone who can only view a person's data isn't offered Add** in the iPhone app's Journal and Sources.
+- **Preparing for a visit says "Choose a date"** where no date has been chosen.
+- **In the iPhone app, Ask stays on the conversation** when a question is sent with the keyboard open.
+
 ## 1.11.0
 
 - **Charts are calmer and easier to read.** The line goes straight from one reading to the next, the scale runs from a number below

@@ -250,7 +250,7 @@ def test_in_the_iphone_app_adding_is_in_the_title_bar(browser, server):
     page = s.open("#/records")
     bars = page.evaluate("window.__sent.filter((m) => m.type === 'toolbar').at(-1)")
     menu = next(i for i in bars["items"] if i["id"] == "add")
-    assert [i["title"] for section in menu["menu"] for i in section["items"]] == ["Lab Results", "Lab Report", "Medication or Allergy", "Document"]
+    assert [i["title"] for section in menu["menu"] for i in section["items"]] == ["Type In Lab Results", "Read a Lab Report", "Medication or Allergy", "Document"]
     assert page.locator("#view [data-action=add]").count() == 0
     s.close()
 

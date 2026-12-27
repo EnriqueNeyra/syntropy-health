@@ -219,6 +219,7 @@ export function openGoal(profile, meta, current, suggested, onSaved) {
   const dir = current?.direction || suggested?.direction || "min";
   const m = modal({
     title: `${current ? "Change" : "Set"} a goal: ${meta.label}`,
+    dirty: true,
     body: html`<form id="goal-form" class="stack">
       <div class="field"><span class="label">Each day</span>
         <div class="seg" role="radiogroup" aria-label="Direction">
