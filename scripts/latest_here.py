@@ -9,7 +9,8 @@ Releases go out once a week (scripts/release.py). This builds main's newest comm
 with the maintainer's own certificate, so the app keeps its Keychain item and its place in the firewall. It then takes the
 installed app's place, as the app's own updater does it (desktop/updater.py): once the window is closed, or nobody has touched the
 Mac for half an hour. The database is copied first. If the new app doesn't come up, the one before it is put back, and it puts
-its database back if the new one had upgraded it.
+its database back if the new one had upgraded it. A look that's cut off half way (a logout, a full disk) is finished or undone by the
+next one, from what `swap-forward`, `swap-back` or `swap-done` says was going on: moving those needs no room.
 
 It holds somebody's real records, so only main is ever built: what's there was merged by the owner and has passed.
 """
@@ -28,7 +29,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 REPOSITORY = "EnriqueNeyra/syntropy-health"
 RUNS = f"https://api.github.com/repos/{REPOSITORY}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1"
@@ -44,11 +45,16 @@ AWAY = 1800                # seconds with no key or click, when the window is op
 STARTING = 1500            # seconds a new version gets, which may upgrade a database of several GB first (desktop/updater.py)
 GONE = 20
 TRIES = 3                  # for a version that couldn't be built or put in place, which may only have been the network
-COPIES = 3                 # of the database, from before the last few installs
+COPIES = 2                 # of the database, from before the last installs
+KEPT = 3 * 86400           # seconds they stay: what's deleted in the app is still in them
 
 
 class Stop(Exception):
     """Nothing was changed, and why."""
+
+
+class Wait(Exception):
+    """Not now, and what it waits for."""
 
 
 class TakenBack(Stop):
@@ -97,7 +103,9 @@ def moves_on(source: Path, old: str, new: str) -> bool:
         return run("git", "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}", cwd=source)
     if commit(old) == commit(new):
         return False
-    return subprocess.run(["git", "merge-base", "--is-ancestor", old, new], cwd=source, capture_output=True).returncode == 0
+    def before(one: str, other: str) -> bool:
+        return subprocess.run(["git", "merge-base", "--is-ancestor", one, other], cwd=source, capture_output=True).returncode == 0
+    return before(old, new) and before(new, "origin/main")
 
 
 def quiet(window_open: bool, idle: float) -> bool:
@@ -124,10 +132,18 @@ def build(source: Path, commit: str) -> Path:
         run("git", "checkout", "--quiet", "--detach", commit, cwd=source)
         run("uv", "sync", "--quiet", "--frozen", "--extra", "desktop", cwd=source)
         shutil.rmtree(app, ignore_errors=True)
-        run("desktop/build-mac.sh", cwd=source, env={"PYTHON": str(source / ".venv/bin/python"), "SIGN_ID": identity, "SYNTROPY_COMMIT": commit})
-        if installed(app) != commit:
-            raise Stop("the build doesn't say which commit it's from")
-    run("codesign", "--verify", "--deep", "--strict", f"-R={SIGNED.format(team=team)}", app)
+        try:
+            run("desktop/build-mac.sh", cwd=source, env={"PYTHON": str(source / ".venv/bin/python"), "SIGN_ID": identity, "SYNTROPY_COMMIT": commit})
+            if installed(app) != commit:
+                raise Stop("the build doesn't say which commit it's from")
+        except BaseException:
+            shutil.rmtree(app, ignore_errors=True)       # half of one would be taken for the whole next time
+            raise
+    try:
+        run("codesign", "--verify", "--deep", "--strict", f"-R={SIGNED.format(team=team)}", app)
+    except Stop:
+        shutil.rmtree(app, ignore_errors=True)
+        raise
     return app
 
 
@@ -168,8 +184,8 @@ def try_out(app: Path, port: int = 8397) -> None:
 class Mac:
     """The running app, asked and told from outside it."""
 
-    def __init__(self, app: Path = APP, data: Path = DATA):
-        self.app, self.data = app, data
+    def __init__(self, app: Path = APP, data: Path = DATA, opening: tuple[str, ...] = ()):
+        self.app, self.data, self.opening = app, data, opening
         self.exe = str(app / "Contents/MacOS/Syntropy Health")
 
     def pids(self) -> list[int]:
@@ -179,9 +195,10 @@ class Mac:
 
     def window_open(self) -> bool:
         """The app is in the Dock while its window is open, and only in the menu bar once that's closed."""
-        import AppKit
-        apps = [AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid) for pid in self.pids()]
-        return any(app and app.activationPolicy() == AppKit.NSApplicationActivationPolicyRegular for app in apps)
+        # Asked from a new process each time: AppKit goes on giving its first answer to a program that has no run loop.
+        ask = ("import sys, AppKit\nfor pid in sys.argv[1:]:\n    app = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(int(pid))\n"
+               "    print(app.activationPolicy() if app else -1)")
+        return "0" in run(sys.executable, "-c", ask, *(str(pid) for pid in self.pids())).split()
 
     def idle(self) -> float:
         import Quartz
@@ -208,78 +225,159 @@ class Mac:
         raise Stop("the app didn't quit when asked, so it was left alone")
 
     def end(self) -> None:
-        for pid in self.pids():
-            try:
-                os.kill(pid, 15)
-            except ProcessLookupError:
-                pass
-        time.sleep(3)
+        for signal, seconds in ((15, 20), (9, 5)):
+            for pid in self.pids():
+                try:
+                    os.kill(pid, signal)
+                except ProcessLookupError:
+                    pass
+            for _ in range(seconds * 2):
+                if not self.pids():
+                    return
+                time.sleep(0.5)
 
     def open(self, window: bool) -> None:
-        run("open", self.app) if window else run("open", "-g", self.app, "--args", "--background")
+        run("open", *self.opening, self.app) if window else run("open", "-g", *self.opening, self.app, "--args", "--background")
 
 
 def keep_copy(data: Path, copies: Path, name: str) -> None:
     """The database as it is now. A clone: it's made at once and takes no room until the two differ."""
     folder = copies / f"{time.strftime('%Y%m%d-%H%M%S')}-{name}"
     folder.mkdir(parents=True, mode=0o700)
-    for file in sorted(data.glob("syntropy.db*")):
-        if file.name in ("syntropy.db", "syntropy.db-wal"):
-            run("cp", "-c", "-p", file, folder / file.name)
-    for old in sorted(p for p in copies.iterdir() if p.is_dir())[:-COPIES]:
-        shutil.rmtree(old)
+    files = [data / "syntropy.db", data / "syntropy.db-wal"]
+
+    def looks() -> list:
+        return [(f.stat().st_size, f.stat().st_mtime_ns) if f.exists() else None for f in files]
+    for _ in range(5):
+        before = looks()
+        for file in files:
+            (folder / file.name).unlink(missing_ok=True)
+            if file.exists():
+                run("cp", "-c", "-p", file, folder / file.name)
+        if looks() == before:        # an AI app's server can write between the two, and they only make sense together
+            break
+        time.sleep(1)
+    else:
+        raise Stop("the database was being written to all the time, so it couldn't be copied")
+    drop_copies(copies)
 
 
-def swap(mac: Mac, new: Path, copies: Path, name: str, *, next_version: str, starting: float = STARTING, tick: float = 2,
-         clock: Callable[[], float] = time.time) -> None:
-    """Puts `new` where the app is, and the old one back if it doesn't come up."""
-    staged, old = mac.app.with_name(f".{mac.app.name}.update"), mac.app.with_name(f".{mac.app.name}.old")
+def drop_copies(copies: Path, now: Optional[float] = None) -> None:
+    kept = sorted(p for p in copies.iterdir() if p.is_dir()) if copies.is_dir() else []
+    for n, old in enumerate(reversed(kept)):
+        if n >= COPIES or (now or time.time()) - old.stat().st_mtime > KEPT:
+            shutil.rmtree(old, ignore_errors=True)
+
+
+def beside(app: Path) -> tuple[Path, Path]:
+    """Where the new app waits, and where the old one does. Not the updater's names: each app clears those away as it starts."""
+    return app.with_name(f".{app.name}.next"), app.with_name(f".{app.name}.before")
+
+
+def swap(mac: Mac, new: Path, place: Path, commit: str, *, version: str, still: Callable[[], str] = lambda: "", **watch: Any) -> None:
+    """Puts `new` where the app is, and the old one back if it doesn't come up. `version` is the new one's."""
+    staged, old = beside(mac.app)
+    updates, forward = mac.data / "updates", place / "swap-forward"
+    attempt = updates / "update-attempt.json"
+    updates.mkdir(exist_ok=True)
+    if attempt.exists() and time.time() - attempt.stat().st_mtime < 2 * STARTING:
+        raise Wait("the app's own update is done")
     for left in (staged, old):
-        shutil.rmtree(left, ignore_errors=True)
+        clear(left)
     run("ditto", new, staged)
-    window, began = mac.window_open(), clock()
+    if why := still():                 # copying it took a while
+        clear(staged)
+        raise Wait(why)
+    # Everything that going back needs is written now, while there's room. In the updater's words, so the app that's back also puts
+    # its database back if the new one had upgraded it (updater.review_last_attempt). It has to be told of a version after its own.
+    began = time.time()
+    after = ".".join([*version.split(".")[:2], str(int(version.split(".")[2]) + 1)])
+    ready = place / "swap-ready"
+    clear(ready)
+    ready.mkdir(parents=True)
+    (ready / "state.json").write_text(json.dumps({"commit": commit, "window": mac.window_open()}))
+    (ready / "update-attempt.json").write_text(json.dumps({"version": after, "from": "main", "at": began}))
+    (ready / "update-result.json").write_text(json.dumps({"outcome": "rolled-back", "detail": "The newest version from main didn't start here."}))
+    for mark in ("update-ok", "update-bad"):
+        (updates / mark).unlink(missing_ok=True)
+    attempt.write_text(json.dumps({"version": version, "from": "main", "at": began}))      # so the new app says how its start went
+    ready.rename(forward)
     try:
         mac.quit()
-        keep_copy(mac.data, copies, name)
+        keep_copy(mac.data, place / "before", commit[:8])
         mac.app.rename(old)
-    except (Stop, OSError):
-        shutil.rmtree(staged, ignore_errors=True)
-        if not mac.pids():
-            mac.open(window)
-        raise
-    try:
         staged.rename(mac.app)
-        mac.open(window)
-        why = came_up(mac, starting, tick, clock)
-    except (Stop, OSError) as exc:
-        why = str(exc)
-    if not why:
-        shutil.rmtree(old, ignore_errors=True)
-        return
-    mac.end()
-    shutil.rmtree(mac.app, ignore_errors=True)
-    old.rename(mac.app)
-    # In the updater's words, so the app that's back puts its database back too if the new one had upgraded it (updater.review_last_attempt).
-    updates = mac.data / "updates"
-    updates.mkdir(exist_ok=True)
-    (updates / "update-attempt.json").write_text(json.dumps({"version": next_version, "from": "main", "at": began}))
-    (updates / "update-result.json").write_text(json.dumps({"outcome": "rolled-back", "detail": f"The version from main didn't start: {why}"[:400]}))
-    mac.open(window)
-    raise TakenBack(f"{name} was taken back: {why}")
+    except (Stop, OSError):
+        settle(mac, place, **watch)
+        raise
+    settle(mac, place, **watch)
 
 
-def came_up(mac: Mac, starting: float, tick: float, clock: Callable[[], float]) -> str:
-    """Nothing once it answers and goes on doing so, or what went wrong."""
-    until, gone, well = clock() + starting, 0.0, 0
-    while clock() < until:
+def clear(path: Path) -> None:
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def settle(mac: Mac, place: Path, **watch: Any) -> None:
+    """Finishes the swap that's under way, if any, or undoes it: right after the apps changed places, or at the next look when the last
+    one was cut off. Every step can be done again."""
+    staged, old = beside(mac.app)
+    forward, back, done = (place / f"swap-{what}" for what in ("forward", "back", "done"))
+    updates, why = mac.data / "updates", "it was cut off while going back"
+    if forward.exists():
+        window = json.loads((forward / "state.json").read_text())["window"]
+        if not old.exists() or not mac.app.exists():       # the new one never ran
+            if not mac.app.exists():
+                old.rename(mac.app)
+            (updates / "update-attempt.json").unlink(missing_ok=True)
+            if not mac.pids():
+                mac.open(window)
+            forward.rename(done)
+        else:
+            try:
+                if not mac.pids():
+                    mac.open(window)
+                why = came_up(mac, **watch)
+            except (Stop, OSError) as exc:
+                why = str(exc)
+            forward.rename(back if why else done)
+    if back.exists():
+        state = json.loads((back / "state.json").read_text())
+        if old.exists():
+            mac.end()
+            if mac.app.exists():
+                mac.app.rename(mac.app.with_name(f".{mac.app.name}.bad-{time.time_ns()}"))
+            old.rename(mac.app)
+        for name in ("update-result.json", "update-attempt.json"):
+            if (back / name).exists():
+                (back / name).replace(updates / name)
+        if not mac.pids():
+            mac.open(state["window"])
+        back.rename(done)
+        settle(mac, place)
+        raise TakenBack(f"{state['commit'][:8]} was taken back: {why}")
+    if done.exists():
+        for left in (staged, old, *mac.app.parent.glob(f".{mac.app.name}.bad-*")):
+            clear(left)
+        (updates / "update-ok").unlink(missing_ok=True)
+        clear(done)
+
+
+def came_up(mac: Mac, starting: float = STARTING, tick: float = 2, clock: Callable[[], float] = time.monotonic) -> str:
+    """Nothing once it answers and goes on doing so, or what went wrong. The clock stands still while the Mac sleeps."""
+    until, gone, well, bad = clock() + starting, 0.0, 0, mac.data / "updates/update-bad"
+    while True:
+        late = clock() >= until
+        if bad.exists():
+            return bad.read_text(errors="replace")[:300]
         well = well + 1 if mac.works() else 0
         if well >= 3:
             return ""
-        gone = 0 if mac.pids() else gone + tick
+        gone = 0 if mac.pids() else gone + (tick or 1)
         if gone >= GONE:
             return "it closed as soon as it opened"
+        if late and not well:
+            return "it took too long to start"
         time.sleep(tick)
-    return "it took too long to start"
 
 
 # ------------------------------------------------------------------ putting it together
@@ -307,40 +405,48 @@ def waits(mac: Mac, at_once: bool) -> str:
 
 def look(at_once: bool = False) -> str:
     """One look. What happened, in a line."""
-    source, mac = PLACE / "source", Mac()
-    commit, here = passed(), installed(mac.app)
-    if here == commit:
-        return f"{commit[:8]} is installed, and is the newest that passed"
-    tries = last().get("tries", 0) if last().get("failed") == commit else 0
-    if tries >= TRIES and not at_once:
-        return f"{commit[:8]} didn't work here, so this waits for the next"
+    source, mac, commit = PLACE / "source", Mac(), ""
+    drop_copies(PLACE / "before")
+    # Gone when this is. Without it the Mac can fall asleep half way.
+    subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())], stdin=subprocess.DEVNULL)
     try:
+        if cut_off := next(PLACE.glob("swap-forward/state.json"), next(PLACE.glob("swap-back/state.json"), None)):
+            commit = json.loads(cut_off.read_text())["commit"]
+        settle(mac, PLACE)
+        commit, here = passed(), installed(mac.app)
+        if here == commit:
+            return f"{commit[:8]} is installed, and is the newest that passed"
+        if tries(commit) >= TRIES and not at_once:
+            return f"{commit[:8]} didn't work here, so this waits for the next"
         run("git", "fetch", "--quiet", "--tags", "--force", "origin", "main", cwd=source)
         if not moves_on(source, here, commit):
             return f"{here[:8]} is installed, and {commit[:8]} brings nothing after it"
         new = build(source, commit)
         if why := waits(mac, at_once):
-            return f"{commit[:8]} is built, and waits until {why}"
+            raise Wait(why)
         try_out(new)
-        if why := waits(mac, at_once):       # trying it took a while
-            return f"{commit[:8]} is built, and waits until {why}"
         version = run(source / ".venv/bin/python", "-c", "from app.core.config import APP_VERSION; print(APP_VERSION)", cwd=source)
-        major, minor, patch = (int(n) for n in version.split("."))
-        swap(mac, new, PLACE / "before", commit[:8], next_version=f"{major}.{minor}.{patch + 1}")
+        swap(mac, new, PLACE, commit, version=version, still=lambda: waits(mac, at_once))
+    except Wait as wait:
+        return f"{commit[:8]} is built, and waits until {wait}"
     except (Stop, OSError, subprocess.TimeoutExpired) as exc:
-        tries = TRIES if isinstance(exc, TakenBack) else tries + 1
-        note(failed=commit, tries=tries, why=str(exc))
-        if tries >= TRIES:
-            subprocess.run(["osascript", "-e", 'display notification "The newest development version did not install. You still have the one before it." with title "Syntropy Health"'],
-                           capture_output=True, stdin=subprocess.DEVNULL)
+        if commit:
+            so_far = TRIES if isinstance(exc, TakenBack) else tries(commit) + 1
+            note(failed=commit, tries=so_far, why=str(exc))
+            if so_far >= TRIES:
+                subprocess.run(["osascript", "-e", 'display notification "The newest development version did not install. You still have the one before it." with title "Syntropy Health"'],
+                               capture_output=True, stdin=subprocess.DEVNULL)
         raise Stop(str(exc)) from exc
     note(installed=commit, before=here)
     return f"installed {commit[:8]}, in place of {here[:8]}"
 
 
+def tries(commit: str) -> int:
+    return last().get("tries", 0) if last().get("failed") == commit else 0
+
+
 def follow() -> None:
     source = PLACE / "source"
-    PLACE.mkdir(mode=0o700, exist_ok=True)
     if not source.exists():
         run("git", "clone", "--quiet", f"https://github.com/{REPOSITORY}.git", source)
     key = source / "app/core/release_key.py"
@@ -364,28 +470,32 @@ def follow() -> None:
 
 def main(arguments: list[str]) -> int:
     what = arguments[0] if len(arguments) == 1 else ""
+    if what not in ("follow", "stop", "status", "look", "now"):
+        print(__doc__)
+        return 2
     try:
-        if what == "follow":
-            follow()
-            say(f"following main; the log is {PLACE / 'log.txt'}")
-        elif what == "stop":
-            subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}/{LABEL}"], capture_output=True)
-            AGENT.unlink(missing_ok=True)
-            say("stopped following main")
-        elif what == "status":
+        if what == "status":
             on = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/{LABEL}"], capture_output=True).returncode == 0
             say(f"{'following main' if on else 'not following main'}; installed: {installed(APP)[:8]}; newest that passed: {passed()[:8]}; last: {last() or 'nothing yet'}")
-        elif what in ("look", "now"):
-            with open(PLACE / "lock", "w") as lock:
-                try:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    say("another look is under way")
+            return 0
+        PLACE.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with open(PLACE / "lock", "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if what == "look":
                     return 0
+                say("waiting for the look that's under way")       # stopping it could leave the app closed until the next one
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            if what == "follow":
+                follow()
+                say(f"following main; the log is {PLACE / 'log.txt'}")
+            elif what == "stop":
+                subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}/{LABEL}"], capture_output=True)
+                AGENT.unlink(missing_ok=True)
+                say("stopped following main")
+            else:
                 say(look(at_once=what == "now"))
-        else:
-            print(__doc__)
-            return 2
     except Stop as stop:
         say(f"stopped: {stop}")
         return 1

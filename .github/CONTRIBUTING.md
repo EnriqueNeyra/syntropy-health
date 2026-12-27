@@ -178,7 +178,7 @@ GitHub enforces no checks in those two, so `python -m scripts.land OWNER/REPOSIT
 `python -m scripts.upkeep` with a repository's name lists what's stuck in it, the website being behind a release included.
 
 The maintainer's Mac runs what's on main between releases: `python -m scripts.latest_here follow` builds each commit there that CI
-passed and puts it in the installed app's place once its window is closed, or takes it back if it doesn't come up. `status` says
+passed and puts it in the installed app's place once its window is closed or the Mac has been idle for half an hour, or takes it back if it doesn't come up. `status` says
 where it is, and `stop` goes back to releases.
 
 ## Releasing
