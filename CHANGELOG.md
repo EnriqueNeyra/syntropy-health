@@ -12,6 +12,11 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **The Journal says what its figures are.** Mood, energy and stress over the last 30 days are named as averages, the button to
   update a check-in waits until something has changed, and the choices keep their whole names with large text. In the iPhone app the last
   30 days appear once there's something in them, and the filter stays within the page.
+- **Typing in the iPhone app's forms stays in view.** The field being typed in is always above the keyboard, moving to the next one
+  brings it along, and closing a form with something typed asks first. A lab result can be typed as words, such as "Negative" or "<5".
+- **More forms ask before what you typed is discarded:** a goal, the maximum heart rate, a scan's note, a conversation's name and
+  the backup settings. The button that goes back to the form says "Keep editing".
+- **Preparing for a visit says which journal entries it lists:** symptoms.
 - **Someone who can only view a person's data isn't offered Add** in the iPhone app's Journal and Sources.
 - **Preparing for a visit says "Choose a date"** where no date has been chosen.
 - **In the iPhone app, Ask stays on the conversation** when a question is sent with the keyboard open.

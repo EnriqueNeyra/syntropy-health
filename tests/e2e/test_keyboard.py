@@ -128,7 +128,7 @@ def test_typed_results_survive_a_stray_click_and_escape_asks(session):
     assert page.locator(".modal").count() == 1
     page.keyboard.press("Escape")
     page.get_by_role("button", name="Discard").wait_for()
-    page.get_by_role("button", name="Cancel").last.click()
+    page.get_by_role("button", name="Keep editing").click()
     page.wait_for_timeout(300)
     assert page.locator("#jr-form").count() == 1
     page.locator(".modal [data-close]").click()

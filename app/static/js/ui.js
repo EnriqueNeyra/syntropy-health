@@ -572,8 +572,10 @@ export function fieldsChanged(el) {
 // A phone's keyboard covers the page without changing its size. Dialogs fit what's left, so their title and buttons stay in view.
 if (window.visualViewport && window.matchMedia("(pointer: coarse)").matches) {
   const viewport = window.visualViewport;
+  // With another keyboard attached, the iPhone app still shows a bar of its own above the bottom of the screen.
+  const least = document.documentElement.hasAttribute("data-native-nav") ? 40 : 120;
   // Against the tallest it's been on this side of the phone: with a phone app's own keyboard up, the window's height shrinks as well.
-  let tallest = 0, wide = window.innerWidth;
+  let tallest = 0, wide = window.innerWidth, keyboardAway = false;
   const fitToKeyboard = () => {
     const root = document.documentElement;
     if (viewport.height < 120) return;        // mid-way through a change of keyboard, with nothing to fit to
@@ -581,19 +583,30 @@ if (window.visualViewport && window.matchMedia("(pointer: coarse)").matches) {
     // the iPhone's keyboard leaves its full height (Android's shrinks it, and then this is no worse than starting afresh).
     if (window.innerWidth !== wide) { wide = window.innerWidth; tallest = window.innerHeight; }
     tallest = Math.max(tallest, viewport.height);
-    root.classList.toggle("keyboard-up", viewport.scale < 1.01 && tallest - viewport.height > 120);
+    // Only while something is being typed in: the window's height isn't always announced when the keyboard goes.
+    const field = document.activeElement;
+    const typing = !!field?.matches?.("input, textarea, select, [contenteditable]");
+    root.classList.toggle("keyboard-up", typing && !keyboardAway && viewport.scale < 1.01 && tallest - viewport.height > least);
     root.style.setProperty("--viewport-top", `${viewport.offsetTop}px`);
     root.style.setProperty("--viewport-height", `${viewport.height}px`);
     // The dialog just got shorter, and may have left the field being typed in out of view. Only the dialog scrolls for it.
-    const field = document.activeElement, box = root.classList.contains("keyboard-up") && field?.closest?.(".modal-body");
+    let box = root.classList.contains("keyboard-up") && field.closest(".modal-body") && field.parentElement;
+    const scrolls = (el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY);
+    while (box && !box.matches(".modal-body") && !scrolls(box)) box = box.parentElement;   // a part of it may scroll by itself
     if (box) {
       const f = field.getBoundingClientRect(), b = box.getBoundingClientRect();
-      if (f.bottom > b.bottom) box.scrollTop += f.bottom - b.bottom + 12;
-      else if (f.top < b.top) box.scrollTop -= b.top - f.top + 12;
+      // A field taller than what's left shows its start.
+      if (f.top < b.top || f.height > b.height) box.scrollTop -= b.top - f.top + 12;
+      else if (f.bottom > b.bottom) box.scrollTop += f.bottom - b.bottom + 12;
     }
   };
+  // The iPhone app knows whether its keyboard is up; the page's own height can still say so once it has gone.
+  window.SyntropyKeyboard = (up) => { keyboardAway = !up; fitToKeyboard(); };
   viewport.addEventListener("resize", fitToKeyboard);
   viewport.addEventListener("scroll", fitToKeyboard);
+  // From one field to the next the keyboard stays, and so nothing changes size.
+  let soon;
+  for (const moved of ["focusin", "focusout"]) document.addEventListener(moved, () => { clearTimeout(soon); soon = setTimeout(fitToKeyboard, 80); });
   window.addEventListener("resize", fitToKeyboard);   // an iPhone Duo opened or closed with the keyboard up resizes only the window
   fitToKeyboard();
 }
@@ -635,12 +648,20 @@ export function modal({ title, body, footer = "", wide = false, drawer = false, 
     if (!unsaved()) return close();
     if (asking) return;
     asking = true;
-    const leave = await confirmDialog("Discard what you entered?", "It hasn't been saved.", { confirmLabel: "Discard", danger: true });
+    const leave = await confirmDialog("Discard what you entered?", "It hasn't been saved.", { confirmLabel: "Discard", cancelLabel: document.documentElement.hasAttribute("data-native-nav") ? "Keep Editing" : "Keep editing", danger: true });
     asking = false;
     if (leave) close();
   };
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay && !unsaved()) close(); });
   overlay.querySelector("[data-close]").addEventListener("click", askClose);
+  // In the iPhone app Cancel asks as well, as it does in the phone's own forms.
+  if (document.documentElement.hasAttribute("data-native-nav")) {
+    overlay.addEventListener("click", (e) => {
+      if (!e.target.closest?.(".modal-foot [data-cancel]") || !unsaved()) return;
+      e.stopPropagation();
+      askClose();
+    }, true);
+  }
   // Back closes a drawer rather than leaving the page it's over. The app's own screens have their own back button.
   const entry = drawer && !document.documentElement.hasAttribute("data-native-nav") ? ++drawerSeq : 0;
   const onBack = () => { if (history.state?.drawer !== entry) close(); };
@@ -718,7 +739,7 @@ if (document.documentElement.hasAttribute("data-native-nav")) {
   window.SyntropyConfirm = { resolve(id, ok) { pendingConfirms.get(id)?.(!!ok); pendingConfirms.delete(id); } };
 }
 
-export function confirmDialog(title, message, { confirmLabel = "Confirm", danger = false } = {}) {
+export function confirmDialog(title, message, { confirmLabel = "Confirm", cancelLabel = "Cancel", danger = false } = {}) {
   const app = document.documentElement.hasAttribute("data-native-nav") && window.webkit?.messageHandlers?.syntropy;
   if (app) {
     return new Promise((resolve) => {
@@ -726,14 +747,14 @@ export function confirmDialog(title, message, { confirmLabel = "Confirm", danger
       pendingConfirms.set(id, resolve);
       const text = document.createElement("div");
       text.innerHTML = render(message);   // an alert shows plain text
-      app.postMessage({ type: "confirm", id, title, message: text.textContent.replace(/\s+/g, " ").trim(), confirmLabel, danger });
+      app.postMessage({ type: "confirm", id, title, message: text.textContent.replace(/\s+/g, " ").trim(), confirmLabel, cancelLabel, danger });
     });
   }
   return new Promise((resolve) => {
     let done = false;
     const m = modal({
       title, body: html`<p>${message}</p>`,
-      footer: html`<button class="btn" data-no>Cancel</button><button class="btn ${danger ? "btn-danger" : "btn-primary"}" data-yes>${confirmLabel}</button>`,
+      footer: html`<button class="btn" data-no>${cancelLabel === "Keep Editing" ? "Keep editing" : cancelLabel}</button><button class="btn ${danger ? "btn-danger" : "btn-primary"}" data-yes>${confirmLabel}</button>`,
       onClose: () => { if (!done) resolve(false); },
     });
     m.el.querySelector("[data-no]").addEventListener("click", () => m.close());

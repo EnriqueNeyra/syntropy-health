@@ -150,8 +150,8 @@ export async function render({ el, parts, params, state, navigate }) {
   // Everything that can be put in by hand, behind one button: in the iPhone app it's in the title bar, with the visit summary.
   const goTo = (address) => navigate(address);
   const adds = profile.access === "view" ? [] : [
-    { id: "add-labs", title: "Lab Results", label: "Lab results", icon: "flask", symbol: "flask", run: () => openLabEntry(profile, goTo) },
-    ...(cannotPickFiles() ? [] : [{ id: "add-report", title: "Lab Report", label: "Lab report", icon: "upload", symbol: "doc.viewfinder", run: () => openLabEntry(profile, goTo, { report: true }) }]),
+    { id: "add-labs", title: "Type In Lab Results", label: "Lab results", icon: "flask", symbol: "flask", run: () => openLabEntry(profile, goTo) },
+    ...(cannotPickFiles() ? [] : [{ id: "add-report", title: "Read a Lab Report", label: "Lab report", icon: "upload", symbol: "doc.viewfinder", run: () => openLabEntry(profile, goTo, { report: true }) }]),
     { id: "add-own", title: "Medication or Allergy", label: "Medication or allergy", icon: "pill", symbol: "pills", run: () => openSelfReported(profile, () => again()) },
     { id: "add-document", title: "Document", label: "Document", icon: "note", symbol: "doc.badge.plus", run: () => openDocumentEntry(profile, (res) => { showAdded(res.record_id); }) },
   ];

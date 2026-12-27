@@ -63,6 +63,7 @@ const paceUnit = (name) => { const us = unitSystem() === "us"; return isRide(nam
 function openMaxHeartRate(profile, current, onSaved) {
   const m = modal({
     title: "Maximum heart rate",
+    dirty: true,
     body: html`<form id="max-hr-form" class="stack">
       <label class="field"><span class="label">Beats per minute</span>
         <input class="input" name="bpm" type="number" inputmode="numeric" min="100" max="240" step="1" required value="${current.bpm}" style="max-width:200px"></label>

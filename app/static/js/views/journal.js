@@ -320,6 +320,7 @@ export async function render({ el, params, state }) {
         dropDraft();
         draft = null;
         await reloadAll();
+        toast(saved ? "Check-in updated" : "Checked in", "good");
       } catch (err) { toast(err.message, "bad"); btn.disabled = false; }
     },
   });

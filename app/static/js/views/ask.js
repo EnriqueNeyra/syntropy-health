@@ -787,8 +787,8 @@ export async function render({ el, state, params, navigate }) {
   const renameDialog = (id) => {
     const c = chats.find((x) => x.id === id);
     if (!c) return;
-    const m = modal({ title: "Rename conversation", body: html`<input class="input" type="text" maxlength="120" aria-label="Conversation name" value="${c.title}">`,
-                      footer: html`<button class="btn" type="button" data-no>Cancel</button><button class="btn btn-primary" type="button" data-yes>Save</button>` });
+    const m = modal({ title: "Rename conversation", dirty: true, body: html`<input class="input" type="text" maxlength="120" aria-label="Conversation name" value="${c.title}">`,
+                      footer: html`<button class="btn" type="button" data-cancel>Cancel</button><button class="btn btn-primary" type="button" data-yes>Save</button>` });
     const field = $("input", m.body);
     const save = () => {
       const title = field.value.trim();
@@ -796,7 +796,7 @@ export async function render({ el, state, params, navigate }) {
       if (title && title !== c.title) changeChat(id, { title });
     };
     field.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); save(); } });
-    $("[data-no]", m.el).addEventListener("click", () => m.close());
+    $("[data-cancel]", m.el).addEventListener("click", () => m.close());
     $("[data-yes]", m.el).addEventListener("click", save);
   };
 

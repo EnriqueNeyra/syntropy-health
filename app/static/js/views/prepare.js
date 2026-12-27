@@ -28,7 +28,7 @@ function block(title, count, items, draw) {
 function digest(d) {
   const n = d.counts;
   const total = Object.values(n).reduce((a, b) => a + b, 0);
-  if (!total) return emptyState("Nothing since then", `Nothing in the records or the journal is dated on or after ${fmtDate(d.since)}.`);
+  if (!total) return emptyState("Nothing since then", `No records or logged symptoms are dated on or after ${fmtDate(d.since)}.`);
   return html`
     ${block("Visits", n.visits, d.visits, visitRow)}
     ${block("Upcoming visits", n.upcoming, d.upcoming, visitRow)}
@@ -46,7 +46,7 @@ function digest(d) {
     ${block("Immunizations", n.immunizations, d.immunizations, (p) => row(p))}
     ${block("Other records", n.other, d.other, (p) => row(p))}
     ${block("Documents kept", n.documents, d.documents, (p) => row({ ...p, category_label: p.document || "Document" }))}
-    ${block("Logged in the journal", n.journal, d.journal, (j) => html`<div class="list-item"><div class="grow"><div class="title">${j.name}</div>
+    ${block("Symptoms logged", n.journal, d.journal, (j) => html`<div class="list-item"><div class="grow"><div class="title">${j.name}</div>
       ${facts(plural(j.count, "time"), `last ${fmtDate(j.last_at)}`)}</div></div>`)}
     ${block("On record, and you said it's wrong", n.said_wrong, d.said_wrong, (p) => row(p))}`;
 }
@@ -113,7 +113,7 @@ export async function render({ el, state }) {
     await loadInto(box, async () => {
       const d = await get("/api/visit-prep", { profile: pid, since });
       const undated = d.undated.map((u) => `${u.label} ${u.count}`).join(", ");
-      mount(box, html`<p class="small muted" style="margin:12px 0">Records and journal entries from ${fmtDate(d.since)} on.
+      mount(box, html`<p class="small muted" style="margin:12px 0">Records and logged symptoms from ${fmtDate(d.since)} on.
         ${undated ? `Not listed, as they have no date: ${undated}.` : ""}</p>${digest(d)}`);
     });
   };
