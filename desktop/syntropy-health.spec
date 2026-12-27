@@ -1,6 +1,7 @@
 # PyInstaller build for the Mac and Windows apps:  pyinstaller desktop/syntropy-health.spec
 # Mac: dist/Syntropy Health.app. Windows: dist/Syntropy Health/ with "Syntropy Health.exe" (the app) and
 # "syntropy-health.exe" (the same program with a console, for the command line and AI apps' stdio MCP).
+import os
 import re
 import sys
 from importlib.metadata import distribution
@@ -87,6 +88,8 @@ if sys.platform == "darwin":
                "CFBundleName": "Syntropy Health", "CFBundleDisplayName": "Syntropy Health",
                "CFBundleShortVersionString": APP_VERSION, "CFBundleVersion": APP_VERSION,
                "LSMinimumSystemVersion": "12.0", "NSHighResolutionCapable": True,
+               # Which commit of main it is, in a build between releases (scripts/latest_here.py).
+               **({"SyntropyCommit": os.environ["SYNTROPY_COMMIT"]} if os.environ.get("SYNTROPY_COMMIT") else {}),
                "LSApplicationCategoryType": "public.app-category.healthcare-fitness",
                "NSHumanReadableCopyright": "© 2026 Syntropy Labs",
                # The window loads the app from its own server on this computer, or a joined household server's network
