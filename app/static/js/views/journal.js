@@ -195,6 +195,7 @@ export async function render({ el, params, state }) {
     const logged = days.filter((k) => by[k].mood.length || by[k].energy.length || by[k].stress.length).length;
     const top = Object.entries(symptoms).sort((a, b) => b[1] - a[1]).slice(0, 3);
     const moodAvg = avg(all("mood")), energyAvg = avg(all("energy")), stressAvg = avg(all("stress"));
+    $("#jr-month", el).classList.toggle("jr-none", !logged && !top.length);
     mount($("#jr-month", el), html`
       <div class="card-head"><h3>Last 30 days</h3><span class="small muted">${logged ? plural(logged, "day") + " logged" : "Nothing logged yet"}</span></div>
       <div class="card-body stack" style="gap:10px">

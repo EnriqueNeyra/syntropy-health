@@ -662,7 +662,7 @@ label.btn:has(input[type="file"]):focus-within { outline: 2px solid var(--accent
 .widget-more::after { content: ""; position: absolute; inset: -12px -8px; }
 .widget-more svg { width: 14px; height: 14px; }
 @media (hover: hover) { .widget-more:hover { color: var(--text); text-decoration: none; } }
-.widget-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.widget-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .widget > .widget-panel { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 .widget-panel .list-item { min-height: 48px; padding: 9px 16px; gap: 14px; }
 .widget-panel .list-item > .grow { min-width: 0; }
@@ -1212,7 +1212,7 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .set-group > header .btn { max-width: 100%; white-space: normal; }
 .set-group h3, .src-group h2, .src-add > h2, .src-files > h2 { font-family: var(--font-body); font-size: 15px; font-weight: 650; letter-spacing: -.005em; }
 .src-group > h2, .src-files > h2 { margin-bottom: 10px; }
-.set-list, .src-rows { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+.set-list, .src-rows { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .set-list > * + *, .set-list > .net-panel > * + *, .set-list > #net-panel > .net-panel > * + *, .upd-panel > * + *, .src-row + .src-row { border-top: 1px solid var(--border); }
 /* What it is on the left, its control on the right; a control with no room beside its label goes under it. */
 .set-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; min-height: 54px; padding: 10px 16px; }
@@ -1268,7 +1268,7 @@ label.set-row, summary.set-row { cursor: pointer; }
 .set-field .cid-line { margin-top: 10px; }
 .cid-line { display: flex; flex-wrap: wrap; gap: 8px; }
 .cid-line .input { flex: 1 1 200px; min-width: 0; }
-.set-fold > summary { list-style: none; border-radius: 12px; }
+.set-fold > summary { list-style: none; border-radius: var(--radius); }
 .set-fold > summary::-webkit-details-marker { display: none; }
 .set-fold > summary > svg { width: 15px; height: 15px; margin-left: -8px; color: var(--text-4); transition: transform .16s ease; }
 .set-fold[open] > summary > svg { transform: rotate(180deg); }
@@ -1653,7 +1653,7 @@ html.keyboard-up .modal.dir-modal { height: 100%; }
 .settings.compact .settings-title { margin-bottom: 18px; font-size: 21px; }
 [data-native-nav] .settings.compact :is(.settings-back, .settings-title) { display: none !important; }
 [data-native-nav] .settings .page-head { display: none; }
-[data-native-nav] :is(.set-list, .src-rows, .src-drop, .src-none, .settings-nav-group, .widget-panel) { border-color: transparent !important; }
+[data-native-nav] :is(.card, .set-list, .src-rows, .src-drop, .src-none, .settings-nav-group, .widget-panel) { border-color: transparent !important; box-shadow: none; }
 [data-native-nav] .is-tile .dash-inner::before { border-color: transparent; }
 [data-native-nav] .is-tile[data-join~="l"] .dash-inner::before { border-left-color: var(--border); }
 [data-native-nav] .is-tile[data-join~="t"] .dash-inner::before { border-top-color: var(--border); }
@@ -2109,6 +2109,31 @@ html.keyboard-up .modal.dir-modal { height: 100%; }
 :root[data-native-nav][data-theme="dark"] { --bg: #000000; --surface: #1c1c1e; --surface-2: #2c2c2e; --surface-3: #3a3a3c;
   --border: #38383a; --border-strong: #48484a; }
 [data-native-nav] .topbar, [data-native-nav] .head-tools { display: none !important; }
+/* One look with the app's own screens. Cards have the corner its lists have (the app says which: it differs between versions of
+   iOS), headings are in the phone's own typeface, lines start where the text does, and what's chosen is the lighter one. */
+:root[data-native-nav] { --radius: var(--app-card-radius, 16px); --fill: rgb(118 118 128 / .13); }
+:root[data-native-nav][data-theme="dark"] { --fill: rgb(118 118 128 / .24); }
+[data-native-nav] :is(h1, h2, h3, h4) { font-family: var(--font-body); letter-spacing: -.01em; }
+[data-native-nav] :is(.tile .v, .widget-lead b, .trend-value, .stat-row b, .figure b) { font-variant-numeric: normal; }
+[data-native-nav] :is(.set-list, .upd-panel, .net-panel, #net-panel, .src-rows) > * + *, [data-native-nav] .rec-day + .rec-day,
+[data-native-nav] :is(.widget-panel, .rec-list, .card) .list-item { border-image: linear-gradient(90deg, transparent 16px, var(--border) 16px calc(100% - 16px), transparent calc(100% - 16px)) 1; }
+[data-native-nav] .set-group h3 { padding-left: 16px; font-size: 16px; font-weight: 600; color: var(--text-3); }
+[data-native-nav] .set-foot { padding: 0 16px; }
+[data-native-nav] .set-title { font-size: 16px; font-weight: 400; }
+[data-native-nav] :is(.seg, .segmented) { border-color: transparent; background: var(--fill); }
+[data-native-nav] .seg > :is(button, label), [data-native-nav] .segmented button { min-height: 30px; }
+:root[data-native-nav][data-theme="dark"] :is(.seg > .active, .seg > label:has(input:checked), .segmented button.active) { background: #636366; }
+/* A value ends where its card's text does, as in Trends. */
+[data-native-nav] .rec-value b { grid-template-columns: minmax(0, 1fr) auto; }
+[data-native-nav] .rec-value .out-of-range { margin-right: 0; }
+[data-native-nav] .dash-item:not(.is-tile, [data-rows]) .dash-inner > :first-child { min-height: 0; }
+[data-native-nav] .report h2 { border-bottom: 1px solid var(--border); }
+/* Buttons and fields are filled, as the phone's are, rather than outlined. */
+[data-native-nav] .btn:not(.btn-primary, .btn-ghost, .btn-danger, .btn-icon) { border-color: transparent; background-color: var(--fill); box-shadow: none; }
+[data-native-nav] :is(.input, select.input, textarea.input):not(:focus, [aria-invalid="true"], :user-invalid) { border-color: transparent; background-color: var(--fill); box-shadow: none; }
+[data-native-nav] :is(.banner, .view-only-note) { border-radius: 16px; }
+[data-native-nav] .split-list .value small { white-space: nowrap; }
+[data-native-nav] #jr-month.jr-none { display: none; }       /* the list below says so already */
 /* Behind a dialog the page goes out of focus, as behind one of the phone's own sheets. What's scrolled under the app's title bar can't read through it. */
 [data-native-nav] #root { transition: filter .2s ease; }
 [data-native-nav] body:has(> .overlay:not(.closing)) #root { filter: blur(7px); }
@@ -2137,7 +2162,7 @@ html.keyboard-up .modal.dir-modal { height: 100%; }
 /* The app's alerts sheet: the list as one inset group. */
 [data-native-nav] .alerts-page { padding-top: 8px; }
 [data-native-nav] .alerts-page .popover-head { display: none; }
-[data-native-nav] .alerts-page .popover-body { background: var(--surface); border-radius: 12px; overflow: hidden; }
+[data-native-nav] .alerts-page .popover-body { background: var(--surface); border-radius: var(--radius); overflow: hidden; }
 [data-native-nav] .alerts-page .popover-label { padding: 14px 16px 6px; }
 [data-native-nav] body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 /* Like a native app: text can be selected where it's worth copying (answers, record details, forms), not in controls. */
@@ -2150,10 +2175,10 @@ html.keyboard-up .modal.dir-modal { height: 100%; }
 /* Ask in the app: the conversation is the screen, like Messages. The app draws the message field and the title bar's
    controls (model, conversations, new chat); the page scrolls with the screen rather than inside a box. */
 .ask-native { padding-bottom: 16px; }
-.ask-native .ask-privacy { justify-content: center; text-align: center; max-width: 34em; margin: 2px auto 14px; font-size: 12px; color: var(--text-3); }
+.ask-native .ask-privacy { width: fit-content; max-width: 34em; margin: 2px auto 14px; font-size: 12px; color: var(--text-3); }
 .ask-native .ask-privacy:empty { display: none; }
 .ask-native .chat-log { overflow: visible; padding: 0; scrollbar-gutter: auto; gap: 16px; }
-.ask-native .chat-log:has(> .chat-empty) { min-height: 50vh; }
+.ask-native .chat-log:has(> .chat-empty) { min-height: 42vh; }
 .ask-native .msg-ai { max-width: 100%; }
 .ask-native .msg-user { max-width: 82%; font-size: 15.5px; padding: 8px 14px; border-radius: 19px 19px 5px 19px; }
 .ask-native .chat-foot { text-align: center; margin: 22px auto 0; max-width: 32em; }
