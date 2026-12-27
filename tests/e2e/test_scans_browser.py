@@ -144,6 +144,7 @@ def test_a_head_opens_on_its_brain_in_3d(open_scan):
         pytest.skip("This browser has no WebGL 2")
     page.click(".scan-room-bar [data-view='3d']")
     page.wait_for_selector(".scan-solid:not(.coming)", timeout=60000)
+    page.set_default_timeout(30000)      # with no graphics card (CI) the processor draws it, and a click waits for that
     assert _choices(page, "Show") == ["Brain", "Bone", "Skin"]
     assert page.locator(".scan-room-bar [data-look=Brain]").get_attribute("aria-pressed") == "true"
     cut = page.locator(".scan-rail").get_attribute("aria-valuenow")
