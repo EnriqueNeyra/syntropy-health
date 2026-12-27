@@ -3,7 +3,7 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
-## 1.11.1
+## Unreleased
 
 - **In the iPhone app, pages look like the rest of the app.** Cards, headings, lists, buttons and fields have the phone's own shape,
   size and type, and a value ends where its card's text does.

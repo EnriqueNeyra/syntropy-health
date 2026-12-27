@@ -179,8 +179,9 @@ GitHub enforces no checks in those two, so `python -m scripts.land OWNER/REPOSIT
 
 ## Releasing
 
-With the `AUTO_RELEASE` repository variable set to `on`, this happens by itself, at most once a day, when there's something
-under **Unreleased**: `scripts/release.py` has everything that stops it. `<!-- not yet: why -->` under that heading holds it.
+With the `AUTO_RELEASE` repository variable set to `on`, this happens by itself, at most once a week, when there's something
+under **Unreleased**: `scripts/release.py` has everything that stops it. Data at risk, a security fault or something broken for everyone
+doesn't wait for the week: release that by hand. `<!-- not yet: why -->` under that heading holds it.
 
 By hand, open a pull request that sets `APP_VERSION` in `app/core/config.py` to the new version and renames the changelog's
 **Unreleased** heading to it (`## 1.2.0`). Merging it releases: the version is tagged, and once CI passes on it the Mac
