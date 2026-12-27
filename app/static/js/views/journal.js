@@ -118,7 +118,7 @@ export async function render({ el, params, state }) {
   };
 
   // In the iPhone app, New entry is the title bar's +.
-  const appNew = setToolbar([{ id: "new", title: "New Entry", symbol: "plus", run: () => openEntry(profile, null, reloadAll, [...(recent?.events || []), ...(res?.events || [])]) }]);
+  const appNew = setToolbar(profile.access === "view" ? [] : [{ id: "new", title: "New Entry", symbol: "plus", run: () => openEntry(profile, null, reloadAll, [...(recent?.events || []), ...(res?.events || [])]) }]);
   mount(el, html`<div class="page-head"><div><h1>Journal</h1></div>
       ${appNew ? "" : html`<button class="btn btn-primary" data-action="new">${icon("plus")} New entry</button>`}</div>
     <div class="jr-top"><div class="card" id="jr-checkin">${loading(3)}</div><div class="card" id="jr-month">${loading(3)}</div></div>
@@ -138,6 +138,14 @@ export async function render({ el, params, state }) {
   const keepDraft = () => { try { sessionStorage.setItem(draftKey, JSON.stringify(draft)); } catch {} };
   const dropDraft = () => { try { sessionStorage.removeItem(draftKey); } catch {} };
   const todays = () => recent.events.find((e) => e.event_type === "check_in" && e.manual && dayKey(e.start_date) === dayKey(new Date()));
+
+  /** There's a mood, and something the saved check-in doesn't have. */
+  const canSave = () => {
+    const saved = todays();
+    return draft.mood != null && !(saved && draft.mood === saved.value && (draft.energy || null) === (saved.metadata?.energy || null)
+      && (draft.stress || null) === (saved.metadata?.stress || null) && draft.note.trim() === (saved.note || "").trim());
+  };
+  const drawSave = () => { const save = $('[data-action="save-checkin"]', el); if (save) save.disabled = !canSave(); };
 
   const drawCheckin = () => {
     const saved = todays();
@@ -164,7 +172,7 @@ export async function render({ el, params, state }) {
             <button class="btn btn-sm btn-ghost" data-action="new" data-kind="medication">${icon("pill")} Medication</button>
             <button class="btn btn-sm btn-ghost" data-action="new" data-kind="period">${icon("heart")} Period</button>
           </div>
-          <button class="btn btn-primary" data-action="save-checkin" ${d.mood == null ? "disabled" : ""}>${saved ? "Update check-in" : "Save check-in"}</button>
+          <button class="btn btn-primary" data-action="save-checkin" ${canSave() ? "" : "disabled"}>${saved ? "Update check-in" : "Save check-in"}</button>
         </div>
       </div>`);
   };
@@ -201,9 +209,9 @@ export async function render({ el, params, state }) {
       <div class="card-body stack" style="gap:10px">
         ${strip("mood", MOODS, "mood")}${strip("energy", ENERGY, "energy")}${strip("stress", STRESS, "stress")}
         ${logged ? html`<div class="jr-sum">
-          <div><span>Mood</span><b>${moodAvg == null ? "—" : MOODS[Math.round(moodAvg) - 1][1]}</b></div>
-          <div><span>Energy</span><b>${energyAvg == null ? "—" : ENERGY[Math.round(energyAvg) - 1][1]}</b></div>
-          <div><span>Stress</span><b>${stressAvg == null ? "—" : STRESS[Math.round(stressAvg) - 1][1]}</b></div>
+          <div><span>Average mood</span><b>${moodAvg == null ? "—" : MOODS[Math.round(moodAvg) - 1][1]}</b></div>
+          <div><span>Average energy</span><b>${energyAvg == null ? "—" : ENERGY[Math.round(energyAvg) - 1][1]}</b></div>
+          <div><span>Average stress</span><b>${stressAvg == null ? "—" : STRESS[Math.round(stressAvg) - 1][1]}</b></div>
         </div>` : ""}
         ${top.length ? html`<div class="small muted">Most logged symptoms: ${top.map(([n, c]) => `${n} (${c})`).join(", ")}</div>` : ""}
       </div>`);
@@ -278,7 +286,7 @@ export async function render({ el, params, state }) {
   };
   const onRange = wireRange(el, () => range, (r) => { range = r; limit = PAGE; saveRange(range, RANGE_KEY); drawControls(); return reload(); });
   $("#jr-q", el).addEventListener("input", debounce((e) => { q = e.target.value.trim(); limit = PAGE; reload(); }, 250));
-  el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note" && draft) { draft.note = e.target.value; keepDraft(); } });
+  el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note" && draft) { draft.note = e.target.value; keepDraft(); drawSave(); } });
   const byId = (id) => res.events.find((e) => e.id === id);
 
   return onAction(el, {
@@ -297,8 +305,7 @@ export async function render({ el, params, state }) {
         b.setAttribute("aria-checked", String(b === btn));
         b.tabIndex = b === btn ? 0 : -1;
       }
-      const save = $('[data-action="save-checkin"]', el);
-      if (save) save.disabled = draft.mood == null;
+      drawSave();
     },
     "save-checkin": async (_, btn) => {
       const saved = todays();
@@ -312,7 +319,6 @@ export async function render({ el, params, state }) {
         else await post("/api/journal", body, { profile: profile.id });
         dropDraft();
         draft = null;
-        toast(saved ? "Check-in updated" : "Checked in", "good");
         await reloadAll();
       } catch (err) { toast(err.message, "bad"); btn.disabled = false; }
     },

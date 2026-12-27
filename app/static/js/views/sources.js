@@ -644,7 +644,7 @@ export async function render({ el, params, state, navigate }) {
       : lastSync ? `Last updated ${fmtSince(lastSync)}.` : "";
 
     // In the iPhone app, Add is the title bar's + menu.
-    const appAdd = setToolbar([{ id: "add", title: "Add a Source", symbol: "plus", menu: addMenu() }]);
+    const appAdd = setToolbar(appState.profile?.access === "view" ? [] : [{ id: "add", title: "Add a Source", symbol: "plus", menu: addMenu() }]);
     // The keyboard stays where it was: this is drawn again while something updates.
     const had = el.contains(document.activeElement) ? document.activeElement : null;
     const place = had && (had.id ? `#${had.id}` : had.dataset.action ? `[data-action="${had.dataset.action}"]${had.dataset.id ? `[data-id="${CSS.escape(had.dataset.id)}"]` : ""}` : "");

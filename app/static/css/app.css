@@ -500,7 +500,7 @@ label.btn:has(input[type="file"]):focus-within { outline: 2px solid var(--accent
 .jr-icon.m1 { --c: var(--m1); } .jr-icon.m2 { --c: var(--m2); } .jr-icon.m3 { --c: var(--m3); } .jr-icon.m4 { --c: var(--m4); } .jr-icon.m5 { --c: var(--m5); }
 @media (max-width: 1000px) { .jr-top { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) {
-  .jr-mood span { font-size: 10.5px; }
+  .jr-moods { gap: 4px; } .jr-mood span { font-size: 10px; letter-spacing: -.01em; }
   .jr-scale button { font-size: 11px; padding: 6px 0; }
   .jr-mood svg { width: 26px; height: 26px; }
 }
@@ -1805,6 +1805,10 @@ html.keyboard-up .modal.dir-modal { height: 100%; }
 [data-large-text] .rec-value .out-of-range { margin-right: 0; }
 [data-large-text] :is(.figures, .stat-row, .jr-strip-row) { grid-template-columns: minmax(0, 1fr); }
 [data-large-text] .kv { grid-template-columns: minmax(0, 1fr); gap: 0; }
+/* The day's choices one under the other, each with its whole name. */
+[data-large-text] :is(.jr-moods, .jr-scale) { grid-template-columns: minmax(0, 1fr); }
+[data-large-text] .jr-kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-large-text] .jr-mood { flex-direction: row; gap: 12px; padding: 10px 14px; }
 [data-large-text] .kv dd { margin-bottom: 12px; }
 @media (max-width: 820px) {
   [data-large-text] .dash { grid-template-columns: minmax(0, 1fr); }
@@ -2111,8 +2115,8 @@ html.keyboard-up .modal.dir-modal { height: 100%; }
 [data-native-nav] .topbar, [data-native-nav] .head-tools { display: none !important; }
 /* One look with the app's own screens. Cards have the corner its lists have (the app says which: it differs between versions of
    iOS), headings are in the phone's own typeface, lines start where the text does, and what's chosen is the lighter one. */
-:root[data-native-nav] { --radius: var(--app-card-radius, 16px); --fill: rgb(118 118 128 / .13); }
-:root[data-native-nav][data-theme="dark"] { --fill: rgb(118 118 128 / .24); }
+:root[data-native-nav] { --radius: var(--app-card-radius, 16px); --fill: rgb(118 118 128 / .13); --sheet: #ffffff; }
+:root[data-native-nav][data-theme="dark"] { --fill: rgb(118 118 128 / .24); --sheet: #1c1c1e; }
 [data-native-nav] :is(h1, h2, h3, h4) { font-family: var(--font-body); letter-spacing: -.01em; }
 [data-native-nav] :is(.tile .v, .widget-lead b, .trend-value, .stat-row b, .figure b) { font-variant-numeric: normal; }
 [data-native-nav] :is(.set-list, .upd-panel, .net-panel, #net-panel, .src-rows) > * + *, [data-native-nav] .rec-day + .rec-day,
@@ -2130,9 +2134,38 @@ html.keyboard-up .modal.dir-modal { height: 100%; }
 [data-native-nav] .report h2 { border-bottom: 1px solid var(--border); }
 /* Buttons and fields are filled, as the phone's are, rather than outlined. */
 [data-native-nav] .btn:not(.btn-primary, .btn-ghost, .btn-danger, .btn-icon) { border-color: transparent; background-color: var(--fill); box-shadow: none; }
-[data-native-nav] :is(.input, select.input, textarea.input):not(:focus, [aria-invalid="true"], :user-invalid) { border-color: transparent; background-color: var(--fill); box-shadow: none; }
+[data-native-nav] :is(.input, select.input, textarea.input):not(:focus, [aria-invalid="true"], :user-invalid, .lab-unsure) { border-color: transparent; background-color: var(--fill); box-shadow: none; }
+[data-native-nav] .date-unset { background: linear-gradient(var(--fill), var(--fill)) var(--surface); }
 [data-native-nav] :is(.banner, .view-only-note) { border-radius: 16px; }
 [data-native-nav] .split-list .value small { white-space: nowrap; }
+[data-native-nav] .jr-scale button.active { background: var(--surface); }
+:root[data-native-nav][data-theme="dark"] .jr-scale button.active { background: #636366; }
+[data-native-nav] .jr-scale { background: var(--fill); border-color: transparent; }
+/* What's about the server isn't about the person shown. */
+[data-native-nav][data-about-server] #view-only { display: none; }
+/* A form is the phone's own kind of sheet: it slides up from the bottom, as wide as the screen, and closes at the top right.
+   (The app takes its tabs away meanwhile, and dims its title bar.) */
+[data-native-nav] .overlay:not(.drawer-overlay) { align-items: flex-end; padding: 8px 0 0; animation: shade-in .25s ease; }
+[data-native-nav] .overlay:not(.drawer-overlay) > .modal { max-width: none; border: 0; box-shadow: 0 100px 0 var(--sheet); border-radius: 28px 28px 0 0; background: var(--sheet); padding-bottom: var(--inset-bottom); animation: form-in .38s cubic-bezier(.2, .9, .25, 1) both; }
+[data-native-nav] .overlay.closing:not(.drawer-overlay) { animation: shade-out .24s ease forwards; }
+[data-native-nav] .overlay.closing:not(.drawer-overlay) > .modal { animation: form-out .24s ease-in forwards; }
+[data-native-nav] .modal.waiting { animation: none !important; }
+[data-native-nav] .modal > .modal-head { position: relative; min-height: 64px; padding: 14px 64px; border: 0; justify-content: center; }
+[data-native-nav] .modal > .modal-head > h2 { flex: 0 1 auto; font-size: 16px; font-weight: 600; text-align: center; }
+[data-native-nav] .modal > .modal-head > [data-close] { position: absolute; top: 12px; right: 14px; width: 40px; height: 40px; border-radius: 50%; background: var(--fill); color: var(--text); }
+[data-native-nav] .modal > .modal-body { padding: 6px 16px 18px; }
+[data-native-nav] .modal > .modal-foot { padding: 10px 16px 14px; border: 0; }
+[data-native-nav] .modal > .modal-foot > .btn { flex: 1; min-height: 46px; justify-content: center; border-radius: 14px; font-size: 15px; }
+html.keyboard-up[data-native-nav] .overlay:not(.drawer-overlay) { padding-bottom: 0; }
+html.keyboard-up[data-native-nav] .overlay:not(.drawer-overlay) > .modal { padding-bottom: 0; }
+[data-native-nav] .prep-since > label { flex: 1 0 100% !important; }
+/* Nothing is drawn below a page's end, so a short page is made to reach the bottom of the screen behind the sheet. */
+[data-native-nav] body:has(> .overlay:not(.drawer-overlay)) { min-height: calc(100vh + 80px); }
+@keyframes shade-in { from { background-color: transparent; } }
+@keyframes shade-out { to { background-color: transparent; } }
+@keyframes form-in { from { transform: translateY(100%); } }
+@keyframes form-out { to { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) { [data-native-nav] .overlay > .modal, [data-native-nav] .overlay.closing > .modal { animation: none !important; } }
 [data-native-nav] #jr-month.jr-none { display: none; }       /* the list below says so already */
 /* Behind a dialog the page goes out of focus, as behind one of the phone's own sheets. What's scrolled under the app's title bar can't read through it. */
 [data-native-nav] #root { transition: filter .2s ease; }
@@ -2155,6 +2188,8 @@ html.keyboard-up .modal.dir-modal { height: 100%; }
 /* Filters as one row that scrolls sideways, as in the system's apps, rather than several rows of chips. */
 [data-native-nav] :is(#rec-cats, #jr-cats, #tl-filters) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
   margin-left: -16px; margin-right: -16px; padding: 0 16px; scroll-padding: 0 16px; }
+/* This one is a filled bar, so it keeps to the page's margins. */
+[data-native-nav] #jr-cats:not([hidden]) { display: flex; width: fit-content; max-width: 100%; margin-inline: 0; padding: 3px; }
 [data-native-nav] :is(#rec-cats, #jr-cats, #tl-filters)::-webkit-scrollbar { display: none; }
 [data-native-nav] :is(#rec-cats, #jr-cats, #tl-filters) > * { flex: none; }
 /* A record as its own screen. */

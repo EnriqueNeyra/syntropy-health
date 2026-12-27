@@ -64,11 +64,11 @@ export async function render({ el, state }) {
       <div class="row wrap">${nativeNav ? "" : html`<a class="btn btn-ghost" href="#/report">${icon("chevronLeft")} Visit summary</a>`}
         ${appPrint ? "" : html`<button class="btn" id="prep-print">${icon("printer")} Print</button>`}</div></div>
     <div class="card card-pad no-print stack" style="margin-bottom:12px">
-      <div class="row wrap" style="gap:12px">
+      <div class="row wrap prep-since" style="gap:12px">
         <label class="stack" style="gap:4px;flex:1;min-width:220px"><span class="label">Since a visit</span>
           <select class="input" id="prep-visit"><option value="">Choose a visit</option>
             ${past.map((v) => html`<option value="${v.effective_at.slice(0, 10)}">${fmtDate(v.effective_at)}: ${v.title}${v.details?.clinicians?.[0] ? `, ${v.details.clinicians[0]}` : ""}</option>`)}</select></label>
-        <label class="stack" style="gap:4px"><span class="label">Or since a date</span><input class="input" type="date" id="prep-date" max="${today}"></label>
+        <label class="stack" style="gap:4px"><span class="label">Or since a date</span><span class="date-field"><input class="input" type="date" id="prep-date" max="${today}" data-empty><span class="date-unset" aria-hidden="true">Choose a date</span></span></label>
       </div></div>
     <div class="report card card-pad" style="max-width:none">
       <section><h2>My questions</h2>
@@ -117,7 +117,10 @@ export async function render({ el, state }) {
         ${undated ? `Not listed, as they have no date: ${undated}.` : ""}</p>${digest(d)}`);
     });
   };
-  $("#prep-visit", el).addEventListener("change", (e) => { $("#prep-date", el).value = ""; show(e.target.value); });
+  // An empty date says so (see .date-field in app.css).
+  const markDate = () => $("#prep-date", el).toggleAttribute("data-empty", !$("#prep-date", el).value);
+  $("#prep-date", el).addEventListener("input", markDate);
+  $("#prep-visit", el).addEventListener("change", (e) => { $("#prep-date", el).value = ""; markDate(); show(e.target.value); });
   $("#prep-date", el).addEventListener("change", (e) => { $("#prep-visit", el).value = ""; show(e.target.value); });
   $("#prep-print", el)?.addEventListener("click", () => appBridge({ type: "print" }) || window.print());
 }
