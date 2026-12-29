@@ -259,7 +259,8 @@ def read(issue: dict, level: str, code: Path, ask=None) -> dict:
     steering = text.steering(whole) or bool(found & {"hidden characters", "hidden comment", "encoded text"})
     out = {"number": issue["number"], "state": "read", "picture": "picture" in found, "steering": steering, "form": None, "finding": None,
            "fix": False, "not_fixed_because": [], "from_app": issue.get("from_app", False),
-           "read": [text.digest(issue["title"], issue["body"]), text.digest(*issue.get("added", []))]}
+           # Which version was read, when all of it was (lead.py). A picture is the one thing that can be missing: most reports have one.
+           "read": [] if found - {"picture"} else [text.digest(issue["title"], issue["body"]), text.digest(*issue.get("added", []))]}
     with claude.scratch() as empty:
         form = ask("read", given, Path(empty))
     if form["repeat_of"] not in {a["number"] for a in issue.get("alike", [])}:

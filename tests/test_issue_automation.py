@@ -1047,6 +1047,16 @@ def test_a_leads_vendors_are_the_apps():
         assert re.fullmatch(names, directory.PLATFORMS[vendor]["label"], re.I), vendor
 
 
+def test_a_reading_that_left_something_out_isnt_the_whole_issue():
+    def read_(body, *added):
+        issue = {"number": 120, "title": "It fails", "body": body, "added": list(added)}
+        return desk.read(issue, "merge", ROOT, model(read=SIGN_IN, diagnose=FOUND_SIGN_IN))["read"]
+    assert read_("Every time.", "On a Mac") == [text.digest("It fails", "Every time."), text.digest("On a Mac")]
+    assert read_("Every time. ![](https://github.com/user-attachments/assets/1)")
+    long = "It fails every time. " * 3000
+    assert read_(f"{long} It leaks.") == [] == read_("x", f"{long} It leaks.") == read_("x <!-- it leaks -->")
+
+
 def test_what_nobody_read_is_for_the_owner():
     def said(who, at, body="x", **more):
         return {"user": {"login": who}, "created_at": f"2026-12-20T{at}:00:00Z", "body": body, **more}
