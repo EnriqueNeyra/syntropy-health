@@ -146,6 +146,6 @@ def test_drawing_the_frame_again_adds_nothing_to_the_page(phone):
     count = "document.documentElement.children.length"
     before = page.evaluate(count)
     for theme in ("dark", "light", "dark"):
-        page.evaluate("async (theme) => (await import('/static/js/app.js')).setTheme(theme)", theme)
+        page.evaluate("async (theme) => (await import(document.querySelector('script[type=module]').src)).setTheme(theme)", theme)
         page.wait_for_function("(theme) => document.documentElement.dataset.theme === theme", arg=theme)
     assert page.evaluate(count) == before
