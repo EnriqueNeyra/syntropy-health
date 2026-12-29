@@ -5,6 +5,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Pages open while a phone is sending its data.** After a few minutes away, opening the app waited for whatever was being saved at
+  that moment, such as the phone's own upload, and gave up on the page when that took more than 15 seconds.
 - **A long upload finishes on a slow server.** Thousands of readings at once, such as an import or another app's export, could take
   hours: once a step took too long, readings were stored one at a time, with the whole day worked out again after each.
 

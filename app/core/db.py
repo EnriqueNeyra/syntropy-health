@@ -307,15 +307,15 @@ def _where(thread: threading.Thread) -> str:
     return " < ".join(lines) or "somewhere outside the app's own code"
 
 
-def _take_write_lock(conn: sqlite3.Connection, path: Path) -> tuple[threading.Thread, float]:
+def _take_write_lock(conn: sqlite3.Connection, path: Path, quiet: bool = False) -> tuple[threading.Thread, float]:
     """BEGIN IMMEDIATE, noting who has the lock; _let_go takes the note away. If it gives up, the log says how long it
-    waited and who has the lock: the error alone never led to the cause of one."""
+    waited and who has the lock: the error alone never led to the cause of one. ``quiet`` for a write that may be left out."""
     started = time.monotonic()
     before = _writing.get(str(path))
     try:
         conn.execute("BEGIN IMMEDIATE")
     except sqlite3.OperationalError as exc:
-        if is_busy(exc):
+        if is_busy(exc) and not quiet:
             now = time.monotonic()
             holder = _writing.get(str(path))
             if holder:
@@ -340,8 +340,8 @@ def _let_go(path: Path, note: tuple[threading.Thread, float]) -> None:
 
 
 @contextmanager
-def db() -> Iterator[sqlite3.Connection]:
-    """Yields a connection wrapped in a transaction (committed on success).
+def db(*, wait_ms: Optional[int] = None) -> Iterator[sqlite3.Connection]:
+    """Yields a connection wrapped in a transaction (committed on success). ``wait_ms``: see note_if_free, its only use.
 
     Transactions start IMMEDIATE (write lock up front). Most blocks read and then write, and a
     deferred transaction that read an older snapshot cannot be upgraded to a writer once another
@@ -359,7 +359,9 @@ def db() -> Iterator[sqlite3.Connection]:
         raise
     note = None
     try:
-        note = _take_write_lock(conn, path)
+        if wait_ms is not None:
+            conn.execute(f"PRAGMA busy_timeout = {int(wait_ms)}")
+        note = _take_write_lock(conn, path, quiet=wait_ms is not None)
         yield conn
         conn.execute("COMMIT")
         big = conn.total_changes >= _BIG_WRITE
@@ -379,6 +381,20 @@ def db() -> Iterator[sqlite3.Connection]:
         # to the next batch and the log reached gigabytes. And what fills the log waits for it to empty; a small
         # write never waits for this.
         checkpoint_if_large(path, wait_seconds=1.0)
+
+
+def note_if_free(sql: str, params: tuple[Any, ...]) -> bool:
+    """One small write that the next request can do as well, such as when someone was last here. Every request passes
+    through these, so none of them may wait: while something else is writing it's left out (False). Waiting its turn, it
+    held up every part of a page behind a phone's upload, and failed the page after BUSY_TIMEOUT_MS."""
+    try:
+        with db(wait_ms=0) as conn:
+            conn.execute(sql, params)
+        return True
+    except sqlite3.OperationalError as exc:
+        if not is_busy(exc):
+            raise
+        return False
 
 
 @contextmanager
