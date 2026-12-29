@@ -66,16 +66,19 @@ MAX_PLACES = 8
 MIN_KEPT = 0.5          # a list that shrinks more than this is a broken feed, not a wave of closures
 MISSING_DAYS = 13       # a list that can't be downloaded fails the job at the third weekly try, not the first: see main()
 # Practices move among their vendor's servers and close every week: Practice Fusion moved up to 65 of its 3,600 a week that
-# autumn, and dropped up to 20. More than this many of one list, and more than this share of it, and someone looks.
-MOVES_FOR_REVIEW, GONE_FOR_REVIEW = (25, 0.05), (25, 0.02)
+# autumn, and dropped up to 20. More than this share of one list, or than this many of the longest, and someone looks.
+MOVES_FOR_REVIEW, GONE_FOR_REVIEW, FEW, MANY = 0.05, 0.02, 25, 150
 # The servers a vendor runs, on names that only it can give out. For Epic that's its own hosting, where health systems move to
 # from servers of theirs; any other address in its list is a health system's own.
 OWN_SERVERS = {"epic.json": r"epicproxy\.et\d+\.epichosted\.com", "ecw.json": r"fhir4\.healow\.com", "greenway.json": r"fhir-api\.fhirprod\.aws\.greenwayhealth\.com", "medhost.json": r"fhir\.yourcareuniverse\.net",
                "modmed.json": r"[a-z0-9.-]+\.prod\.fhir\.ema-api\.com", "nextgen.json": r"fhir\.nextgen\.com", "oracle.json": r"fhir-myrecord\.cerner\.com",
                "practicefusion.json": r"api\.(?:practicefusion|patientfusion)\.com", "trubridge.json": r"thrive-gw\.cpsi-cloud\.com"}
 # Domains whose names anyone can have, so two of them aren't the same owner's.
-ANYONES = {"amazonaws.com", "awsapprunner.com", "azure-api.net", "azurefd.net", "azurewebsites.net", "cloudapp.net", "cloudfront.net", "fastly.net", "googleapis.com",
-           "googleusercontent.com", "herokuapp.com", "netlify.com", "ngrok.com", "trafficmanager.net", "windows.net"}
+ANYONES = frozenset("""amazonaws.com appspot.com awsapprunner.com azure-api.net azurecontainerapps.io azurefd.net azurewebsites.net cloudapp.net cloudflare.com
+    cloudflareaccess.com cloudfront.net ddns.net duckdns.org dynalias.com dyndns.org elasticbeanstalk.com eu.org fastly.net firebaseapp.com githubusercontent.com
+    googleapis.com googleusercontent.com hopto.org herokuapp.com myftp.org myqnapcloud.com netlify.com ngrok.com no-ip.org onrender.com onmicrosoft.com oraclecloud.com
+    oraclegovcloud.com rackcdn.com servehttp.com sytes.net trafficmanager.net trycloudflare.com us.com us.org vultrusercontent.com windows.net wixsite.com
+    wordpress.com zapto.org""".split())
 SIGN_INS_LISTED = 40    # of each kind of failed sign-in: GitHub refuses a pull request's text over 65,536 characters
 # Seconds to wait before each further try at a download. One server in a dozen having a bad minute on a Monday shouldn't
 # cost a vendor its week: TruBridge's gateway answered one request with a 500, and another with a 404, between good ones.
@@ -816,7 +819,9 @@ def _rows(text: str) -> dict[str, dict[str, Any]]:
 
 
 def _host(listing: dict[str, Any]) -> str:
-    return (urlsplit(listing["fhir_base_url"]).hostname or "").lower()
+    """With its port, unless it's the usual one: another port can be another program's."""
+    at = urlsplit(listing["fhir_base_url"])
+    return (at.hostname or "").lower() + (f":{at.port}" if at.port not in (None, 443) else "")
 
 
 def same_owner(before: str, after: str) -> bool:
@@ -824,16 +829,6 @@ def same_owner(before: str, after: str) -> bool:
     where that's the last two parts of the name for certain."""
     domain = ".".join(after.split(".")[-2:])
     return before.split(".")[-2:] == after.split(".")[-2:] and domain.endswith((".org", ".com", ".net", ".edu", ".gov")) and domain not in ANYONES
-
-
-_COMMON = frozenset("the of and at in for inc llc pc pa md dba health healthcare hospital hospitals medical medicine center centers clinic clinics system group "
-                    "care associates family physicians practice".split())
-
-
-def _like(name: str, other: str) -> bool:
-    """Whether two listings could be the same place under a new id: most of the shorter name's words are in the other."""
-    a, b = (set(re.findall(r"[a-z0-9]+", n.lower())) - _COMMON for n in (name, other))
-    return bool(a and b) and len(a & b) * 2 >= min(len(a), len(b))
 
 
 def summarize(root: Path) -> dict[str, Any]:
@@ -853,13 +848,18 @@ def summarize(root: Path) -> dict[str, Any]:
         rows.append((path.name, len(new), len(set(new) - set(old)), len(gone), len(moved)))
         def genuine(before: dict[str, Any], after: dict[str, Any], servers: str = OWN_SERVERS.get(path.name, r"(?!)")) -> bool:
             return bool(_host(before) == _host(after) or re.fullmatch(servers, _host(after)) or same_owner(_host(before), _host(after)))
-        # One that goes while another like it comes may be the same one under a new id, so it's held to the same.
-        pairs = [(old[k], new[k]) for k in moved] + [(old[k], new[n]) for k in gone for n in set(new) - set(old) if _like(old[k]["name"], new[n]["name"])]
-        review += sorted({f"{after['name']} moved from {_host(before)} to {_host(after)}, which isn't known to be its vendor's or its own: new "
-                          "connections would sign in there." for before, after in pairs if not genuine(before, after)})
-        for what, n, (most, share) in ((f"institutions in {path.name} are no longer published", len(gone), GONE_FOR_REVIEW),
+        for before, after in [(old[k], new[k]) for k in moved]:
+            if not genuine(before, after):
+                review.append(f"{after['name']} moved from {_host(before)} to {_host(after)}, which isn't known to be its vendor's or its own: new "
+                              "connections would sign in there.")
+        # One that comes in a week when another goes may be the same one under another name.
+        hosts = {_host(i) for i in old.values()}
+        for after in (new[k] for k in new if gone and k not in old and _host(new[k]) not in hosts):
+            if not any(genuine(old[k], after) for k in gone):
+                review.append(f"{after['name']} is new, on {_host(after)}, which nothing in {path.name} was on, while {len(gone)} went: it may be one of those.")
+        for what, n, share in ((f"institutions in {path.name} are no longer published", len(gone), GONE_FOR_REVIEW),
                                        (f"listings in {path.name} have a new address", len(moved), MOVES_FOR_REVIEW)):
-            if n > most and n > share * len(old):
+            if n > max(FEW, min(MANY, share * len(old))):
                 review.append(f"{n} {what}, far more than in a usual week.")
     return {"rows": rows, "review": review}
 

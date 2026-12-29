@@ -647,7 +647,7 @@ def test_practices_move_among_their_vendors_servers_and_close_without_anyone(tmp
     assert review("practicefusion.json", lambda rows: rows[20:]) == []
     assert len(review("practicefusion.json", _moved(200, "api.practicefusion.com"))) == 1, "far more than in a week"
     assert len(review("practicefusion.json", lambda rows: rows[100:])) == 1, "far more than in a week"
-    for host in ("api.practicefusion.com.example.net", "xapi.practicefusion.com", "example.net"):
+    for host in ("api.practicefusion.com.example.net", "xapi.practicefusion.com", "example.net", "api.practicefusion.com:8443"):
         assert len(review("practicefusion.json", _moved(1, host))) == 1, host
         assert len(review("practicefusion.json", _moved(1, host, id="new-"))) == 1, "gone, and back somewhere else"
 
@@ -659,17 +659,18 @@ def test_a_health_system_moves_only_to_epics_hosting_or_within_its_own_domain(tm
     for host in ("epicproxy.et1355.epichosted.com", "FHIR2.stelsewhere.org", "stelsewhere.org"):
         assert review("epic.json", _moved(1, host)) == [], host
     for host in ("fhir.stelsewhere.com", "fhir.stelsewhere.org.example.net", "fhirstelsewhere.org", "epichosted.com.example.net", "x.epichosted.com",
-                 "epicproxy.et1355.epichosted.com.example.net", "webprd.another-hospital.org"):
+                 "epicproxy.et1355.epichosted.com.example.net", "fhir.stelsewhere.org:8443", "webprd.another-hospital.org"):
         assert len(review("epic.json", _moved(1, host))) == 1, host
 
     def one(which, host):
         return lambda rows: [{**r, "fhir_base_url": f"https://{host}/r4"} if r["id"] == which else r for r in rows]
     assert len(review("epic.json", one("on-aws", "zz.execute-api.amazonaws.com"))) == 1, "anyone can have a name there"
     assert len(review("epic.json", one("county", "fhir.other.ca.us"))) == 1, "ca.us is no one's own"
-    # One leaves and another joins, which is ordinary, unless it could be the same one.
-    joined = {"id": "n", "name": "Riverside Hospital", "platform": "x", "fhir_base_url": "https://fhir.riverside.example.com/r4"}
-    assert review("epic.json", lambda rows: rows[1:] + [joined]) == []
-    assert len(review("epic.json", lambda rows: rows[1:] + [{**joined, "name": "Place0 Hospital"}])) == 1
+    # One leaves and another comes under any name: it could be the same one, unless its server was in the list already.
+    joined = {"id": "n", "name": "Riverside", "platform": "x", "fhir_base_url": "https://fhir.riverside.example.com/r4"}
+    assert len(review("epic.json", lambda rows: rows[1:] + [joined])) == 1 and review("epic.json", lambda rows: rows + [joined]) == []
+    for host in ("fhir.stelsewhere.org", "epicproxy.et1355.epichosted.com", "a1.execute-api.amazonaws.com"):
+        assert review("epic.json", lambda rows, host=host: rows[1:] + [{**joined, "fhir_base_url": f"https://{host}/r4"}]) == [], host
 
 
 def test_the_servers_that_are_vendors_own_are_the_ones_in_use():
