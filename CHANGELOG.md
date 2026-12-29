@@ -5,6 +5,11 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **A page always finishes loading, or says why it can't.** When the connection drops or the server falls asleep, a page used to wait for
+  minutes with nothing to see. It now asks again on a new connection, says within twenty seconds when the server can't be reached, and
+  comes back by itself once it can.
+- **Fresh data no longer takes the page away.** While it's on its way the page you're looking at stays and can be used, and if it can't
+  be had, it stays as it was. What you're typing meanwhile is kept.
 - **A long upload finishes on a slow server.** Thousands of readings at once, such as an import or another app's export, could take
   hours: once a step took too long, readings were stored one at a time, with the whole day worked out again after each.
 

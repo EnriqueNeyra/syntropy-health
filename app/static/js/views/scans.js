@@ -1695,7 +1695,8 @@ async function renderStudy({ el, state, params, navigate }, id) {
   else if (seriesAsked || first) open(seriesAsked || first, params?.get("view") === "3d" ? { mode: "3d" } : undefined);
   if (study.report && wide() && localStorage.getItem(PANEL_KEY) === "report") openPanel("report");
 
-  return () => {
+  // `first`: there's one dark room, and a phone hasn't the memory for two sets of pictures. This one goes before it's drawn again.
+  return Object.assign(() => {
     left = true;
     stop();
     stopAsking();
@@ -1710,7 +1711,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
     PHONE.removeEventListener("change", relayout);
     TIGHT.removeEventListener("change", drawBar);
     if (filled && document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  };
+  }, { first: true });
 }
 
 /** A report's text with the lines it was wrapped at joined up again, so it fits the panel. A blank line, a heading

@@ -1,6 +1,6 @@
 // Application shell: session bootstrap, hash router, navigation and profile switching.
 
-import { api, clearCache, get, onDataChanged, onUnauthorized, post, put, unreachableMessage } from "./api.js";
+import { api, clearCache, codeArrives, get, onDataChanged, onUnauthorized, post, put, unreachableMessage, whenBack } from "./api.js";
 import { alertsFollow, markAllSeen, onAlertsChange, refreshAlerts, renderPanel, dismiss, unreadCount } from "./alerts.js";
 import {
   $, $$, appMenuChosen, busy, closeAnimated, closeDialogs, dropdown, holdDialogs, html, icon, initials, loading, modal, mount, onAction,
@@ -92,7 +92,7 @@ export function appBridge(message) {
 export const appCan = (capability) => nativeNav && (window.SyntropyApp?.capabilities || []).includes(capability);
 
 let toolbarActions = new Map();       // the page's toolbar items and menu choices → what each does
-let toolbarShown = false;
+let toolbarItems = [];
 let composerHandlers = null;
 
 /**
@@ -103,7 +103,7 @@ let composerHandlers = null;
 export function setToolbar(items) {
   if (!appCan("toolbar")) return false;
   toolbarActions = new Map();
-  toolbarShown = items.length > 0;
+  toolbarItems = items;
   const plain = (item) => {
     if (item.run) toolbarActions.set(item.id, item.run);
     const { run, menu, ...rest } = item;
@@ -606,6 +606,30 @@ async function hideSection(key) {
   toast(`${ROUTES[key].label} is hidden. Customize the sidebar to bring it back.`);
 }
 
+// Android's web view measures every viewport unit as 0 when its app leaves its height unset (apps before 1.1), which would
+// leave a page that fills the screen, like Ask, with no height at all: that page's height comes from the window instead.
+// The iPhone app's spare screens load before they're shown, at a sliver of their height: measured again as they grow, and
+// as each page opens, since a screen put in place doesn't always say it was resized.
+if (nativeNav) {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:absolute;visibility:hidden;width:1px;height:100vh";
+  const fill = () => {
+    document.documentElement.append(probe);
+    const unmeasured = !probe.getBoundingClientRect().height;
+    probe.remove();
+    if (unmeasured) document.documentElement.style.setProperty("--fill-height", `${window.innerHeight}px`);
+    else document.documentElement.style.removeProperty("--fill-height");
+  };
+  fill();
+  window.addEventListener("resize", fill);
+  document.addEventListener("page-shown", fill, true);
+  // Something pinned to the screen's edges changes size with it, whether or not a resize is announced.
+  const edges = document.createElement("div");
+  edges.style.cssText = "position:fixed;inset:0;visibility:hidden;pointer-events:none;z-index:-1";
+  document.documentElement.append(edges);
+  new ResizeObserver(fill).observe(edges);
+}
+
 function renderShell() {
   const root = document.getElementById("root");
   const { route: current } = parseHash();
@@ -682,31 +706,7 @@ function renderShell() {
       ${p ? html`<button class="head-person" data-action="head-profile" aria-haspopup="true" aria-expanded="false"
         aria-label="Viewing ${p.name}. Switch person" title="${p.name}">${avatarOf(p)}</button>` : ""}`);
   }
-  // Android's web view measures every viewport unit as 0 when its app leaves its height unset (apps before 1.1), which would
-// leave a page that fills the screen, like Ask, with no height at all: that page's height comes from the window instead.
-// The iPhone app's spare screens load before they're shown, at a sliver of their height: measured again as they grow, and
-// as each page opens, since a screen put in place doesn't always say it was resized.
-if (nativeNav) {
-  const probe = document.createElement("div");
-  probe.style.cssText = "position:absolute;visibility:hidden;width:1px;height:100vh";
-  const fill = () => {
-    document.documentElement.append(probe);
-    const unmeasured = !probe.getBoundingClientRect().height;
-    probe.remove();
-    if (unmeasured) document.documentElement.style.setProperty("--fill-height", `${window.innerHeight}px`);
-    else document.documentElement.style.removeProperty("--fill-height");
-  };
-  fill();
-  window.addEventListener("resize", fill);
-  document.addEventListener("page-shown", fill, true);
-  // Something pinned to the screen's edges changes size with it, whether or not a resize is announced.
-  const edges = document.createElement("div");
-  edges.style.cssText = "position:fixed;inset:0;visibility:hidden;pointer-events:none;z-index:-1";
-  document.documentElement.append(edges);
-  new ResizeObserver(fill).observe(edges);
-}
-
-if (nativeNav) {
+  if (nativeNav) {
     appBridge({ type: "profiles", current: state.profileId,
                 profiles: state.profiles.map(({ id, name, color }) => ({ id, name, color: color || null })) });
   }
@@ -781,8 +781,11 @@ function focusPage() {
 // How far down each address was, for coming Back to it.
 const scrollMemo = new Map();
 let shownHash = null;
+let drawn = null;           // the page on screen, once it has all it shows
+let stopWaiting = null;     // asking whether the server is back, for a page it couldn't answer
 
-/** Draws the current address. `keepScroll` redraws in place (fresh data) without going back to the top. */
+/** Draws the current address. `keepScroll` redraws in place (fresh data) without going back to the top: the page that's there stays, and
+ * can be used, until the new one is ready, and stays for good if that can't be had. */
 async function route(opts) {
   if (!$("#view")) return;      // setup, sign-in and first run have no pages yet: the address waits until they're done
   const keepScroll = opts?.keepScroll === true;
@@ -809,12 +812,16 @@ async function route(opts) {
   }
   const def = ROUTES[name];
   if (!def) return redirect("#/overview");
+  const standing = keepScroll && drawn !== null && drawn === $("#view") && !cleanup?.first;
+  const before = { address: ownAddress, toolbar: toolbarItems, composer: composerHandlers };
   ownAddress = null;
+  stopWaiting?.();
+  stopWaiting = null;
   closePopover();
   // A dialog left open (Back, a link inside it, the address changed) would cover the next page.
   if (!keepScroll) closeDialogs();
   markActive(name);
-  drawSimulatedNote(name);
+  const simulated = hasSimulated(name);
   if (shownHash && shownHash !== location.hash) scrollMemo.set(shownHash, pageScroller().scrollTop);
   const within = Boolean(shownHash) && shownHash !== location.hash;
   shownHash = location.hash;
@@ -826,9 +833,9 @@ async function route(opts) {
   document.title = name === "overview" ? "Syntropy Health" : `${def.label} — Syntropy Health`;
   desktopBridge({ type: "title", title: document.title });
   const seq = ++renderSeq;
-  if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
+  if (!standing) letGo();
   // The app's toolbar and message field belong to the page that set them; a page drawn again in place sets its own.
-  if (!keepScroll && toolbarShown) setToolbar([]);
+  if (!keepScroll && toolbarItems.length) setToolbar([]);
   if (!keepScroll && composerHandlers) setComposer(null);
   document.documentElement.toggleAttribute("data-about-server", name === "settings" || name === ALERTS);
   const next = document.createElement("main");
@@ -843,10 +850,13 @@ async function route(opts) {
   // Fresh data drawn in place (keepScroll) doesn't replay the charts' intro.
   document.documentElement.classList.toggle("no-intro", keepScroll);
   shownRoute = name;
-  let shown = false, reached = 0;
+  let shown = false, reached = 0, kept = false, typed = false;
+  // What's typed or chosen on the page meanwhile isn't thrown away for fresh data.
+  if (standing) for (const type of ["input", "change"]) drawn.addEventListener(type, () => { typed = true; }, { once: true });
   const show = () => {
     if (shown || seq !== renderSeq) return;
     shown = true;
+    drawn = null;
     const current = $("#view");
     next.id = "view";
     if (motion && !document.hidden) {     // hidden, the animation may never run and leave it see-through
@@ -859,41 +869,83 @@ async function route(opts) {
     if (!keepScroll) scrollToTop();
     if (restoreTo) { pageScroller().scrollTop = restoreTo; reached = pageScroller().scrollTop; }
   };
-  const timer = setTimeout(show, PLACEHOLDER_AFTER_MS);
+  const timer = standing ? null : setTimeout(show, PLACEHOLDER_AFTER_MS);
   const progress = setTimeout(() => { if (seq === renderSeq) setLoading(true); }, PROGRESS_AFTER_MS);
   try {
-    const mod = await def.load();
+    const mod = await codeArrives(def.load());
     if (seq !== renderSeq) return;
     const done = (await mod.render({ el: next, parts, params, state, navigate })) || null;
     // Another section was opened meanwhile: this page is never shown, so release what it set up.
     if (seq !== renderSeq) { try { done?.(); } catch {} return; }
+    // The line above the page comes with it: later, it would push the page down.
+    await Promise.race([simulated, new Promise((r) => { setTimeout(r, 1000); })]);
+    if (seq !== renderSeq) { try { done?.(); } catch {} return; }
+    if (typed) {
+      kept = true;
+      putBack(before);
+      try { done?.(); } catch {}
+      return;
+    }
+    letGo();
     cleanup = done;
   } catch (err) {
     console.error(err);
-    if (seq === renderSeq) next.replaceChildren(pageError(err));
-    if (seq === renderSeq && (err?.status === 403 || err?.status === 404)) accessEnded();
+    if (seq === renderSeq) {
+      const gone = err?.status === 403 || err?.status === 404;
+      kept = standing && !gone;
+      if (kept) {
+        putBack(before);
+        toast(err?.message || String(err), "bad");
+      } else {
+        letGo();
+        next.replaceChildren(pageError(err));
+      }
+      if (err?.status === 0) stopWaiting = whenBack(() => (err.code ? location.reload() : route({ keepScroll: true })));
+      if (gone) accessEnded();
+    }
   } finally {
     clearTimeout(timer);
     clearTimeout(progress);
-    if (seq === renderSeq) setLoading(false);
-    show();
+    if (seq === renderSeq) {
+      setLoading(false);
+      simulated.then((has) => { if (seq === renderSeq) drawSimulatedNote(has); });
+    }
+    if (!kept) show();
     // Shown before it was ready (a slow server), it was too short to go back to its place. Not if it's been scrolled since.
     if (restoreTo && seq === renderSeq && pageScroller().scrollTop === reached) pageScroller().scrollTop = restoreTo;
-    if (seq === renderSeq) next.removeAttribute("aria-busy");
+    const page = kept ? $("#view") : next;
+    if (seq === renderSeq) {
+      page.removeAttribute("aria-busy");
+      if (!next.querySelector(".page-error")) drawn = page;
+    }
     // Unless the page put focus somewhere itself, or a dialog is open over it.
     if (newSection && !nativeNav && seq === renderSeq && !next.contains(document.activeElement) && !document.querySelector(".overlay")) focusPage();
     // The app shows the page's heading as its title (the page hides its own; see [data-native-nav] in app.css).
     if (nativeNav && seq === renderSeq) {
-      const head = next.querySelector(".page-head");
-      let title = next.dataset.appTitle || head?.querySelector("h1")?.textContent.trim() || def.label;
+      const head = page.querySelector(".page-head");
+      let title = page.dataset.appTitle || head?.querySelector("h1")?.textContent.trim() || def.label;
       // A heading the app's title bar would cut short (a medication's full name) stays on the page, under the section's name.
-      if (!def.tab && !next.dataset.appTitle && head && title.length > LONG_APP_TITLE) {
+      if (!def.tab && !page.dataset.appTitle && head && title.length > LONG_APP_TITLE) {
         head.dataset.longTitle = "";
         title = def.label;
       }
       appBridge({ type: "page", route: name, hash: location.hash || "#/overview", title, label: def.label });
     }
   }
+}
+
+/** The page on screen stays after all: what the one meant to replace it had set is its own again. */
+function putBack({ address, toolbar, composer }) {
+  ownAddress = address;
+  if (toolbarItems !== toolbar) setToolbar(toolbar);
+  if (composerHandlers !== composer) setComposer(composer);
+}
+
+/** Lets go of what the page on screen set up (listeners, timers). */
+function letGo() {
+  const last = cleanup;
+  cleanup = null;
+  try { last?.(); } catch {}
 }
 
 /** Sharing may have ended while this person was on the page: back to their own record, saying why, rather than a dead end. */
@@ -910,22 +962,22 @@ async function accessEnded() {
 
 // Which people have simulated data, as far as this page knows, so it's never shown as if it were measured.
 const SIMULATED_ON = new Set(["overview", "trends", "ask", "workouts"]);
-async function drawSimulatedNote(name) {
-  const box = $("#sim-note");
-  if (!box) return;
+async function hasSimulated(name) {
   const profile = state.profile;
-  let has = false;
-  if (SIMULATED_ON.has(name) && profile && !isSample(profile)) {     // sample data says so on every page
-    try { has = (await get("/api/simulated-data", { profile: profile.id })).simulated; } catch { /* the page itself says what's wrong */ }
-  }
-  if (parseHash().route !== name) return;
-  mount(box, has ? html`<div class="view-only-note sim-note" role="note">${icon("alert")}<span><b>Includes simulated data.</b> Remove it in <a class="sim-link" href="#/sources">Sources</a>.</span></div>` : "");
+  if (!SIMULATED_ON.has(name) || !profile || isSample(profile)) return false;     // sample data says so on every page
+  try { return (await get("/api/simulated-data", { profile: profile.id })).simulated; } catch { return false; }     // the page itself says what's wrong
+}
+
+function drawSimulatedNote(has) {
+  const box = $("#sim-note");
+  if (box && has === Boolean(box.firstElementChild)) return;
+  if (box) mount(box, has ? html`<div class="view-only-note sim-note" role="note">${icon("alert")}<span><b>Includes simulated data.</b> Remove it in <a class="sim-link" href="#/sources">Sources</a>.</span></div>` : "");
 }
 
 /** A page that couldn't be drawn: what happened, in words, and a way to try again. */
 function pageError(err) {
   // The page's code didn't load: the server was updated (a reload fetches the new version) or can't be reached.
-  const code = err instanceof TypeError && /module|import/i.test(err.message || "");
+  const code = err?.code === true || (err instanceof TypeError && /module|import/i.test(err.message || ""));
   const message = code ? `${unreachableMessage().replace(/ then try again\.$/, "")} If Syntropy Health was just updated, reload the page.`
     : (err?.message || String(err));
   // The iPhone app shows its own "can't reach your server" screen, like its other screens, over this one.
@@ -1217,6 +1269,8 @@ function renderJoinWhileSignedIn(code) {
 
 // ------------------------------------------------------------------ boot
 async function boot() {
+  stopWaiting?.();
+  stopWaiting = null;
   try {
     state.status = await get("/api/status");
   } catch (err) {
@@ -1224,11 +1278,13 @@ async function boot() {
       <p class="muted" style="margin-bottom:18px">${err.status ? err.message : unreachableMessage()}</p>
       <button class="btn btn-primary" style="width:100%" type="button" data-retry>Try again</button>`);
     document.querySelector("[data-retry]").addEventListener("click", boot);
-    // Back on the network (the laptop woke up, the server came back): try again by itself, once however many tries
-    // failed meanwhile.
-    if (!retryOnline) {
-      retryOnline = true;
-      window.addEventListener("online", () => { retryOnline = false; boot(); }, { once: true });
+    // The laptop woke up, or the server came back: try again by itself.
+    stopWaiting = whenBack(boot);
+    // The phone apps show their own screen for this, over this one, until the next page has been drawn.
+    if (nativeNav && !err.status) {
+      const label = ROUTES[parseHash().route]?.label || "Syntropy Health";
+      appBridge({ type: "unreachable", message: unreachableMessage() });
+      appBridge({ type: "page", route: parseHash().route, hash: location.hash || "#/overview", title: label, label });
     }
     return;
   }
@@ -1289,7 +1345,6 @@ async function boot() {
   setTimeout(() => Object.values(ROUTES).forEach((r) => r.load().catch(() => {})), 1500);
 }
 let started = false;
-let retryOnline = false;
 let heldFor = null;       // whose dialogs are waiting behind the sign-in screen
 
 // The session ran out (or was signed out elsewhere) while the app was open: the sign-in screen, as it shows on opening

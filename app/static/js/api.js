@@ -13,8 +13,91 @@ export function unreachableMessage() {
 }
 
 /** Whether the server answers at all. For what fails without saying why: a picture, or a script loaded when it's needed. */
-export async function reachable() {
-  try { await fetch("/api/status", { cache: "no-store", signal: AbortSignal.timeout?.(5000) }); return true; } catch { return false; }
+export async function reachable(within = 5000) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), within);
+  try { await fetch("/health", { cache: "no-store", signal: stop.signal }); return true; } catch { return false; } finally { clearTimeout(timer); }
+}
+
+/** Calls `fn` once the server answers again. Asks now and then, only while the page is being looked at, and at once when it comes
+ * back into view or onto a network. Returns what stops it. */
+export function whenBack(fn, every = 5000) {
+  let timer = null, asking = false, over = false;
+  const stop = () => {
+    over = true;
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", ask);
+    window.removeEventListener("online", ask);
+  };
+  async function ask() {
+    if (over || asking || document.hidden) return;
+    clearTimeout(timer);
+    asking = true;
+    const back = await reachable();
+    asking = false;
+    if (over) return;
+    if (back) { stop(); fn(); } else timer = setTimeout(ask, every);
+  }
+  timer = setTimeout(ask, every);
+  document.addEventListener("visibilitychange", ask);
+  window.addEventListener("online", ask);
+  return stop;
+}
+
+// Every read ends. A browser waits a minute or more on a connection that has gone silent (the computer with the server fell asleep,
+// the phone went from Wi-Fi to mobile data), and the page behind it never comes. So a read still waiting after CHECK_AFTER_MS has
+// the server asked whether it's there:
+// - No: it starts again, once, on a new connection (all six a browser opens may be silent). If that doesn't answer either, the
+//   server can't be reached, and the page says so.
+// - Yes: it's slow, or only this connection is silent. A second request goes alongside, and the first to answer counts. A slow
+//   server gets SLOW_MS.
+// One that breaks at once, as connections do that were open when a phone went to sleep, also starts again once.
+const CHECK_AFTER_MS = 5000, CHECK_MS = 4000, SECOND_TRY_MS = 8000, SLOW_MS = 60000, BREATH_MS = 300;
+let checking = null;        // one question, however many are waiting
+const serverThere = () => (checking ??= reachable(CHECK_MS).finally(() => { checking = null; }));
+
+const SILENT = new TypeError("The server didn't answer in time");
+/** The first of `tries` to succeed; SILENT is thrown after `ms`. When all have failed, what the first failed with is. */
+function within(ms, ...tries) {
+  let timer;
+  const late = new Promise((_, fail) => { timer = setTimeout(() => fail(SILENT), ms); });
+  return Promise.race([Promise.any(tries).catch((err) => { throw err.errors[0]; }), late]).finally(() => clearTimeout(timer));
+}
+
+/** `make(signal)` is one try at a read. Resolves with what it does, or throws what fetch would when there's no reaching the server. */
+async function patient(make) {
+  const stops = [];
+  const start = () => {
+    const stop = new AbortController();
+    stops.push(stop);
+    const done = make(stop.signal);
+    done.catch(() => {});       // one that's given up on has nobody waiting for it
+    return done;
+  };
+  const first = start();
+  try {
+    try { return await within(CHECK_AFTER_MS, first); } catch (err) {
+      if (err !== SILENT) {
+        await new Promise((done) => { setTimeout(done, BREATH_MS); });
+        return await within(CHECK_AFTER_MS + SECOND_TRY_MS, start());
+      }
+    }
+    const there = await Promise.race([serverThere(), first.then((got) => [got], () => true)]);
+    if (Array.isArray(there)) return there[0];
+    if (there) return await within(SLOW_MS, first, start());
+    stops[0].abort();
+    return await within(SECOND_TRY_MS, start());
+  } finally {
+    for (const stop of stops) stop.abort();     // what has answered has nothing left to stop
+  }
+}
+
+/** A page's code, which the browser fetches by itself: it can't be asked for again while it waits, but the page can say so. */
+export async function codeArrives(loading) {
+  for (;;) {
+    try { return await within(CHECK_AFTER_MS, loading); } catch (err) { if (err !== SILENT) throw err; }
+    if (!(await serverThere()) && !(await serverThere())) throw Object.assign(new ApiError(0, unreachableMessage(), null), { code: true });
+  }
 }
 
 const listeners = { unauthorized: [], changed: [] };
@@ -43,16 +126,19 @@ export async function api(path, { method = "GET", body, query, form, raw = false
   let payload;
   if (form) payload = form;
   else if (body !== undefined) { headers["Content-Type"] = "application/json"; payload = JSON.stringify(body); }
-  let res;
+  const ask = (signal) => fetch(url, { method, headers, body: payload, credentials: "same-origin", signal });
+  let res, text;
   try {
-    res = await fetch(url, { method, headers, body: payload, credentials: "same-origin" });
+    // What changes something is asked once: it may have been done, and only its answer was lost.
+    if (raw || method !== "GET") res = await ask();
+    else [res, text] = await patient(async (signal) => { const r = await ask(signal); return [r, await r.text()]; });
+    if (raw) return res;
+    text ??= await res.text();
   } catch (err) {
     if (err?.name === "AbortError") throw err;
     throw new ApiError(0, unreachableMessage(), null);
   }
-  if (raw) return res;
   let data = null;
-  const text = await res.text();
   if (text) { try { data = JSON.parse(text); } catch { data = { detail: text }; } }
   if (!res.ok) {
     const signedOut = res.status === 401 && !path.startsWith("/api/auth/");

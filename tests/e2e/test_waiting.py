@@ -1,0 +1,151 @@
+"""What a page does while the server is slow, silent or away: it says so in time, comes back by itself, and never takes away what's
+already on the screen. The clock is moved by hand, so no test really waits."""
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from tests.e2e.conftest import Session, sync_api
+from tests.e2e.test_bridge import STAND_IN, UA, _sent
+
+
+class Silence:
+    """A connection on which nothing comes back, for the addresses that match."""
+
+    def __init__(self, page) -> None:
+        self.page, self.held, self.pattern = page, [], None
+        self.asked: list[str] = []
+        page.route("**/*", self._answer)
+
+    def _answer(self, route) -> None:
+        self.asked.append(route.request.url)
+        if self.pattern and re.search(self.pattern, route.request.url):
+            self.held.append(route)     # neither answered nor refused
+        else:
+            route.fallback()
+
+    def on(self, pattern: str) -> None:
+        self.pattern = pattern
+
+    def off(self) -> None:
+        self.pattern = None
+
+    def count(self, part: str) -> int:
+        return sum(part in url for url in self.asked)
+
+
+@pytest.fixture
+def quiet(browser, server):
+    """A browser window whose clock and network the test holds."""
+    s = Session(browser, server)
+    s.page.clock.install()
+    s.silence = Silence(s.page)
+    yield s
+    s.close()
+
+
+@pytest.fixture
+def phone(browser, server):
+    s = Session(browser, server, width="phone", user_agent=UA)
+    s.ctx.add_init_script(STAND_IN)
+    s.page.clock.install()
+    s.silence = Silence(s.page)
+    yield s
+    s.close()
+
+
+def pass_time(page, seconds: int) -> None:
+    """A second at a time, with a moment of real time after each for the server to answer what it set off."""
+    for _ in range(seconds):
+        page.clock.run_for(1000)
+        page.wait_for_timeout(40)
+
+
+ERROR = ".page-error"
+
+
+def test_one_silent_connection_is_passed_by(quiet):
+    page = quiet.open("#/journal")
+    quiet.silence.on(r"/api/biometrics/overview")
+    page.evaluate("location.hash = '#/overview'")
+    pass_time(page, 4)
+    assert len(quiet.silence.held) == 1
+    quiet.silence.off()         # only that first request stays without an answer
+    pass_time(page, 3)
+    sync_api.expect(page.locator("#dash")).to_be_visible()
+    assert quiet.silence.count("/api/biometrics/overview") == 2
+    assert page.locator(ERROR).count() == 0
+
+
+def test_a_silent_server_is_said_to_be_out_of_reach_within_twenty_seconds_and_the_page_comes_by_itself_later(quiet):
+    page = quiet.open("#/journal")
+    quiet.silence.on(r"/api/|/health")
+    page.evaluate("location.hash = '#/overview'")
+    pass_time(page, 20)
+    sync_api.expect(page.locator(ERROR)).to_contain_text("Can't reach Syntropy Health")
+    quiet.silence.off()
+    pass_time(page, 6)
+    sync_api.expect(page.locator("#dash")).to_be_visible()
+    assert page.locator(ERROR).count() == 0
+
+
+def test_a_page_stays_while_fresh_data_is_on_its_way_and_if_it_cannot_be_had(phone):
+    page = phone.open("#/overview")
+    before = page.locator("#dash").inner_text()
+    page.evaluate("document.querySelector('#dash').dataset.same = 'yes'")
+    phone.silence.on(r"/api/|/health")
+    pages = len(_sent(page, "page"))
+    page.evaluate("SyntropyShell.refresh()")
+    pass_time(page, 3)
+    assert page.locator("#dash[data-same]").inner_text() == before      # not a placeholder in its place
+    pass_time(page, 17)
+    assert page.locator("#dash[data-same]").inner_text() == before      # nor an error
+    sync_api.expect(page.locator(".toast")).to_contain_text("Can't reach Syntropy Health")
+    assert not _sent(page, "unreachable"), "the app would put its own screen over a page that's fine"
+    assert len(_sent(page, "page")) == pages + 1, "the app's pull to refresh waits for this"
+    # What the page does still works: it wasn't let go of.
+    page.evaluate("document.querySelector('.tile[data-action=metric]').click()")
+    assert _sent(page, "visit") or "trends" in page.url
+    phone.silence.off()
+    page.evaluate("location.hash = '#/overview'")
+    pass_time(page, 6)
+    sync_api.expect(page.locator("#dash:not([data-same])")).to_be_visible()
+
+
+def test_what_is_being_typed_is_not_thrown_away_for_fresh_data(phone):
+    page = phone.open("#/records")
+    phone.silence.on(r"/api/record-filters")
+    page.evaluate("SyntropyShell.refresh()")
+    pass_time(page, 2)
+    page.locator("#rec-q").fill("glucose")
+    phone.silence.off()
+    pass_time(page, 8)
+    sync_api.expect(page.locator("#view:not([aria-busy]) #rec-q")).to_have_value("glucose")
+    sync_api.expect(page.locator("#rec-list")).to_contain_text("Glucose")
+    page.evaluate("SyntropyShell.refresh()")        # and the next one works as before
+    pass_time(page, 2)
+    sync_api.expect(page.locator("#view:not([aria-busy]) h1")).to_have_text("Records")
+
+
+def test_a_start_without_an_answer_is_told_to_the_phone_app_which_hears_when_it_is_over(phone):
+    page = phone.page
+    phone.silence.on(r"/api/|/health")
+    page.goto(f"{phone.server.url}/#/overview")
+    pass_time(page, 20)
+    kinds = [m["type"] for m in _sent(page)]
+    assert kinds[-2:] == ["unreachable", "page"]        # the app takes its screen away at the page after this one
+    phone.silence.off()
+    pass_time(page, 6)
+    sync_api.expect(page.locator("#dash")).to_be_visible()
+    assert _sent(page, "page")[-1]["title"] != "Syntropy Health" and _sent(page, "booted")
+
+
+def test_drawing_the_frame_again_adds_nothing_to_the_page(phone):
+    page = phone.open("#/overview")
+    count = "document.documentElement.children.length"
+    before = page.evaluate(count)
+    for theme in ("dark", "light", "dark"):
+        page.evaluate("async (theme) => (await import('/static/js/app.js')).setTheme(theme)", theme)
+        page.wait_for_function("(theme) => document.documentElement.dataset.theme === theme", arg=theme)
+    assert page.evaluate(count) == before
