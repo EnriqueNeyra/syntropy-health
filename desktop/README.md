@@ -84,6 +84,12 @@ and notarizes:
 | `APPLE_ID`, `APPLE_TEAM_ID` | the Apple Account and Team ID the membership belongs to |
 | `APPLE_APP_PASSWORD` | an app-specific password for that Apple Account (account.apple.com → Sign-In and Security) |
 
+To renew it, which Apple asks for every year or so: make a new one on the developer website (Certificates → + → Developer ID Application, with
+**G2 Sub-CA** as its intermediary: the other one stops on 1 February 2027), open it so that it's in Keychain Access, export it from
+"My Certificates" as a `.p12`, and run `python3 scripts/new_mac_certificate.py FILE.p12`. That looks at whether it's the right one and
+saves it for the release workflow. Don't revoke the old one: apps signed with a revoked certificate stop opening, while those signed
+with one that has run out go on. Then put the new date in `RUNS_OUT` in `scripts/upkeep.py`.
+
 **Windows.** Sign the setup program and the app with a code-signing certificate from a certificate authority, or with
 Microsoft's Azure signing service. Either way the key lives in a hardware token or cloud service, so the workflow signs
 through that service's tool. SmartScreen's warning fades as signed downloads build a reputation.
