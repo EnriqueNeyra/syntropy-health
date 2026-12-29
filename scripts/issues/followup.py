@@ -69,12 +69,13 @@ def tell_reporters(hub: GitHub) -> list[tuple[int, str]]:
         for pull in hub.call("GET", "pulls?state=closed&sort=updated&direction=desc&per_page=100"):
             if pull["base"]["ref"] == "main" and "automatic fix" not in labels_of(pull) and (number := fixes(pull)):
                 last[number] = max(last.get(number, pull), pull, key=lambda p: p["closed_at"])
+        under_way = {fixes(p) for p in hub.call("GET", "pulls?state=open&per_page=100")}
         for number in [i["number"] for i in looked_into if i["number"] in last]:
             pull = last[number]
-            # Given back for another look after that one: what it needs now is another fix.
-            if any(ours(c) and lead.MARK.search(c["body"]) and when(c["created_at"]) > when(pull["closed_at"]) for c in hub.comments(number)):
-                continue
-            if any(ours(c) and replies.MARK.format("merged") in c["body"] and when(c["created_at"]) >= when(pull["closed_at"]) for c in hub.comments(number)):
+            # Asked for again since that one was merged or closed, or its next one is open: what counts is still to come.
+            asked = [e["created_at"] for e in hub.call("GET", f"issues/{number}/events?per_page=100")
+                     if e["event"] == "labeled" and e["label"]["name"] == lead.LABEL]
+            if number in under_way or not asked or max(asked) > pull["closed_at"]:
                 continue
             hub.unlabel(number, lead.LABEL)
             if pull["merged_at"]:

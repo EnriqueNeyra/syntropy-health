@@ -65,9 +65,11 @@ def read(comments: list[dict], root: Path = ROOT) -> dict[str, list[str]]:
 
 
 def added_since(comments: list[dict]) -> bool:
-    """Whether anyone but the owner wrote under an issue after its lead. That's for the owner to read: it may be about security."""
-    last = max((n for n, c in enumerate(comments) if who(c) == replies.BOT and MARK.search(c.get("body") or "")), default=-1)
-    return any(who(c) not in (replies.BOT, policy.OWNER) for c in comments[last + 1:])
+    """Whether anyone else wrote under an issue, or changed what they wrote, after it was read and the owner last answered. That's for
+    the owner to read: it may be about security. A lead can come hours after the reading, when a fix was tried first."""
+    read_ = replies.MARK.format("answer")
+    seen = max((c["created_at"] for c in comments if who(c) == policy.OWNER or who(c) == replies.BOT and read_ in (c.get("body") or "")), default="")
+    return any(max(c["created_at"], c.get("updated_at") or "") > seen for c in comments if who(c) not in (replies.BOT, policy.OWNER))
 
 
 def _here(name: str, root: Path) -> bool:
