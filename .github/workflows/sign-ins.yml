@@ -41,12 +41,13 @@ jobs:
           enable-cache: false      # it runs for releases too
       - name: Ask a dozen health systems of each vendor
         env:
-          DAILY: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+          # A release's run is one started by hand too, as far as its event says (tag-release.yml), but on its tag.
+          DAILY: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/')) }}
         run: |
           uv sync --frozen --no-dev --extra checks --no-install-project --python 3.12
           said=0
           uv run --frozen --no-sync python scripts/check_sign_in.py --sample 12 || said=$?
-          if [ "$said" = 2 ] && [ "$DAILY" != true ]; then
+          if [ "$said" = 3 ] && [ "$DAILY" != true ]; then
             echo "::warning::Nobody could sign in at any of one vendor's servers that were tried. It didn't turn the app away, so this goes on."
             said=0
           fi

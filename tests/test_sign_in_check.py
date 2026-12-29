@@ -3,6 +3,7 @@
 import asyncio
 import json
 from collections import Counter
+from pathlib import Path
 from typing import Callable
 
 import httpx
@@ -466,6 +467,28 @@ def test_a_sample_says_whether_each_vendor_lets_the_app_in(monkeypatch, capsys):
     said["healow"] = "rejected"
     assert check.main(run) == 1 and "healow: 12 of 12" in capsys.readouterr().err
     said["healow"], said["athena"] = "ok", "unreachable"      # down, which nobody here can put right
-    assert check.main(run) == 2 and "athena: 1 unreachable" in capsys.readouterr().err
+    assert check.main(run) == 3 and "athena: 1 unreachable" in capsys.readouterr().err
     said["healow"] = "rejected"
     assert check.main(run) == 1
+
+
+def test_a_server_in_trouble_isnt_a_vendor_that_turns_the_app_away():
+    from scripts.check_sign_in import _sent_back, check_all, turned_away
+    assert _sent_back(f"{RELAY}?error=temporarily_unavailable&state=x")[0] == "portal_error" == _sent_back(f"{RELAY}?error=server_error")[0]
+    assert _sent_back(f"{RELAY}?error=invalid_scope")[0] == "rejected" == _sent_back(RELAY)[0]
+
+    def vendor(code):
+        def handle(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/.well-known/smart-configuration"):
+                return httpx.Response(200, json={"authorization_endpoint": AUTHORIZE, "token_endpoint": AUTHORIZE})
+            return httpx.Response(code, text="<title>No</title>")
+        found = asyncio.run(check_all({"https://h.example.org/r4": ("healow", ["H"])}, RELAY, httpx.MockTransport(handle)))
+        return turned_away(found)
+    assert vendor(401) and vendor(400) and not vendor(500) and not vendor(503)
+
+
+def test_a_release_isnt_held_back_by_a_vendor_that_is_only_down():
+    """tag-release.yml starts a release's run by hand, so its event is the same as someone's trying the check."""
+    steps = (Path(__file__).parent.parent / ".github/workflows/sign-ins.yml").read_text()
+    assert "github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/')" in steps and '"$said" = 3' in steps
+    assert "gh workflow run" in (Path(__file__).parent.parent / ".github/workflows/tag-release.yml").read_text()
