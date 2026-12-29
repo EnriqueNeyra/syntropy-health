@@ -476,6 +476,8 @@ def test_a_server_in_trouble_isnt_a_vendor_that_turns_the_app_away():
     from scripts.check_sign_in import _sent_back, check_all, turned_away
     assert _sent_back(f"{RELAY}?error=temporarily_unavailable&state=x")[0] == "portal_error" == _sent_back(f"{RELAY}?error=server_error")[0]
     assert _sent_back(f"{RELAY}?error=invalid_scope")[0] == "rejected" == _sent_back(RELAY)[0]
+    # One place says it, for the first pass and for Chrome, which opens every failed one again.
+    assert (Path(__file__).parent.parent / "scripts/check_sign_in.py").read_text().count("sent back to our redirect address") == 1
 
     def vendor(code):
         def handle(request: httpx.Request) -> httpx.Response:

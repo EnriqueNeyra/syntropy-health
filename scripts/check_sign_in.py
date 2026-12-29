@@ -334,7 +334,7 @@ async def _open_in_browser(browser: Any, user_agent: str, url: str, redirect_hos
         def sent_back() -> Optional[tuple[str, str]]:
             """Our own address can't be reached from this browser (browser_pass), so being sent there is a page that failed."""
             back = next((u for u in (page.url, last.get("failed") or "") if urlparse(u).hostname == redirect_host), None)
-            return ("rejected", f"sent back to our redirect address: {back[:200]}") if back else None
+            return _sent_back(back) if back else None
 
         page.on("requestfailed", lambda request: last.update(failed=request.url)
                 if request.is_navigation_request() else None)
