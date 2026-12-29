@@ -68,9 +68,9 @@ PLATFORMS: dict[str, dict[str, Any]] = {
         # custom FHIR server (its fhir4.healow.com/fhir/r4/<code> address and your client ID).
         "sandbox_base": None,
         "sandbox_hint": "eClinicalWorks gives each developer a sandbox practice; connect to it under Custom FHIR server",
-        "scopes": USCDI_SCOPES,
         # healow gives refresh tokens only to confidential apps, and Syntropy's is public: each sign-in is a one-time
-        # import, and signing in again brings in anything new.
+        # import, and signing in again brings in anything new. It turns the whole sign-in away over offline_access.
+        "scopes": USCDI_SCOPES.replace(" offline_access", ""),
         "one_time": True,
     },
     # TruBridge (Thrive, formerly CPSI): rural and community hospitals. Public clients use PKCE and get refresh tokens

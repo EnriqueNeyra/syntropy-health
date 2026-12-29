@@ -5,6 +5,7 @@ import json
 from typing import Callable
 
 import httpx
+import pytest
 
 from scripts.check_sign_in import RECORDED, check_server
 
@@ -361,3 +362,86 @@ def test_write_status_keeps_the_last_warnings_when_a_vendor_turned_the_check_awa
     assert check.main(["--write-status", "--no-browser"]) == 1
     assert json.loads(status_file.read_text())["checked"] == "2026-11-02"
     assert check.too_many_blocked(asyncio.run(throttled({}, RELAY))) == ["healow: 30 of 1000 blocked"]      # not Mayo's one
+
+
+# ---------------------------------------------------------------------------
+# The check asks for what the app asks for
+# ---------------------------------------------------------------------------
+
+def _registered():
+    from app.core import settings
+    return sorted(p for p, cfg in settings.EHR_PLATFORMS.items() if (cfg.get("default_client_ids") or {}).get("production"))
+
+
+def test_every_vendor_the_app_signs_in_to_is_checked():
+    from scripts.check_sign_in import DIRECTORIES, health_system_servers
+    assert sorted(DIRECTORIES) == _registered()
+    for platform in DIRECTORIES:
+        servers = health_system_servers([platform])
+        assert servers and {p for p, _ in servers.values()} == {platform}
+
+
+@pytest.mark.parametrize("platform", _registered())
+def test_the_check_sends_the_request_the_app_sends(platform, monkeypatch):
+    """healow turned every sign-in away over a permission that the check, which asked for four of its own, never sent."""
+    from app.connectors import smart
+    from app.services import connect
+    from scripts.check_sign_in import check_all, health_system_servers
+
+    base = next(iter(health_system_servers([platform])))
+    offered = {"authorization_endpoint": AUTHORIZE, "token_endpoint": AUTHORIZE + "/token",
+               "scopes_supported": ["openid", "patient/Patient.read", "patient/Observation.read", "patient/Condition.read"]}
+    sent = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/.well-known/smart-configuration"):
+            return httpx.Response(200, json=offered)
+        sent.append(dict(request.url.params))
+        return httpx.Response(200, text=LOGIN)
+    asyncio.run(check_all({base: (platform, ["A"])}, RELAY, httpx.MockTransport(handle)))
+
+    async def discover(*_a, **_k):
+        return offered
+    monkeypatch.setattr(smart, "discover", discover)
+    monkeypatch.setattr(connect.connections, "save_pending", lambda *a, **k: None)
+    monkeypatch.setattr(connect, "plan_ehr_connection", lambda *a, **k: {
+        "platform": platform, "mode": "production", "institution_id": "x", "fhir_base_url": base, "client_id": sent[0]["client_id"],
+        "redirect_uri": RELAY, "display_name": "A", "scopes": connect.directory.PLATFORMS[platform]["scopes"], "simulated": False,
+        "dynamic_registration": False, "hint": None})
+    app = dict(httpx.URL(asyncio.run(connect.start_ehr("p", "http://localhost:8000", institution_id="x"))["auth_url"]).params)
+    ours = ("state", "code_challenge")       # new for each sign-in
+    assert {k: v for k, v in app.items() if k not in ours} == {k: v for k, v in sent[0].items() if k not in ours}
+
+
+def test_healow_is_not_asked_to_stay_connected():
+    """Its authorize page answered invalid_scope to offline_access, and to nothing else the app asks for (29 December 2026)."""
+    from app import directory
+    healow = directory.PLATFORMS["healow"]
+    assert healow["one_time"] and set(directory.USCDI_SCOPES.split()) - set(healow["scopes"].split()) == {"offline_access"}
+
+
+def test_a_vendor_that_turns_the_app_away_fails_the_check_and_blames_no_health_system(monkeypatch, tmp_path, capsys):
+    import scripts.check_sign_in as check
+    status_file = tmp_path / "status.json"
+    status_file.write_text('{"checked": "2026-12-21", "servers": {}, "watching": {}}')
+    monkeypatch.setattr(check, "STATUS_FILE", status_file)
+    monkeypatch.setattr(check, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(check, "health_system_servers", lambda *a: {})
+    monkeypatch.setattr(check, "_entries", lambda *a: [])
+    said = "sent back to our redirect address: https://health.syntropylabs.io/callback?error=invalid_scope"
+
+    def answers(refused: int):
+        async def found(servers, redirect):
+            return ([check.Result("rejected", said, f"https://p{i}.example.org", [f"P{i}"], platform="healow") for i in range(refused)]
+                    + [check.Result("error_page", "", f"https://q{i}.example.org", [f"Q{i}"], platform="healow") for i in range(4)]
+                    + [check.Result("client_unknown", "", "https://e0.example.org", ["E0"], platform="epic")]
+                    + [check.Result("ok", "", f"https://e{i}.example.org", [f"E{i}"], platform="epic") for i in range(1, 4)])
+        return found
+    monkeypatch.setattr(check, "check_all", answers(6))
+    assert check.main(["--write-status", "--no-browser"]) == 1
+    assert json.loads(status_file.read_text())["checked"] == "2026-12-21"
+    err = capsys.readouterr().err
+    assert "healow: 6 of 10" in err and "error=invalid_scope" in err and "epic" not in err
+    monkeypatch.setattr(check, "check_all", answers(2))      # two practices of six are about those two
+    assert check.main(["--write-status", "--no-browser"]) == 0
+    assert len(json.loads(status_file.read_text())["servers"]) == 7

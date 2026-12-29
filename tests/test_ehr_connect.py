@@ -817,6 +817,22 @@ def test_checking_a_client_id_when_the_vendor_is_unreachable(client, monkeypatch
     assert res["ok"] is False
 
 
+def test_checking_a_production_client_id_asks_for_what_a_sign_in_asks_for(client, monkeypatch):
+    from app import directory
+
+    async def discover(*_a, **_k):
+        return {"authorization_endpoint": "https://vendor.example/authorize", "scopes_supported": []}
+    monkeypatch.setattr(smart, "discover", discover)
+    asked = []
+
+    def picky(request):
+        asked.append(request.url.params["scope"])
+        return httpx.Response(302, headers={"Location": "https://me/callback?error=invalid_scope"})
+    res = _verify(client, monkeypatch, picky, "healow", "production")
+    assert asked == [directory.PLATFORMS["healow"]["scopes"]]
+    assert res["ok"] is False and "permissions" in res["detail"]
+
+
 # ---------------------------------------------------------------------------
 # Twins: a shared birth date and surname isn't the same person (F027)
 # ---------------------------------------------------------------------------
