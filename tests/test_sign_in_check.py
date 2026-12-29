@@ -432,13 +432,15 @@ def test_a_vendor_that_turns_the_app_away_fails_the_check_and_blames_no_health_s
 
     def answers(refused: int):
         async def found(servers, redirect):
-            return ([check.Result("rejected", said, f"https://p{i}.example.org", [f"P{i}"], platform="healow") for i in range(refused)]
+            return ([check.Result("rejected", said, f"https://p{i}.example.org", [f"P{i}"], platform="healow", start_url=AUTHORIZE) for i in range(refused)]
                     + [check.Result("error_page", "", f"https://q{i}.example.org", [f"Q{i}"], platform="healow") for i in range(4)]
                     + [check.Result("client_unknown", "", "https://e0.example.org", ["E0"], platform="epic")]
                     + [check.Result("ok", "", f"https://e{i}.example.org", [f"E{i}"], platform="epic") for i in range(1, 4)])
         return found
     monkeypatch.setattr(check, "check_all", answers(6))
-    assert check.main(["--write-status", "--no-browser"]) == 1
+    # Chrome too, as every week: it would find nothing wrong with our own page, and open eighteen thousand of them.
+    monkeypatch.setattr(check, "_open_in_browser", lambda *a: pytest.fail("a refusal was opened in Chrome"))
+    assert check.main(["--write-status"]) == 1
     assert json.loads(status_file.read_text())["checked"] == "2026-12-21"
     err = capsys.readouterr().err
     assert "healow: 6 of 10" in err and "error=invalid_scope" in err and "epic" not in err

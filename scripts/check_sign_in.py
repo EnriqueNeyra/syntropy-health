@@ -321,6 +321,11 @@ async def _open_in_browser(browser: Any, user_agent: str, url: str, redirect_hos
                 last["status"] = response.status
 
         page.on("response", seen)
+        def sent_back() -> Optional[tuple[str, str]]:
+            """Our own address can't be reached from this browser (browser_pass), so being sent there is a page that failed."""
+            back = next((u for u in (page.url, last.get("failed") or "") if urlparse(u).hostname == redirect_host), None)
+            return ("rejected", f"sent back to our redirect address: {back[:200]}") if back else None
+
         page.on("requestfailed", lambda request: last.update(failed=request.url)
                 if request.is_navigation_request() else None)
         try:
@@ -329,11 +334,13 @@ async def _open_in_browser(browser: Any, user_agent: str, url: str, redirect_hos
         except Exception as exc:  # noqa: BLE001 - Playwright raises its own error types
             message = str(exc)
             failed = last.get("failed") or url
+            if back := sent_back():
+                return back
             if "ERR_NAME_NOT_RESOLVED" in message:
                 return "portal_error", f"{urlparse(failed).hostname} doesn't exist (no DNS record), reached from {_where(url)}"
-            if urlparse(page.url).hostname == redirect_host:
-                return "rejected", f"sent back to our redirect address: {page.url[:200]}"
             return "portal_error", f"{_where(failed)}: {message.splitlines()[0][:150]}"
+        if back := sent_back():
+            return back
         return classify_page(status=last.get("status"), url=page.url, title=(await page.title()).strip()[:120],
                              has_password=await page.locator("input[type=password]").count() > 0,
                              text=(await page.content())[:20000], redirect_host=redirect_host)
@@ -342,8 +349,12 @@ async def _open_in_browser(browser: Any, user_agent: str, url: str, redirect_hos
 
 
 async def browser_pass(results: list[Result], redirect_uri: str) -> Optional[str]:
-    """Opens each server that didn't come out ok in headless Chrome and keeps what it finds. Returns why it couldn't."""
-    todo = [r for r in results if r.status not in ("ok", "unreachable", "client_unknown") and r.start_url and not _settled(r)]
+    """Opens each server that didn't come out ok in headless Chrome and keeps what it finds. Returns why it couldn't.
+
+    Not one that sent the check straight back to our address: that's its answer, and Chrome has nothing to add to it. Going there
+    would only lose it, since our address passes a browser on to Syntropy Health on this computer. So Chrome can't reach it."""
+    redirect_host = urlparse(redirect_uri).hostname or ""
+    todo = [r for r in results if r.status not in ("ok", "unreachable", *TURNED_AWAY) and r.start_url and not _settled(r)]
     if not todo:
         return None
     try:
@@ -354,7 +365,7 @@ async def browser_pass(results: list[Result], redirect_uri: str) -> Optional[str
         browser = None
         for kwargs in ({"channel": "chrome"}, {}):
             try:
-                browser = await p.chromium.launch(headless=True, **kwargs)
+                browser = await p.chromium.launch(headless=True, args=[f"--host-resolver-rules=MAP {redirect_host} ~NOTFOUND"], **kwargs)
                 break
             except Exception:  # noqa: BLE001, S112 - try the next browser
                 continue
@@ -365,7 +376,6 @@ async def browser_pass(results: list[Result], redirect_uri: str) -> Optional[str
         user_agent = (await probe.evaluate("navigator.userAgent")).replace("HeadlessChrome", "Chrome")
         await probe.close()
         lanes = asyncio.Semaphore(3)
-        redirect_host = urlparse(redirect_uri).hostname or ""
         print(f"Opening {len(todo)} in Chrome …", file=sys.stderr)
 
         async def one(result: Result) -> None:

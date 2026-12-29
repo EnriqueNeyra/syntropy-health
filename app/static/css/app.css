@@ -573,6 +573,7 @@ label.btn:has(input[type="file"]):focus-within { outline: 2px solid var(--accent
 .dash-item.is-tile .tile .spark { flex: 1 0 34px; min-height: 34px; height: auto; }
 /* On a phone, five digits and their unit need a little of the space beside them to stay on one line. */
 .dash-item.is-tile .tile .v { margin-right: -12px; }
+@container (max-width: 160px) { .dash-item.is-tile .tile .v { font-size: 25px; } }
 @container (min-width: 380px) { .tile .v { font-size: 36px; } }
 /* The numbers' panel. Its surface is behind each tile, and reaches over the gap to every neighbour a tile lines up with
    (joinTiles in dash-grid.js), with a line where two meet: four numbers in a row are one panel, not four boxes. */
