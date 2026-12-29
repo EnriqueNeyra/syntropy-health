@@ -5,6 +5,7 @@ Checks that every Epic, Oracle Health, eClinicalWorks and athenahealth health sy
     scripts/run.sh check-sign-in --platform epic     # one vendor's: epic, cerner (Oracle Health), healow (eClinicalWorks) or athena
     scripts/run.sh check-sign-in --only kaiser       # names containing "kaiser"
     scripts/run.sh check-sign-in --json report.json  # also save every result
+    scripts/run.sh check-sign-in --sample 12         # twelve of each vendor's, picked anew each time (every day, and before a release)
     scripts/run.sh check-sign-in --no-browser        # skip the Chrome pass
     scripts/run.sh check-sign-in --write-status      # record failures in app/data/sign_in_status.json (weekly job)
 
@@ -43,7 +44,9 @@ registration, not thousands of health systems, and it's the app that has to chan
 Servers on one host are checked a few at a time, more on a vendor's host that serves many health systems (all of
 eClinicalWorks's practices are on one), and every check shares one pool of connections.
 
-Exits with status 1 when any health system isn't ``ok``. With ``--write-status`` a failing health system is what the file
+Exits with status 1 when any health system isn't ``ok``. With ``--sample`` it's about the vendors: 1 when one turns Syntropy Health
+itself away, so a release that nobody could sign in with doesn't go out, and 2 when not one of a vendor's servers got as far as
+its sign-in for another reason, such as an outage, which is for someone to look at and no reason to hold a release back. With ``--write-status`` a failing health system is what the file
 is for, so only a crash, or a run like those two, does.
 """
 
@@ -53,6 +56,7 @@ import argparse
 import asyncio
 import html
 import json
+import random
 import re
 import sys
 from collections import Counter, defaultdict
@@ -516,6 +520,22 @@ def turned_away(results: list[Result]) -> list[str]:
             if len(no := [r for r in all_ if r.status in TURNED_AWAY]) * 2 > len(all_)]
 
 
+def sample(servers: dict[str, tuple[str, list[str]]], most: int) -> dict[str, tuple[str, list[str]]]:
+    """That many of each vendor's servers."""
+    of: dict[str, list[str]] = defaultdict(list)
+    for base, (platform, _) in servers.items():
+        of[platform].append(base)
+    return {base: servers[base] for bases in of.values() for base in random.sample(sorted(bases), min(most, len(bases)))}
+
+
+def nobody_gets_in(results: list[Result]) -> list[str]:
+    """The vendors none of whose servers got as far as its sign-in."""
+    said: dict[str, Counter] = defaultdict(Counter)
+    for r in results:
+        said[r.platform][r.status] += 1
+    return [f"{platform}: {', '.join(f'{n} {status}' for status, n in counts.most_common())}" for platform, counts in sorted(said.items()) if not counts["ok"]]
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0].strip())
     parser.add_argument("--platform", action="append", choices=sorted(DIRECTORIES),
@@ -523,12 +543,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--only", help="check health systems whose name contains this text")
     parser.add_argument("--json", type=Path, help="write every result to this file")
     parser.add_argument("--no-browser", action="store_true", help="don't open anything in Chrome")
+    parser.add_argument("--sample", type=int, metavar="N", help="check N of each vendor's servers, and exit by whether the vendor lets the app in")
     parser.add_argument("--write-status", action="store_true", help=f"record failures in {STATUS_FILE.relative_to(REPO_ROOT)}")
     args = parser.parse_args(argv)
-    if args.write_status and (args.only or args.platform):
-        parser.error("--write-status needs every health system checked, so it can't be combined with --only or --platform")
+    if args.write_status and (args.only or args.platform or args.sample):
+        parser.error("--write-status needs every health system checked, so it can't be combined with --only, --platform or --sample")
 
     servers = health_system_servers(args.platform or DIRECTORIES, args.only)
+    if args.sample:
+        servers = sample(servers, args.sample)
     per_platform = Counter(platform for platform, _ in servers.values())
     print(f"Checking {len(servers)} FHIR servers ({', '.join(f'{n} {p}' for p, n in per_platform.items())}) …", file=sys.stderr)
     results = asyncio.run(check_all(servers, config.DEFAULT_RELAY_URL))
@@ -545,6 +568,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     if wrong := turned_away(results):
         print(f"\nMost of a vendor's servers turned Syntropy Health's own sign-in request away, so nobody can connect to them until the "
               f"app or its registration changes ({'; '.join(wrong)}).", file=sys.stderr)
+    if args.sample:
+        if none := nobody_gets_in(results):
+            print(f"\nNobody could sign in at any of the servers tried ({'; '.join(none)}).", file=sys.stderr)
+        return 1 if wrong else 2 if none else 0
     if args.write_status:
         if wrong:
             print(f"{STATUS_FILE.relative_to(REPO_ROOT)} keeps the last warnings.", file=sys.stderr)

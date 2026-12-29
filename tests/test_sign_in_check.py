@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from collections import Counter
 from typing import Callable
 
 import httpx
@@ -447,3 +448,24 @@ def test_a_vendor_that_turns_the_app_away_fails_the_check_and_blames_no_health_s
     monkeypatch.setattr(check, "check_all", answers(2))      # two practices of six are about those two
     assert check.main(["--write-status", "--no-browser"]) == 0
     assert len(json.loads(status_file.read_text())["servers"]) == 7
+
+
+def test_a_sample_says_whether_each_vendor_lets_the_app_in(monkeypatch, capsys):
+    import scripts.check_sign_in as check
+    everywhere = {f"https://{p}{i}.example.org": (p, [f"{p}{i}"]) for p, n in (("healow", 40), ("epic", 40), ("athena", 1)) for i in range(n)}
+    monkeypatch.setattr(check, "health_system_servers", lambda *a: everywhere)
+    said: dict = {}
+
+    async def found(servers, redirect):
+        assert Counter(p for p, _ in servers.values()) == {"healow": 12, "epic": 12, "athena": 1}
+        return [check.Result(said.get(p, "ok"), "said", base, names, platform=p)
+                for base, (p, names) in servers.items()]
+    monkeypatch.setattr(check, "check_all", found)
+    run = ["--sample", "12", "--no-browser"]
+    assert check.main(run) == 0
+    said["healow"] = "rejected"
+    assert check.main(run) == 1 and "healow: 12 of 12" in capsys.readouterr().err
+    said["healow"], said["athena"] = "ok", "unreachable"      # down, which nobody here can put right
+    assert check.main(run) == 2 and "athena: 1 unreachable" in capsys.readouterr().err
+    said["healow"] = "rejected"
+    assert check.main(run) == 1

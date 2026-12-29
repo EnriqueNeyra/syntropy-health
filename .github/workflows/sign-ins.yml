@@ -1,0 +1,53 @@
+name: Sign-ins
+
+# Whether each vendor still takes the app's own sign-in request: a dozen health systems each of Epic, Oracle Health,
+# eClinicalWorks and athenahealth, picked anew each time (scripts/check_sign_in.py). It stops at the sign-in page, so nobody signs in.
+#   every day        a vendor can change its rules at any time, and this is how that's noticed. The weekly directory.yml goes
+#                    through all of them, for the warnings in the app
+#   before a release desktop.yml runs it on the tagged version, and nothing is published if a vendor turns that away
+#   on a change to what is asked for, before and after it's merged
+# A vendor that's only down fails the daily run, so that someone looks, but doesn't hold a release or a change back.
+on:
+  schedule:
+    - cron: "23 13 * * *"
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &asked
+      - app/directory.py
+      - app/connectors/smart.py
+      - app/core/settings.py
+      - app/services/connect.py
+      - scripts/check_sign_in.py
+      - .github/workflows/sign-ins.yml
+  pull_request:
+    paths: *asked
+
+permissions:
+  contents: read
+
+jobs:
+  vendors:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.15"
+          enable-cache: false      # it runs for releases too
+      - name: Ask a dozen health systems of each vendor
+        env:
+          DAILY: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        run: |
+          uv sync --frozen --no-dev --extra checks --no-install-project --python 3.12
+          said=0
+          uv run --frozen --no-sync python scripts/check_sign_in.py --sample 12 || said=$?
+          if [ "$said" = 2 ] && [ "$DAILY" != true ]; then
+            echo "::warning::Nobody could sign in at any of one vendor's servers that were tried. It didn't turn the app away, so this goes on."
+            said=0
+          fi
+          exit "$said"
