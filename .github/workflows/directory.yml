@@ -13,7 +13,8 @@ name: Directory refresh
 # before sending someone to a sign-in that won't work.
 #
 # A download that fails is tried again three times over about four minutes. A vendor that still can't be refreshed
-# keeps its last list. The others carry on, and the job fails at the end, saying which.
+# keeps its last list. The others carry on and still merge by themselves. A server that's only down is a warning until the
+# third week in a row; anything else, such as a list that shrank by half, fails the job at the end, saying which.
 # The result is always kept as this run's "directory" artifact.
 #
 # The project's GitHub App opens the pull request (ISSUE_APP_CLIENT_ID, and ISSUE_APP_PRIVATE_KEY in the issue-writer

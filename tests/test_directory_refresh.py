@@ -340,6 +340,7 @@ def scratch_directory(tmp_path, monkeypatch):
     folder.mkdir()
     monkeypatch.setattr(refresh, "DIRECTORY", folder)
     monkeypatch.setattr(refresh, "FACILITIES", tmp_path / "facilities.tsv")
+    monkeypatch.setattr(refresh, "STATUS_FILE", tmp_path / "sign_in_status.json")
     monkeypatch.setattr(refresh, "REPO_ROOT", tmp_path)
     return folder
 
@@ -348,14 +349,57 @@ def medhost_rows(n):
     return [{"facilityName": f"County Hospital {i}", "serviceBaseUrl": f"https://fhir.example.org/tenant/{i}"} for i in range(n)]
 
 
-def test_a_broken_vendor_does_not_stop_the_others_and_the_run_fails_at_the_end(scratch_directory, monkeypatch, tmp_path):
+def _on(monkeypatch, day):
+    class Day(refresh.date):
+        @classmethod
+        def today(cls):
+            return cls.fromisoformat(day)
+    monkeypatch.setattr(refresh, "date", Day)
+
+
+def test_a_vendor_whose_server_is_down_fails_the_run_only_once_it_has_lasted(scratch_directory, monkeypatch, tmp_path, capsys):
+    """MEDHOST's server answered nobody for days, and each run failed and kept every other vendor's update waiting."""
+    status, up = tmp_path / "sign_in_status.json", [False]
+    status.write_text(json.dumps({"checked": "2027-01-04", "servers": {"https://a": {"status": "portal_error"}}, "watching": {}}))
+
+    def fetch(url):
+        if url == refresh.MEDHOST_URL and not up[0]:
+            raise URLError(TimeoutError("timed out"))
+        return medhost_rows(3) if url == refresh.MEDHOST_URL else {"resourceType": "Bundle", "entry": []}
+    monkeypatch.setattr(refresh, "fetch", fetch)
+    failures = tmp_path / "failed.txt"
+    for day, code, said in (("2027-01-04", 0, "::warning::medhost"), ("2027-01-11", 0, "::warning::medhost"), ("2027-01-18", 1, "::error::medhost")):
+        _on(monkeypatch, day)
+        assert refresh.main(["medhost", "--failures", str(failures)]) == code, day
+        assert said in capsys.readouterr().out and "medhost" in failures.read_text()
+        assert json.loads(status.read_text())["missing_lists"] == {"medhost": "2027-01-04"}
+    assert refresh.main(["greenway"]) == 0 and "missing_lists" in json.loads(status.read_text())      # not asked about this time
+    up[0] = True
+    assert refresh.main(["medhost"]) == 0
+    assert json.loads(status.read_text()) == {"checked": "2027-01-04", "servers": {"https://a": {"status": "portal_error"}}, "watching": {}}
+
+
+def test_the_sign_in_check_leaves_what_the_refresh_noted_beside_it():
+    from scripts.check_sign_in import sign_in_status
+    assert sign_in_status([], [], {"servers": {}, "missing_lists": {"medhost": "2027-01-04"}}, "2027-01-11") == {
+        "checked": "2027-01-11", "servers": {}, "watching": {}, "missing_lists": {"medhost": "2027-01-04"}}
+
+
+def test_a_list_that_cant_be_understood_fails_the_run_at_once(scratch_directory, monkeypatch):
+    monkeypatch.setattr(refresh, "fetch", lambda url: {"unexpected": True})
+    assert refresh.main(["medhost"]) == 1
+    monkeypatch.setattr(refresh, "fetch", lambda url: (_ for _ in ()).throw(http_error(403)))
+    assert refresh.main(["medhost"]) == 1
+
+
+def test_a_broken_vendor_does_not_stop_the_others(scratch_directory, monkeypatch, tmp_path):
     def fetch(url):
         if url == refresh.GREENWAY_URL:
             raise OSError("connection reset")
         return medhost_rows(3)
     monkeypatch.setattr(refresh, "fetch", fetch)
     failures = tmp_path / "failed.txt"
-    assert refresh.main(["greenway", "medhost", "--failures", str(failures)]) == 1
+    assert refresh.main(["greenway", "medhost", "--failures", str(failures)]) == 0
     assert len(json.loads((scratch_directory / "medhost.json").read_text())) == 3
     assert not (scratch_directory / "greenway.json").exists()
     assert "greenway" in failures.read_text() and "connection reset" in failures.read_text()

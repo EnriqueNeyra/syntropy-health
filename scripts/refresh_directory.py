@@ -64,6 +64,7 @@ FACILITIES = REPO_ROOT / "app" / "data" / "facilities.tsv"
 STATUS_FILE = REPO_ROOT / "app" / "data" / "sign_in_status.json"
 MAX_PLACES = 8
 MIN_KEPT = 0.5          # a list that shrinks more than this is a broken feed, not a wave of closures
+MISSING_DAYS = 13       # a list that can't be downloaded fails the job at the third weekly try, not the first: see main()
 MOVES_FOR_REVIEW = 10   # same host, new path: routine in ones and twos, odd in bulk
 SIGN_INS_LISTED = 40    # of each kind of failed sign-in: GitHub refuses a pull request's text over 65,536 characters
 # Seconds to wait before each further try at a download. One server in a dozen having a bad minute on a Monday shouldn't
@@ -178,6 +179,11 @@ def worth_another_try(exc: Exception) -> bool:
         return exc.code not in SETTLED_STATUSES
     # A certificate that doesn't check out won't in a minute either (open.epic.com's missing intermediate, above).
     return not isinstance(getattr(exc, "reason", exc), ssl.SSLCertVerificationError)
+
+
+def unreachable(exc: Exception) -> bool:
+    """Whether a vendor's server is just down, rather than something about its list or this script needing a look."""
+    return isinstance(exc, (OSError, HTTPException, json.JSONDecodeError)) and worth_another_try(exc)
 
 
 def fetch_page(url: str) -> Any:
@@ -923,6 +929,17 @@ def directory_names() -> list[str]:
             if isinstance(i, dict) and i.get("name")]
 
 
+def missing_lists(tried: Iterable[str], down: Iterable[str], today: str) -> dict[str, str]:
+    """Since when each vendor's list couldn't be downloaded, kept beside the sign-in warnings from one week to the next."""
+    status = json.loads(STATUS_FILE.read_text(encoding="utf-8")) if STATUS_FILE.exists() else {}
+    before = status.pop("missing_lists", {})
+    down = set(down)
+    since = {v: before.get(v, today) for v in sorted({*before, *down}) if v in down or v not in set(tried)}
+    if since != before:
+        write_json(STATUS_FILE, status | ({"missing_lists": since} if since else {}), indent=1)
+    return since
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("vendors", nargs="*", help=f"vendors to refresh: {', '.join(VENDORS)} (default: all)")
@@ -955,16 +972,30 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.tidy_only:
         tidy_only(args.vendors or list(VENDORS), vocab)
         return 0
-    failed = []
+    # A vendor whose server is down keeps its last list, and the others go out as usual. That's only said until it has lasted:
+    # nobody here can bring a vendor's server back, and one bad Monday isn't worth anyone's morning.
+    failed, down, look = [], [], False
     for vendor in args.vendors or list(VENDORS):
         try:
             refresh_vendor(vendor, saved, vocab)
         except Exception as exc:  # noqa: BLE001 - one vendor's bad day shouldn't stop the others
             failed.append(f"{vendor}: {type(exc).__name__}: {exc}"[:300])
             print(f"  FAILED {failed[-1]}", file=sys.stderr)
+            if unreachable(exc):
+                down.append(vendor)
+            else:
+                look = True
+    today = date.today()
+    since = missing_lists(args.vendors or list(VENDORS), down, today.isoformat())
+    for vendor in down:
+        days = (today - date.fromisoformat(since[vendor])).days
+        lasted = days >= MISSING_DAYS
+        look = look or lasted
+        print(f"::{'error' if lasted else 'warning'}::{vendor}'s list couldn't be downloaded, so it keeps its last one. "
+              + (f"That's since {since[vendor]}: see whether its address changed." if lasted else "It's tried again next week."))
     if args.failures:
         args.failures.write_text("".join(f"{line}\n" for line in failed), encoding="utf-8")
-    return 1 if failed else 0
+    return int(look)
 
 
 if __name__ == "__main__":
