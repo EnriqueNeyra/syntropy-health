@@ -61,8 +61,8 @@ jobs:
         continue-on-error: true       # what did refresh is still worth keeping; the last step fails the job
         # Last week's pull request, if it's still open, knows since when a vendor's server has been down.
         run: |
-          if git fetch -q --depth 1 origin directory-refresh; then
-            git show FETCH_HEAD:app/data/sign_in_status.json > "$RUNNER_TEMP/waiting.json"
+          if git fetch -q --depth 1 origin directory-refresh && git show FETCH_HEAD:app/data/sign_in_status.json > "$RUNNER_TEMP/waiting.json"; then
+            echo "Counting from the pull request that's still open."
           fi
           python scripts/refresh_directory.py --failures "$RUNNER_TEMP/failed-vendors.txt" --waiting "$RUNNER_TEMP/waiting.json" \
             --github-output "$GITHUB_OUTPUT" 2>&1 | tee "$RUNNER_TEMP/refresh.log"
