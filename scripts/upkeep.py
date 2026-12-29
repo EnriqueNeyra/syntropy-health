@@ -132,7 +132,7 @@ def not_yet(hub: GitHub, pull: dict, now: datetime) -> tuple[str, str]:
         if any(f["filename"] != "uv.lock" for f in files) and now - (since := proposed(hub, pull, files)) < YOUNG:
             return "nobody", f"what it brings was first proposed on {since:%d %B}, and is merged once that's {YOUNG.days} days ago"
     if pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
-        return "owner", "its workflow left it for a person, because of what changed in where people sign in"
+        return "owner", "its workflow left it for a person, for the reason in its description: what changed in where people sign in, or a list that couldn't be read"
     return "", ""
 
 
@@ -218,15 +218,19 @@ def issues(found: list[dict], now: datetime) -> list[tuple[str, str]]:
             for i in found]
 
 
-def leads(found: list[tuple[dict, dict]], open_pulls: list[dict], now: datetime) -> list[tuple[str, str]]:
+def leads(found: list[tuple[dict, list[dict]]], open_pulls: list[dict], now: datetime) -> list[tuple[str, str]]:
     """Faults to find, the oldest first and one at a time: each is a day's work, and anyone can report twenty. `found` has each
-    issue and its lead."""
+    issue and its comments, which only plain code reads."""
     under_way = {fixes(p) for p in open_pulls}
     out: list[tuple[str, str]] = []
-    for issue, start in sorted(found, key=lambda pair: pair[0]["number"]):
+    for issue, comments in sorted(found, key=lambda pair: pair[0]["number"]):
         number = issue["number"]
         if number in under_way or {n["name"] for n in issue["labels"]} & {"hold", "needs owner"} or now - when(issue["updated_at"]) < SETTLED:
             continue
+        if lead.added_since(comments):
+            out.append(("owner", f"{'(new) ' if now - when(issue['updated_at']) < NEW else ''}issue {number}, from {plain(who(issue))}, has something added since it was read"))
+            continue
+        start = lead.read(comments)
         if any(whose == "session" for whose, _ in out):
             out.append(("nobody", f"issue {number} waits for the one before it"))
             continue
@@ -308,7 +312,7 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
             pull["since"] = waiting_since(pull, closed)
     out += pulls(found, now)
     out += issues(hub.issues(state="open", labels="needs owner"), now)
-    out += leads([(i, lead.read(hub.comments(i["number"]))) for i in hub.issues(state="open", labels=lead.LABEL)], found, now)
+    out += leads([(i, hub.comments(i["number"])) for i in hub.issues(state="open", labels=lead.LABEL)], found, now)
     if repository == f"{HERE}-site":
         out += site_behind(json.loads(_text(hub, "follows.json", main)))
     if repository == HERE:

@@ -66,8 +66,12 @@ MAX_PLACES = 8
 MIN_KEPT = 0.5          # a list that shrinks more than this is a broken feed, not a wave of closures
 MISSING_DAYS = 13       # a list that can't be downloaded fails the job at the third weekly try, not the first: see main()
 MOVES_FOR_REVIEW = 10   # a new address on the vendor's own servers: routine in ones and twos, odd in bulk
-OWN_SERVER = 10         # a host that this many of a vendor's other listings already used is the vendor's own
-GONE_FOR_REVIEW = 10    # practices close every week. More than this and than one in fifty of the list, and someone looks
+GONE_FOR_REVIEW = 25    # practices close every week. More than this in one list, and someone looks
+# The servers that a vendor runs for all of its practices, so a practice can move among them. Epic has none: each of its
+# addresses is some health system's own, and that one hosts others doesn't make it theirs.
+OWN_SERVERS = {"ecw.json": r"fhir4\.healow\.com", "greenway.json": r"fhir-api\.fhirprod\.aws\.greenwayhealth\.com", "medhost.json": r"fhir\.yourcareuniverse\.net",
+               "modmed.json": r"[a-z0-9.-]+\.prod\.fhir\.ema-api\.com", "nextgen.json": r"fhir\.nextgen\.com", "oracle.json": r"fhir-myrecord\.cerner\.com",
+               "practicefusion.json": r"api\.(?:practicefusion|patientfusion)\.com", "trubridge.json": r"thrive-gw\.cpsi-cloud\.com"}
 SIGN_INS_LISTED = 40    # of each kind of failed sign-in: GitHub refuses a pull request's text over 65,536 characters
 # Seconds to wait before each further try at a download. One server in a dozen having a bad minute on a Monday shouldn't
 # cost a vendor its week: TruBridge's gateway answered one request with a 500, and another with a 404, between good ones.
@@ -823,13 +827,15 @@ def summarize(root: Path) -> dict[str, Any]:
         gone = set(old) - resolvable
         moved = [k for k in old if k in new and address_key(old[k]["fhir_base_url"]) != address_key(new[k]["fhir_base_url"])]
         rows.append((path.name, len(new), len(set(new) - set(old)), len(gone), len(moved)))
-        hosts = Counter(urlsplit(i["fhir_base_url"]).hostname for i in old.values())
-        if len(gone) > max(GONE_FOR_REVIEW, len(old) // 50):
+        def own(listing: dict[str, Any], servers: str = OWN_SERVERS.get(path.name, r"(?!)")) -> bool:
+            return bool(re.fullmatch(servers, urlsplit(listing["fhir_base_url"]).hostname or ""))
+        # One that goes while another comes at an address the vendor doesn't run may be the same one, sent somewhere else.
+        if len(gone) > GONE_FOR_REVIEW or gone and not all(own(new[k]) for k in set(new) - set(old)):
             review.append(f"{len(gone)} institutions in {path.name} are no longer published. A saved connection to one keeps "
                           "its address, but the directory can't find it by id any more.")
         for k in moved:
             before, after = urlsplit(old[k]["fhir_base_url"]).hostname, urlsplit(new[k]["fhir_base_url"]).hostname
-            if before != after and hosts[after] < OWN_SERVER:
+            if before != after and not own(new[k]):
                 review.append(f"{new[k]['name']} moved from {before} to {after}: new connections will sign in there.")
             else:
                 moved_at_home += 1

@@ -65,12 +65,25 @@ def tell_reporters(hub: GitHub) -> list[tuple[int, str]]:
             add_labels(hub, number, ["needs owner"])      # the owner closed it, so what's next is the owner's to say
             told.append((number, "closed without merging"))
     if looked_into := hub.issues(state="all", labels=lead.LABEL):
-        merged = {fixes(p): p["number"] for p in hub.call("GET", "pulls?state=closed&sort=updated&direction=desc&per_page=100") if p["merged_at"]}
-        for number in [i["number"] for i in looked_into if i["number"] in merged]:
+        last: dict[int, dict] = {}
+        for pull in hub.call("GET", "pulls?state=closed&sort=updated&direction=desc&per_page=100"):
+            if pull["base"]["ref"] == "main" and "automatic fix" not in labels_of(pull) and (number := fixes(pull)):
+                last[number] = max(last.get(number, pull), pull, key=lambda p: p["closed_at"])
+        for number in [i["number"] for i in looked_into if i["number"] in last]:
+            pull = last[number]
+            # Given back for another look after that one: what it needs now is another fix.
+            if any(ours(c) and lead.MARK.search(c["body"]) and when(c["created_at"]) > when(pull["closed_at"]) for c in hub.comments(number)):
+                continue
+            if any(ours(c) and replies.MARK.format("merged") in c["body"] and when(c["created_at"]) >= when(pull["closed_at"]) for c in hub.comments(number)):
+                continue
             hub.unlabel(number, lead.LABEL)
-            hub.comment(number, replies.merged())
-            add_labels(hub, number, ["fixed on main"])
-            told.append((number, f"merged in #{merged[number]}"))
+            if pull["merged_at"]:
+                hub.comment(number, replies.merged())
+                add_labels(hub, number, ["fixed on main"])
+                told.append((number, f"merged in #{pull['number']}"))
+            else:
+                add_labels(hub, number, ["needs owner"])      # turned down, so what's next is the owner's to say
+                told.append((number, "closed without merging"))
     waiting = hub.issues(state="all", labels="fixed on main")
     if waiting:
         latest = hub.call("GET", "releases/latest")
@@ -88,7 +101,7 @@ def pulls_in(hub: GitHub, tag: str) -> set[int]:
     """The issues whose fix is in a release."""
     found = set()
     for pull in hub.call("GET", "pulls?state=closed&sort=updated&direction=desc&per_page=100"):
-        if (number := fixes(pull)) and pull["merged_at"]:
+        if (number := fixes(pull)) and pull["merged_at"] and pull["base"]["ref"] == "main":
             compared = hub.call("GET", f"compare/{pull['merge_commit_sha']}...{tag}")
             if compared["status"] in ("ahead", "identical"):
                 found.add(number)

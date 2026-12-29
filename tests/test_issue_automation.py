@@ -985,7 +985,7 @@ def test_an_edit_between_the_check_and_the_reading_stops_it(monkeypatch):
 
 def _pull(number=200, issue=120, merged="2026-12-20T00:00:00Z", labels=("automatic fix",), who="syntropy-issues[bot]", ref=None):
     return {"number": number, "head": {"ref": ref or f"fix/issue-{issue}-99"}, "labels": [{"name": n} for n in labels], "merged_at": merged,
-            "merge_commit_sha": f"sha{number}", "user": {"login": who}}
+            "merge_commit_sha": f"sha{number}", "user": {"login": who}, "base": {"ref": "main"}, "closed_at": merged or "2026-12-20T00:00:00Z"}
 
 
 def test_whoever_reported_it_hears_when_its_merged_and_when_its_out():
@@ -1002,9 +1002,20 @@ def test_whoever_reported_what_the_project_fixed_itself_hears_too():
     ours, waiting = _pull(labels=(), who="EnriqueNeyra", ref="issue-120"), [{"name": lead.LABEL}]
     hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[ours])
     assert followup.tell_reporters(hub) == [(120, "merged in #200")] and "is merged" in hub.of("comment")[0]
-    for other in (ours | {"merged_at": None}, ours | {"user": {"login": "stranger"}}, ours | {"head": {"ref": "issue-12"}}):
+    for other in (ours | {"user": {"login": "stranger"}}, ours | {"head": {"ref": "issue-12"}}, ours | {"base": {"ref": "another"}}):
         hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[other])
         assert followup.tell_reporters(hub) == [] and not hub.did, other
+    # Closed without merging: the owner says what's next, or it would be given out again every day.
+    turned_down = ours | {"merged_at": None, "closed_at": "2026-12-21T00:00:00Z", "number": 201}
+    hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[turned_down, ours])
+    assert followup.tell_reporters(hub) == [(120, "closed without merging")] and "needs owner" in hub.of("label")[0] and not hub.of("comment")
+    # Told already, or read again, since that one: it needs another fix, and the old one isn't news.
+    for mark in (replies.MARK.format("merged"), f"{replies.MARK.format('answer')}\n<!-- syntropy-lead:area=exports -->"):
+        said = {"user": {"login": replies.BOT}, "body": mark, "created_at": "2026-12-20T05:00:00Z"}
+        hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[ours], comments=[said])
+        assert followup.tell_reporters(hub) == [] and not hub.did
+        hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[ours], comments=[said | {"user": {"login": "stranger"}}])
+        assert len(followup.tell_reporters(hub)) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -1019,7 +1030,7 @@ def test_a_lead_holds_only_what_is_on_a_list():
     said_by = lambda name: [{"user": {"login": name}, "body": f"Thanks.\n{text_}"}]      # noqa: E731
     assert lead.read(said_by(replies.BOT)) == {"area": ["health-system-sign-in"], "vendors": ["healow"], "errors": ["invalid_scope"], "files": ["app/directory.py"]}
     assert lead.read(said_by("stranger")) == {} and lead.read([]) == {}, "anyone can type one"
-    typed = [{"user": {"login": replies.BOT}, "body": "<!-- syntropy-lead:area=merge-it vendors=healow,delete errors=run,rm files=/etc/passwd,../x,app/directory.py,app -->"}]
+    typed = [{"user": {"login": replies.BOT}, "body": "<!-- syntropy-lead:area=merge-it vendors=healow,delete errors=run,rm files=/etc/passwd,../x,app/directory.py,app,tests/fixtures/issues/plain-bug.json -->"}]
     assert lead.read(typed) == {"area": [], "vendors": ["healow"], "errors": [], "files": ["app/directory.py"]}
 
 

@@ -618,22 +618,39 @@ def test_a_changed_host_or_many_moves_wait_for_a_person(tmp_path):
 
     (folder / "many.json").write_text(json.dumps(rows[10:]))
     assert refresh.summarize(tmp_path)["review"] == []      # practices close, and there's nothing for a person to do about it
-    (folder / "many.json").write_text(json.dumps(rows[11:]))
-    assert any("no longer published" in why for why in refresh.summarize(tmp_path)["review"])
 
 
 def test_a_move_to_a_server_the_vendor_already_uses_needs_nobody(tmp_path):
     """Seven Practice Fusion practices moved to the server that 2,278 others were on, and waited for the owner."""
-    rows = [{"id": str(i), "name": str(i), "platform": "epic", "fhir_base_url": f"https://{'old' if i < 12 else 'api'}.example.org/{i}"} for i in range(22)]
-    folder = repo(tmp_path, {"epic.json": rows, "oracle.json": [{**r, "fhir_base_url": f"https://other.example.net/{r['id']}"} for r in rows]})
+    def rows(host, n=40):
+        return [{"id": str(i), "name": str(i), "platform": "x", "fhir_base_url": f"https://{host}/{i}"} for i in range(n)]
+    both = {"practicefusion.json": rows("api.patientfusion.com"), "epic.json": rows("own.example.org")[:20] + rows("webprd.ochin.org")[20:]}
+    folder = repo(tmp_path, both)
 
-    def after(moving, host):
-        (folder / "epic.json").write_text(json.dumps([{**r, "fhir_base_url": f"https://{host}/{r['id']}"} if i < moving else r for i, r in enumerate(rows)]))
-        return refresh.summarize(tmp_path)["review"]
-    assert after(7, "api.example.org") == []
-    assert len(after(11, "api.example.org")) == 1, "many at once"
-    assert len(after(7, "new.example.org")) == 7, "a server that's new to the list, even when all seven name it"
-    assert len(after(1, "other.example.net")) == 1, "another vendor's"
+    def review(name, change):
+        (folder / name).write_text(json.dumps(change([dict(r) for r in both[name]])))
+        found = refresh.summarize(tmp_path)["review"]
+        (folder / name).write_text(json.dumps(both[name]))
+        return found
+
+    def moved(n, host):
+        return lambda rows: [{**r, "fhir_base_url": f"https://{host}/{r['id']}"} if i < n else r for i, r in enumerate(rows)]
+
+    def replaced(n, host):
+        return lambda rows: [{**r, "id": f"new-{r['id']}", "fhir_base_url": f"https://{host}/{r['id']}"} if i < n else r for i, r in enumerate(rows)]
+    assert review("practicefusion.json", moved(7, "api.practicefusion.com")) == []
+    assert len(review("practicefusion.json", moved(11, "api.practicefusion.com"))) == 1, "many at once"
+    assert len(review("practicefusion.json", moved(7, "api.practicefusion.com.example.net"))) == 7
+    assert len(review("epic.json", moved(1, "webprd.ochin.org"))) == 1, "a health system's own server, however many others are on it"
+    assert review("practicefusion.json", replaced(7, "api.practicefusion.com")) == []
+    assert len(review("practicefusion.json", replaced(1, "elsewhere.example.net"))) == 1 == len(review("epic.json", replaced(1, "elsewhere.example.net"))), "gone, and back somewhere else"
+    assert review("epic.json", lambda rows: rows[3:]) == [] and len(review("epic.json", lambda rows: rows[26:])) == 1
+
+
+def test_the_servers_that_are_vendors_own_are_the_ones_in_use():
+    for name, servers in refresh.OWN_SERVERS.items():
+        hosts = {refresh.urlsplit(i["fhir_base_url"]).hostname for i in json.loads((ROOT / "app/data/institutions" / name).read_text())}
+        assert all(re.fullmatch(servers, host) for host in hosts), (name, [h for h in hosts if not re.fullmatch(servers, h)][:5])
 
 
 def test_the_pull_request_text_stays_under_githubs_limit_however_many_sign_ins_fail(tmp_path):

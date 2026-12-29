@@ -64,9 +64,16 @@ def read(comments: list[dict], root: Path = ROOT) -> dict[str, list[str]]:
     return {}
 
 
+def added_since(comments: list[dict]) -> bool:
+    """Whether anyone but the owner wrote under an issue after its lead. That's for the owner to read: it may be about security."""
+    last = max((n for n, c in enumerate(comments) if who(c) == replies.BOT and MARK.search(c.get("body") or "")), default=-1)
+    return any(who(c) not in (replies.BOT, policy.OWNER) for c in comments[last + 1:])
+
+
 def _here(name: str, root: Path) -> bool:
     try:
-        return (root / results.path(name)).is_file()
+        # Not the made-up hostile issues that the tests use.
+        return not name.lower().startswith("tests/fixtures/") and (root / results.path(name)).is_file()
     except results.Refused:
         return False
 

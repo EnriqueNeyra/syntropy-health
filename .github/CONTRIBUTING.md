@@ -121,6 +121,7 @@ What each does, which files a fix may never touch and every other limit is in `s
 - A plain fault that isn't fixed there gets the label `look into`: `python -m scripts.upkeep` then gives the daily check a place to
   start (a part of the app, a vendor, an error's name, our own files), all from lists in `scripts/issues/lead.py`, and never a word of
   the issue. The fix is the project's own work, on a branch named `issue-NUMBER`, so whoever reported it is told when it's out.
+  Anything someone adds under it after that is for the owner to read.
   Ideas, security, the phone apps, attempts to steer an AI, and fixes the automation wrote stay the owner's (`needs owner`).
 - `private details removed` means that the text is down but still in the issue's history: `gh issue delete NUMBER` removes both.
   A run's log can hold what a model made of an issue, so delete its runs too: `gh run list --workflow issues.yml`, then
