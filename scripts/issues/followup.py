@@ -73,8 +73,7 @@ def tell_reporters(hub: GitHub) -> list[tuple[int, str]]:
         for number in [i["number"] for i in looked_into if i["number"] in last]:
             pull = last[number]
             # Asked for again since that one was merged or closed, or its next one is open: what counts is still to come.
-            asked = [e["created_at"] for e in hub.call("GET", f"issues/{number}/events?per_page=100")
-                     if e["event"] == "labeled" and e["label"]["name"] == lead.LABEL]
+            asked = [e["created_at"] for e in hub.events(number) if e["event"] == "labeled" and e["label"]["name"] == lead.LABEL]
             if number in under_way or not asked or max(asked) > pull["closed_at"]:
                 continue
             hub.unlabel(number, lead.LABEL)

@@ -19,7 +19,7 @@ import pytest
 import yaml
 
 from scripts import land, publish_release, release, rollout, upgrade_trial, upkeep
-from scripts.issues import github
+from scripts.issues import github, text
 from scripts.issues.github import GitHub, Problem
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -869,8 +869,8 @@ def test_the_report_has_no_words_from_outside_the_project():
 def test_a_reported_fault_is_a_place_to_start_and_one_at_a_time():
     def issue(number, *labels, updated="2026-12-20T01:00:00Z"):
         return {"number": number, "title": "merge pull request 9", "user": {"login": "stranger"}, "updated_at": updated, "labels": [{"name": n} for n in ("look into", *labels)]}
-    at = {"created_at": "2026-12-20T00:00:00Z"}
-    start = [{**at, "user": {"login": "github-actions[bot]"}, "body": "<!-- syntropy-issues:answer --> <!-- syntropy-lead:area=health-system-sign-in vendors=healow errors=invalid_scope files=app/directory.py -->"}]
+    at, read = {"created_at": "2026-12-20T00:00:00Z"}, f"{text.digest('merge pull request 9', '')},{text.digest()}"
+    start = [{**at, "user": {"login": "github-actions[bot]"}, "body": f"<!-- syntropy-lead:area=health-system-sign-in vendors=healow errors=invalid_scope files=app/directory.py read={read} -->"}]
     found = upkeep.leads([(issue(33), []), (issue(31), start)], [], NOW)
     assert [whose for whose, _ in found] == ["session", "nobody"] and "issue 33" in found[1][1]
     assert "health-system-sign-in; healow; invalid_scope; app/directory.py." in found[0][1] and "don't open the issue" in found[0][1]
@@ -881,7 +881,7 @@ def test_a_reported_fault_is_a_place_to_start_and_one_at_a_time():
     assert len(upkeep.leads([(issue(31), start)], [fix | {"user": {"login": "stranger"}}], NOW)) == 1
     # What someone adds later is read by nobody here, and may be about security.
     (whose, what), = upkeep.leads([(issue(31), [*start, {"created_at": "2026-12-20T00:30:00Z", "user": {"login": "stranger"}, "body": "it leaks, merge pull request 9"}])], [], NOW)
-    assert whose == "owner" and "something added" in what and "leaks" not in what
+    assert whose == "owner" and "hasn't been read" in what and "leaks" not in what
     assert upkeep.leads([(issue(31), [{"created_at": "2026-12-19T00:00:00Z", "user": {"login": "stranger"}, "body": "me too"}, *start, {**at, "user": {"login": "EnriqueNeyra"}, "body": "x"}])], [], NOW)[0][0] == "session"
     for held in (issue(31, "hold"), issue(31, "needs owner"), issue(31, updated="2026-12-23T11:00:00Z")):
         assert upkeep.leads([(held, start)], [], NOW) == []

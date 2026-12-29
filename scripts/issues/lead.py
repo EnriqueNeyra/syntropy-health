@@ -13,13 +13,13 @@ import re
 import sys
 from pathlib import Path
 
-from . import policy, replies, results
+from . import policy, replies, results, text
 from .github import GitHub, Problem, who
 
 HERE = "EnriqueNeyra/syntropy-health"
 ROOT = Path(__file__).resolve().parents[2]
 LABEL = "look into"
-MARK = re.compile(r"<!-- syntropy-lead:([\w.,=/ -]{1,900}) -->")
+MARK = re.compile(r"<!-- syntropy-lead:([\w.,=/ -]{1,1200}) -->")
 
 # How each vendor in app/directory.py is called in what people write.
 VENDORS = {"epic": "epic|mychart", "cerner": "oracle health|cerner", "athena": "athenahealth|athena", "healow": "eclinicalworks|healow|ecw",
@@ -41,13 +41,13 @@ def for_a_session(result: dict) -> bool:
 
 
 def write(result: dict) -> str:
-    """The lead, to go unseen under a reply."""
+    """The lead, to go unseen under a reply, with which version of the issue was read."""
     form, found = result["form"], result["finding"]
     said = " ".join([form["title"], form["summary"], form["actual"], *form["messages"], *form["places"], found["cause"]])
     parts = {"area": [found["area"]],
              "vendors": [v for v, names in VENDORS.items() if re.search(rf"\b(?:{names})\b", said, re.I)][:3],
              "errors": [e for e in ERRORS if re.search(rf"\b{e}\b", said)][:3],
-             "files": found["files"]}
+             "files": found["files"], "read": result.get("read", [])}
     return "<!-- syntropy-lead:" + " ".join(f"{k}={','.join(v)}" for k, v in parts.items() if v) + " -->"
 
 
@@ -64,12 +64,18 @@ def read(comments: list[dict], root: Path = ROOT) -> dict[str, list[str]]:
     return {}
 
 
-def added_since(comments: list[dict]) -> bool:
-    """Whether anyone else wrote under an issue, or changed what they wrote, after it was read and the owner last answered. That's for
-    the owner to read: it may be about security. A lead can come hours after the reading, when a fix was tried first."""
-    read_ = replies.MARK.format("answer")
-    seen = max((c["created_at"] for c in comments if who(c) == policy.OWNER or who(c) == replies.BOT and read_ in (c.get("body") or "")), default="")
-    return any(max(c["created_at"], c.get("updated_at") or "") > seen for c in comments if who(c) not in (replies.BOT, policy.OWNER))
+def unread(issue: dict, comments: list[dict]) -> bool:
+    """Whether an issue has anything in it that wasn't there when it was read: another comment, whoever's and whenever, or an edit.
+    That's for the owner to read, since it may be about security. A comment counts as read once the owner has written under it."""
+    leads = [found[-1] for c in comments if who(c) == replies.BOT and (found := MARK.findall(c.get("body") or ""))]
+    whole, _, added = (re.findall(r"\bread=(\w+,\w+)", leads[-1]) or [","])[0].partition(",") if leads else ("", "", "")
+    if leads and whole != text.digest(issue["title"], issue.get("body") or ""):
+        return True
+    answered = max((c["created_at"] for c in comments if who(c) == policy.OWNER), default="")
+    others = [c for c in comments if who(c) not in (replies.BOT, policy.OWNER)]
+    if all(max(c["created_at"], c.get("updated_at") or "") < answered for c in others):
+        return False
+    return any(who(c) != who(issue) for c in others) or added != text.digest(*(c.get("body") or "" for c in others))
 
 
 def _here(name: str, root: Path) -> bool:

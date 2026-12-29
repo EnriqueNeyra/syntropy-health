@@ -63,6 +63,7 @@ class Hub:
     def __init__(self, issue=None, comments=(), recent=(), pulls=(), **answers):
         self._issue, self._comments, self._recent, self._pulls, self.answers = issue or opened("A title", ""), list(comments), list(recent), list(pulls), answers
         self.did: list[tuple] = []
+        self._events = answers.pop("events", [])
         self._lately, self._runs, self.whole = answers.pop("lately", []), answers.pop("runs", []), answers.pop("whole", True)
 
     def call(self, method, path, body=None):
@@ -79,6 +80,7 @@ class Hub:
 
     def issue(self, number): return self._issue
     def comments(self, number): return self._comments
+    def events(self, number): return self._events
     def issues(self, **query): return [i for i in self._recent if query.get("labels", "") in ("", *desk.labels_of(i))]
     def lately(self, path, since, most=5):
         items = self._lately if path.startswith("issues/comments?") else self._runs if path == "actions/workflows/issues.yml/runs?event=issue_comment" else self._recent
@@ -1004,21 +1006,21 @@ def labelled(at, name="look into"):
 
 def test_whoever_reported_what_the_project_fixed_itself_hears_too():
     ours, waiting, asked = _pull(labels=(), who="EnriqueNeyra", ref="issue-120"), [{"name": lead.LABEL}], [labelled("2026-12-19T00:00:00Z")]
-    hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[ours], issues__120=asked)
+    hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[ours], events=asked)
     assert followup.tell_reporters(hub) == [(120, "merged in #200")] and "is merged" in hub.of("comment")[0]
     for other in (ours | {"user": {"login": "stranger"}}, ours | {"head": {"ref": "issue-12"}}, ours | {"base": {"ref": "another"}}):
-        hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[other], issues__120=asked)
+        hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[other], events=asked)
         assert followup.tell_reporters(hub) == [] and not hub.did, other
     # Closed without merging: the owner says what's next, or it would be given out again every day.
     turned_down = ours | {"merged_at": None, "closed_at": "2026-12-21T00:00:00Z", "number": 201}
     another = ours | {"state": "open", "merged_at": None, "closed_at": None, "number": 202}
-    hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[turned_down, another], issues__120=asked)
+    hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[turned_down, another], events=asked)
     assert followup.tell_reporters(hub) == [] and not hub.did, "it was closed for the next one"
-    hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[turned_down, ours], issues__120=asked)
+    hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[turned_down, ours], events=asked)
     assert followup.tell_reporters(hub) == [(120, "closed without merging")] and "needs owner" in hub.of("label")[0] and not hub.of("comment")
     # Asked for again since that one: it needs another fix, and the old one isn't news.
     for pull in (ours, turned_down):
-        hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[pull], issues__120=[labelled("2026-12-19T00:00:00Z"), labelled("2026-12-22T00:00:00Z")])
+        hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[pull], events=[labelled("2026-12-19T00:00:00Z"), labelled("2026-12-22T00:00:00Z")])
         assert followup.tell_reporters(hub) == [] and not hub.did
 
 
@@ -1045,15 +1047,23 @@ def test_a_leads_vendors_are_the_apps():
         assert re.fullmatch(names, directory.PLATFORMS[vendor]["label"], re.I), vendor
 
 
-def test_what_is_added_after_the_reading_is_for_the_owner():
+def test_what_nobody_read_is_for_the_owner():
     def said(who, at, body="x", **more):
         return {"user": {"login": who}, "created_at": f"2026-12-20T{at}:00:00Z", "body": body, **more}
-    read_, lead_ = said(replies.BOT, "10", replies.MARK.format("answer")), said(replies.BOT, "14", replies.MARK.format("fix") + "<!-- syntropy-lead:area=exports -->")
-    assert not lead.added_since([said("someone", "09"), read_, lead_])
-    assert lead.added_since([read_, said("someone", "12", "it leaks"), lead_]), "while a fix was being tried"
-    assert lead.added_since([said("someone", "09", updated_at="2026-12-20T15:00:00Z"), read_, lead_]), "an edit"
-    assert not lead.added_since([read_, lead_, said("someone", "15"), said(policy.OWNER, "16")]), "the owner has seen it"
-    assert lead.added_since([said("someone", "12", replies.MARK.format("answer"))]), "anyone can type the mark"
+    issue = opened("It fails", "Every time.")
+    def led(*added, at="14"):      # noqa: E306
+        read_ = [text.digest("It fails", "Every time."), text.digest(*added)]
+        return said(replies.BOT, at, lead.write(_result(form=SIGN_IN, finding=FOUND_SIGN_IN, read=read_)))
+    assert not lead.unread(issue, [led()]) and not lead.unread(issue, [said("someone", "09", "On a Mac"), led("On a Mac")])
+    assert lead.unread(issue | {"body": "Every time. It leaks."}, [led()]) and lead.unread(issue | {"title": "It leaks"}, [led()]), "an edit of the issue"
+    for comments in ([said("stranger", "09", "it leaks"), led()], [said("someone", "12", "it leaks"), led()], [led(), said("someone", "15", "it leaks")],
+                     [said("someone", "09", "it leaks"), led("On a Mac")], [said("stranger", "09", lead.MARK.pattern), led()]):
+        assert lead.unread(issue, comments), comments
+        assert not lead.unread(issue, [*comments, said(policy.OWNER, "16")]), "the owner has seen it"
+        assert lead.unread(issue, [*comments, said(policy.OWNER, "16"), said("someone", "16", "at the same time")])
+    assert lead.unread(issue, [said("someone", "09", updated_at="2026-12-20T17:00:00Z"), led("before"), said(policy.OWNER, "16")])
+    assert lead.unread(issue, [said(replies.BOT, "14", "<!-- syntropy-lead:area=exports -->")]), "one that doesn't say what was read"
+    assert not lead.unread(issue, []) and lead.unread(issue, [said("stranger", "09")]), "the owner put the label on by hand"
 
 
 @pytest.mark.parametrize("change, may", [

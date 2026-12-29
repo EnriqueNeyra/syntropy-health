@@ -227,8 +227,8 @@ def leads(found: list[tuple[dict, list[dict]]], open_pulls: list[dict], now: dat
         number = issue["number"]
         if number in under_way or {n["name"] for n in issue["labels"]} & {"hold", "needs owner"} or now - when(issue["updated_at"]) < SETTLED:
             continue
-        if lead.added_since(comments):
-            out.append(("owner", f"{'(new) ' if now - when(issue['updated_at']) < NEW else ''}issue {number}, from {plain(who(issue))}, has something added since it was read"))
+        if lead.unread(issue, comments):
+            out.append(("owner", f"{'(new) ' if now - when(issue['updated_at']) < NEW else ''}issue {number}, from {plain(who(issue))}, has something in it that hasn't been read"))
             continue
         start = lead.read(comments)
         if any(whose == "session" for whose, _ in out):
