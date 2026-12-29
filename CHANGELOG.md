@@ -3,6 +3,11 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **A long upload finishes on a slow server.** Thousands of readings at once, such as an import or another app's export, could take
+  hours: once a step took too long, readings were stored one at a time, with the whole day worked out again after each.
+
 ## 1.11.2
 
 - **eClinicalWorks (healow) practices connect again.** Choosing one came straight back with "invalid_scope" instead of its sign-in

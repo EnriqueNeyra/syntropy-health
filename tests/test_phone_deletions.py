@@ -173,6 +173,39 @@ def test_an_upload_or_deletion_over_years_lets_other_writes_in(client, monkeypat
     assert len(_rolled_up(profile)) == 50
 
 
+def test_a_slow_server_works_a_day_out_once_and_not_after_each_of_its_readings(client, monkeypatch):
+    """A slow transaction makes the next ones smaller. Down at one day each, they held one reading each, and an upload with
+    20,000 readings of one day never ended."""
+    _batches_of_one_size(monkeypatch)
+    monkeypatch.setattr(biometrics, "DAYS_PER_WRITE", 1)
+    profile = _profile(client)
+    readings = [_reading(i, TODAY - timedelta(days=3 - i // 40)) for i in range(120)]
+    real, spans = biometrics._rollup, []
+    monkeypatch.setattr(biometrics, "_rollup", lambda conn, profile_id, days, *a, **k: (spans.append(len(days)), real(conn, profile_id, days, *a, **k))[1])
+    assert biometrics.insert_samples(profile, None, readings)["inserted"] == 120
+    assert 2 <= len(spans) <= 4 and max(spans) == 2, spans
+    slow = _rolled_up(profile)
+    # Mixed days: sorted when their order doesn't matter, and many to a transaction when it does.
+    for name, more in (("mixed", {}), ("replacing", {"replaces": True})):
+        spans.clear()
+        mixed = [{**readings[i // 3 + 40 * (i % 3)], "id": f"{name}-{i}", "source_name": name, **more} for i in range(120)]
+        assert biometrics.insert_samples(profile, None, mixed)["inserted"] == 120
+        assert len(spans) <= 4 and [r[3:] for r in _rolled_up(profile) if r[2] == name] == [r[3:] for r in slow], (name, spans)
+        biometrics.delete_from_phone(profile, [{"id": r["id"]} for r in mixed])
+    assert [r[4] for r in slow] == [40, 40, 40]
+    spans.clear()
+    assert biometrics.delete_from_phone(profile, [{"id": f"r{i}"} for i in range(120)]) == 120
+    assert 2 <= len(spans) <= 4 and _rolled_up(profile) == [], spans
+    monkeypatch.setattr(biometrics, "DAYS_PER_WRITE", 60)
+    other = [{**r, "id": f"again-{r['id']}"} for r in readings]      # what was deleted doesn't come back under its own id
+    assert biometrics.insert_samples(profile, None, other)["inserted"] == 120 and _rolled_up(profile) == slow
+    # The same through a phone's upload that also reports deletions.
+    monkeypatch.setattr(biometrics, "DAYS_PER_WRITE", 1)
+    spans.clear()
+    biometrics.insert_samples(profile, None, [], deleted_ids=[other[i // 3 + 40 * (i % 3)]["id"] for i in range(120)])
+    assert 2 <= len(spans) <= 4 and _rolled_up(profile) == [], spans
+
+
 def test_an_upload_in_no_order_of_date_is_stored_in_order_of_date_unless_its_own_order_matters(client, monkeypatch):
     """Days scattered over years cost a reading of each one's neighbours too: in order, a transaction takes a run of them."""
     _batches_of_one_size(monkeypatch)
@@ -191,6 +224,20 @@ def test_an_upload_in_no_order_of_date_is_stored_in_order_of_date_unless_its_own
     biometrics.insert_samples(profile, None, [*readings, *moved])
     with read() as conn:
         assert conn.execute("SELECT value FROM biometric_samples WHERE id = ?", (readings[0]["id"],)).fetchone()[0] == 90
+
+
+def test_what_a_source_is_goes_by_the_reading_sent_last_and_not_by_its_date(client):
+    """Newest first, with only the older reading saying what it's from: in order of date, a watch became something else, and a
+    day's combined steps went with it."""
+    profile = _profile(client)
+    def steps(day, value, source, **more):      # noqa: E306
+        at = (TODAY - timedelta(days=day)).isoformat()
+        return {"id": f"{source}-{day}", "metric_type": "step_count", "value": value, "unit": "count", "start_date": f"{at}T10:00:00Z",
+                "end_date": f"{at}T11:00:00Z", "source_name": source, **more}
+    sent = [steps(1, 700, "Band"), steps(2, 700, "Band", device_name="Apple Watch")]
+    biometrics.insert_samples(profile, None, sent)
+    with read() as conn:
+        assert conn.execute("SELECT device_kind FROM data_sources WHERE profile_id = ? AND source_name = 'Band'", (profile,)).fetchone()[0] == "watch"
 
 
 def test_an_upload_stopped_partway_is_finished_by_sending_it_again(client, monkeypatch):
