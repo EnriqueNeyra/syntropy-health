@@ -63,6 +63,7 @@ def test_a_certificate_only_this_chrome_doesnt_know_is_no_broken_portal(browser,
                    .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ip_address("127.0.0.1"))]), False).sign(key, hashes.SHA256()))
     (tmp_path / "both.pem").write_bytes(key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()) + certificate.public_bytes(Encoding.PEM))
     secure = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    secure.minimum_version = ssl.TLSVersion.TLSv1_2
     secure.load_cert_chain(tmp_path / "both.pem")
     server = HTTPServer(("127.0.0.1", 0), Portal)
     server.socket = secure.wrap_socket(server.socket, server_side=True)
