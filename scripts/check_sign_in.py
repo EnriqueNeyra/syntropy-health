@@ -432,7 +432,8 @@ def sign_in_status(results: list[Result], entries: list[dict[str, Any]], previou
         if instead:
             entry["instead"] = instead[:3]
         servers[key] = entry
-    return {"checked": today, "servers": dict(sorted(servers.items())), "watching": dict(sorted(watching.items()))}
+    kept = {k: v for k, v in previous.items() if k == "missing_lists"}       # refresh_directory's
+    return {"checked": today, "servers": dict(sorted(servers.items())), "watching": dict(sorted(watching.items())), **kept}
 
 
 def health_system_servers(platforms: Iterable[str], only: Optional[str] = None) -> dict[str, tuple[str, list[str]]]:

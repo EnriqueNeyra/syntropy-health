@@ -340,6 +340,7 @@ def scratch_directory(tmp_path, monkeypatch):
     folder.mkdir()
     monkeypatch.setattr(refresh, "DIRECTORY", folder)
     monkeypatch.setattr(refresh, "FACILITIES", tmp_path / "facilities.tsv")
+    monkeypatch.setattr(refresh, "STATUS_FILE", tmp_path / "sign_in_status.json")
     monkeypatch.setattr(refresh, "REPO_ROOT", tmp_path)
     return folder
 
@@ -348,14 +349,87 @@ def medhost_rows(n):
     return [{"facilityName": f"County Hospital {i}", "serviceBaseUrl": f"https://fhir.example.org/tenant/{i}"} for i in range(n)]
 
 
-def test_a_broken_vendor_does_not_stop_the_others_and_the_run_fails_at_the_end(scratch_directory, monkeypatch, tmp_path):
+def _on(monkeypatch, day):
+    class Day(refresh.date):
+        @classmethod
+        def today(cls):
+            return cls.fromisoformat(day)
+    monkeypatch.setattr(refresh, "date", Day)
+
+
+def test_a_vendor_whose_server_is_down_fails_the_run_only_once_it_has_lasted(scratch_directory, monkeypatch, tmp_path, capsys):
+    """MEDHOST's server answered nobody for days, and each run failed and kept every other vendor's update waiting."""
+    status, up = tmp_path / "sign_in_status.json", [False]
+    status.write_text(json.dumps({"checked": "2027-01-04", "servers": {"https://a": {"status": "portal_error"}}, "watching": {}}))
+
+    def fetch(url):
+        if url == refresh.MEDHOST_URL and not up[0]:
+            raise refresh.Unreachable("TimeoutError: timed out")
+        return medhost_rows(3) if url == refresh.MEDHOST_URL else {"resourceType": "Bundle", "entry": []}
+    monkeypatch.setattr(refresh, "fetch", fetch)
+    failures = tmp_path / "failed.txt"
+    for day, code, said in (("2027-01-04", 0, "::warning::medhost"), ("2027-01-11", 0, "::warning::medhost"), ("2027-01-18", 1, "::error::medhost")):
+        _on(monkeypatch, day)
+        assert refresh.main(["medhost", "--failures", str(failures)]) == code, day
+        assert said in capsys.readouterr().out and "medhost" in failures.read_text()
+        assert json.loads(status.read_text())["missing_lists"] == {"medhost": "2027-01-04"}
+    assert refresh.main(["greenway"]) == 0 and "missing_lists" in json.loads(status.read_text())      # not asked about this time
+    up[0] = True
+    assert refresh.main(["medhost"]) == 0
+    assert json.loads(status.read_text()) == {"checked": "2027-01-04", "servers": {"https://a": {"status": "portal_error"}}, "watching": {}}
+
+
+def test_the_sign_in_check_leaves_what_the_refresh_noted_beside_it():
+    from scripts.check_sign_in import sign_in_status
+    assert sign_in_status([], [], {"servers": {}, "missing_lists": {"medhost": "2027-01-04"}}, "2027-01-11") == {
+        "checked": "2027-01-11", "servers": {}, "watching": {}, "missing_lists": {"medhost": "2027-01-04"}}
+
+
+def test_a_list_that_cant_be_understood_fails_the_run_at_once(scratch_directory, monkeypatch, tmp_path):
+    monkeypatch.setattr(refresh, "fetch", lambda url: {"unexpected": True})
+    assert refresh.main(["medhost"]) == 1
+    out = tmp_path / "output"
+    for broken in (http_error(403), http_error(404), OSError("No space left on device"), json.JSONDecodeError("an error page", "<html>", 0)):
+        monkeypatch.setattr(refresh, "fetch", lambda url, broken=broken: (_ for _ in ()).throw(broken))
+        out.write_text("")
+        assert refresh.main(["medhost", "--github-output", str(out)]) == 1 and out.read_text() == "read=no\n", broken
+
+
+def test_what_counts_as_a_server_that_is_down(scratch_directory, monkeypatch, tmp_path):
+    out = tmp_path / "output"
+    for said, down in ((http_error(500), True), (http_error(503), True), (URLError(TimeoutError("timed out")), True), (http_error(404), False), (b"<html>We moved", False)):
+        answers(monkeypatch, *[said] * (len(refresh.RETRY_WAITS) + 1))
+        with pytest.raises(Exception) as raised:      # noqa: PT011 - which kind is the question
+            refresh.fetch_page("https://example.org/list.json")
+        assert isinstance(raised.value, refresh.Unreachable) == down, said
+    monkeypatch.setattr(refresh, "fetch", lambda url: (_ for _ in ()).throw(refresh.Unreachable("no network")))
+    assert refresh.main(["medhost", "nextgen", "--github-output", str(out)]) == 1 and out.read_text() == "read=no\n", "all at once is this computer"
+
+
+def test_an_outage_is_counted_from_the_pull_request_that_still_waits(scratch_directory, monkeypatch, tmp_path):
+    """Each run starts from main, which doesn't have what last week's pull request noted until that's merged."""
+    monkeypatch.setattr(refresh, "fetch", lambda url: (_ for _ in ()).throw(refresh.Unreachable("timed out")))
+    _on(monkeypatch, "2027-01-18")
+    status, waiting, out = tmp_path / "sign_in_status.json", tmp_path / "waiting.json", tmp_path / "output"
+    main = json.dumps({"checked": "2026-12-28", "servers": {}, "watching": {}})
+    for theirs, code in ((None, 0), ({"checked": "2027-01-11", "missing_lists": {"medhost": "2027-01-04"}}, 1), ({"checked": "2026-12-21", "missing_lists": {"medhost": "2026-11-02"}}, 0),
+                         ({"checked": "2027-01-11"}, 0), ({"checked": "2027-01-11", "missing_lists": {"medhost": "soon"}}, 0), ([], 0), ({"checked": "2027-01-11", "missing_lists": ["medhost"]}, 0)):
+        status.write_text(main)
+        waiting.write_text(json.dumps(theirs)) if theirs is not None else waiting.unlink(missing_ok=True)
+        out.write_text("")
+        assert refresh.main(["medhost", "--waiting", str(waiting), "--github-output", str(out)]) == code, theirs
+        assert out.read_text() == "read=yes\n", "the others' lists still merge"
+        assert json.loads(status.read_text())["missing_lists"] == {"medhost": "2027-01-04" if code else "2027-01-18"}
+
+
+def test_a_broken_vendor_does_not_stop_the_others(scratch_directory, monkeypatch, tmp_path):
     def fetch(url):
         if url == refresh.GREENWAY_URL:
-            raise OSError("connection reset")
+            raise refresh.Unreachable("ConnectionResetError: connection reset")
         return medhost_rows(3)
     monkeypatch.setattr(refresh, "fetch", fetch)
     failures = tmp_path / "failed.txt"
-    assert refresh.main(["greenway", "medhost", "--failures", str(failures)]) == 1
+    assert refresh.main(["greenway", "medhost", "--failures", str(failures)]) == 0
     assert len(json.loads((scratch_directory / "medhost.json").read_text())) == 3
     assert not (scratch_directory / "greenway.json").exists()
     assert "greenway" in failures.read_text() and "connection reset" in failures.read_text()
@@ -453,7 +527,7 @@ def test_a_download_that_fails_for_a_passing_reason_is_tried_again(monkeypatch, 
 def test_a_download_that_keeps_failing_gives_up_with_what_the_server_said(monkeypatch):
     tries = len(refresh.RETRY_WAITS) + 1
     left, waits = answers(monkeypatch, *[http_error(500)] * tries, b"[]")
-    with pytest.raises(HTTPError, match="500"):
+    with pytest.raises(refresh.Unreachable, match="500"):
         refresh.fetch("https://example.org/list.json")
     assert left == [b"[]"] and waits == list(refresh.RETRY_WAITS)      # every wait once, and no try after the last
     assert sum(refresh.RETRY_WAITS) <= 300                             # nine vendors share a twenty-minute job

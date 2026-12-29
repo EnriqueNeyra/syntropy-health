@@ -64,6 +64,7 @@ FACILITIES = REPO_ROOT / "app" / "data" / "facilities.tsv"
 STATUS_FILE = REPO_ROOT / "app" / "data" / "sign_in_status.json"
 MAX_PLACES = 8
 MIN_KEPT = 0.5          # a list that shrinks more than this is a broken feed, not a wave of closures
+MISSING_DAYS = 13       # a list that can't be downloaded fails the job at the third weekly try, not the first: see main()
 MOVES_FOR_REVIEW = 10   # same host, new path: routine in ones and twos, odd in bulk
 SIGN_INS_LISTED = 40    # of each kind of failed sign-in: GitHub refuses a pull request's text over 65,536 characters
 # Seconds to wait before each further try at a download. One server in a dozen having a bad minute on a Monday shouldn't
@@ -180,6 +181,10 @@ def worth_another_try(exc: Exception) -> bool:
     return not isinstance(getattr(exc, "reason", exc), ssl.SSLCertVerificationError)
 
 
+class Unreachable(OSError):
+    """A vendor's server is just down, after every try. Not a list that's gone or can't be read, which needs a look."""
+
+
 def fetch_page(url: str) -> Any:
     """One JSON document, asked for again after a wait when the server has a passing problem."""
     # MEDHOST serves its list as a download and answers a plain "application/json" with an error.
@@ -192,8 +197,12 @@ def fetch_page(url: str) -> Any:
         # status (OSError), a body that stops short (HTTPException), and an error page or half a document where the JSON
         # should be (ValueError).
         except (OSError, HTTPException, ValueError) as exc:
-            if wait is None or not worth_another_try(exc):
+            if not worth_another_try(exc):
                 raise
+            if wait is None:
+                if isinstance(exc, ValueError) or isinstance(exc, HTTPError) and exc.code == 404:
+                    raise
+                raise Unreachable(f"{type(exc).__name__}: {exc}") from exc
             print(f"  {type(exc).__name__}: {exc}; trying again in {wait} s", file=sys.stderr)
             sleep(wait)
 
@@ -923,6 +932,24 @@ def directory_names() -> list[str]:
             if isinstance(i, dict) and i.get("name")]
 
 
+def missing_lists(tried: Iterable[str], down: Iterable[str], today: str, waiting: Optional[Path] = None) -> dict[str, str]:
+    """Since when each vendor's list couldn't be downloaded, kept beside the sign-in warnings from one week to the next. ``waiting``
+    is that file in last week's pull request, which knows more than main's until it's merged."""
+    status = json.loads(STATUS_FILE.read_text(encoding="utf-8")) if STATUS_FILE.exists() else {}
+    on_main = before = status.pop("missing_lists", {})
+    try:
+        unmerged = json.loads(waiting.read_text(encoding="utf-8")) if waiting and waiting.exists() else {}
+        if unmerged and unmerged["checked"] >= status.get("checked", ""):
+            before = {v: date.fromisoformat(day).isoformat() for v, day in unmerged.get("missing_lists", {}).items() if v in VENDORS}
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        print(f"  The unmerged pull request's file couldn't be read: {type(exc).__name__}", file=sys.stderr)
+    down = set(down)
+    since = {v: before.get(v, today) for v in sorted({*before, *down}) if v in down or v not in set(tried)}
+    if since != on_main:
+        write_json(STATUS_FILE, status | ({"missing_lists": since} if since else {}), indent=1)
+    return since
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("vendors", nargs="*", help=f"vendors to refresh: {', '.join(VENDORS)} (default: all)")
@@ -933,7 +960,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--tidy-only", action="store_true", help="apply the rules to the files as they are, downloading nothing")
     parser.add_argument("--summarize", action="store_true", help="print what changed since the last commit, as Markdown")
     parser.add_argument("--sign-in-report", type=Path, help="with --summarize: the sign-in check's --json file")
-    parser.add_argument("--github-output", type=Path, help="with --summarize: write review=N to this file")
+    parser.add_argument("--github-output", type=Path, help="write review=N to this file with --summarize, and without it read=yes "
+                                                           "when each list was read or its vendor's server was down")
+    parser.add_argument("--waiting", type=Path, help="sign_in_status.json as it is in last week's pull request, if that's still open")
     parser.add_argument("--check-fresh", type=int, metavar="DAYS", help="fail when the sign-in check is older than this")
     parser.add_argument("--warn-only", action="store_true", help="with --check-fresh: warn, and don't fail")
     args = parser.parse_args(argv)
@@ -955,16 +984,33 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.tidy_only:
         tidy_only(args.vendors or list(VENDORS), vocab)
         return 0
-    failed = []
-    for vendor in args.vendors or list(VENDORS):
+    # A vendor whose server is down keeps its last list, and the others go out as usual. That's only said until it has lasted:
+    # nobody here can bring a vendor's server back, and one bad Monday isn't worth anyone's morning.
+    vendors, failed, down = args.vendors or list(VENDORS), [], []
+    for vendor in vendors:
         try:
             refresh_vendor(vendor, saved, vocab)
         except Exception as exc:  # noqa: BLE001 - one vendor's bad day shouldn't stop the others
             failed.append(f"{vendor}: {type(exc).__name__}: {exc}"[:300])
             print(f"  FAILED {failed[-1]}", file=sys.stderr)
+            if isinstance(exc, Unreachable):
+                down.append(vendor)
+    # Several at once, and all of them, is this computer's network and not theirs.
+    read = len(down) == len(failed) and not (len(down) == len(vendors) > 1)
+    look, today = not read, date.today()
+    since = missing_lists(vendors, down, today.isoformat(), args.waiting)
+    for vendor in down:
+        days = (today - date.fromisoformat(since[vendor])).days
+        lasted = days >= MISSING_DAYS
+        look = look or lasted
+        print(f"::{'error' if lasted else 'warning'}::{vendor}'s list couldn't be downloaded, so it keeps its last one. "
+              + (f"That's since {since[vendor]}: see whether its address changed." if lasted else "It's tried again next week."))
+    if args.github_output:
+        with open(args.github_output, "a", encoding="utf-8") as out:
+            out.write(f"read={'yes' if read else 'no'}\n")
     if args.failures:
         args.failures.write_text("".join(f"{line}\n" for line in failed), encoding="utf-8")
-    return 1 if failed else 0
+    return int(look)
 
 
 if __name__ == "__main__":
