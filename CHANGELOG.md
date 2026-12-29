@@ -3,9 +3,12 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
-## 1.11.3
+## Unreleased
 
-1.11.2 was tagged but stopped before it was published, so this is the first release with these changes.
+- **A long upload finishes on a slow server.** Thousands of readings at once, such as an import or another app's export, could take
+  hours: once a step took too long, readings were stored one at a time, with the whole day worked out again after each.
+
+## 1.11.2
 
 - **eClinicalWorks (healow) practices connect again.** Choosing one came straight back with "invalid_scope" instead of its sign-in
   page, at every practice. healow turns away an app that asks to stay connected unless it's of a kind that Syntropy Health isn't, so
@@ -13,8 +16,6 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **A day of 10,000 steps or more stays on one line on a phone's Overview.** "Steps" went under the number, and its box came out taller
   than the one beside it.
 - **The health-system directory is current again**, with 41 health systems and practices that are new.
-- **A long upload finishes on a slow server.** Thousands of readings at once, such as an import or another app's export, could take
-  hours: once a step took too long, readings were stored one at a time, with the whole day worked out again after each.
 
 ## 1.11.1
 

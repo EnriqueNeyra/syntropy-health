@@ -591,13 +591,14 @@ def insert_samples(
             rejected += 1
             continue
         readings.append((s, meta, day, offset, flag, days))
-    # At least this many readings in a transaction: where they have to stay in their own order, each can be on another day.
-    at_least = 250
+    # What each source is goes by the one sent last (_sources_in), which only an upload of many days ever took from the dates.
+    as_sent = None if len(set().union(*(r[5] for r in readings))) > DAYS_PER_WRITE else list(readings)
+    fewest_days = 30      # where readings have to stay in the order they were sent, each can be on another day
     if _order_is_free(readings):
         # So each transaction works out a run of neighbouring days, and no day twice. In no order of date, 5,000 readings over six
         # years took 77 seconds instead of 11.
         readings.sort(key=lambda r: r[0]["start_date"])
-        at_least = 0
+        fewest_days = 1
     deleted_ids = list(deleted_ids)
     if len(deleted_ids) > DAYS_PER_WRITE:
         deleted_ids = [i for i, _ in _by_date(profile_id, [(i, "sample") for i in deleted_ids])]
@@ -626,14 +627,14 @@ def insert_samples(
                 newer_records.update(r for r in {record_of(s["id"]) for s, *_ in readings} - {None} if any(
                     stored_at > as_of for (stored_at,) in _family(conn, "COALESCE(updated_at, created_at)", profile_id, r)))
             # Before any day is worked out, and from the whole upload: it decides which source comes first in a merge.
-            seen = _sources_in(readings if not removed_ids else [r for r in readings if not is_removed(r[0]["id"])])
+            seen = _sources_in([r for r in as_sent or readings if not removed_ids or not is_removed(r[0]["id"])])
             if _combined_with(conn, profile_id, _note_sources(conn, profile_id, seen, now, as_of)):
                 # A source that turned out to be another kind of device moves in the merge order of the days it was merged into.
                 queue_rebuild(conn, profile_id)
                 rebuild_all = True
         total = len(removals) + len(readings)
-        began, stop, before = at, min(total, at + _most_readings(most_days)), 0
-        while at < stop and (at - began < at_least or not _enough_days(before, len(affected), most_days)):
+        stop, before = min(total, at + _most_readings(most_days)), 0
+        while at < stop and not _enough_days(before, len(affected), max(most_days, fewest_days)):
             before = len(affected)
             at += 1
             if at <= len(removals):

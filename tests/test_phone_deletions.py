@@ -226,6 +226,20 @@ def test_an_upload_in_no_order_of_date_is_stored_in_order_of_date_unless_its_own
         assert conn.execute("SELECT value FROM biometric_samples WHERE id = ?", (readings[0]["id"],)).fetchone()[0] == 90
 
 
+def test_what_a_source_is_goes_by_the_reading_sent_last_and_not_by_its_date(client):
+    """Newest first, with only the older reading saying what it's from: in order of date, a watch became something else, and a
+    day's combined steps went with it."""
+    profile = _profile(client)
+    def steps(day, value, source, **more):      # noqa: E306
+        at = (TODAY - timedelta(days=day)).isoformat()
+        return {"id": f"{source}-{day}", "metric_type": "step_count", "value": value, "unit": "count", "start_date": f"{at}T10:00:00Z",
+                "end_date": f"{at}T11:00:00Z", "source_name": source, **more}
+    sent = [steps(1, 700, "Band"), steps(2, 700, "Band", device_name="Apple Watch")]
+    biometrics.insert_samples(profile, None, sent)
+    with read() as conn:
+        assert conn.execute("SELECT device_kind FROM data_sources WHERE profile_id = ? AND source_name = 'Band'", (profile,)).fetchone()[0] == "watch"
+
+
 def test_an_upload_stopped_partway_is_finished_by_sending_it_again(client, monkeypatch):
     _batches_of_one_size(monkeypatch)
     profile = _profile(client)
