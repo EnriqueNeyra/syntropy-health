@@ -74,11 +74,11 @@ OWN_SERVERS = {"epic.json": r"epicproxy\.et\d+\.epichosted\.com", "ecw.json": r"
                "modmed.json": r"[a-z0-9.-]+\.prod\.fhir\.ema-api\.com", "nextgen.json": r"fhir\.nextgen\.com", "oracle.json": r"fhir-myrecord\.cerner\.com",
                "practicefusion.json": r"api\.(?:practicefusion|patientfusion)\.com", "trubridge.json": r"thrive-gw\.cpsi-cloud\.com"}
 # Domains whose names anyone can have, so two of them aren't the same owner's.
-ANYONES = frozenset("""amazonaws.com appspot.com awsapprunner.com azure-api.net azurecontainerapps.io azurefd.net azurewebsites.net cloudapp.net cloudflare.com
+ANYONES = frozenset("""akamaized.net amazonaws.com appspot.com awsapprunner.com azure-api.net azurecontainerapps.io azurefd.net azurewebsites.net cloudapp.net cloudflare.com
     cloudflareaccess.com cloudfront.net ddns.net duckdns.org dynalias.com dyndns.org elasticbeanstalk.com eu.org fastly.net firebaseapp.com githubusercontent.com
     googleapis.com googleusercontent.com hopto.org herokuapp.com myftp.org myqnapcloud.com netlify.com ngrok.com no-ip.org onrender.com onmicrosoft.com oraclecloud.com
     oraclegovcloud.com rackcdn.com servehttp.com sytes.net trafficmanager.net trycloudflare.com us.com us.org vultrusercontent.com windows.net wixsite.com
-    wordpress.com zapto.org""".split())
+    b-cdn.net blogspot.com force.com myshopify.com uk.com wordpress.com zapto.org""".split())
 SIGN_INS_LISTED = 40    # of each kind of failed sign-in: GitHub refuses a pull request's text over 65,536 characters
 # Seconds to wait before each further try at a download. One server in a dozen having a bad minute on a Monday shouldn't
 # cost a vendor its week: TruBridge's gateway answered one request with a 500, and another with a 404, between good ones.
