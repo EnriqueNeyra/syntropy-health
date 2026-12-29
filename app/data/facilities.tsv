@@ -10784,6 +10784,7 @@ epic-baptist-memorial-health-care	Baptist Walnut Grove Memphis Pharmacy	Memphis	
 epic-baptist-memorial-health-care	Blue Health	Flowood	MS
 epic-baptist-memorial-health-care	BlueHealth Baptist Madison	Madison	MS
 epic-baptist-memorial-health-care	CC Bewell Health Oxford	Oxford	MS
+epic-baptist-memorial-health-care	CC Carriage Hills Family Care	Paragould	AZ
 epic-baptist-memorial-health-care	CC Central Surgical Associates Brandon	Brandon	MS
 epic-baptist-memorial-health-care	CC Central Surgical Associates Carthage	Carthage	MS
 epic-baptist-memorial-health-care	CC Central Surgical Associates Hazelhurst	Hazelhurst	MS
@@ -14191,7 +14192,6 @@ epic-carilion-clinic	Carilion Clinic - Crystal Spring	Roanoke	VA
 epic-carilion-clinic	Carilion Clinic - Daleville	Daleville	VA
 epic-carilion-clinic	Carilion Clinic - Dayton	Dayton	VA
 epic-carilion-clinic	Carilion Clinic - Dermatology & Mohs Surgery Franklin Rd	Roanoke	VA
-epic-carilion-clinic	Carilion Clinic - Diabetes Management & Prevention Program	Roanoke	VA
 epic-carilion-clinic	Carilion Clinic - Dublin	Dublin	VA
 epic-carilion-clinic	Carilion Clinic - Employee Assistance Program	Roanoke	VA
 epic-carilion-clinic	Carilion Clinic - Fallowater Lane	Roanoke	VA
@@ -14439,6 +14439,7 @@ epic-carilion-clinic	Carilion Rockbridge Community Hospital	Lexington	VA
 epic-carilion-clinic	Carilion Tazewell Community Hospital	Tazewell	VA
 epic-carilion-clinic	Carilion Wellness - Botetourt	Roanoke	VA
 epic-carilion-clinic	Carilion Wellness - Roanoke	Roanoke	VA
+epic-carilion-clinic	Crilion Clinic - Diabetes Management & Prevention Program	Roanoke	VA
 epic-carilion-clinic	Fralin Free Clinic Roanoke Rescue Mision	Roanoke	VA
 epic-carilion-clinic	Rockbridge Medical Group via Carilion Clinic	Lexington	VA
 epic-carilion-clinic	VelocityCare - Blacksburg	Blacksburg	VA
@@ -17417,7 +17418,7 @@ epic-children-s-minnesota	Children's Minnesota Partners in Pediatrics Primary Ca
 epic-children-s-minnesota	Children's Minnesota Partners in Pediatrics Primary Care Clinic- Rogers	Rogers	MN
 epic-children-s-minnesota	Children's Minnesota Partners in Pediatrics Primary Care Clinic- St. Louis Park	Saint Louis Park	MN
 epic-children-s-minnesota	Children's Minnesota Primary Care Clinic- Hugo	Hugo	MN
-epic-children-s-minnesota	Children's Minnesota Primary Care Clinic- West St. Paul	West St Paul	MN
+epic-children-s-minnesota	Children's Minnesota Primary Care Clinic- West St. Paul	West Saint Paul	MN
 epic-children-s-minnesota	Children's Minnesota Rehabilitation Clinic- Minnetonka	Minnetonka	MN
 epic-children-s-minnesota	Children's Minnesota Rehabilitation Clinic- Rogers	Rogers	MN
 epic-children-s-minnesota	Children's Minnesota Rehabilitation Clinic- Roseville	Roseville	MN
@@ -21139,7 +21140,6 @@ epic-complete-cardiovascular-care	Our Lady of the Lake Physician Group	Baton Rou
 epic-complete-cardiovascular-care	Our Lady of the Lake Physician Group Ascension	Gonzales	LA
 epic-complete-cardiovascular-care	Our Lady of the Lake Regional Medical Center	Baton Rouge	LA
 epic-complete-cardiovascular-care	Pediatric Cardiology of Louisiana	Baton Rouge	LA
-epic-complete-cardiovascular-care	Pediatric Surgery of Louisiana	Baton Rouge	LA
 epic-complete-cardiovascular-care	Pointe Coupee General Hospital	New Roads	LA
 epic-complete-cardiovascular-care	Southwest Mississippi Regional Medical Center	McComb	MS
 epic-complete-cardiovascular-care	Specialty Hospital Monroe	Monroe	LA
@@ -29276,6 +29276,7 @@ epic-florida-health-care-plans	FHCP Summertrees	Port Orange	FL
 epic-florida-health-care-plans	FHCP Titusville	Titusville	FL
 epic-florida-health-care-plans	FHCP Tymber Creek	Daytona Beach	FL
 epic-fmol-health-our-lady-of-the-lake	FMOL Health and Its Subsidiaries and Affiliates	Baton Rouge	LA
+epic-fmol-health-st-francis	Pediatric Surgery of Louisiana	Baton Rouge	LA
 epic-foot-and-ankle-clinic-oakleaf-medical-network	Foot and Ankle - Durand	Durand	WI
 epic-foot-and-ankle-clinic-oakleaf-medical-network	Foot and Ankle Chippewa Falls	Chippewa Falls	WI
 epic-foot-and-ankle-clinic-oakleaf-medical-network	Foot and Ankle Clinic LLP	Menomonie	WI
@@ -35441,6 +35442,7 @@ epic-honorhealth	CVC Cardiovascular Consultants a Division of Atria Heart in Col
 epic-honorhealth	Desert Surgical Specialists - In Collaboration with HonorHealth - Peoria Medical Campus	Peoria	AZ
 epic-honorhealth	Desert Surgical Specialists in Collaboration with HonorHealth - Deer Valley	Phoenix	AZ
 epic-honorhealth	Desert Surgical Specialists in Collaboration with HonorHealth - Shea	Scottsdale	AZ
+epic-honorhealth	Desert Surgical Specialists in collaboration with HonorHealth - East Mesa	Mesa	AZ
 epic-honorhealth	Home Base at HonorHealth	Scottsdale	AZ
 epic-honorhealth	Honor Health Cancer Care - East Mesa	Mesa	AZ
 epic-honorhealth	HonorHealth	Scottsdale	AZ
@@ -39703,51 +39705,51 @@ epic-kaiser-permanente-california-southern	Kaiser Permanente Southern California
 epic-kaiser-permanente-california-southern	Kaiser Permanente Southern California - Zion Medical Center	San Diego	CA
 epic-kaiser-permanente-colorado		Greenwood Village	CO
 epic-kaiser-permanente-colorado	KP Colorado		
+epic-kaiser-permanente-colorado	Kaiser Permanente - Acero Medical Office Building	Pueblo	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente - Administrative Offices Waterpark III	Aurora	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Arapahoe Medical Offices	Centennial	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Aurora Centrepoint Medical Offices	Aurora	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Baseline Medical Offices	Boulder	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Briargate Medical Offices	Colorado Springs	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Brighton Medical Offices	Brighton	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Castle Rock Medical Offices	Castle Rock	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente - Central Support Services	Aurora	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente - Del Monte Medical Office	Reno	NV
+epic-kaiser-permanente-colorado	Kaiser Permanente - East Denver Medical Offices	Denver	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Englewood Medical Offices	Englewood	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente - Fifth Street Medical Offices	Reno	NV
+epic-kaiser-permanente-colorado	Kaiser Permanente - Fort Collins Medical Offices	Fort Collins	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Franklin Medical Offices	Denver	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Greeley Medical Offices	Greeley	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Hidden Lake Medical Offices	Westminster	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Highlands Ranch Medical Offices	Highlands Ranch	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Highline Behavioral Health Center	Denver	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente - Ion Medical Office	Sparks	NV
+epic-kaiser-permanente-colorado	Kaiser Permanente - Ken Caryl Medical Offices	Littleton	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Lakewood Medical Offices	Lakewood	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente - Legacy Highlands Administrative Offices	Denver	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Lone Tree Medical Offices	Lone Tree	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Longmont Medical Offices	Longmont	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Loveland Medical Offices	Loveland	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente - Maxim Healthcare Services, Inc.	Colorado Springs	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente - Northern Colorado Administrative Offices	Loveland	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente - Northfield Support Services	Denver	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Parker Medical Offices	Parker	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Parkside Medical Offices	Colorado Springs	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Premier Medical Offices	Colorado Springs	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Pueblo North Medical Offices	Pueblo	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Ridgeline Behavioral Health	Highlands Ranch	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Rock Creek Medical Offices	Lafayette	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Skyline Medical Offices	Denver	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Smoky Hill Medical Offices	Aurora	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Southwest Medical Offices	Littleton	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente - Spring Creek Medical Offices	Fort Collins	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente - Waterpark Administrative Offices	Aurora	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Acero Medical Office Building	Pueblo	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Arapahoe Medical Offices	Centennial	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Aurora Centrepoint Medical Offices	Aurora	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Baseline Medical Offices	Boulder	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Briargate Medical Offices	Colorado Springs	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Brighton Medical Offices	Brighton	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Castle Rock Medical Offices	Castle Rock	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Westminster Medical Offices	Westminster	CO
+epic-kaiser-permanente-colorado	Kaiser Permanente - Wheat Ridge Medical Offices	Wheat Ridge	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Denver/Boulder	Denver	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - East Denver Medical Offices	Denver	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Englewood Medical Offices	Englewood	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Fort Collins Medical Offices	Fort Collins	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Franklin Medical Offices	Denver	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Greeley Medical Offices	Greeley	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Hidden Lake Medical Offices	Westminster	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Highlands Ranch Medical Offices	Highlands Ranch	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Highline Behavioral Health Center	Denver	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Ken Caryl Medical Offices	Littleton	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Lakewood Medical Offices	Lakewood	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Lone Tree Medical Offices	Lone Tree	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Longmont Medical Offices	Longmont	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Loveland Medical Offices	Loveland	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Northern Colorado	Ft. Collins	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Parker Medical Offices	Parker	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Parkside Medical Offices	Colorado Springs	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Premier Medical Offices	Colorado Springs	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Pueblo North Medical Offices	Pueblo	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Ridgeline Behavioral Health	Highlands Ranch	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Rock Creek Medical Offices	Lafayette	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Skyline Medical Offices	Denver	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Smoky Hill Medical Offices	Aurora	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Southern Colorado	Colorado Springs	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Southwest Medical Offices	Littleton	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Westminster Medical Offices	Westminster	CO
-epic-kaiser-permanente-colorado	Kaiser Permanente Colorado - Wheat Ridge Medical Offices	Wheat Ridge	CO
 epic-kaiser-permanente-colorado	Kaiser Permanente Nevada	Sparks	NV
 epic-kaiser-permanente-georgia	Kaiser Permanente Georgia - Alpharetta Medical Center	Alpharetta	GA
 epic-kaiser-permanente-georgia	Kaiser Permanente Georgia - Athens Medical Office	Athens	GA
@@ -39806,13 +39808,13 @@ epic-kaiser-permanente-hawaii-maui-health-system	Kaiser Permanente Hawaii - Waip
 epic-kaiser-permanente-hawaii-maui-health-system	Kaiser Permanente Hawaii - West Oahu Medical Office at Kapolei	Kapolei	HI
 epic-kaiser-permanente-hawaii-maui-health-system	Kula Hospital	Kula	HI
 epic-kaiser-permanente-hawaii-maui-health-system	Lanai Community Hospital	Lanai City	HI
-epic-kaiser-permanente-hawaii-maui-health-system	Maui Health	Wailuku	HI
 epic-kaiser-permanente-hawaii-maui-health-system	Maui Health - Kula Clinic	Kula	HI
 epic-kaiser-permanente-hawaii-maui-health-system	Maui Health - Kula Hospital	Kula	HI
 epic-kaiser-permanente-hawaii-maui-health-system	Maui Health - Lanai Community Hospital	Lanai City	HI
 epic-kaiser-permanente-hawaii-maui-health-system	Maui Health - Maui Memorial Medical Center	Wailuku	HI
 epic-kaiser-permanente-hawaii-maui-health-system	Maui Health - Maui Memorial Medical Center Outpatient Clinic	Wailuku	HI
 epic-kaiser-permanente-hawaii-maui-health-system	Maui Health - Maui Memorial Medical Center Wound Care and Hyperbaric Therapy	Wailuku	HI
+epic-kaiser-permanente-hawaii-maui-health-system	Maui Health Systems	Wailuku	HI
 epic-kaiser-permanente-hawaii-maui-health-system	Maui Memorial Medical Center	Wailuku	HI
 epic-kaiser-permanente-maryland-virginia-washington-d-c	Kaiser Permanente Mid-Atlantic States	Rockville	MD
 epic-kaiser-permanente-maryland-virginia-washington-d-c	Kaiser Permanente Mid-Atlantic States - 2100 W. Pennsylvania Ave.	Washington	DC
@@ -43107,6 +43109,7 @@ epic-mainehealth	MaineHealth Behavioral Health at Spring Harbor Outpatient Servi
 epic-mainehealth	MaineHealth Biscone Medical Building	Belfast	ME
 epic-mainehealth	MaineHealth CHANS Home Health and Hospice Home Health Division	Brunswick	ME
 epic-mainehealth	MaineHealth CHANS Home Health and Hospice Hospice Division	Brunswick	ME
+epic-mainehealth	MaineHealth Cancer Care - Biddeford	Biddeford	ME
 epic-mainehealth	MaineHealth Cancer Care and IV Therapy Infusion Sanford	Sanford	ME
 epic-mainehealth	MaineHealth Cancer Care and IV Therapy Infusion South Portland	South Portland	ME
 epic-mainehealth	MaineHealth Cardiology Augusta	Augusta	ME
@@ -43206,6 +43209,7 @@ epic-mainehealth	MaineHealth Primary Care Internal Medicine and Pediatrics Windh
 epic-mainehealth	MaineHealth Primary Care Rockland	Rockland	ME
 epic-mainehealth	MaineHealth Primary Care Waldoboro	Waldoboro	ME
 epic-mainehealth	MaineHealth Primary Care and Internal Med Scarborough	Scarborough	ME
+epic-mainehealth	MaineHealth Radiation Therapy - Bath	Bath	ME
 epic-mainehealth	MaineHealth Ripley Medical Office Building Norway	Norway	ME
 epic-mainehealth	MaineHealth Skin and Surgical Skin Center Rockport	Rockport	ME
 epic-mainehealth	MaineHealth Sleep Medicine Portland	Portland	ME
@@ -46621,6 +46625,8 @@ epic-mohawk-valley-health-system	MVHS Bariatric Surgery	Utica	NY
 epic-mohawk-valley-health-system	MVHS Breast Care Center	Utica	NY
 epic-mohawk-valley-health-system	MVHS Business Park	Utica	NY
 epic-mohawk-valley-health-system	MVHS Clinton	Clinton	NY
+epic-mohawk-valley-health-system	MVHS Cny Cardiology Lowville	Lowville	NY
+epic-mohawk-valley-health-system	MVHS Cny Cardiology Rome	Rome	NY
 epic-mohawk-valley-health-system	MVHS College of Nursing	Utica	NY
 epic-mohawk-valley-health-system	MVHS Dental Health Center	New Hartford	NY
 epic-mohawk-valley-health-system	MVHS East Utica	Utica	NY
@@ -48164,9 +48170,7 @@ epic-multicare	MultiCare Indigo Urgent Care - Lake Stevens	Lake Stevens	WA
 epic-multicare	MultiCare Indigo Urgent Care - Liberty Lake	Liberty Lake	WA
 epic-multicare	MultiCare Indigo Urgent Care - Maple Valley	Maple Valley	WA
 epic-multicare	MultiCare Indigo Urgent Care - Marysville	Marysville	WA
-epic-multicare	MultiCare Indigo Urgent Care - Mill Creek	Mill Creek	WA
 epic-multicare	MultiCare Indigo Urgent Care - Milton	Milton	WA
-epic-multicare	MultiCare Indigo Urgent Care - Olympia	Olympia	WA
 epic-multicare	MultiCare Indigo Urgent Care - Orting	Orting	WA
 epic-multicare	MultiCare Indigo Urgent Care - Puyallup - Meridian & 152nd	Puyallup	WA
 epic-multicare	MultiCare Indigo Urgent Care - Redmond	Redmond	WA
@@ -48191,7 +48195,9 @@ epic-multicare	MultiCare Indigo Urgent Care Richland	Richland	WA
 epic-multicare	MultiCare Indigo Urgent Care Silverdale	Silverdale	WA
 epic-multicare	MultiCare Indigo Urgent Care West Seattle	Seattle	WA
 epic-multicare	MultiCare Indigo Urgent Care Yelm	Yelm	WA
+epic-multicare	MultiCare Indigo Urgent Care and Occupational Health Olympia	Olympia	WA
 epic-multicare	MultiCare Indigo Urgent Care and Occupational Medicine Frederickson	Tacoma	WA
+epic-multicare	MultiCare Indigo Urgent Care and Occupational Medicine Mill Creek	Mill Creek	WA
 epic-multicare	MultiCare Infectious Disease Specialists - Auburn	Auburn	WA
 epic-multicare	MultiCare Infectious Disease Specialists - Puyallup	Puyallup	WA
 epic-multicare	MultiCare Infectious Disease Specialists - Tacoma	Tacoma	WA
@@ -48561,7 +48567,7 @@ epic-multicare	Trinity Family Medical Clinic	Puyallup	WA
 epic-multicare	Washtucna Medical Clinic	Washtucna	WA
 epic-multicare	Water's Edge - Memorial's Pain Relief Institute	Yakima	WA
 epic-multicare	Wellfound Behavioral Health Hospital	Tacoma	WA
-epic-multicare	Western Washington Medical Group Cardiology - Snohomish	Snohomish	WA
+epic-multicare	Western Washington Medical Group Snohomish	Snohomish	WA
 epic-multicare	Woodcreek Pediatrics - Mary Bridge Children's (Puyallup)	Puyallup	WA
 epic-multicare	Woodcreek Pediatrics - Mary Bridge Children's (Sunrise)	Puyallup	WA
 epic-multicare	YMH Union Gap Emergency Department	Union Gap	WA
@@ -48668,7 +48674,7 @@ epic-mymichigan-health	Alcona Health Center- Lincoln	Lincoln	MI
 epic-mymichigan-health	Alger Health Department	Munising	MI
 epic-mymichigan-health	Alma Cardiology	Alma	MI
 epic-mymichigan-health	Alma College	Alma	MI
-epic-mymichigan-health	Alma Family Practice	Alma	MI
+epic-mymichigan-health	Alma Family Practice GR Clare	Alma	MI
 epic-mymichigan-health	Alma Mary Court Office One	Alma	MI
 epic-mymichigan-health	Alma Mary Court Office Two	Alma	MI
 epic-mymichigan-health	Alma Medical Office	Alma	MI
@@ -49440,6 +49446,7 @@ epic-north-carolina-department-of-health-and-human-services	DSOHF Walter B Jones
 epic-north-carolina-department-of-health-and-human-services	DSOHF Walter B Jones Outpatient	Greenville	NC
 epic-north-carolina-department-of-health-and-human-services	DSOHF Whitaker PRTF	Butner	NC
 epic-north-carolina-department-of-health-and-human-services	DSOHF Wright School	Durham	NC
+epic-north-coast-family-medical-group		Encinitas	CA
 epic-north-east-medical-services	North East Medical Services (NEMS) - 1033 Clement Clinic (Richmond)	San Francisco	CA
 epic-north-east-medical-services	North East Medical Services (NEMS) - 1400 Noriega Clinic (Sunset)	San Francisco	CA
 epic-north-east-medical-services	North East Medical Services (NEMS) - 1422 Noriega Enrollment Service Center and Radiology (Sunset)	San Francisco	CA
@@ -50838,6 +50845,7 @@ epic-northwell-health	Northwell Health Physician Partners at Elmhurst, 40-35 95t
 epic-northwell-health	Northwell Health Physician Partners at Greenwich Village	New York	NY
 epic-northwell-health	Northwell Health Physician Partners at Greenwich Village, 2nd Floor	New York	NY
 epic-northwell-health	Northwell Health Physician Partners at Greenwich Village, 3rd Floor	New York	NY
+epic-northwell-health	Northwell Health Physician Partners at Hampton Bays, 80 East Montauk Hwy	Hampton Bays	NY
 epic-northwell-health	Northwell Health Physician Partners at Hauppauge, 125 Kennedy Drive	Hauppauge	NY
 epic-northwell-health	Northwell Health Physician Partners at Lenox Hill, 186 East 76th Street	New York	NY
 epic-northwell-health	Northwell Health Physician Partners at Melville, 150 Broadhollow Road	Melville	NY
@@ -60637,6 +60645,7 @@ epic-parkview-health	Fort Wayne Radiology - 2110 Carew	Fort Wayne	IN
 epic-parkview-health	Fort Wayne Radiology - Breast Diagnostic Center	Fort Wayne	IN
 epic-parkview-health	Fort Wayne Radiology - PET Fusion - 3707 New Vision	Fort Wayne	IN
 epic-parkview-health	Garrett Keyser Butler School Clinic	Garrett	IN
+epic-parkview-health	Hillsdale Hudson Health Clinic - Hillsdale - 456 Cross St	Hudson	MI
 epic-parkview-health	Matthew 25 Health & Dental Clinic	Fort Wayne	IN
 epic-parkview-health	Northeast Internal Medicine Associates (NIMA) - DeKalb	Auburn	IN
 epic-parkview-health	Northeast Internal Medicine Associates (NIMA) - Fort Wayne	Fort Wayne	IN
@@ -61220,7 +61229,7 @@ epic-penn-medicine	Penn Medicine - Exton - 716 West Lincoln Highway	Exton	PA
 epic-penn-medicine	Penn Medicine - Exton 724-28 West Lincoln Highway	Exton	PA
 epic-penn-medicine	Penn Medicine - Exton, PA - 495 Thomas Jones Way	Exton	PA
 epic-penn-medicine	Penn Medicine - FARM JOURNAL BLDG - 230 W WASHINGTON SQ PHILA	Philadelphia	PA
-epic-penn-medicine	Penn Medicine - Fountaville, PA - 1456 Ferry Road	Fountainville	PA
+epic-penn-medicine	Penn Medicine - Fountainville, PA - 1456 Ferry Road	Fountainville	PA
 epic-penn-medicine	Penn Medicine - Freehold, NJ - 303 West Main Street	Freehold	NJ
 epic-penn-medicine	Penn Medicine - GIBBSBORO NJ - 63 N LAKEVIEW DR	Gibbsboro	NJ
 epic-penn-medicine	Penn Medicine - HADDONFIELD - 807 HADDON AVE	Haddonfield	NJ
@@ -61248,8 +61257,8 @@ epic-penn-medicine	Penn Medicine - Kennett Square-687 Unionville Rd	Kennett Squa
 epic-penn-medicine	Penn Medicine - King of Prussia, PA - 625 Clark avenue - Penn Medicine at Home	King of Prussia	PA
 epic-penn-medicine	Penn Medicine - LANCASTER PA - 2210 HARRISBURG PIKE	Harrisburg	PA
 epic-penn-medicine	Penn Medicine - LANCASTER, PA - 2106 HARRISBURG PIKE	Lancaster	PA
-epic-penn-medicine	Penn Medicine - LANGHORENE, PA - 240 MIDDLETOWN BLVD	Langhorne	PA
 epic-penn-medicine	Penn Medicine - LANGHORNE PA - LANGHORNE-NEWTOWN RD.	Langhorne	PA
+epic-penn-medicine	Penn Medicine - LANGHORNE, PA - 240 MIDDLETOWN BLVD	Langhorne	PA
 epic-penn-medicine	Penn Medicine - LANKENAU HOSPITAL	Wynwood	PA
 epic-penn-medicine	Penn Medicine - LAWRENCEVILLE NJ - 3140 PRINCETON PIKE	Lawrenceville	NJ
 epic-penn-medicine	Penn Medicine - LAWRENCEVILLE, NJ - 2 PRINCESS RD	Trenton	NJ
@@ -64992,6 +65001,7 @@ epic-prisma-health	Business Health-Westinghouse Columbia	Hopkins	SC
 epic-prisma-health	Business Health-Westwood High School	Blythewood	SC
 epic-prisma-health	Business Health-Windsor Elementary School	Columbia	SC
 epic-prisma-health	Business Health-the Woodlands at Furman	Greenville	SC
+epic-prisma-health	CAROLINA NEPHROLOGY-SPARTANBURG John B White	Spartanburg	SC
 epic-prisma-health	CCM/CM Midlands	Columbia	SC
 epic-prisma-health	CCM/CM Upstate	Greenville	SC
 epic-prisma-health	CTR for Developmental SRVCS	Greenville	SC
@@ -65014,7 +65024,7 @@ epic-prisma-health	Carolina Nephrology-Greenville	Greenville	SC
 epic-prisma-health	Carolina Nephrology-Greer	Greer	SC
 epic-prisma-health	Carolina Nephrology-Mills	Greenville	SC
 epic-prisma-health	Carolina Nephrology-Simpsonville	Simpsonville	SC
-epic-prisma-health	Carolina Nephrology-Spartanburg	Spartanburg	SC
+epic-prisma-health	Carolina Nephrology-Spartanburg Dillon Dr	Spartanburg	SC
 epic-prisma-health	Carolina Pediatrics of Greenville	Greenville	SC
 epic-prisma-health	Carolina Women's Center	Clinton	SC
 epic-prisma-health	Centa Medical Group - Columbia	Columbia	SC
@@ -65329,6 +65339,7 @@ epic-prisma-health	Prisma Health Child Abuse Pediatrics - Pendleton St.	Greenvil
 epic-prisma-health	Prisma Health Child Abuse Pediatrics - Spartanburg	Spartanburg	SC
 epic-prisma-health	Prisma Health Child Psychiatry and Psychotherapy - Greenville	Greenville	SC
 epic-prisma-health	Prisma Health Children's Hospital Outpatient Center - Columbia	Columbia	SC
+epic-prisma-health	Prisma Health Chronic Medication Management Clinic-Greenville	Greenville	SC
 epic-prisma-health	Prisma Health Clinical Research - Midlands	Columbia	SC
 epic-prisma-health	Prisma Health Clinical Research Upstate	Greenville	SC
 epic-prisma-health	Prisma Health Colon and Rectal Surgery - Easley	Easley	SC
@@ -65358,6 +65369,7 @@ epic-prisma-health	Prisma Health Employer Health Services - City of Forest Acres
 epic-prisma-health	Prisma Health Employer Health Services - Continental Tire	Sumter	SC
 epic-prisma-health	Prisma Health Employer Health Services - Easley	Easley	SC
 epic-prisma-health	Prisma Health Employer Health Services - Furman Earle Student Health Center	Greenville	SC
+epic-prisma-health	Prisma Health Employer Health Services - Gantt District FD	Greenville	SC
 epic-prisma-health	Prisma Health Employer Health Services - Hillcrest	Simpsonville	SC
 epic-prisma-health	Prisma Health Employer Health Services - Kadant Unaflex Wellness Clinic	Anderson	SC
 epic-prisma-health	Prisma Health Employer Health Services - Magna Decostar Industries	Piedmont	SC
@@ -65522,6 +65534,7 @@ epic-prisma-health	Prisma Health OB/GYN - Sunset Dr.	Columbia	SC
 epic-prisma-health	Prisma Health OB/GYN - Taylor St.	Columbia	SC
 epic-prisma-health	Prisma Health OB/GYN Specialists	Columbia	SC
 epic-prisma-health	Prisma Health Oconee Memorial Hospital Geriatric Medicine	Seneca	SC
+epic-prisma-health	Prisma Health Omni Place Professional Park	Seneca	SC
 epic-prisma-health	Prisma Health Ophthalmology - 4 Med Park	Columbia	SC
 epic-prisma-health	Prisma Health Ophthalmology - Parkridge	Columbia	SC
 epic-prisma-health	Prisma Health Ortho North Greenville University	Tigerville	SC
@@ -65545,6 +65558,7 @@ epic-prisma-health	Prisma Health Orthopedics Spine - Cross Creek	Greenville	SC
 epic-prisma-health	Prisma Health Orthopedics Sports - Cross Creek	Greenville	SC
 epic-prisma-health	Prisma Health Orthopedics-Clemson University Jervey Athletic Center	Clemson	SC
 epic-prisma-health	Prisma Health Orthopedics-Clemson University Reeves Football Complex	Clemson	SC
+epic-prisma-health	Prisma Health Orthopedics-Converse College	Spartanburg	SC
 epic-prisma-health	Prisma Health Orthopedics-Southern Wesleyan College	Central	SC
 epic-prisma-health	Prisma Health Outpatient Brain Injury/Young Stroke	Greenville	SC
 epic-prisma-health	Prisma Health Outpatient Endoscopy-Patewood	Greenville	SC
@@ -65663,6 +65677,7 @@ epic-prisma-health	Prisma Health Surgery-2 Med Park	Columbia	SC
 epic-prisma-health	Prisma Health Surgery/Ortho Clinic - Minimally Invasive Surgery	Greenville	SC
 epic-prisma-health	Prisma Health Surgical Oncology - Richland	Columbia	SC
 epic-prisma-health	Prisma Health Surgical Oncology - SCOA Joint Venture	Columbia	SC
+epic-prisma-health	Prisma Health Surgical Oncology-Palmetto Health Parkway	Columbia	SC
 epic-prisma-health	Prisma Health Surgical and Specialty Medicine	Spartanburg	SC
 epic-prisma-health	Prisma Health Team Member Care Center - Parkridge	Columbia	SC
 epic-prisma-health	Prisma Health Team Member Care Center - Taylor St.	Columbia	SC
@@ -65672,31 +65687,55 @@ epic-prisma-health	Prisma Health USC Brain Health-Richland	Columbia	SC
 epic-prisma-health	Prisma Health Urgent Care - Boiling Springs	Boiling Springs	SC
 epic-prisma-health	Prisma Health Urgent Care - Conway North	Conway	SC
 epic-prisma-health	Prisma Health Urgent Care - Verdae	Greenville	SC
+epic-prisma-health	Prisma Health Urgent Care-Aiken	Aiken	SC
 epic-prisma-health	Prisma Health Urgent Care-Anderson	Anderson	SC
 epic-prisma-health	Prisma Health Urgent Care-Ballentine	Irmo	SC
+epic-prisma-health	Prisma Health Urgent Care-Beaufort	Port Royal	SC
+epic-prisma-health	Prisma Health Urgent Care-Bluffton	Bluffton	SC
+epic-prisma-health	Prisma Health Urgent Care-Charleston West	Charleston	SC
 epic-prisma-health	Prisma Health Urgent Care-Cherrydale	Greenville	SC
 epic-prisma-health	Prisma Health Urgent Care-Clemson	Clemson	SC
+epic-prisma-health	Prisma Health Urgent Care-Conway	Conway	SC
 epic-prisma-health	Prisma Health Urgent Care-Duncan	Duncan	SC
 epic-prisma-health	Prisma Health Urgent Care-Easley	Easley	SC
 epic-prisma-health	Prisma Health Urgent Care-Five Points	Columbia	SC
 epic-prisma-health	Prisma Health Urgent Care-Florence	Florence	SC
 epic-prisma-health	Prisma Health Urgent Care-Forest Drive	Columbia	SC
 epic-prisma-health	Prisma Health Urgent Care-Garners Ferry	Columbia	SC
+epic-prisma-health	Prisma Health Urgent Care-Georgetown	Georgetown	SC
 epic-prisma-health	Prisma Health Urgent Care-Goose Creek	Goose Creek	SC
-epic-prisma-health	Prisma Health Urgent Care-Greer	Greer	SC
+epic-prisma-health	Prisma Health Urgent Care-Greenwood	Greenwood	SC
+epic-prisma-health	Prisma Health Urgent Care-Greer Suber Rd	Greer	SC
+epic-prisma-health	Prisma Health Urgent Care-Greer Wade Hampton Blvd	Greer	SC
 epic-prisma-health	Prisma Health Urgent Care-Harbison Blvd	Columbia	SC
+epic-prisma-health	Prisma Health Urgent Care-Hillcrest	Spartanburg	SC
+epic-prisma-health	Prisma Health Urgent Care-Hilton Head	Hilton Head	SC
+epic-prisma-health	Prisma Health Urgent Care-James Island	Charleston	SC
 epic-prisma-health	Prisma Health Urgent Care-Laurens	Laurens	SC
 epic-prisma-health	Prisma Health Urgent Care-Lexington Red Bank	Lexington	SC
 epic-prisma-health	Prisma Health Urgent Care-Lexington Sunset	Lexington	SC
 epic-prisma-health	Prisma Health Urgent Care-Mauldin	Mauldin	SC
+epic-prisma-health	Prisma Health Urgent Care-Moncks Corner	Moncks Corner	SC
 epic-prisma-health	Prisma Health Urgent Care-Mount Pleasant Greythorne Dr	Mount Pleasant	SC
+epic-prisma-health	Prisma Health Urgent Care-Mt Pleasant Johnnie Dodds Blvd	Mount Pleasant	SC
+epic-prisma-health	Prisma Health Urgent Care-Murrells Inlet	Murrells Inlet	SC
+epic-prisma-health	Prisma Health Urgent Care-Myrtle Beach Commons	Myrtle Beach	SC
+epic-prisma-health	Prisma Health Urgent Care-Newberry	Newberry	SC
+epic-prisma-health	Prisma Health Urgent Care-North Augusta	North Augusta	SC
+epic-prisma-health	Prisma Health Urgent Care-Orangeburg	Orangeburg	SC
 epic-prisma-health	Prisma Health Urgent Care-Parkridge	Columbia	SC
+epic-prisma-health	Prisma Health Urgent Care-Ridgeview	Columbia	SC
+epic-prisma-health	Prisma Health Urgent Care-Rock Hill	Rock Hill	SC
 epic-prisma-health	Prisma Health Urgent Care-Seneca	Seneca	SC
 epic-prisma-health	Prisma Health Urgent Care-Simpsonville	Simpsonville	SC
 epic-prisma-health	Prisma Health Urgent Care-Spartanburg	Spartanburg	SC
-epic-prisma-health	Prisma Health Urgent Care-Sumter	Sumter	SC
+epic-prisma-health	Prisma Health Urgent Care-Summerville Dorchester Rd	Summerville	SC
+epic-prisma-health	Prisma Health Urgent Care-Summerville N Main St	Summerville	SC
+epic-prisma-health	Prisma Health Urgent Care-Sumter 1029 Broad St	Sumter	SC
+epic-prisma-health	Prisma Health Urgent Care-Sumter 2475 Broad St	Sumter	SC
 epic-prisma-health	Prisma Health Urgent Care-Taylors	Taylors	SC
 epic-prisma-health	Prisma Health Urgent Care-Travelers Rest	Travelers Rest	SC
+epic-prisma-health	Prisma Health Urgent Care-Two Notch Rd	Columbia	SC
 epic-prisma-health	Prisma Health Urgent Care-West Ashley	Charleston	SC
 epic-prisma-health	Prisma Health Urgent Care-West Columbia	West Columbia	SC
 epic-prisma-health	Prisma Health Urgent Care-Woodruff Road	Greenville	SC
@@ -66957,6 +66996,7 @@ epic-quadmed	QuadMed Everywhere Virtual Location Central	Sussex	WI
 epic-quadmed	QuadMed Hartford Plant	Hartford	WI
 epic-quadmed	QuadMed Lomira	Lomira	WI
 epic-quadmed	QuadMed Martinsburg	Martinsburg	WV
+epic-quadmed	QuadMed NKP Health Center	Sidney	OH
 epic-quadmed	QuadMed Naples	Naples	FL
 epic-quadmed	QuadMed Pewaukee Plant	Pewaukee	WI
 epic-quadmed	QuadMed Saratoga Springs	Saratoga Springs	NY
@@ -75013,7 +75053,6 @@ epic-stanford-health-care	Endocrine Medical Associates	San Jose	CA
 epic-stanford-health-care	Endocrinology	Santa Clara	CA
 epic-stanford-health-care	Endocrinology Collaborative Care	Los Gatos	CA
 epic-stanford-health-care	Endocrinology Hoover	Palo Alto	CA
-epic-stanford-health-care	Express Care SMP Los Gatos	San Jose	CA
 epic-stanford-health-care	Family Medicine Associates in San Jose	San Jose	CA
 epic-stanford-health-care	Family Medicine in Portola Valley	Portola Valley	CA
 epic-stanford-health-care	Gastroenterology Campbell	Campbell	CA
@@ -75087,6 +75126,7 @@ epic-stanford-health-care	Stanford Medicine Orthopaedic Center	Emeryville	CA
 epic-stanford-health-care	Stanford Medicine Outpatient Center	Redwood City	CA
 epic-stanford-health-care	Stanford Medicine Partners Castro Valley	Castro Valley	CA
 epic-stanford-health-care	Stanford Medicine Partners Emeryville	Emeryville	CA
+epic-stanford-health-care	Stanford Medicine Partners Express Care Los Gatos.	Los Gatos	CA
 epic-stanford-health-care	Stanford Medicine Partners Hayward	Hayward	CA
 epic-stanford-health-care	Stanford Medicine Partners Livermore	Livermore	CA
 epic-stanford-health-care	Stanford Medicine Partners Pinole	Pinole	CA
@@ -75109,7 +75149,7 @@ epic-stanford-health-care	Stanford Senior Care	Palo Alto	CA
 epic-stanford-health-care	Stanford South Bay Psychosocial Oncology	San Jose	CA
 epic-stanford-health-care	Templeton Liver Clinic	Templeton	CA
 epic-stanford-health-care	Theodore Chow - University Medical Group	San Jose	CA
-epic-stanford-health-care	Tri-Valley Ambulatory Surgery Center	Livemore	CA
+epic-stanford-health-care	Tri-Valley Ambulatory Surgery Center	Livermore	CA
 epic-stanford-health-care	Turlock Multispecialty Clinic	Turlock	CA
 epic-stanford-health-care	Vaden Health Services - Student Health	Stanford	CA
 epic-stanford-health-care	Valley Medical Oncology Consultants	Redwood City	CA
@@ -80579,6 +80619,7 @@ epic-trinity-health	Mount Carmel Heart & Vascular McNaughten	Columbus	OH
 epic-trinity-health	Mount Carmel Heart & Vascular Specialists - North Meadows	Grove City	OH
 epic-trinity-health	Mount Carmel Heart & Vascular Specialists - Westerville	Westerville	OH
 epic-trinity-health	Mount Carmel Heart & Vascular Specialists Canal Winchester	Canal Winchester	OH
+epic-trinity-health	Mount Carmel Heart & Vascular Specialists Fayette County	Washington Court House	OH
 epic-trinity-health	Mount Carmel Heart & Vascular Specialists Hilliard	Hilliard	OH
 epic-trinity-health	Mount Carmel Heart & Vascular Specialists McNaughten	Columbus	OH
 epic-trinity-health	Mount Carmel Heart & Vascular Specialists North Meadows	Grove City	OH
@@ -91003,6 +91044,7 @@ epic-washington-county-public-health		Hillsboro	OR
 epic-washington-health	Ashit Jain Aisc	Fremont	CA
 epic-washington-health	CCCMA Occupational Medicine and Urgent Care	Hayward	CA
 epic-washington-health	Dearborn & Associates	Menlo Park	CA
+epic-washington-health	Dearborn & Associates - Aptos	Aptos	CA
 epic-washington-health	Dearborn & Associates - Fremont	Fremont	CA
 epic-washington-health	Dearborn & Associates - Menlo Park	Menlo Park	CA
 epic-washington-health	Epa Onsite Urgent Care	Fremont	CA
@@ -93692,8 +93734,8 @@ epic-western-washington-medical-group	Western Wa Medical Group Marysville - Grov
 epic-western-washington-medical-group	Western Wa Medical Group Marysville Center	Marysville	WA
 epic-western-washington-medical-group	Western Wa Medical Group Mukilteo - Endocrinology	Mukilteo	WA
 epic-western-washington-medical-group	Western Wa Medical Group Podiatry - Everett	Everett	WA
-epic-western-washington-medical-group	Western Wa Medical Group Snohomish	Snohomish	WA
 epic-western-washington-medical-group	Western Wa Medical Group Whidbey Island Clinic	Oak Harbor	WA
+epic-western-washington-medical-group	ZZ Western Wa Medical Group Snohomish	Snohomish	WA
 epic-western-wayne-family-health-centers		Dearborn	MI
 epic-western-wisconsin-urology-oakleaf-medical-network	WW Urology Baldwin	Baldwin	WI
 epic-western-wisconsin-urology-oakleaf-medical-network	WW Urology Black River Falls	Black River Falls	WI

@@ -5324,9 +5324,13 @@
 {
 "id": "epic-fmol-health-st-francis",
 "name": "FMOL Health | St. Francis",
+"location": "Baton Rouge, LA",
 "platform": "epic",
 "fhir_base_url": "https://epicproxy.et0830.epichosted.com/FHIRProxy/api/FHIR/R4",
-"network": "Franciscan Missionaries of Our Lady Health System, Inc."
+"network": "Franciscan Missionaries of Our Lady Health System, Inc.",
+"places": [
+"Baton Rouge LA"
+]
 },
 {
 "id": "epic-foot-and-ankle-clinic-oakleaf-medical-network",
@@ -9319,7 +9323,7 @@
 "Boonville NY",
 "Waterville NY",
 "Oneida NY",
-"Old Forge NY"
+"Lowville NY"
 ]
 },
 {
@@ -10148,6 +10152,17 @@
 "Kinston NC",
 "Wilson NC",
 "Durham NC"
+]
+},
+{
+"id": "epic-north-coast-family-medical-group",
+"name": "North Coast Family Medical Group",
+"location": "Encinitas, CA",
+"platform": "epic",
+"fhir_base_url": "https://epicproxy.et0502.epichosted.com/FhirProxy/NCFMG/api/FHIR/R4",
+"network": "the Regents of the University of California, on behalf of UCSD Healthcare",
+"places": [
+"Encinitas CA"
 ]
 },
 {
@@ -11281,7 +11296,7 @@
 {
 "id": "epic-parkview-health",
 "name": "Parkview Health",
-"location": "IN, OH",
+"location": "IN, OH, MI",
 "platform": "epic",
 "fhir_base_url": "https://epicprod-mobile.parkview.com/FHIR/api/FHIR/R4",
 "network": "Parkview Health System, Inc.",
@@ -12227,7 +12242,7 @@
 {
 "id": "epic-quadmed",
 "name": "Quadmed",
-"location": "WI, IN, TX, OH and more",
+"location": "WI, IN, OH, TX and more",
 "platform": "epic",
 "fhir_base_url": "https://epicicfore.quadmedical.com/FHIRPRD/api/FHIR/R4",
 "network": "Quad/Med, LLC",
@@ -17210,6 +17225,7 @@
 "Union City CA",
 "Newark CA",
 "Redwood City CA",
+"Aptos CA",
 "Hayward CA"
 ]
 },

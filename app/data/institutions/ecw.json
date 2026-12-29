@@ -266,6 +266,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/ECAHAA"
 },
 {
+"id": "ecw-ahbeed",
+"name": "603 Primary Care and Wellness Inc",
+"location": "Salem, NH",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/AHBEED"
+},
+{
 "id": "ecw-caided",
 "name": "617 Primary Care PLLC",
 "location": "Cambridge, MA",
@@ -9377,7 +9384,7 @@
 },
 {
 "id": "ecw-jaeaaa",
-"name": "Anseeuw, M.D., Brian",
+"name": "Anseeuw, M.D., Brian - Cancelled",
 "location": "Moline, IL",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/JAEAAA"
@@ -10536,6 +10543,13 @@
 "location": "Little Rock, AR",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/HEHFDD"
+},
+{
+"id": "ecw-agdeed",
+"name": "ARKIM Primary Care Clinic LLC",
+"location": "Port Saint Lucie, FL",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/AGDEED"
 },
 {
 "id": "ecw-bchddd",
@@ -15354,6 +15368,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/IBCCDA"
 },
 {
+"id": "ecw-jeceed",
+"name": "Benjamin Klyachman Medicine PLLC, dba Institute of Function",
+"location": "Roslyn Heights, NY",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/JECEED"
+},
+{
 "id": "ecw-icegbd",
 "name": "Benjamin Liess, ENT, LLC",
 "location": "Scarborough,Pine Poi, ME",
@@ -19230,6 +19251,13 @@
 "location": "Bakersfield, CA",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/GJJCDD"
+},
+{
+"id": "ecw-ajbeed",
+"name": "California Premier Pain Clinics, Inc.",
+"location": "Paso Robles, CA",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/AJBEED"
 },
 {
 "id": "ecw-bifgbd",
@@ -24985,6 +25013,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/EGFFCA"
 },
 {
+"id": "ecw-bdceed",
+"name": "Chronos Elite Health LLC",
+"location": "Miami Lakes, FL",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/BDCEED"
+},
+{
 "id": "ecw-gbaddd",
 "name": "Chukwuemeka Nnabuife D.O PLLC DBA Healthzone MD Family and S",
 "location": "Katy, TX",
@@ -30122,7 +30157,7 @@
 },
 {
 "id": "ecw-fifdcd",
-"name": "D.A. Campbell, MD, PA",
+"name": "D.A. Campbell, MD, PA - Cancelled",
 "location": "Clearwater, FL",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/FIFDCD"
@@ -30507,7 +30542,7 @@
 },
 {
 "id": "ecw-iahbbd",
-"name": "Daniel Villarosa MD PC",
+"name": "Daniel Villarosa MD PC - Cancelled",
 "location": "Apple Valley, CA",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/IAHBBD"
@@ -32572,7 +32607,7 @@
 },
 {
 "id": "ecw-fecced",
-"name": "DiMuro Pain Management",
+"name": "DiMuro Pain Management - Cancelled",
 "location": "Kansas City, MO",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/FECCED"
@@ -32772,6 +32807,13 @@
 "location": "Dover, DE",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/CGEIDD"
+},
+{
+"id": "ecw-bfceed",
+"name": "DO Medical PC",
+"location": "Liberty, NY",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/BFCEED"
 },
 {
 "id": "ecw-bddeaa",
@@ -34329,7 +34371,7 @@
 },
 {
 "id": "ecw-jcbcdd",
-"name": "Dr. Pat Chiraseveenuprapund, MD",
+"name": "Dr. Pat Chiraseveenuprapund, MD- Cancelled",
 "location": "Framingham, MA",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/JCBCDD"
@@ -35820,7 +35862,7 @@
 },
 {
 "id": "ecw-cibced",
-"name": "EasyHealth Clinic LLC",
+"name": "EasyHealth Clinic LLC - Cancelled",
 "location": "Fort Lauderdale, FL",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/CIBCED"
@@ -36184,7 +36226,7 @@
 },
 {
 "id": "ecw-jefaed",
-"name": "Edwin Mirzabeigi MD PC - Read Only Accounting Initiated",
+"name": "Edwin Mirzabeigi MD PC - Cancelled",
 "location": "La Canada Flintridge, CA",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/JEFAED"
@@ -37367,7 +37409,7 @@
 },
 {
 "id": "ecw-jafgdd",
-"name": "En Bonne Sante Clinic LLC - Read Only Accounting Initiated",
+"name": "En Bonne Sante Clinic LLC - Cancelled",
 "location": "McDonough, GA",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/JAFGDD"
@@ -38176,6 +38218,13 @@
 "location": "Reno, NV",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/EHIIBD"
+},
+{
+"id": "ecw-iibeed",
+"name": "ERIK GARCIA FNP-C PLLC dba Garcia Family Medicine Weight L",
+"location": "El Paso, TX",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/IIBEED"
 },
 {
 "id": "ecw-jdjebd",
@@ -42958,6 +43007,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/DEEBED"
 },
 {
+"id": "ecw-icbeed",
+"name": "Foundation Medical Group",
+"location": "Meridian, ID",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/ICBEED"
+},
+{
 "id": "ecw-eccccd",
 "name": "Foundation Pain and Spine, PLLC Justin Thompson, MD",
 "location": "Dallas, TX",
@@ -44374,7 +44430,7 @@
 {
 "id": "ecw-eeaada",
 "name": "Gastroenterology Partners of North Houston, PLLC dba Center",
-"location": "Shenandoah, TX",
+"location": "The Woodlands, TX",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/EEAADA"
 },
@@ -46266,7 +46322,7 @@
 },
 {
 "id": "ecw-ghgjcd",
-"name": "Grace Forde M.D. PC",
+"name": "GRACE FORDE M.D. PC - Cancelled",
 "location": "Lake Success, NY",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/GHGJCD"
@@ -47294,6 +47350,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/DAFJCD"
 },
 {
+"id": "ecw-gfbeed",
+"name": "Guardian Health Clinic, LLC",
+"location": "Rayville, LA",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GFBEED"
+},
+{
 "id": "ecw-igiaed",
 "name": "Guardian Link Solutions, LLC",
 "location": "Boynton Beach, FL",
@@ -48251,6 +48314,13 @@
 "location": "Peachtree City, GA",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/AEBDED"
+},
+{
+"id": "ecw-fdbeed",
+"name": "Harmony Family Clinic and Behavioral Health, PLLC",
+"location": "Mesa, AZ",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FDBEED"
 },
 {
 "id": "ecw-icgfba",
@@ -49814,6 +49884,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/IBFJBA"
 },
 {
+"id": "ecw-daiaca",
+"name": "HCA - Lieber-Moore Cardiology Associates, P.A. dba Texas Car",
+"location": "Kingwood, TX",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/DAIACA"
+},
+{
 "id": "ecw-cdedca",
 "name": "HCA - Limeres Medical Clinic",
 "location": "Palatka, FL",
@@ -50752,13 +50829,6 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/EBDIAA"
 },
 {
-"id": "ecw-daiaca",
-"name": "HCA - Texas Cardiology Associates of Houston",
-"location": "Kingwood, TX",
-"platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/DAIACA"
-},
-{
 "id": "ecw-jjahba",
 "name": "HCA - Texas Health Clinic",
 "location": "Webster, TX",
@@ -51305,6 +51375,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/CDDIBD"
 },
 {
+"id": "ecw-ebbeed",
+"name": "HealSafe Wound Clinic, LLC",
+"location": "Fayette, MS",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/EBBEED"
+},
+{
 "id": "ecw-cejaed",
 "name": "Health 1 Medical, P.C",
 "location": "Patchogue, NY",
@@ -51719,7 +51796,7 @@
 },
 {
 "id": "ecw-cdgfbd",
-"name": "HealthCare Now",
+"name": "HealthCare Now - Cancelled",
 "location": "Miami, FL",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/CDGFBD"
@@ -52005,6 +52082,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/BBJDED"
 },
 {
+"id": "ecw-bhdeed",
+"name": "Healthy Living Heart and Vascular PLLC",
+"location": "Conroe, TX",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/BHDEED"
+},
+{
 "id": "ecw-bhfaed",
 "name": "Healthy Mind Foundation Limited",
 "location": "Baltimore, MD",
@@ -52031,6 +52115,13 @@
 "location": "Mesa, AZ",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/DCJBDA"
+},
+{
+"id": "ecw-gedeed",
+"name": "Healytics Mobile Wound Care PLLC",
+"location": "San Antonio, TX",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GEDEED"
 },
 {
 "id": "ecw-eaaccd",
@@ -52388,6 +52479,13 @@
 "location": "Roseville, CA",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/FFBDED"
+},
+{
+"id": "ecw-agfccd",
+"name": "Heart Vascular Wellness Center, Inc",
+"location": "Muscle Shoals, AL",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/AGFCCD"
 },
 {
 "id": "ecw-idbabd",
@@ -54618,7 +54716,7 @@
 {
 "id": "ecw-ghbcdd",
 "name": "Houston Heart Health",
-"location": "Houston, TX",
+"location": "Baytown, TX",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/GHBCDD"
 },
@@ -57605,6 +57703,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/HBDABD"
 },
 {
+"id": "ecw-aiceed",
+"name": "Internal medicine of Virginia PC",
+"location": "Stafford, VA",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/AICEED"
+},
+{
 "id": "ecw-cdidad",
 "name": "Internal Medicine of Walterboro, LLC",
 "location": "Walterborough, SC",
@@ -60074,6 +60179,13 @@
 "location": "Englewood, NJ",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/CJDBED"
+},
+{
+"id": "ecw-ghdfca",
+"name": "John A. Fagan Family Practice, Inc.",
+"location": "Rancho Cucamonga, CA",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GHDFCA"
 },
 {
 "id": "ecw-hbggad",
@@ -63513,6 +63625,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/DGICCD"
 },
 {
+"id": "ecw-geceed",
+"name": "Klein And Associates MD PA",
+"location": "Hagerstown, MD",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GECEED"
+},
+{
 "id": "ecw-cfjhba",
 "name": "KLO Plastic Surgery, LLC",
 "location": "Denver, CO",
@@ -64785,6 +64904,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/FBCJCA"
 },
 {
+"id": "ecw-fabeed",
+"name": "Lansing Gastroenterology Associates, PLLC",
+"location": "Lansing, MI",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FABEED"
+},
+{
 "id": "ecw-dbdaed",
 "name": "Lansing Medical Clinic PLLC - Cancelled",
 "location": "Morristown, TN",
@@ -65178,7 +65304,7 @@
 },
 {
 "id": "ecw-fbccbd",
-"name": "Laxman Kalvakuntla, MD, PLLC",
+"name": "Laxman Kalvakuntla, MD, PLLC- Cancelled",
 "location": "Katy, TX",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/FBCCBD"
@@ -67882,6 +68008,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/EAIHCA"
 },
 {
+"id": "ecw-ifdeed",
+"name": "Lung and Sleep Wellness Center, PC",
+"location": "Greensboro, NC",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/IFDEED"
+},
+{
 "id": "ecw-biccca",
 "name": "Lung Care P.C.",
 "location": "Sylacauga, AL",
@@ -69426,6 +69559,13 @@
 "location": "Tarzana, CA",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/JCABCA"
+},
+{
+"id": "ecw-fhceed",
+"name": "Marc H Gertner, MD PA",
+"location": "Owings Mills, MD",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FHCEED"
 },
 {
 "id": "ecw-aijfba",
@@ -73867,7 +74007,7 @@
 },
 {
 "id": "ecw-iiegdd",
-"name": "Michael Hecht, MD PLLC",
+"name": "Michael Hecht, MD PLLC - Cancelled",
 "location": "Brooklyn, NY",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/IIEGDD"
@@ -74368,6 +74508,13 @@
 "location": "Weslaco, TX",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/GDJHCA"
+},
+{
+"id": "ecw-fcdeed",
+"name": "Mid-Cities Cardiac Care Center",
+"location": "Bedford, TX",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FCDEED"
 },
 {
 "id": "ecw-edhfaa",
@@ -75656,6 +75803,13 @@
 "location": "Missouri City, TX",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/IEACDD"
+},
+{
+"id": "ecw-fefded",
+"name": "Mobile Health Medical Services PC",
+"location": "Long Island City, NY",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FEFDED"
 },
 {
 "id": "ecw-babhba",
@@ -78036,13 +78190,6 @@
 "location": "Rancho Cucamonga, CA",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/JCBBBA"
-},
-{
-"id": "ecw-ghdfca",
-"name": "NAMM - John A. Fagan Family Practice, Inc.",
-"location": "Rancho Cucamonga, CA",
-"platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GHDFCA"
 },
 {
 "id": "ecw-jgfcda",
@@ -85538,6 +85685,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/GDIAED"
 },
 {
+"id": "ecw-dheeaa",
+"name": "Optimum Medical Services, LLC",
+"location": "New Fairfield, CT",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/DHEEAA"
+},
+{
 "id": "ecw-ebeicd",
 "name": "Optimum Pain Management Center Llc",
 "location": "Norcross, GA",
@@ -90542,6 +90696,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/IACDCD"
 },
 {
+"id": "ecw-hhceed",
+"name": "Pinnacle Endocrine Care, LLC",
+"location": "Suwanee, GA",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/HHCEED"
+},
+{
 "id": "ecw-bfeeba",
 "name": "Pinnacle ENT Associates Management Services Company, LLC dba",
 "location": "King of Prussia, PA",
@@ -92748,7 +92909,7 @@
 },
 {
 "id": "ecw-gcgidd",
-"name": "Premier Primary and Palliative Healthcare of Texas, PLLC",
+"name": "Premier Primary and Palliative Healthcare of Texas, PLLC - R",
 "location": "Texas City, TX",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/GCGIDD"
@@ -93556,7 +93717,7 @@
 },
 {
 "id": "ecw-facjcd",
-"name": "Primary Palliative Home Care, PLLC",
+"name": "Primary Palliative Home Care, PLLC - Cancelled",
 "location": "Texas City, TX",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/FACJCD"
@@ -94718,7 +94879,7 @@
 },
 {
 "id": "ecw-bbided",
-"name": "Pryme Community Clinic, PLLC",
+"name": "Pryme Community Clinic, Inc",
 "location": "Berwyn Heights, MD",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/BBIDED"
@@ -100551,7 +100712,7 @@
 },
 {
 "id": "ecw-ijdbba",
-"name": "Roseville Dermatology, Inc",
+"name": "Roseville Dermatology, Inc - Cancelled",
 "location": "Roseville, CA",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/IJDBBA"
@@ -100999,7 +101160,7 @@
 },
 {
 "id": "ecw-hdaead",
-"name": "Rushing Family Practice",
+"name": "Rushing Family Practice - Cancelled",
 "location": "Greenville, TX",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/HDAEAD"
@@ -106092,6 +106253,13 @@
 "location": "Glendale, AZ",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/GCJBED"
+},
+{
+"id": "ecw-ccbeed",
+"name": "Sonoran Medical Centers",
+"location": "Glendale, AZ",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/CCBEED"
 },
 {
 "id": "ecw-gbbadd",
@@ -113875,7 +114043,7 @@
 },
 {
 "id": "ecw-eidjdd",
-"name": "Ted Haskin, DO",
+"name": "Ted Haskin, DO - Cancelled",
 "location": "Daytona Beach, FL",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/EIDJDD"
@@ -115737,7 +115905,7 @@
 },
 {
 "id": "ecw-aaacba",
-"name": "The Lowell General Hospital - Read Only Accounting Initiated",
+"name": "The Lowell General Hospital -Cancelled",
 "location": "Lowell, MA",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/AAACBA"
@@ -116114,6 +116282,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/BFCDAD"
 },
 {
+"id": "ecw-bfaeed",
+"name": "The Schottenstein Center",
+"location": "Miami, FL",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/BFAEED"
+},
+{
 "id": "ecw-fechca",
 "name": "The Shot Nurse",
 "location": "Memphis, TN",
@@ -116140,6 +116315,13 @@
 "location": "Rockville, MD",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/EHDADD"
+},
+{
+"id": "ecw-jfdeed",
+"name": "The Snyder Foundation Inc. dba First Circle Medical Center",
+"location": "Margate, FL",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/JFDEED"
 },
 {
 "id": "ecw-hiedbd",
@@ -116849,6 +117031,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/JEFABD"
 },
 {
+"id": "ecw-jdeeed",
+"name": "Tiffany Trichel",
+"location": "Kilgore, TX",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/JDEEED"
+},
+{
 "id": "ecw-cijicd",
 "name": "Tiftarea Pediatrics, LLC",
 "location": "Tifton, GA",
@@ -117004,7 +117193,7 @@
 },
 {
 "id": "ecw-ibfaba",
-"name": "TKFMC - Antonio Durazo, MD",
+"name": "TKFMC - Antonio Durazo, MD - Cancelled",
 "location": "Porterville, CA",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/IBFABA"
@@ -119110,6 +119299,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/BBICED"
 },
 {
+"id": "ecw-dgceed",
+"name": "Tusharkumar N Mistry MD LLC",
+"location": "Englishtown, NJ",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/DGCEED"
+},
+{
 "id": "ecw-hddiaa",
 "name": "Tustin Place Medical Group",
 "location": "Tustin, CA",
@@ -120689,7 +120885,7 @@
 },
 {
 "id": "ecw-ghiicd",
-"name": "V Physician Services LLC",
+"name": "V Physician Services LLC - Cancelled",
 "location": "Marietta, GA",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/GHIICD"
@@ -121305,7 +121501,7 @@
 },
 {
 "id": "ecw-bdhded",
-"name": "Vascular associates of greater houston",
+"name": "Vascular associates of greater houston PLLC d/b/a Hous",
 "location": "Katy, TX",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/BDHDED"
@@ -121428,13 +121624,6 @@
 "location": "Bedford, TX",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/JFFCCD"
-},
-{
-"id": "ecw-agfccd",
-"name": "Vascular Institute of Northern California",
-"location": "Sacramento, CA",
-"platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/AGFCCD"
 },
 {
 "id": "ecw-bddccd",
@@ -122802,6 +122991,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/JAGBED"
 },
 {
+"id": "ecw-bfbeed",
+"name": "Vital Mind and Body Care, PLLC",
+"location": "Red Oak, TX",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/BFBEED"
+},
+{
 "id": "ecw-hadcdd",
 "name": "Vital Rheumatology PLLC",
 "location": "Austin, TX",
@@ -123122,6 +123318,13 @@
 "location": "Olympia, WA",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/DEAHDD"
+},
+{
+"id": "ecw-ieceed",
+"name": "Volunteer Docs, Inc.",
+"location": "Jacksonville, FL",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/IECEED"
 },
 {
 "id": "ecw-bidced",
@@ -124950,13 +125153,6 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/IIFHBD"
 },
 {
-"id": "ecw-dheeaa",
-"name": "Western Connecticut Allergy Asthma Center, LLC dba Family",
-"location": "New Fairfield, CT",
-"platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/DHEEAA"
-},
-{
 "id": "ecw-agagaa",
 "name": "Western Kentucky Heart Lung Associates -Cancelled",
 "location": "Bowling Green, KY",
@@ -125858,6 +126054,13 @@
 "location": "Mckinney, TX",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/FHEABD"
+},
+{
+"id": "ecw-ghbeed",
+"name": "Wilson Medical Associates, P.A.",
+"location": "Wilson, NC",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GHBEED"
 },
 {
 "id": "ecw-gffbaa",
