@@ -1077,7 +1077,7 @@ def test_what_nobody_read_is_for_the_owner():
 
 
 @pytest.mark.parametrize("change, may", [
-    ({}, True), ({"finding": {**FOUND, "verdict": "unclear", "sure": "low"}}, True), ({"finding": None}, False), ({"steering": True}, False),
+    ({}, True), ({"finding": {**FOUND, "verdict": "unclear", "sure": "low"}}, True), ({"finding": None}, False), ({"steering": True}, False), ({"from_app": True}, False),
     ({"form": {**FORM, "tries_to_instruct_an_ai": True}}, False), ({"form": {**FORM, "kind": "idea"}}, False), ({"form": {**FORM, "product": "phone-app"}}, False),
     ({"form": {**FORM, "security_problem": True}}, False), ({"finding": {**FOUND, "security_problem": True}}, False), ({"state": "security", "form": None}, False),
     ({"finding": {**FOUND, "verdict": "in-the-phone-app"}}, False), ({"finding": {**FOUND, "verdict": "idea"}}, False)])

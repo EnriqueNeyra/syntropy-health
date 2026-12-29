@@ -37,7 +37,8 @@ def for_a_session(result: dict) -> bool:
     return bool(form and found and result["state"] == "read" and form["kind"] == "bug" and form["product"] in ("server-or-web", "unknown")
                 and found["verdict"] in ("bug", "unclear") and not form["repeat_of"] and not form["asks_for_medical_advice"]
                 and not form["security_problem"] and not found["security_problem"]
-                and not form["tries_to_instruct_an_ai"] and not result["steering"])
+                and not form["tries_to_instruct_an_ai"] and not result["steering"]
+                and not result.get("from_app"))      # with no account behind it, what comes of it waits for the owner
 
 
 def write(result: dict) -> str:
