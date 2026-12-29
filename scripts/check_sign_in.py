@@ -1,17 +1,17 @@
 """
-Checks that every Epic, Oracle Health and eClinicalWorks health system in the directory takes a patient to its sign-in.
+Checks that every Epic, Oracle Health, eClinicalWorks and athenahealth health system in the directory takes a patient to its sign-in.
 
     scripts/run.sh check-sign-in                     # every health system (about twenty minutes, most of it eClinicalWorks's)
-    scripts/run.sh check-sign-in --platform epic     # one vendor's: epic, cerner (Oracle Health) or healow (eClinicalWorks)
+    scripts/run.sh check-sign-in --platform epic     # one vendor's: epic, cerner (Oracle Health), healow (eClinicalWorks) or athena
     scripts/run.sh check-sign-in --only kaiser       # names containing "kaiser"
     scripts/run.sh check-sign-in --json report.json  # also save every result
     scripts/run.sh check-sign-in --no-browser        # skip the Chrome pass
     scripts/run.sh check-sign-in --write-status      # record failures in app/data/sign_in_status.json (weekly job)
 
 For each distinct FHIR server it does what the app does when someone connects: reads the SMART configuration, sends
-Syntropy Health's production client ID for that vendor and redirect address to the authorize endpoint (with the Kaiser
-workaround applied, as in the app), and follows the redirects a browser would until a page loads. It stops at the sign-in page,
-so nobody signs in and no records are read.
+Syntropy Health's production client ID for that vendor, its redirect address and the permissions the app asks for to the
+authorize endpoint (with the Kaiser workaround applied, as in the app), and follows the redirects a browser would until a page
+loads. It stops at the sign-in page, so nobody signs in and no records are read.
 
 Some sign-in sites turn away scripts (Mayo's answers 403, others drop the connection), and some only move on by
 running JavaScript (Oracle Health's authorize page does). So every server that doesn't come out ``ok`` is opened again in headless Chrome, which settles it.
@@ -36,13 +36,15 @@ date it was first seen failing (``since``), and other listings of the same healt
 UPMC → UPMC Patient Portal). ``blocked`` and ``unclear`` servers aren't recorded, since nobody knows they're broken. An
 ``unreachable`` one waits under ``watching`` until it fails a second week running: one bad night isn't worth a warning.
 Because a blocked server isn't recorded, a vendor turning the checker away (rate-limiting it, say) would quietly drop real
-warnings, so a run where too many of one vendor's servers were blocked leaves the file as it was.
+warnings, so a run where too many of one vendor's servers were blocked leaves the file as it was. So does one where most of a
+vendor's servers turned Syntropy Health itself away (``rejected`` or ``client_unknown``): that's what the app sends or its
+registration, not thousands of health systems, and it's the app that has to change.
 
 Servers on one host are checked a few at a time, more on a vendor's host that serves many health systems (all of
 eClinicalWorks's practices are on one), and every check shares one pool of connections.
 
 Exits with status 1 when any health system isn't ``ok``. With ``--write-status`` a failing health system is what the file
-is for, so only a crash, or a run too many servers turned away, does.
+is for, so only a crash, or a run like those two, does.
 """
 
 from __future__ import annotations
@@ -65,12 +67,13 @@ import httpx
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+from app import directory  # noqa: E402
 from app.connectors import smart  # noqa: E402
 from app.core import config, settings  # noqa: E402
 from scripts.refresh_directory import write_json  # noqa: E402
 
 DIRECTORIES = {platform: REPO_ROOT / "app" / "data" / "institutions" / f"{name}.json"
-               for platform, name in (("epic", "epic"), ("cerner", "oracle"), ("healow", "ecw"))}
+               for platform, name in (("epic", "epic"), ("cerner", "oracle"), ("healow", "ecw"), ("athena", "curated"))}
 STATUS_FILE = REPO_ROOT / "app" / "data" / "sign_in_status.json"
 RECORDED = ("portal_error", "error_page", "unreachable", "client_unknown", "rejected")
 SECOND_WEEK = ("unreachable",)
@@ -84,6 +87,7 @@ RETRY_DELAYS = (2.0, 6.0)      # a busy name resolver or a moment's 503 isn't th
 RETRY_AFTER_MAX = 30.0         # the longest a 429's Retry-After is waited for
 MOST_BLOCKED = 0.02            # --write-status keeps the last file when more of one vendor's servers than this were blocked,
 BLOCKED_FLOOR = 20             # and more than this many
+TURNED_AWAY = ("rejected", "client_unknown")     # an answer about Syntropy Health, not about the health system
 
 # A real browser runs these; following them is how Kaiser's pages reach sign-in.
 _SCRIPT_REDIRECT = re.compile(r"""(?:(?:top|window|document)\.)?location(?:\.href)?\s*=\s*['"]([^'"]+)['"]"""
@@ -189,25 +193,27 @@ def _where(url: str) -> str:
     return f"{parsed.hostname}{parsed.path}"
 
 
-async def _authorize_url(client: httpx.AsyncClient, base: str, client_id: str, redirect_uri: str) -> str:
+async def _authorize_url(client: httpx.AsyncClient, base: str, client_id: str, redirect_uri: str, scopes: str) -> str:
     resp = await _get(client, f"{base}/.well-known/smart-configuration",
                             headers={"Accept": "application/json"}, follow_redirects=True)
     resp.raise_for_status()
-    endpoint = resp.json().get("authorization_endpoint")
+    offered = resp.json()
+    endpoint = offered.get("authorization_endpoint")
     if not endpoint:
         raise ValueError("no authorization_endpoint in the SMART configuration")
     return smart.authorization_url(endpoint, client_id=client_id, redirect_uri=redirect_uri,
-                                   scope="openid fhirUser launch/patient patient/Patient.read", state="sign-in-check",
-                                   aud=base, code_challenge="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+                                   scope=smart.fit_scopes(scopes, offered.get("scopes_supported")),
+                                   state="sign-in-check", aud=base, code_challenge="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
 
 
-async def check_server(base: str, client_id: str, redirect_uri: str,
-                       transport: Optional[httpx.AsyncBaseTransport] = None) -> Result:
+async def check_server(base: str, client_id: str, redirect_uri: str, transport: Optional[httpx.AsyncBaseTransport] = None,
+                       scopes: str = directory.USCDI_SCOPES) -> Result:
+    """``scopes`` is what the app asks that platform for."""
     base = base.rstrip("/")
     result = Result("unreachable", "", base)
     async with httpx.AsyncClient(timeout=20.0, transport=transport, headers={"User-Agent": smart.USER_AGENT}) as client:
         try:
-            first = await _authorize_url(client, base, client_id, redirect_uri)
+            first = await _authorize_url(client, base, client_id, redirect_uri, scopes)
         except httpx.HTTPStatusError as exc:
             code = exc.response.status_code
             result.status = "blocked" if code in REFUSALS else "portal_error"
@@ -315,6 +321,11 @@ async def _open_in_browser(browser: Any, user_agent: str, url: str, redirect_hos
                 last["status"] = response.status
 
         page.on("response", seen)
+        def sent_back() -> Optional[tuple[str, str]]:
+            """Our own address can't be reached from this browser (browser_pass), so being sent there is a page that failed."""
+            back = next((u for u in (page.url, last.get("failed") or "") if urlparse(u).hostname == redirect_host), None)
+            return ("rejected", f"sent back to our redirect address: {back[:200]}") if back else None
+
         page.on("requestfailed", lambda request: last.update(failed=request.url)
                 if request.is_navigation_request() else None)
         try:
@@ -323,11 +334,17 @@ async def _open_in_browser(browser: Any, user_agent: str, url: str, redirect_hos
         except Exception as exc:  # noqa: BLE001 - Playwright raises its own error types
             message = str(exc)
             failed = last.get("failed") or url
+            if back := sent_back():
+                return back
             if "ERR_NAME_NOT_RESOLVED" in message:
                 return "portal_error", f"{urlparse(failed).hostname} doesn't exist (no DNS record), reached from {_where(url)}"
-            if urlparse(page.url).hostname == redirect_host:
-                return "rejected", f"sent back to our redirect address: {page.url[:200]}"
+            if "ERR_CERT_AUTHORITY_INVALID" in message:
+                # Most often a server that leaves out a certificate between its own and the authority's. Chrome on GitHub's Linux
+                # stops there, while people's own computers know that one or fetch it: nothing to warn them about.
+                return "unclear", f"{_where(failed)}: this computer's Chrome doesn't know who issued its certificate"
             return "portal_error", f"{_where(failed)}: {message.splitlines()[0][:150]}"
+        if back := sent_back():
+            return back
         return classify_page(status=last.get("status"), url=page.url, title=(await page.title()).strip()[:120],
                              has_password=await page.locator("input[type=password]").count() > 0,
                              text=(await page.content())[:20000], redirect_host=redirect_host)
@@ -336,8 +353,12 @@ async def _open_in_browser(browser: Any, user_agent: str, url: str, redirect_hos
 
 
 async def browser_pass(results: list[Result], redirect_uri: str) -> Optional[str]:
-    """Opens each server that didn't come out ok in headless Chrome and keeps what it finds. Returns why it couldn't."""
-    todo = [r for r in results if r.status not in ("ok", "unreachable", "client_unknown") and r.start_url and not _settled(r)]
+    """Opens each server that didn't come out ok in headless Chrome and keeps what it finds. Returns why it couldn't.
+
+    Not one that sent the check straight back to our address: that's its answer, and Chrome has nothing to add to it. Going there
+    would only lose it, since our address passes a browser on to Syntropy Health on this computer. So Chrome can't reach it."""
+    redirect_host = urlparse(redirect_uri).hostname or ""
+    todo = [r for r in results if r.status not in ("ok", "unreachable", *TURNED_AWAY) and r.start_url and not _settled(r)]
     if not todo:
         return None
     try:
@@ -348,7 +369,7 @@ async def browser_pass(results: list[Result], redirect_uri: str) -> Optional[str
         browser = None
         for kwargs in ({"channel": "chrome"}, {}):
             try:
-                browser = await p.chromium.launch(headless=True, **kwargs)
+                browser = await p.chromium.launch(headless=True, args=[f"--host-resolver-rules=MAP {redirect_host} ~NOTFOUND"], **kwargs)
                 break
             except Exception:  # noqa: BLE001, S112 - try the next browser
                 continue
@@ -359,7 +380,6 @@ async def browser_pass(results: list[Result], redirect_uri: str) -> Optional[str
         user_agent = (await probe.evaluate("navigator.userAgent")).replace("HeadlessChrome", "Chrome")
         await probe.close()
         lanes = asyncio.Semaphore(3)
-        redirect_host = urlparse(redirect_uri).hostname or ""
         print(f"Opening {len(todo)} in Chrome …", file=sys.stderr)
 
         async def one(result: Result) -> None:
@@ -379,7 +399,7 @@ async def browser_pass(results: list[Result], redirect_uri: str) -> Optional[str
 
 
 def _entries(platforms: Iterable[str] = DIRECTORIES) -> list[dict[str, Any]]:
-    return [inst for platform in platforms for inst in json.loads(DIRECTORIES[platform].read_text())]
+    return [inst for platform in platforms for inst in json.loads(DIRECTORIES[platform].read_text()) if inst["platform"] == platform]
 
 
 def address_key(url: str) -> str:
@@ -460,7 +480,7 @@ async def check_all(servers: dict[str, tuple[str, list[str]]], redirect_uri: str
         # The host's turn first: a check waiting for a busy host doesn't hold a place another host could use.
         async with per_host[_host(base)], overall:
             try:
-                result = await check_server(base, client_id, redirect_uri, shared)
+                result = await check_server(base, client_id, redirect_uri, shared, directory.PLATFORMS[platform]["scopes"])
             except Exception as exc:  # noqa: BLE001 - one odd server shouldn't stop the run
                 result = Result("unreachable", f"{type(exc).__name__}: {exc}"[:300], base)
         result.names, result.platform = sorted(names), platform
@@ -484,6 +504,15 @@ def too_many_blocked(results: list[Result]) -> list[str]:
     return [f"{platform}: {counts['blocked']} of {sum(counts.values())} blocked"
             for platform, counts in sorted(per_platform.items())
             if counts["blocked"] > max(BLOCKED_FLOOR, MOST_BLOCKED * sum(counts.values()))]
+
+
+def turned_away(results: list[Result]) -> list[str]:
+    """The vendors most of whose servers won't have Syntropy Health's own request, with what one of them said."""
+    said: dict[str, list[Result]] = defaultdict(list)
+    for r in results:
+        said[r.platform].append(r)
+    return [f"{platform}: {len(no)} of {len(all_)}, such as {no[0].fhir_base_url} ({no[0].detail})" for platform, all_ in sorted(said.items())
+            if len(no := [r for r in all_ if r.status in TURNED_AWAY]) * 2 > len(all_)]
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -512,7 +541,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         print(f"\n[{r.status}] {names} ({r.platform})\n  {r.fhir_base_url}\n  {r.detail}")
     if args.json:
         args.json.write_text(json.dumps([asdict(r) for r in results], indent=1))
+    if wrong := turned_away(results):
+        print(f"\nMost of a vendor's servers turned Syntropy Health's own sign-in request away, so nobody can connect to them until the "
+              f"app or its registration changes ({'; '.join(wrong)}).", file=sys.stderr)
     if args.write_status:
+        if wrong:
+            print(f"{STATUS_FILE.relative_to(REPO_ROOT)} keeps the last warnings.", file=sys.stderr)
+            return 1
         if refused := too_many_blocked(results):
             print(f"\nToo many servers turned the check away to trust its warnings ({'; '.join(refused)}), so "
                   f"{STATUS_FILE.relative_to(REPO_ROOT)} keeps the last ones.", file=sys.stderr)

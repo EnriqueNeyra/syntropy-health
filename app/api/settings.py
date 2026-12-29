@@ -287,7 +287,7 @@ async def verify_platform(platform: str, mode: str = "sandbox") -> dict:
         if platform not in PROBES:
             return {"ok": None, "status": "unverifiable", "detail": "This vendor does not support a pre-flight check."}
         authorize, aud = PROBES[platform]
-        where = f"{cfg['label']}'s sandbox"
+        where, scope = f"{cfg['label']}'s sandbox", "openid launch/patient patient/Patient.read"
     else:
         # A featured health system, or any on the platform (eClinicalWorks has none featured).
         candidates = [*directory.featured(limit=100, available={platform}), *directory.search(None, platform, 5)["results"]]
@@ -295,12 +295,14 @@ async def verify_platform(platform: str, mode: str = "sandbox") -> dict:
         if inst is None:
             return {"ok": None, "status": "unverifiable", "detail": "No health system to check against."}
         try:
-            authorize, aud = (await smart.discover(inst["fhir_base_url"]))["authorization_endpoint"], inst["fhir_base_url"]
+            offered = await smart.discover(inst["fhir_base_url"])
         except smart.SmartError:
             return {"ok": False, "status": "network_error", "detail": f"Couldn't reach {inst['name']}'s FHIR server."}
-        where = inst["name"]
+        authorize, aud, where = offered["authorization_endpoint"], inst["fhir_base_url"], inst["name"]
+        # What a sign-in there asks for: a vendor can know the client and still turn away one of its permissions.
+        scope = smart.fit_scopes(directory.PLATFORMS[platform]["scopes"], offered.get("scopes_supported"))
     params = {"response_type": "code", "client_id": cfg["client_id"], "redirect_uri": settings.get("relay.redirect_uri"),
-              "scope": "openid launch/patient patient/Patient.read", "state": "probe", "aud": aud.rstrip("/"),
+              "scope": scope, "state": "probe", "aud": aud.rstrip("/"),
               "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", "code_challenge_method": "S256"}
     try:
         async with httpx.AsyncClient(follow_redirects=False, timeout=10.0) as client:
@@ -313,4 +315,5 @@ async def verify_platform(platform: str, mode: str = "sandbox") -> dict:
     recognized = resp.status_code in (302, 303) if platform == "epic" else resp.status_code in (200, 302, 303)
     if recognized and not bad and "error=" not in location:
         return {"ok": True, "status": "recognized", "detail": f"{where} accepted this client ID and redirect URI."}
-    return {"ok": False, "status": "rejected", "detail": f"HTTP {resp.status_code}: {where} rejected this client ID or redirect URI."}
+    what = "one of the permissions asked for" if "invalid_scope" in location else "this client ID or redirect URI"
+    return {"ok": False, "status": "rejected", "detail": f"HTTP {resp.status_code}: {where} rejected {what}."}

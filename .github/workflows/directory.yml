@@ -7,7 +7,7 @@ name: Directory refresh
 # listing's sign-in moved to another host, or many addresses changed at once.
 # Installed apps get the new directory with their next update.
 #
-# It then checks that every Epic, Oracle Health and eClinicalWorks health system still reaches its sign-in
+# It then checks that every Epic, Oracle Health, eClinicalWorks and athenahealth health system still reaches its sign-in
 # (scripts/check_sign_in.py, with a headless Chrome pass for sites that turn away scripts; about twenty minutes, most of
 # it eClinicalWorks's 18,000 practices) and records the ones that don't in app/data/sign_in_status.json, so the app warns
 # before sending someone to a sign-in that won't work.
@@ -111,7 +111,7 @@ jobs:
             status=1
           fi
           if [ "$SIGN_INS" != success ]; then
-            echo "::error::The sign-in check stopped before it finished, so its warnings weren't updated. See the Check sign-ins step."
+            echo "::error::The sign-in check stopped before it finished, or a vendor turned it or the app away, so its warnings weren't updated. See the end of the Check sign-ins step."
             status=1
           fi
           exit "$status"

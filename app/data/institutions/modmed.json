@@ -14707,13 +14707,6 @@
 "fhir_base_url": "https://beverlyhillsuro.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
-"id": "modmed-dennis-kurgansky-md-pa",
-"name": "Dennis Kurgansky, MD, PA",
-"location": "Bel Air, MD",
-"platform": "modmed",
-"fhir_base_url": "https://dkmd.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
 "id": "modmed-denovo-professional-group",
 "name": "deNovo Professional Group",
 "location": "Dallas, TX",
@@ -26583,7 +26576,7 @@
 {
 "id": "modmed-grace-vision-inc",
 "name": "Grace Vision Inc",
-"location": "Saint Paul, MN",
+"location": "Maplewood, MN",
 "platform": "modmed",
 "fhir_base_url": "https://gracevisioninc.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -28755,7 +28748,7 @@
 {
 "id": "modmed-hopewell-eye-care",
 "name": "Hopewell Eye Care",
-"location": "Millbrook, NY",
+"location": "Hopewell Junction, NY",
 "platform": "modmed",
 "fhir_base_url": "https://hopewelleyecare.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -34471,6 +34464,7 @@
 {
 "id": "modmed-lehua-optometry-inc",
 "name": "Lehua Optometry Inc",
+"location": "Hilo, HI",
 "platform": "modmed",
 "fhir_base_url": "https://lehuaoptometry.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -41193,7 +41187,7 @@
 {
 "id": "modmed-new-river-dermatology",
 "name": "New River Dermatology",
-"location": "Wytheville, VA",
+"location": "Blacksburg, VA",
 "platform": "modmed",
 "fhir_base_url": "https://newriverderm.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -48844,7 +48838,7 @@
 {
 "id": "modmed-randall-t-lum-od",
 "name": "Randall T Lum OD",
-"location": "Daly City, CA",
+"location": "South San Francisco, CA",
 "platform": "modmed",
 "fhir_base_url": "https://lumoptometry.ef.prod.fhir.ema-api.com/fhir/r4/"
 },
@@ -58840,13 +58834,6 @@
 "fhir_base_url": "https://thestoehrcenter.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
-"id": "modmed-the-surgeonista-cosmetic-surgery",
-"name": "The Surgeonista Cosmetic Surgery",
-"location": "Cincinnati, OH",
-"platform": "modmed",
-"fhir_base_url": "https://thesurgeonista.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
 "id": "modmed-the-surgery-center-of-huntsville",
 "name": "The Surgery Center of Huntsville",
 "location": "Huntsville, AL",
@@ -62443,13 +62430,6 @@
 "location": "Las Vegas, NV",
 "platform": "modmed",
 "fhir_base_url": "https://sdlc.mmi.prod.fhir.ema-api.com/fhir/r4/"
-},
-{
-"id": "modmed-vold-vision",
-"name": "Vold Vision",
-"location": "Winter Garden, FL",
-"platform": "modmed",
-"fhir_base_url": "https://vold.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
 {
 "id": "modmed-vold-vision-surgery-center",

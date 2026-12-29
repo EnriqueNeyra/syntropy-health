@@ -3,6 +3,15 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## 1.11.2
+
+- **eClinicalWorks (healow) practices connect again.** Choosing one came straight back with "invalid_scope" instead of its sign-in
+  page, at every practice. healow turns away an app that asks to stay connected unless it's of a kind that Syntropy Health isn't, so
+  that's no longer asked for. Nothing else changes: each sign-in there brings in your records once, as before.
+- **A day of 10,000 steps or more stays on one line on a phone's Overview.** "Steps" went under the number, and its box came out taller
+  than the one beside it.
+- **The health-system directory is current again**, with 41 health systems and practices that are new.
+
 ## 1.11.1
 
 - **In the iPhone app, pages look like the rest of the app.** Cards, headings, lists, buttons and fields have the phone's own shape,
