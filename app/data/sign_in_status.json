@@ -9,13 +9,6 @@
    "status": "client_unknown",
    "since": "2026-10-03"
   },
-  "https://cnesp001.carene.org/fhir/api/fhir/r4": {
-   "status": "portal_error",
-   "since": "2026-12-29",
-   "instead": [
-    "oracle-care-new-england-health-system"
-   ]
-  },
   "https://epic-arr.pinnaclehealth.org/prd-fhir-arr/api/fhir/r4": {
    "status": "unreachable",
    "since": "2026-12-15"
@@ -42,10 +35,6 @@
     "ecw-dchjdd"
    ]
   },
-  "https://epicproxy.et1087.epichosted.com/fhirproxy/davita/api/fhir/r4": {
-   "status": "portal_error",
-   "since": "2026-12-29"
-  },
   "https://epicproxy.et1200.epichosted.com/oauth2-prd/mobile/api/fhir/r4": {
    "status": "portal_error",
    "since": "2026-11-03",
@@ -56,10 +45,6 @@
   "https://epicproxy.et1528.epichosted.com/apiproxyprd/api/fhir/r4": {
    "status": "client_unknown",
    "since": "2026-11-03"
-  },
-  "https://fhir.buffalomedicalgroup.com/fhir-arr/api/fhir/r4": {
-   "status": "portal_error",
-   "since": "2026-12-29"
   },
   "https://fhir.lakelandregional.org/fhirproxy/api/fhir/r4": {
    "status": "unreachable",
@@ -5168,10 +5153,6 @@
   "https://surescripts.mdmercy.com/fhir-prd/api/fhir/r4": {
    "status": "unreachable",
    "since": "2026-10-03"
-  },
-  "https://ucsoap.uams.edu/fhirproxy/home/api/fhir/r4": {
-   "status": "unreachable",
-   "since": "2026-12-24"
   },
   "https://w1soap.wakehealth.edu/fhirproxy/api/fhir/r4": {
    "status": "unreachable",

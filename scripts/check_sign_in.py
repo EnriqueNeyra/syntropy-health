@@ -338,6 +338,10 @@ async def _open_in_browser(browser: Any, user_agent: str, url: str, redirect_hos
                 return back
             if "ERR_NAME_NOT_RESOLVED" in message:
                 return "portal_error", f"{urlparse(failed).hostname} doesn't exist (no DNS record), reached from {_where(url)}"
+            if "ERR_CERT_AUTHORITY_INVALID" in message:
+                # Most often a server that leaves out a certificate between its own and the authority's. Chrome on GitHub's Linux
+                # stops there, while people's own computers know that one or fetch it: nothing to warn them about.
+                return "unclear", f"{_where(failed)}: this computer's Chrome doesn't know who issued its certificate"
             return "portal_error", f"{_where(failed)}: {message.splitlines()[0][:150]}"
         if back := sent_back():
             return back

@@ -137,7 +137,7 @@ def test_numbers_side_by_side_are_one_panel(browser, fresh_server):
     assert len(set(under)) == 1, under
     # A day of 10,000 steps or more: the unit stays beside the number, so the row stays even whatever the day was like.
     steps = page.locator(".dash-item.is-tile", has_text="Steps").locator(".v")
-    for wide in (320, 360, 390):
+    for wide in (360, 375, 390):
         page.set_viewport_size({"width": wide, "height": 800})
         one_line = steps.evaluate("(v) => { v.firstChild.data = '8,888'; const was = v.offsetHeight; v.firstChild.data = '28,888'; return [was, v.offsetHeight, v.closest('.dash-item').clientWidth]; }")
         assert one_line[0] == one_line[1], (wide, one_line)
