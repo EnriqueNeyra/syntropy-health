@@ -13,8 +13,9 @@ name: Directory refresh
 # before sending someone to a sign-in that won't work.
 #
 # A download that fails is tried again three times over about four minutes. A vendor that still can't be refreshed
-# keeps its last list. The others carry on and still merge by themselves. A server that's only down is a warning until the
-# third week in a row; anything else, such as a list that shrank by half, fails the job at the end, saying which.
+# keeps its last list, and the others carry on. When a server is only down they still merge by themselves, and that's a warning
+# until the third week in a row, when the job fails. Anything else, such as a list that has moved or shrank by half, fails it at
+# once, saying which, and then nothing merges by itself.
 # The result is always kept as this run's "directory" artifact.
 #
 # The project's GitHub App opens the pull request (ISSUE_APP_CLIENT_ID, and ISSUE_APP_PRIVATE_KEY in the issue-writer
@@ -43,7 +44,7 @@ jobs:
   refresh:
     runs-on: ubuntu-latest
     outputs:
-      refresh: ${{ steps.refresh.outcome }}
+      read: ${{ steps.refresh.outputs.read }}
       review: ${{ steps.summary.outputs.review }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,7 +59,13 @@ jobs:
       - name: Refresh
         id: refresh
         continue-on-error: true       # what did refresh is still worth keeping; the last step fails the job
-        run: python scripts/refresh_directory.py --failures "$RUNNER_TEMP/failed-vendors.txt" 2>&1 | tee "$RUNNER_TEMP/refresh.log"
+        # Last week's pull request, if it's still open, knows since when a vendor's server has been down.
+        run: |
+          if git fetch -q --depth 1 origin directory-refresh; then
+            git show FETCH_HEAD:app/data/sign_in_status.json > "$RUNNER_TEMP/waiting.json"
+          fi
+          python scripts/refresh_directory.py --failures "$RUNNER_TEMP/failed-vendors.txt" --waiting "$RUNNER_TEMP/waiting.json" \
+            --github-output "$GITHUB_OUTPUT" 2>&1 | tee "$RUNNER_TEMP/refresh.log"
       - name: Check sign-ins
         id: sign_ins
         continue-on-error: true
@@ -166,7 +173,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           REVIEW: ${{ needs.refresh.outputs.review }}
-          REFRESH: ${{ needs.refresh.outputs.refresh }}
+          READ: ${{ needs.refresh.outputs.read }}
         run: |
           git() { command git -c core.hooksPath=/dev/null "$@"; }
           if [ -z "$(git status --porcelain --untracked-files=all)" ]; then
@@ -186,7 +193,7 @@ jobs:
           else
             gh pr edit "$branch" --body-file "$body"
           fi
-          if [ "$REVIEW" = 0 ] && [ "$REFRESH" = success ]; then
+          if [ "$REVIEW" = 0 ] && [ "$READ" = yes ]; then
             gh pr merge "$branch" --auto --rebase
           else
             gh pr merge "$branch" --disable-auto || echo "Auto-merge wasn't on."
