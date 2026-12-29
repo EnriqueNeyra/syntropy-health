@@ -135,6 +135,10 @@ def test_numbers_side_by_side_are_one_panel(browser, fresh_server):
     # What's under each number starts at the same height, whether or not the number has a unit.
     under = tiles.evaluate_all("(items) => items.map((i) => Math.round(i.querySelector('.v').nextElementSibling.getBoundingClientRect().top - i.getBoundingClientRect().top))")
     assert len(set(under)) == 1, under
+    # A day of 10,000 steps or more: the unit stays beside the number, so the row stays even whatever the day was like.
+    steps = page.locator(".dash-item.is-tile", has_text="Steps").locator(".v")
+    one_line = steps.evaluate("(v) => { v.firstChild.data = '8,888'; const was = v.offsetHeight; v.firstChild.data = '28,888'; return [was, v.offsetHeight]; }")
+    assert one_line[0] == one_line[1], one_line
     # They come first, then what's on record. With nothing but a wearable, the last night comes before them.
     shown = page.locator(".dash-item").evaluate_all("(items) => items.map((i) => i.dataset.id)")
     assert all(i.startswith("m:") for i in shown[:4]) and "labs" in shown[4:], shown
