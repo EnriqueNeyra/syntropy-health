@@ -517,6 +517,18 @@ DAYS_PER_WRITE = 60
 READINGS_PER_WRITE = 5000
 
 
+def _most_readings(most_days: int) -> int:
+    """Fewer in each transaction on a slow server, but never so few that a day is worked out again dozens of times."""
+    return min(READINGS_PER_WRITE, max(1000, READINGS_PER_WRITE * most_days // DAYS_PER_WRITE))
+
+
+def _enough_days(before: int, days: int, most: int) -> bool:
+    """Whether a transaction has its days: the last reading brought it another one, and that makes ``most``. The first never ends
+    it, and nor does one on a day that's worked out again anyway. When it ended at the count alone, a slow server (one day at a
+    time) stored one reading at a time and worked out that whole day after each, so 20,000 of them took hours."""
+    return 0 < before < days and days >= most
+
+
 class SourceGone(Exception):
     """The person or source this data belongs to was deleted while it was on its way, so it goes nowhere."""
 
@@ -579,10 +591,16 @@ def insert_samples(
             rejected += 1
             continue
         readings.append((s, meta, day, offset, flag, days))
-    if len(set().union(*(r[5] for r in readings))) > DAYS_PER_WRITE and _order_is_free(readings):
-        # So each transaction works out a run of neighbouring days. In no order of date, 5,000 readings over six years took
-        # 77 seconds instead of 11.
+    # At least this many readings in a transaction: where they have to stay in their own order, each can be on another day.
+    at_least = 250
+    if _order_is_free(readings):
+        # So each transaction works out a run of neighbouring days, and no day twice. In no order of date, 5,000 readings over six
+        # years took 77 seconds instead of 11.
         readings.sort(key=lambda r: r[0]["start_date"])
+        at_least = 0
+    deleted_ids = list(deleted_ids)
+    if len(deleted_ids) > DAYS_PER_WRITE:
+        deleted_ids = [i for i, _ in _by_date(profile_id, [(i, "sample") for i in deleted_ids])]
     removals = [*((i, False) for i in deleted_ids), *((p, True) for p in deleted_prefixes)]
     batch_id = (batch_meta.get("batch_id") or new_id("batch")) if batch_meta is not None else None
 
@@ -614,8 +632,9 @@ def insert_samples(
                 queue_rebuild(conn, profile_id)
                 rebuild_all = True
         total = len(removals) + len(readings)
-        stop = min(total, at + READINGS_PER_WRITE)
-        while at < stop and len(affected) < most_days:
+        began, stop, before = at, min(total, at + _most_readings(most_days)), 0
+        while at < stop and (at - began < at_least or not _enough_days(before, len(affected), most_days)):
+            before = len(affected)
             at += 1
             if at <= len(removals):
                 item, is_prefix = removals[at - 1]
@@ -837,8 +856,9 @@ def delete_from_phone(profile_id: str, items: Iterable[dict[str, Any]]) -> int:
         partly_done = at > 0
         affected: set[str] = set()
         changed: set[str] = set()
-        stop = min(len(found), at + READINGS_PER_WRITE)
-        while at < stop and len(affected) < most_days:
+        stop, before = min(len(found), at + _most_readings(most_days)), 0
+        while at < stop and not _enough_days(before, len(affected), most_days):
+            before = len(affected)
             item_id, kind = found[at]
             at += 1
             if kind == "sample":
