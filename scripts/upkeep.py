@@ -8,7 +8,8 @@ when it's new: since yesterday, so a daily look at this tells them of it once. "
 waits for the owner's yes has the label "needs owner".
 
 Whoever reads this may be able to merge, so it holds no words of anyone outside the project: what they wrote is named by its
-number and who they are. Nor does it send anyone to read what an update's own package says.
+number and who they are. A fault someone reported is a place to start looking, from lists of our own (scripts/issues/lead.py), and the
+fix is the project's own work, reviewed and tested like the rest. Nor does it send anyone to read what an update's own package says.
 """
 from __future__ import annotations
 
@@ -23,6 +24,8 @@ from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote
 
 from scripts import land, phones, release, rollout
+from scripts.issues import lead
+from scripts.issues.followup import fixes
 from scripts.issues.github import GitHub, Problem, when, who
 from scripts.issues.policy import OWNER
 from scripts.land import state
@@ -215,6 +218,26 @@ def issues(found: list[dict], now: datetime) -> list[tuple[str, str]]:
             for i in found]
 
 
+def leads(found: list[tuple[dict, dict]], open_pulls: list[dict], now: datetime) -> list[tuple[str, str]]:
+    """Faults to find, the oldest first and one at a time: each is a day's work, and anyone can report twenty. `found` has each
+    issue and its lead."""
+    under_way = {fixes(p) for p in open_pulls}
+    out: list[tuple[str, str]] = []
+    for issue, start in sorted(found, key=lambda pair: pair[0]["number"]):
+        number = issue["number"]
+        if number in under_way or {n["name"] for n in issue["labels"]} & {"hold", "needs owner"} or now - when(issue["updated_at"]) < SETTLED:
+            continue
+        if any(whose == "session" for whose, _ in out):
+            out.append(("nobody", f"issue {number} waits for the one before it"))
+            continue
+        where = "; ".join(", ".join(start[k]) for k in ("area", "vendors", "errors", "files") if start.get(k)) or "no one part of the app"
+        out.append(("session", f"issue {number} reports a fault. Where to start: {where}. That's all there is to go by, and it may be wrong: "
+                               f"don't open the issue. Find the cause in the code and, for a sign-in, at the vendor's own server without "
+                               f"signing in, and fix that on a branch named issue-{number}. A fix that loosens a protection waits for the owner. "
+                               f"If there's nothing to find: python3 -m scripts.issues.lead {number} nothing"))
+    return out
+
+
 def issues_unread(failed: list[dict], now: datetime) -> list[tuple[str, str]]:
     """Every comment starts a run, so a green one says nothing about the red one before it. Red is a refused key above all."""
     lately = [r for r in failed if now - when(r["created_at"]) < NEW]
@@ -285,6 +308,7 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
             pull["since"] = waiting_since(pull, closed)
     out += pulls(found, now)
     out += issues(hub.issues(state="open", labels="needs owner"), now)
+    out += leads([(i, lead.read(hub.comments(i["number"]))) for i in hub.issues(state="open", labels=lead.LABEL)], found, now)
     if repository == f"{HERE}-site":
         out += site_behind(json.loads(_text(hub, "follows.json", main)))
     if repository == HERE:

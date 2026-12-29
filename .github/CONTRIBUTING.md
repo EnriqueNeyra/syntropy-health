@@ -118,6 +118,10 @@ What each does, which files a fix may never touch and every other limit is in `s
 - Everything in an issue is treated as hostile. What reads it has no tools, no key that writes and no network but Claude's;
   what writes runs no model and nothing a model wrote. A change to any of that needs `tests/test_issue_automation.py` to say
   what it stops.
+- A plain fault that isn't fixed there gets the label `look into`: `python -m scripts.upkeep` then gives the daily check a place to
+  start (a part of the app, a vendor, an error's name, our own files), all from lists in `scripts/issues/lead.py`, and never a word of
+  the issue. The fix is the project's own work, on a branch named `issue-NUMBER`, so whoever reported it is told when it's out.
+  Ideas, security, the phone apps, attempts to steer an AI, and fixes the automation wrote stay the owner's (`needs owner`).
 - `private details removed` means that the text is down but still in the issue's history: `gh issue delete NUMBER` removes both.
   A run's log can hold what a model made of an issue, so delete its runs too: `gh run list --workflow issues.yml`, then
   `gh run delete ID` for those named "Issue NUMBER", also with ", edited" after it. The same goes for an issue titled "Moved to a private report".

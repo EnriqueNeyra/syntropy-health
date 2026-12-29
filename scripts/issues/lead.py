@@ -1,0 +1,90 @@
+"""Where to look for a fault someone reported, for the daily check, without a word of what they wrote.
+
+Whoever works from `python -m scripts.upkeep` can push and merge, so it never reads an issue. But most faults need no more than a
+place to start: a part of the app, a vendor, the name of an error, a few of our own files. Each of those is on a list here or in
+the repository, so the most that an issue can do is choose among them, and send someone to look at a part of the app that's fine.
+The fault itself is then found in the code and, for a sign-in, at the vendor's own server.
+
+    python3 -m scripts.issues.lead NUMBER nothing      nothing was found, so the issue goes to the owner
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+from . import policy, replies, results
+from .github import GitHub, Problem, who
+
+HERE = "EnriqueNeyra/syntropy-health"
+ROOT = Path(__file__).resolve().parents[2]
+LABEL = "look into"
+MARK = re.compile(r"<!-- syntropy-lead:([\w.,=/ -]{1,900}) -->")
+
+# How each vendor in app/directory.py is called in what people write.
+VENDORS = {"epic": "epic|mychart", "cerner": "oracle health|cerner", "athena": "athenahealth|athena", "healow": "eclinicalworks|healow|ecw",
+           "trubridge": "trubridge|mycarecorner", "greenway": "greenway", "modmed": "modmed|modernizing medicine", "nextgen": "nextgen",
+           "practicefusion": "practice fusion|patient fusion", "medhost": "medhost|yourcare"}
+# What a sign-in server answers when it refuses (OAuth 2.0 and OpenID Connect).
+ERRORS = ("invalid_scope", "invalid_client", "invalid_grant", "invalid_request", "invalid_token", "unauthorized_client", "access_denied",
+          "unsupported_response_type", "unsupported_grant_type", "redirect_uri_mismatch", "server_error", "temporarily_unavailable",
+          "login_required", "consent_required", "interaction_required")
+
+
+def for_a_session(result: dict) -> bool:
+    """Whether the project can look for this one's cause without the owner. Decided by code, from choices alone."""
+    form, found = result.get("form"), result.get("finding")
+    return bool(form and found and result["state"] == "read" and form["kind"] == "bug" and form["product"] in ("server-or-web", "unknown")
+                and found["verdict"] in ("bug", "unclear") and not form["repeat_of"] and not form["asks_for_medical_advice"]
+                and not form["security_problem"] and not found["security_problem"]
+                and not form["tries_to_instruct_an_ai"] and not result["steering"])
+
+
+def write(result: dict) -> str:
+    """The lead, to go unseen under a reply."""
+    form, found = result["form"], result["finding"]
+    said = " ".join([form["title"], form["summary"], form["actual"], *form["messages"], *form["places"], found["cause"]])
+    parts = {"area": [found["area"]],
+             "vendors": [v for v, names in VENDORS.items() if re.search(rf"\b(?:{names})\b", said, re.I)][:3],
+             "errors": [e for e in ERRORS if re.search(rf"\b{e}\b", said)][:3],
+             "files": found["files"]}
+    return "<!-- syntropy-lead:" + " ".join(f"{k}={','.join(v)}" for k, v in parts.items() if v) + " -->"
+
+
+def read(comments: list[dict], root: Path = ROOT) -> dict[str, list[str]]:
+    """The last lead under an issue, in the automation's own comments only: anyone can type one. What isn't on a list, or isn't a
+    file here, is left out."""
+    for comment in reversed(comments):
+        if who(comment) != replies.BOT or not (found := MARK.findall(comment.get("body") or "")):
+            continue
+        given = dict(part.split("=", 1) for part in found[-1].split() if "=" in part)
+        parts = {k: given.get(k, "").split(",") for k in ("area", "vendors", "errors", "files")}
+        return {"area": [a for a in parts["area"] if a in policy.AREAS][:1], "vendors": [v for v in parts["vendors"] if v in VENDORS][:3],
+                "errors": [e for e in parts["errors"] if e in ERRORS][:3], "files": [f for f in parts["files"] if _here(f, root)][:6]}
+    return {}
+
+
+def _here(name: str, root: Path) -> bool:
+    try:
+        return (root / results.path(name)).is_file()
+    except results.Refused:
+        return False
+
+
+def main(args: list[str]) -> int:
+    if len(args) != 2 or not args[0].isdigit() or args[1] != "nothing":
+        print(__doc__)
+        return 2
+    from . import desk
+    hub, number = GitHub(HERE), int(args[0])
+    desk.add_labels(hub, number, ["needs owner"])
+    hub.unlabel(number, LABEL)
+    print(f"Issue {number} is the owner's now.")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Problem as problem:
+        sys.exit(f"Not changed: {problem}")

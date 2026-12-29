@@ -616,8 +616,24 @@ def test_a_changed_host_or_many_moves_wait_for_a_person(tmp_path):
     (folder / "many.json").write_text(json.dumps([{**r, "fhir_base_url": r["fhir_base_url"] + "/v2"} for r in rows]))
     assert any("20" in why for why in refresh.summarize(tmp_path)["review"])
 
-    (folder / "many.json").write_text(json.dumps(rows[1:]))
+    (folder / "many.json").write_text(json.dumps(rows[10:]))
+    assert refresh.summarize(tmp_path)["review"] == []      # practices close, and there's nothing for a person to do about it
+    (folder / "many.json").write_text(json.dumps(rows[11:]))
     assert any("no longer published" in why for why in refresh.summarize(tmp_path)["review"])
+
+
+def test_a_move_to_a_server_the_vendor_already_uses_needs_nobody(tmp_path):
+    """Seven Practice Fusion practices moved to the server that 2,278 others were on, and waited for the owner."""
+    rows = [{"id": str(i), "name": str(i), "platform": "epic", "fhir_base_url": f"https://{'old' if i < 12 else 'api'}.example.org/{i}"} for i in range(22)]
+    folder = repo(tmp_path, {"epic.json": rows, "oracle.json": [{**r, "fhir_base_url": f"https://other.example.net/{r['id']}"} for r in rows]})
+
+    def after(moving, host):
+        (folder / "epic.json").write_text(json.dumps([{**r, "fhir_base_url": f"https://{host}/{r['id']}"} if i < moving else r for i, r in enumerate(rows)]))
+        return refresh.summarize(tmp_path)["review"]
+    assert after(7, "api.example.org") == []
+    assert len(after(11, "api.example.org")) == 1, "many at once"
+    assert len(after(7, "new.example.org")) == 7, "a server that's new to the list, even when all seven name it"
+    assert len(after(1, "other.example.net")) == 1, "another vendor's"
 
 
 def test_the_pull_request_text_stays_under_githubs_limit_however_many_sign_ins_fail(tmp_path):

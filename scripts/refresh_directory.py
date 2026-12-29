@@ -65,7 +65,9 @@ STATUS_FILE = REPO_ROOT / "app" / "data" / "sign_in_status.json"
 MAX_PLACES = 8
 MIN_KEPT = 0.5          # a list that shrinks more than this is a broken feed, not a wave of closures
 MISSING_DAYS = 13       # a list that can't be downloaded fails the job at the third weekly try, not the first: see main()
-MOVES_FOR_REVIEW = 10   # same host, new path: routine in ones and twos, odd in bulk
+MOVES_FOR_REVIEW = 10   # a new address on the vendor's own servers: routine in ones and twos, odd in bulk
+OWN_SERVER = 10         # a host that this many of a vendor's other listings already used is the vendor's own
+GONE_FOR_REVIEW = 10    # practices close every week. More than this and than one in fifty of the list, and someone looks
 SIGN_INS_LISTED = 40    # of each kind of failed sign-in: GitHub refuses a pull request's text over 65,536 characters
 # Seconds to wait before each further try at a download. One server in a dozen having a bad minute on a Monday shouldn't
 # cost a vendor its week: TruBridge's gateway answered one request with a 500, and another with a 404, between good ones.
@@ -810,7 +812,7 @@ def summarize(root: Path) -> dict[str, Any]:
     this reaches anyone, if they should."""
     review: list[str] = []
     rows = []
-    moved_same_host = 0
+    moved_at_home = 0
     for path in sorted((root / "app" / "data" / "institutions").glob("*.json")):
         if path.name == "curated.json":
             continue
@@ -821,17 +823,18 @@ def summarize(root: Path) -> dict[str, Any]:
         gone = set(old) - resolvable
         moved = [k for k in old if k in new and address_key(old[k]["fhir_base_url"]) != address_key(new[k]["fhir_base_url"])]
         rows.append((path.name, len(new), len(set(new) - set(old)), len(gone), len(moved)))
-        if gone:
+        hosts = Counter(urlsplit(i["fhir_base_url"]).hostname for i in old.values())
+        if len(gone) > max(GONE_FOR_REVIEW, len(old) // 50):
             review.append(f"{len(gone)} institutions in {path.name} are no longer published. A saved connection to one keeps "
                           "its address, but the directory can't find it by id any more.")
         for k in moved:
             before, after = urlsplit(old[k]["fhir_base_url"]).hostname, urlsplit(new[k]["fhir_base_url"]).hostname
-            if before != after:
+            if before != after and hosts[after] < OWN_SERVER:
                 review.append(f"{new[k]['name']} moved from {before} to {after}: new connections will sign in there.")
             else:
-                moved_same_host += 1
-    if moved_same_host > MOVES_FOR_REVIEW:
-        review.append(f"{moved_same_host} listings have a new address on the same host, more than a usual week.")
+                moved_at_home += 1
+    if moved_at_home > MOVES_FOR_REVIEW:
+        review.append(f"{moved_at_home} listings have a new address on their vendor's own servers, more than a usual week.")
     return {"rows": rows, "review": review}
 
 

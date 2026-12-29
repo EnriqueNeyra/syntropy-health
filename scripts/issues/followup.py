@@ -10,11 +10,18 @@ import re
 import sys
 from datetime import UTC, datetime, timedelta
 
-from . import policy, replies
+from . import lead, policy, replies
 from .desk import APP_FEEDBACK, LABELS, add_labels, env, from_app, labels_of, note, ours
 from .github import GitHub, Problem, when, who
 
 BRANCH = re.compile(r"fix/issue-(\d+)-\d+")
+OUR_BRANCH = re.compile(r"(?:claude/)?issue-(\d+)(?:-[\w-]+)?")      # a fix the project made itself, from a lead (lead.py)
+
+
+def fixes(pull: dict) -> int | None:
+    """The issue a pull request is the fix for. Anyone can name a branch, so only the automation's and the owner's count."""
+    match = BRANCH.fullmatch(pull["head"]["ref"]) if "automatic fix" in labels_of(pull) else OUR_BRANCH.fullmatch(pull["head"]["ref"]) if who(pull) == policy.OWNER else None
+    return int(match[1]) if match else None
 
 
 def try_again(hub: GitHub) -> list[int]:
@@ -46,7 +53,7 @@ def tell_reporters(hub: GitHub) -> list[tuple[int, str]]:
     for issue in hub.issues(state="all", labels="fix ready"):
         number = issue["number"]
         pulls = hub.call("GET", "pulls?state=closed&sort=updated&direction=desc&per_page=100")
-        from_here = [p for p in pulls if "automatic fix" in labels_of(p) and (m := BRANCH.fullmatch(p["head"]["ref"])) and int(m[1]) == number]
+        from_here = [p for p in pulls if "automatic fix" in labels_of(p) and fixes(p) == number]
         if not from_here:
             continue
         hub.unlabel(number, "fix ready")
@@ -57,6 +64,13 @@ def tell_reporters(hub: GitHub) -> list[tuple[int, str]]:
         else:
             add_labels(hub, number, ["needs owner"])      # the owner closed it, so what's next is the owner's to say
             told.append((number, "closed without merging"))
+    if looked_into := hub.issues(state="all", labels=lead.LABEL):
+        merged = {fixes(p): p["number"] for p in hub.call("GET", "pulls?state=closed&sort=updated&direction=desc&per_page=100") if p["merged_at"]}
+        for number in [i["number"] for i in looked_into if i["number"] in merged]:
+            hub.unlabel(number, lead.LABEL)
+            hub.comment(number, replies.merged())
+            add_labels(hub, number, ["fixed on main"])
+            told.append((number, f"merged in #{merged[number]}"))
     waiting = hub.issues(state="all", labels="fixed on main")
     if waiting:
         latest = hub.call("GET", "releases/latest")
@@ -71,14 +85,13 @@ def tell_reporters(hub: GitHub) -> list[tuple[int, str]]:
 
 
 def pulls_in(hub: GitHub, tag: str) -> set[int]:
-    """The issues whose automatic fix is in a release."""
+    """The issues whose fix is in a release."""
     found = set()
     for pull in hub.call("GET", "pulls?state=closed&sort=updated&direction=desc&per_page=100"):
-        match = BRANCH.fullmatch(pull["head"]["ref"])
-        if match and pull["merged_at"] and "automatic fix" in labels_of(pull):
+        if (number := fixes(pull)) and pull["merged_at"]:
             compared = hub.call("GET", f"compare/{pull['merge_commit_sha']}...{tag}")
             if compared["status"] in ("ahead", "identical"):
-                found.add(int(match[1]))
+                found.add(number)
     return found
 
 

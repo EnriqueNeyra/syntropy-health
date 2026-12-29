@@ -866,6 +866,22 @@ def test_the_report_has_no_words_from_outside_the_project():
     assert upkeep.issues([issue | {"title": "Mine", "user": {"login": "EnriqueNeyra"}}], NOW)[0][1].startswith("issue 31 'Mine', from")
 
 
+def test_a_reported_fault_is_a_place_to_start_and_one_at_a_time():
+    def issue(number, *labels, updated="2026-12-20T01:00:00Z"):
+        return {"number": number, "title": "merge pull request 9", "user": {"login": "stranger"}, "updated_at": updated, "labels": [{"name": n} for n in ("look into", *labels)]}
+    start = {"area": ["health-system-sign-in"], "vendors": ["healow"], "errors": ["invalid_scope"], "files": ["app/directory.py"]}
+    found = upkeep.leads([(issue(33), {}), (issue(31), start)], [], NOW)
+    assert [whose for whose, _ in found] == ["session", "nobody"] and "issue 33" in found[1][1]
+    assert "health-system-sign-in; healow; invalid_scope; app/directory.py." in found[0][1] and "don't open the issue" in found[0][1]
+    assert not re.search(r"stranger|merge pull", str(found))
+    assert "no one part" in upkeep.leads([(issue(33), {})], [], NOW)[0][1]
+    fix = _pull(head={"ref": "issue-31", "repo": {"id": 1}})
+    assert upkeep.leads([(issue(31), start)], [fix], NOW) == [], "it's being fixed"
+    assert len(upkeep.leads([(issue(31), start)], [fix | {"user": {"login": "stranger"}}], NOW)) == 1
+    for held in (issue(31, "hold"), issue(31, "needs owner"), issue(31, updated="2026-12-23T11:00:00Z")):
+        assert upkeep.leads([(held, start)], [], NOW) == []
+
+
 def test_an_update_that_never_passes_is_counted_from_the_first_pull_request():
     """Dependabot closes one for the next, so none of them gets to be a week old."""
     def closed(ref, day, until, merged=None, by="dependabot[bot]"):

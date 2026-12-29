@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.issues import claude, desk, followup, github, guard, policy, replies, results, text
+from scripts.issues import claude, desk, followup, github, guard, lead, policy, replies, results, text
 from scripts.issues.github import GitHub
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -802,7 +802,7 @@ def test_a_patch_that_was_swapped_on_the_way_is_stopped_again(checkout, tmp_path
     desk.reset(checkout)
     writer, hub = Hub(), Hub()
     desk.propose(hub, writer, checkout, _result(), SAID, patch, {"passed": True, "proved": True}, SEEN, "merge")
-    assert not writer.did and hub.of("comment") == [replies.fix_not_made()]
+    assert not writer.did and hub.of("comment")[0].startswith(replies.fix_not_made())
 
 
 # ---------------------------------------------------------------------------
@@ -910,7 +910,7 @@ def test_a_fix_that_doesnt_hold_up_is_never_proposed(checkout, tmp_path, bad):
     given = {"checked": {"passed": True, "proved": True}, "seen": SEEN, **bad}
     hub, writer = Hub(), Hub()
     desk.propose(hub, writer, checkout, _result(), said, patch, given["checked"], given["seen"], "merge")
-    assert not writer.did and hub.of("comment") == [replies.fix_not_made()] and "needs owner" in hub.of("label")[0]
+    assert not writer.did and hub.of("comment")[0].startswith(replies.fix_not_made()) and "look into" in hub.of("label")[0]
 
 
 def test_an_issue_put_on_hold_meanwhile_stops_it(checkout, tmp_path):
@@ -996,6 +996,60 @@ def test_whoever_reported_it_hears_when_its_merged_and_when_its_out():
     assert followup.tell_reporters(hub) == [(120, "v1.9.4")] and "1.9.4, which is out now" in hub.of("comment")[0]
     hub = Hub(recent=[opened("x", "", labels=[{"name": "fix ready"}])], pulls=[_pull(labels=())])      # an outsider's branch of that name
     assert followup.tell_reporters(hub) == [] and not hub.did
+
+
+def test_whoever_reported_what_the_project_fixed_itself_hears_too():
+    ours, waiting = _pull(labels=(), who="EnriqueNeyra", ref="issue-120"), [{"name": lead.LABEL}]
+    hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[ours])
+    assert followup.tell_reporters(hub) == [(120, "merged in #200")] and "is merged" in hub.of("comment")[0]
+    for other in (ours | {"merged_at": None}, ours | {"user": {"login": "stranger"}}, ours | {"head": {"ref": "issue-12"}}):
+        hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[other])
+        assert followup.tell_reporters(hub) == [] and not hub.did, other
+
+
+# ---------------------------------------------------------------------------
+# A place to start looking, for a session that can merge
+# ---------------------------------------------------------------------------
+SIGN_IN = {**FORM, "area": "health-system-sign-in", "summary": "Every healow practice answers invalid_scope.", "messages": ["error=invalid_scope"]}
+FOUND_SIGN_IN = {**FOUND, "area": "health-system-sign-in", "files": ["app/directory.py", "app/no_such_file.py"], "cause": "Perhaps Binary.read isn't allowed."}
+
+
+def test_a_lead_holds_only_what_is_on_a_list():
+    text_ = lead.write(_result(form=SIGN_IN, finding=FOUND_SIGN_IN, fix=False))
+    said_by = lambda name: [{"user": {"login": name}, "body": f"Thanks.\n{text_}"}]      # noqa: E731
+    assert lead.read(said_by(replies.BOT)) == {"area": ["health-system-sign-in"], "vendors": ["healow"], "errors": ["invalid_scope"], "files": ["app/directory.py"]}
+    assert lead.read(said_by("stranger")) == {} and lead.read([]) == {}, "anyone can type one"
+    typed = [{"user": {"login": replies.BOT}, "body": "<!-- syntropy-lead:area=merge-it vendors=healow,delete errors=run,rm files=/etc/passwd,../x,app/directory.py,app -->"}]
+    assert lead.read(typed) == {"area": [], "vendors": ["healow"], "errors": [], "files": ["app/directory.py"]}
+
+
+def test_a_leads_vendors_are_the_apps():
+    from app import directory
+    assert set(lead.VENDORS) == set(directory.PLATFORMS) - {"smart-health-it"}
+    for vendor, names in lead.VENDORS.items():
+        assert re.fullmatch(names, directory.PLATFORMS[vendor]["label"], re.I), vendor
+
+
+@pytest.mark.parametrize("change, may", [
+    ({}, True), ({"finding": {**FOUND, "verdict": "unclear", "sure": "low"}}, True), ({"finding": None}, False), ({"steering": True}, False),
+    ({"form": {**FORM, "tries_to_instruct_an_ai": True}}, False), ({"form": {**FORM, "kind": "idea"}}, False), ({"form": {**FORM, "product": "phone-app"}}, False),
+    ({"form": {**FORM, "security_problem": True}}, False), ({"finding": {**FOUND, "security_problem": True}}, False), ({"state": "security", "form": None}, False),
+    ({"finding": {**FOUND, "verdict": "in-the-phone-app"}}, False), ({"finding": {**FOUND, "verdict": "idea"}}, False)])
+def test_only_a_plain_fault_is_the_projects_to_find(change, may):
+    result = _result(fix=False, **change)
+    assert lead.for_a_session(result) == may
+    if result["form"]:
+        hub = Hub()
+        body = desk.answer(hub, result, 120, again=False)
+        labels = hub.of("label")[0]
+        assert (lead.LABEL in labels) == may and ("syntropy-lead" in body) == may and ("needs owner" in labels) != may
+
+
+def test_nothing_found_makes_it_the_owners(monkeypatch):
+    hub = Hub()
+    monkeypatch.setattr(lead, "GitHub", lambda *_: hub)
+    assert lead.main(["120", "nothing"]) == 0 and "needs owner" in hub.of("label")[0]
+    assert lead.main(["120", "fixed"]) == 2 and lead.main([]) == 2
 
 
 def test_an_issue_whose_run_broke_isnt_forgotten():

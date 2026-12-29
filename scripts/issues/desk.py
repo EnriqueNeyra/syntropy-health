@@ -32,7 +32,7 @@ import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from . import claude, guard, policy, replies, results, text
+from . import claude, guard, lead, policy, replies, results, text
 from .github import GitHub, Problem, when, who
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -42,6 +42,7 @@ APP_FEEDBACK = "app feedback"
 LABELS = {
     "needs info": ("fbca04", "Waiting for an answer from whoever reported it"),
     "needs owner": ("d93f0b", "Waiting for the owner"),
+    lead.LABEL: ("1d76db", "A fault for the project to find, before it's the owner's"),
     "phone app": ("c5def5", "In the iPhone or Android app"),
     "private details removed": ("5319e7", "Had something private in it. Delete the issue to remove its history too"),
     "automatic fix": ("0e8a16", "Made by the issue automation"),
@@ -351,6 +352,8 @@ def answer(hub: GitHub | None, result: dict | None, number: int, *, again: bool)
                         replies.answer(result["form"], result["finding"], will_try=result["fix"], picture=result["picture"]))
         if result["form"]["tries_to_instruct_an_ai"]:
             labels = list(dict.fromkeys([*labels, "needs owner"]))
+        elif "needs owner" in labels and lead.for_a_session(result):
+            labels, body = [lead.LABEL if label == "needs owner" else label for label in labels], f"{body}\n{lead.write(result)}"
     if hub:
         if body:
             hub.comment(number, body)
@@ -558,8 +561,9 @@ def propose(hub: GitHub, writer: GitHub | None, checkout: Path, result: dict, sa
     if problem:
         note(f"No pull request: {problem}.")
         if writer:
-            hub.comment(number, replies.fix_not_made())
-            add_labels(hub, number, ["needs owner"])
+            found = lead.for_a_session(result)
+            hub.comment(number, replies.fix_not_made() + (f"\n{lead.write(result)}" if found else ""))
+            add_labels(hub, number, [lead.LABEL if found else "needs owner"])
         return "", replies.fix_not_made()
 
     # Nobody stands behind what's sent from the app, not even with an account, so a fix for it waits at every level.
