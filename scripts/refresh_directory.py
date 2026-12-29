@@ -65,13 +65,17 @@ STATUS_FILE = REPO_ROOT / "app" / "data" / "sign_in_status.json"
 MAX_PLACES = 8
 MIN_KEPT = 0.5          # a list that shrinks more than this is a broken feed, not a wave of closures
 MISSING_DAYS = 13       # a list that can't be downloaded fails the job at the third weekly try, not the first: see main()
-MOVES_FOR_REVIEW = 10   # a new address on the vendor's own servers: routine in ones and twos, odd in bulk
-GONE_FOR_REVIEW = 25    # practices close every week. More than this in one list, and someone looks
-# The servers that a vendor runs for all of its practices, so a practice can move among them. Epic has none: each of its
-# addresses is some health system's own, and that one hosts others doesn't make it theirs.
-OWN_SERVERS = {"ecw.json": r"fhir4\.healow\.com", "greenway.json": r"fhir-api\.fhirprod\.aws\.greenwayhealth\.com", "medhost.json": r"fhir\.yourcareuniverse\.net",
+# Practices move among their vendor's servers and close every week: Practice Fusion moved up to 65 of its 3,600 a week that
+# autumn, and dropped up to 20. More than this many of one list, and more than this share of it, and someone looks.
+MOVES_FOR_REVIEW, GONE_FOR_REVIEW = (25, 0.05), (25, 0.02)
+# The servers a vendor runs, on names that only it can give out. For Epic that's its own hosting, where health systems move to
+# from servers of theirs; any other address in its list is a health system's own.
+OWN_SERVERS = {"epic.json": r"epicproxy\.et\d+\.epichosted\.com", "ecw.json": r"fhir4\.healow\.com", "greenway.json": r"fhir-api\.fhirprod\.aws\.greenwayhealth\.com", "medhost.json": r"fhir\.yourcareuniverse\.net",
                "modmed.json": r"[a-z0-9.-]+\.prod\.fhir\.ema-api\.com", "nextgen.json": r"fhir\.nextgen\.com", "oracle.json": r"fhir-myrecord\.cerner\.com",
                "practicefusion.json": r"api\.(?:practicefusion|patientfusion)\.com", "trubridge.json": r"thrive-gw\.cpsi-cloud\.com"}
+# Domains whose names anyone can have, so two of them aren't the same owner's.
+ANYONES = {"amazonaws.com", "awsapprunner.com", "azure-api.net", "azurefd.net", "azurewebsites.net", "cloudapp.net", "cloudfront.net", "fastly.net", "googleapis.com",
+           "googleusercontent.com", "herokuapp.com", "netlify.com", "ngrok.com", "trafficmanager.net", "windows.net"}
 SIGN_INS_LISTED = 40    # of each kind of failed sign-in: GitHub refuses a pull request's text over 65,536 characters
 # Seconds to wait before each further try at a download. One server in a dozen having a bad minute on a Monday shouldn't
 # cost a vendor its week: TruBridge's gateway answered one request with a 500, and another with a 404, between good ones.
@@ -811,12 +815,32 @@ def _rows(text: str) -> dict[str, dict[str, Any]]:
     return {i["id"]: i for i in json.loads(text)}
 
 
+def _host(listing: dict[str, Any]) -> str:
+    return (urlsplit(listing["fhir_base_url"]).hostname or "").lower()
+
+
+def same_owner(before: str, after: str) -> bool:
+    """Whether two servers' names are under one domain that a single owner registered (a.hospital.org and b.hospital.org). Only
+    where that's the last two parts of the name for certain."""
+    domain = ".".join(after.split(".")[-2:])
+    return before.split(".")[-2:] == after.split(".")[-2:] and domain.endswith((".org", ".com", ".net", ".edu", ".gov")) and domain not in ANYONES
+
+
+_COMMON = frozenset("the of and at in for inc llc pc pa md dba health healthcare hospital hospitals medical medicine center centers clinic clinics system group "
+                    "care associates family physicians practice".split())
+
+
+def _like(name: str, other: str) -> bool:
+    """Whether two listings could be the same place under a new id: most of the shorter name's words are in the other."""
+    a, b = (set(re.findall(r"[a-z0-9]+", n.lower())) - _COMMON for n in (name, other))
+    return bool(a and b) and len(a & b) * 2 >= min(len(a), len(b))
+
+
 def summarize(root: Path) -> dict[str, Any]:
     """What the files under ``root`` changed since its last commit: a row per file, and why a person should look before
     this reaches anyone, if they should."""
     review: list[str] = []
     rows = []
-    moved_at_home = 0
     for path in sorted((root / "app" / "data" / "institutions").glob("*.json")):
         if path.name == "curated.json":
             continue
@@ -827,20 +851,16 @@ def summarize(root: Path) -> dict[str, Any]:
         gone = set(old) - resolvable
         moved = [k for k in old if k in new and address_key(old[k]["fhir_base_url"]) != address_key(new[k]["fhir_base_url"])]
         rows.append((path.name, len(new), len(set(new) - set(old)), len(gone), len(moved)))
-        def own(listing: dict[str, Any], servers: str = OWN_SERVERS.get(path.name, r"(?!)")) -> bool:
-            return bool(re.fullmatch(servers, urlsplit(listing["fhir_base_url"]).hostname or ""))
-        # One that goes while another comes at an address the vendor doesn't run may be the same one, sent somewhere else.
-        if len(gone) > GONE_FOR_REVIEW or gone and not all(own(new[k]) for k in set(new) - set(old)):
-            review.append(f"{len(gone)} institutions in {path.name} are no longer published. A saved connection to one keeps "
-                          "its address, but the directory can't find it by id any more.")
-        for k in moved:
-            before, after = urlsplit(old[k]["fhir_base_url"]).hostname, urlsplit(new[k]["fhir_base_url"]).hostname
-            if before != after and not own(new[k]):
-                review.append(f"{new[k]['name']} moved from {before} to {after}: new connections will sign in there.")
-            else:
-                moved_at_home += 1
-    if moved_at_home > MOVES_FOR_REVIEW:
-        review.append(f"{moved_at_home} listings have a new address on their vendor's own servers, more than a usual week.")
+        def genuine(before: dict[str, Any], after: dict[str, Any], servers: str = OWN_SERVERS.get(path.name, r"(?!)")) -> bool:
+            return bool(_host(before) == _host(after) or re.fullmatch(servers, _host(after)) or same_owner(_host(before), _host(after)))
+        # One that goes while another like it comes may be the same one under a new id, so it's held to the same.
+        pairs = [(old[k], new[k]) for k in moved] + [(old[k], new[n]) for k in gone for n in set(new) - set(old) if _like(old[k]["name"], new[n]["name"])]
+        review += sorted({f"{after['name']} moved from {_host(before)} to {_host(after)}, which isn't known to be its vendor's or its own: new "
+                          "connections would sign in there." for before, after in pairs if not genuine(before, after)})
+        for what, n, (most, share) in ((f"institutions in {path.name} are no longer published", len(gone), GONE_FOR_REVIEW),
+                                       (f"listings in {path.name} have a new address", len(moved), MOVES_FOR_REVIEW)):
+            if n > most and n > share * len(old):
+                review.append(f"{n} {what}, far more than in a usual week.")
     return {"rows": rows, "review": review}
 
 

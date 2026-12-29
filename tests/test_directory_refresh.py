@@ -609,48 +609,74 @@ def test_a_changed_host_or_many_moves_wait_for_a_person(tmp_path):
     (folder / "epic.json").write_text(json.dumps([{**a, "fhir_base_url": "https://a.example.org/r4/new"}, b]))
     assert refresh.summarize(tmp_path)["review"] == []      # the same server, a new path
 
-    rows = [{"id": str(i), "name": str(i), "platform": "epic", "fhir_base_url": f"https://h.example.org/{i}"} for i in range(20)]
+    rows = [{"id": str(i), "name": str(i), "platform": "epic", "fhir_base_url": f"https://h.example.org/{i}"} for i in range(40)]
     (folder / "many.json").write_text(json.dumps(rows))
     subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
     subprocess.run(["git", "commit", "-qm", "y"], cwd=tmp_path, check=True)
     (folder / "many.json").write_text(json.dumps([{**r, "fhir_base_url": r["fhir_base_url"] + "/v2"} for r in rows]))
-    assert any("20" in why for why in refresh.summarize(tmp_path)["review"])
+    assert any("40" in why for why in refresh.summarize(tmp_path)["review"])
 
     (folder / "many.json").write_text(json.dumps(rows[10:]))
     assert refresh.summarize(tmp_path)["review"] == []      # practices close, and there's nothing for a person to do about it
 
 
-def test_a_move_to_a_server_the_vendor_already_uses_needs_nobody(tmp_path):
-    """Seven Practice Fusion practices moved to the server that 2,278 others were on, and waited for the owner."""
-    def rows(host, n=40):
-        return [{"id": str(i), "name": str(i), "platform": "x", "fhir_base_url": f"https://{host}/{i}"} for i in range(n)]
-    both = {"practicefusion.json": rows("api.patientfusion.com"), "epic.json": rows("own.example.org")[:20] + rows("webprd.ochin.org")[20:]}
-    folder = repo(tmp_path, both)
+def _reviews(tmp_path, files):
+    folder = repo(tmp_path, files)
 
     def review(name, change):
-        (folder / name).write_text(json.dumps(change([dict(r) for r in both[name]])))
+        (folder / name).write_text(json.dumps(change([dict(r) for r in files[name]])))
         found = refresh.summarize(tmp_path)["review"]
-        (folder / name).write_text(json.dumps(both[name]))
+        (folder / name).write_text(json.dumps(files[name]))
         return found
+    return review
 
-    def moved(n, host):
-        return lambda rows: [{**r, "fhir_base_url": f"https://{host}/{r['id']}"} if i < n else r for i, r in enumerate(rows)]
 
-    def replaced(n, host):
-        return lambda rows: [{**r, "id": f"new-{r['id']}", "fhir_base_url": f"https://{host}/{r['id']}"} if i < n else r for i, r in enumerate(rows)]
-    assert review("practicefusion.json", moved(7, "api.practicefusion.com")) == []
-    assert len(review("practicefusion.json", moved(11, "api.practicefusion.com"))) == 1, "many at once"
-    assert len(review("practicefusion.json", moved(7, "api.practicefusion.com.example.net"))) == 7
-    assert len(review("epic.json", moved(1, "webprd.ochin.org"))) == 1, "a health system's own server, however many others are on it"
-    assert review("practicefusion.json", replaced(7, "api.practicefusion.com")) == []
-    assert len(review("practicefusion.json", replaced(1, "elsewhere.example.net"))) == 1 == len(review("epic.json", replaced(1, "elsewhere.example.net"))), "gone, and back somewhere else"
-    assert review("epic.json", lambda rows: rows[3:]) == [] and len(review("epic.json", lambda rows: rows[26:])) == 1
+def _listings(host, n):
+    return [{"id": str(i), "name": f"Place{i}", "platform": "x", "fhir_base_url": f"https://{host}/{i}"} for i in range(n)]
+
+
+def _moved(n, host, **more):
+    return lambda rows: [{**r, **{k: v + r["id"] for k, v in more.items()}, "fhir_base_url": f"https://{host}/{r['id']}"} if i < n else r for i, r in enumerate(rows)]
+
+
+def test_practices_move_among_their_vendors_servers_and_close_without_anyone(tmp_path):
+    """Every weekly update that autumn waited for the owner, over what happens every week. The most were 65 moved and 20 gone, of 3,600."""
+    review = _reviews(tmp_path, {"practicefusion.json": _listings("api.patientfusion.com", 3600)})
+    assert review("practicefusion.json", _moved(65, "api.practicefusion.com")) == []
+    assert review("practicefusion.json", _moved(65, "api.practicefusion.com", id="new-")) == []
+    assert review("practicefusion.json", lambda rows: rows[20:]) == []
+    assert len(review("practicefusion.json", _moved(200, "api.practicefusion.com"))) == 1, "far more than in a week"
+    assert len(review("practicefusion.json", lambda rows: rows[100:])) == 1, "far more than in a week"
+    for host in ("api.practicefusion.com.example.net", "xapi.practicefusion.com", "example.net"):
+        assert len(review("practicefusion.json", _moved(1, host))) == 1, host
+        assert len(review("practicefusion.json", _moved(1, host, id="new-"))) == 1, "gone, and back somewhere else"
+
+
+def test_a_health_system_moves_only_to_epics_hosting_or_within_its_own_domain(tmp_path):
+    review = _reviews(tmp_path, {"epic.json": _listings("fhir.stelsewhere.org", 40) + [
+        {"id": "on-aws", "name": "Aws Place", "platform": "x", "fhir_base_url": "https://a1.execute-api.amazonaws.com/r4"},
+        {"id": "county", "name": "County Place", "platform": "x", "fhir_base_url": "https://fhir.bigcounty.ca.us/r4"}]})
+    for host in ("epicproxy.et1355.epichosted.com", "FHIR2.stelsewhere.org", "stelsewhere.org"):
+        assert review("epic.json", _moved(1, host)) == [], host
+    for host in ("fhir.stelsewhere.com", "fhir.stelsewhere.org.example.net", "fhirstelsewhere.org", "epichosted.com.example.net", "x.epichosted.com",
+                 "epicproxy.et1355.epichosted.com.example.net", "webprd.another-hospital.org"):
+        assert len(review("epic.json", _moved(1, host))) == 1, host
+
+    def one(which, host):
+        return lambda rows: [{**r, "fhir_base_url": f"https://{host}/r4"} if r["id"] == which else r for r in rows]
+    assert len(review("epic.json", one("on-aws", "zz.execute-api.amazonaws.com"))) == 1, "anyone can have a name there"
+    assert len(review("epic.json", one("county", "fhir.other.ca.us"))) == 1, "ca.us is no one's own"
+    # One leaves and another joins, which is ordinary, unless it could be the same one.
+    joined = {"id": "n", "name": "Riverside Hospital", "platform": "x", "fhir_base_url": "https://fhir.riverside.example.com/r4"}
+    assert review("epic.json", lambda rows: rows[1:] + [joined]) == []
+    assert len(review("epic.json", lambda rows: rows[1:] + [{**joined, "name": "Place0 Hospital"}])) == 1
 
 
 def test_the_servers_that_are_vendors_own_are_the_ones_in_use():
     for name, servers in refresh.OWN_SERVERS.items():
         hosts = {refresh.urlsplit(i["fhir_base_url"]).hostname for i in json.loads((ROOT / "app/data/institutions" / name).read_text())}
-        assert all(re.fullmatch(servers, host) for host in hosts), (name, [h for h in hosts if not re.fullmatch(servers, h)][:5])
+        others = [h for h in hosts if not re.fullmatch(servers, h)]
+        assert hosts - set(others) and (name == "epic.json" or not others), (name, others[:5])
 
 
 def test_the_pull_request_text_stays_under_githubs_limit_however_many_sign_ins_fail(tmp_path):

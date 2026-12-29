@@ -4,7 +4,7 @@ name: Directory refresh
 # vendor's published endpoint list (Epic, Oracle Health, eClinicalWorks, TruBridge, Greenway, ModMed, NextGen, Practice
 # Fusion and MEDHOST; scripts/refresh_directory.py), and opens or updates one pull request, "directory-refresh", when
 # anything changed. It merges by itself once checks pass, unless a person should look first: a listing's sign-in moved to a
-# server that the vendor's list didn't already use, many addresses changed at once, or more were dropped than in a usual week.
+# server that isn't its vendor's own or under the same domain as before, or far more moved or were dropped than in a usual week.
 # Installed apps get the new directory with their next update.
 #
 # It then checks that every Epic, Oracle Health, eClinicalWorks and athenahealth health system still reaches its sign-in
