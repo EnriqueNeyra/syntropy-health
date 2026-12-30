@@ -844,10 +844,17 @@ def summarize(root: Path) -> dict[str, Any]:
                 review.append(f"{new[k]['name']} moved from {before} to {after}: new connections will sign in there.")
             else:
                 moved_same_host += 1
+        # On a server that thousands share, only the rest of the address says which practice it is.
+        were, are = {address_key(i["fhir_base_url"]) for i in old.values()}, {address_key(i["fhir_base_url"]) for i in new.values()}
+        for k in moved:
+            if address_key(new[k]["fhir_base_url"]) in were and address_key(old[k]["fhir_base_url"]) in are:
+                review.append(f"{new[k]['name']} ({k}) has the address that was another listing's, and its own is still there: they may be mixed up.")
         # A new one on a server that nothing in the list was on, unless the vendor runs it.
         hosts, servers = {_host(i) for i in old.values()}, OWN_SERVERS.get(path.name, r"(?!)")
         for after in (new[k] for k in new if k not in old and _host(new[k]) not in hosts and not re.fullmatch(servers, _host(new[k]))):
             review.append(f"{after['name']} is new, on {_host(after)}, which nothing in {path.name} was on: new connections would sign in there.")
+    listed = subprocess.run(["git", "ls-tree", "--name-only", "HEAD", "app/data/institutions/"], cwd=root, capture_output=True, text=True, check=True).stdout.split()
+    review += [f"{name} is gone, with everything in it." for name in listed if name.endswith(".json") and not (root / name).exists()]
     if moved_same_host > MOVES_FOR_REVIEW:
         review.append(f"{moved_same_host} listings have a new address on the same host, more than a usual week.")
     return {"rows": rows, "review": review}

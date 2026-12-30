@@ -4,7 +4,8 @@ name: Directory refresh
 # vendor's published endpoint list (Epic, Oracle Health, eClinicalWorks, TruBridge, Greenway, ModMed, NextGen, Practice
 # Fusion and MEDHOST; scripts/refresh_directory.py), and opens or updates one pull request, "directory-refresh", when
 # anything changed. It merges by itself once checks pass, unless a person should look first: institutions were dropped, a
-# listing's sign-in moved to another host, a new listing is on a server its list never had, or many addresses changed at once.
+# listing's sign-in moved to another host, a new listing is on a server its list never had, many addresses changed at once, or the
+# sign-in check below didn't finish.
 # Installed apps get the new directory with their next update.
 #
 # It then checks that every Epic, Oracle Health, eClinicalWorks and athenahealth health system still reaches its sign-in
@@ -46,6 +47,7 @@ jobs:
     outputs:
       read: ${{ steps.refresh.outputs.read }}
       review: ${{ steps.summary.outputs.review }}
+      sign_ins: ${{ steps.sign_ins.outcome }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -174,6 +176,7 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           REVIEW: ${{ needs.refresh.outputs.review }}
           READ: ${{ needs.refresh.outputs.read }}
+          SIGN_INS: ${{ needs.refresh.outputs.sign_ins }}
         run: |
           git() { command git -c core.hooksPath=/dev/null "$@"; }
           if [ -z "$(git status --porcelain --untracked-files=all)" ]; then
@@ -186,6 +189,10 @@ jobs:
           git checkout -B "$branch"
           git add app/data/institutions app/data/facilities.tsv app/data/sign_in_status.json
           git commit -qm "Refresh the health-system directory" -m "From each vendor's published endpoint list, with the sign-in check ($(date -u +%Y-%m-%d))."
+          # Last week's may still be waiting to merge by itself, and what's pushed now hasn't been judged yet.
+          if [ "$(gh pr list --head "$branch" --state open --json autoMergeRequest -q 'any(.[]; .autoMergeRequest != null)')" = true ]; then
+            gh pr merge "$branch" --disable-auto
+          fi
           git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
           body="$RUNNER_TEMP/pull-request/body.md"
           if ! gh pr view "$branch" --json state -q .state 2>/dev/null | grep -q OPEN; then
@@ -193,10 +200,8 @@ jobs:
           else
             gh pr edit "$branch" --body-file "$body"
           fi
-          if [ "$REVIEW" = 0 ] && [ "$READ" = yes ]; then
+          if [ "$REVIEW" = 0 ] && [ "$READ" = yes ] && [ "$SIGN_INS" = success ]; then
             gh pr merge "$branch" --auto --rebase
-          else
-            gh pr merge "$branch" --disable-auto || echo "Auto-merge wasn't on."
           fi
       - name: Say what's missing
         if: env.HAS_APP != 'true'

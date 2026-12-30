@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 
 import pytest
+import yaml
 
 from scripts import refresh_directory as refresh
 from scripts.refresh_directory import clean_url, collapse_duplicates, is_listing, merge, readable_name, tidy, tidy_location
@@ -642,6 +643,31 @@ def test_a_new_listing_on_a_server_its_list_never_had_waits_for_a_person(tmp_pat
                        ("https://fhir.alpha.example.org/r4/two", False), ("https://epicproxy.et1355.epichosted.com/r4", False)):
         (folder / "epic.json").write_text(json.dumps([a, {**a, "id": "n", "name": "Riverside", "fhir_base_url": url}]))
         assert any("Riverside is new, on" in why for why in refresh.summarize(tmp_path)["review"]) == waits, url
+
+
+def test_mixed_up_listings_and_a_list_thats_gone_wait_for_a_person(tmp_path):
+    def at(id_, code):
+        return {"id": id_, "name": f"Practice {id_}", "platform": "healow", "fhir_base_url": f"https://fhir4.healow.com/fhir/r4/{code}"}
+    rows = [at("a", "AA"), at("b", "BB")]
+    folder = repo(tmp_path, {"ecw.json": rows, "medhost.json": []})
+    (folder / "ecw.json").write_text(json.dumps([at("a", "CC"), at("b", "BB")]))
+    assert refresh.summarize(tmp_path)["review"] == []      # one that moved, to an address nobody had
+    for mixed in ([at("a", "BB"), at("b", "AA")], [at("a", "BB"), at("a-2", "AA")]):
+        (folder / "ecw.json").write_text(json.dumps(mixed))
+        assert any("mixed up" in why for why in refresh.summarize(tmp_path)["review"])
+    (folder / "ecw.json").write_text(json.dumps(rows))
+    (folder / "medhost.json").unlink()
+    assert any("medhost.json is gone" in why for why in refresh.summarize(tmp_path)["review"])
+
+
+def test_the_weekly_pull_request_merges_by_itself_only_when_everything_was_looked_at():
+    """And never on last week's word: that's taken back before anything new is pushed."""
+    job = yaml.safe_load(WORKFLOW)["jobs"]
+    step = next(s for s in job["pull-request"]["steps"] if "push -f" in s.get("run", ""))
+    condition = re.search(r"if (.*); then\n\s*gh pr merge \"\$branch\" --auto", step["run"])[1]
+    assert {'"$REVIEW" = 0', '"$READ" = yes', '"$SIGN_INS" = success'} <= set(re.findall(r"\[ (.*?) \]", condition)) and "||" not in condition
+    assert job["refresh"]["outputs"]["sign_ins"] == "${{ steps.sign_ins.outcome }}" and step["env"]["SIGN_INS"] == "${{ needs.refresh.outputs.sign_ins }}"
+    assert 0 < step["run"].index("--disable-auto\n") < step["run"].index("push -f") < step["run"].index("--auto --rebase")
 
 
 def test_the_servers_that_are_vendors_own_are_the_ones_in_use():
