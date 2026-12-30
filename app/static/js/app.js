@@ -44,6 +44,8 @@ const NAV = [
   ["manage", "Manage", ["sources", "settings"]],
 ];
 const SECTIONS = NAV.flatMap(([, , keys]) => keys);
+/** The section a page belongs to: a visit summary is opened from Records, and has no place of its own in the menu. */
+const sectionOf = (route) => ({ report: "records", prepare: "records" }[route] || route);
 // The phone tab bar: the everyday places (checking in is a daily habit), the rest under More.
 const MOBILE = ["overview", "trends", "journal", "ask"];
 const MORE = ["records", "scans", "workouts", "timeline", "sources", "settings"];
@@ -430,7 +432,7 @@ function openProfileMenu(button, placement = {}) {
 }
 
 function openMore(button) {
-  const { route: current } = parseHash();
+  const current = sectionOf(parseHash().route);
   const { more } = phoneSections();
   const dark = document.documentElement.getAttribute("data-theme") === "dark";
   const el = popover("more", button, (el) => mount(el, html`
@@ -492,7 +494,7 @@ function readLayout() {
 }
 
 function renderNav() {
-  const { route: current } = parseHash();
+  const current = sectionOf(parseHash().route);
   const { bar } = phoneSections();
   const short = (key) => html`<a href="#/${key}" class="${key === current ? "active" : ""}">${icon(ROUTES[key].icon)}<span>${ROUTES[key].short || ROUTES[key].label}</span></a>`;
   if (!customizing?.inSidebar) {
@@ -758,12 +760,13 @@ function centerSection(smooth) {
 function markActive(current) {
   const visiting = current === shownRoute ? guest : layout.hidden.has(current) ? current : null;
   if (visiting !== guest) { guest = visiting; renderNav(); }
+  const section = sectionOf(current);
   for (const a of document.querySelectorAll("#nav a, #mobile-nav a, #section-bar a")) {
-    const here = a.getAttribute("href") === `#/${current}`;
+    const here = a.getAttribute("href") === `#/${section}`;
     a.classList.toggle("active", here);
     if (here) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
-  $("#mobile-nav [data-action=more]")?.classList.toggle("active", SECTIONS.includes(current) && !phoneSections().bar.includes(current));
+  $("#mobile-nav [data-action=more]")?.classList.toggle("active", SECTIONS.includes(section) && !phoneSections().bar.includes(section));
   showOpenSection();
   if (embedded) centerSection(true);
 }

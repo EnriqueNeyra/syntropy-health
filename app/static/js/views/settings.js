@@ -557,7 +557,7 @@ async function renderLog(body) {
   mount(body, html`${[...days].map(([day, list]) => section(names.get(day) || day, list.map((e) => html`<div class="log-row">
       <span class="log-what" title="${e.action}">${auditAction(e.action, e.actor)}</span>
       <span class="log-detail" title="${e.detail || ""}">${auditDetail(e.detail, e.action)}</span>
-      <span class="log-who">${e.who || e.actor}</span>
+      <span class="log-who">${whoDid(e)}</span>
       <time>${when(e).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</time></div>`)))}
     ${events.length ? "" : html`<div class="set-list"><p class="set-none">Nothing yet. Sign-ins, updates and exports show here.</p></div>`}
     ${events.length === LOG_LENGTH ? html`<p class="set-foot">These are the latest ${LOG_LENGTH}.</p>` : ""}`);
@@ -697,6 +697,15 @@ const AUDIT_ACTIONS = {
   "scan.exported": "Downloaded a scan", "scan.ai": "Changed whether AI may see scans",
   "agent.token_created": "AI app access created", "agent.token_revoked": "AI app access revoked",
 };
+// Who did it, for what has no name of its own here, or no longer has one.
+const BY = { user: "", ai: "AI", cli: "Command line", scheduler: "Automatic", system: "Automatic" };
+const GONE_BY = { user: "Removed account", device: "Removed device", mcp: "Removed AI app", agent: "AI app" };
+function whoDid({ who, actor = "" }) {
+  const [kind, ref] = [actor?.split(":")[0] || "", actor?.slice(actor.indexOf(":") + 1) || ""];
+  if (who && who !== actor && !(who === ref && /^[0-9a-f-]{12,}$/.test(ref))) return who;
+  return BY[actor || ""] ?? GONE_BY[kind] ?? who ?? "";
+}
+
 function auditAction(action, actor) {
   if (AUDIT_ACTIONS[action]) return AUDIT_ACTIONS[action];
   if (action?.startsWith("export.csv.")) return "Exported a CSV file";

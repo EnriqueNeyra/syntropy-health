@@ -43,6 +43,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **Saving ends when the server is gone.** On a connection that had gone silent the button stayed busy for a minute or more. It now stops
   after about 20 seconds and says that it may not have been saved. A slow server is still waited for.
 - What couldn't be loaded is no longer shown as if there were nothing: Ask's conversations, and the computers paired in Settings.
+- The number on the bell can be read in dark mode, a long test name isn't broken in the middle of a word, and a source's name has room on a
+  small phone. The access log says who did something in words, and a visit summary is under Records in the menu.
 
 ## 1.11.2
 

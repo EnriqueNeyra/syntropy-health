@@ -15,7 +15,7 @@ import { convert, displayUnit, feet, recordValue } from "../units.js";
 import { openRecord } from "./record-detail.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import {
-  scrollToTop,
+  breakable, scrollToTop,
   $, $$, confirmDialog, emptyState, facts, fmtDate, fmtNum, fromTo, html, icon, info, loading, modal, mount, onAction, plural, prefersStill, raw, resultStatus, signed, sourceName, toast,
 } from "../ui.js";
 
@@ -335,7 +335,7 @@ export async function render({ el, parts, params, state, navigate, was }) {
       <div class="list">${list.map((it) => html`
         <div class="list-item clickable ${it.key === selected?.key ? "selected" : ""}" data-action="pick" data-key="${it.key}" tabindex="0" role="button"
           aria-current="${it.key === selected?.key}">
-          <div class="grow" style="min-width:0"><div class="title">${it.title}</div>${small(it, date)}</div>
+          <div class="grow" style="min-width:0"><div class="title">${breakable(it.title)}</div>${small(it, date)}</div>
           ${raw(listLine(it.spark || []))}
           <div class="value">${splitUnit(it.value)}${isFlagged(it.interpretation) ? html`<span class="out-of-range">${flagWord(it.interpretation)}</span>` : ""}${
             TREND_WORDS[it.trend] ? html`<span class="sr-only">, ${TREND_WORDS[it.trend]}</span>` : ""}</div>

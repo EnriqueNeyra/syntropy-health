@@ -222,7 +222,7 @@ svg.ic { width: 16px; height: 16px; flex: none; vertical-align: -3px; }
 .alerts-btn { position: relative; }
 .count-badge {
   position: absolute; top: 0; right: 0; transform: translate(35%, -25%); min-width: 15px; height: 15px; padding: 0 3px; border-radius: 999px;
-  background: var(--bad); color: #fff; font-size: 9.5px; font-weight: 700; line-height: 15px; text-align: center; border: 2px solid var(--bg);
+  background: #c81e1e; color: #fff; font-size: 9.5px; font-weight: 700; line-height: 15px; text-align: center; border: 2px solid var(--bg);
   box-sizing: content-box; pointer-events: none;
 }
 
@@ -1320,6 +1320,7 @@ label.set-row, summary.set-row { cursor: pointer; }
 .src-main { min-width: 0; }
 .src-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .src-name { min-width: 0; font-weight: 600; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .src-title { flex-wrap: wrap; row-gap: 2px; } }       /* a long name keeps its line, and its tag goes under it */
 .src-line { font-size: 13px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .src-line .spinner { align-self: center; width: 12px; height: 12px; margin-right: -8px; }
 .src-problem { margin-top: 3px; max-width: 58ch; font-size: 13px; color: var(--warn); overflow-wrap: anywhere; }
@@ -1499,7 +1500,7 @@ html.keyboard-up .modal.dir-modal { height: 100%; }
 .split-section { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 16px 20px 6px; font-size: 12.5px; line-height: 18px; font-weight: 550; color: var(--text-3); }
 .split-section span + span { font-weight: 400; font-variant-numeric: tabular-nums; }
 .split-list .list-item { min-height: 44px; padding: 7px 14px; gap: 12px; border-bottom: 0; border-radius: 9px; margin: 0 6px; }
-.split-list .title { font-size: 14px; font-weight: 550; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.split-list .title { font-size: 14px; font-weight: 550; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .split-list .meta { display: flex; align-items: center; gap: 6px; margin-top: 1px; }
 /* One width for them all, so the lines stand in a column. A long unit goes under its number. */
 .split-list .value { flex: none; width: 92px; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }

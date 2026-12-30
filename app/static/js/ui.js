@@ -832,6 +832,9 @@ export function loading(lines = 3) {
   return html`<div class="stack">${Array.from({ length: lines }, () => html`<div class="skeleton" style="height:64px"></div>`)}</div>`;
 }
 
+/** A name that may go on to the next line after a slash ("Albumin/creatinine"), which browsers otherwise break inside a word. */
+export const breakable = (name) => String(name ?? "").replace(/(\p{L}\/)(?=\p{L})/gu, "$1\n").split("\n").map((part, i) => (i ? html`<wbr>${part}` : html`${part}`));
+
 export function emptyState(title, text, action = "") {
   return html`<div class="empty"><h3>${title}</h3><p>${text}</p>${action}</div>`;
 }

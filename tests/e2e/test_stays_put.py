@@ -7,7 +7,7 @@ from datetime import date
 
 import pytest
 
-from tests.e2e.conftest import PASSWORD, Server, Session, seed, sync_api
+from tests.e2e.conftest import Session, seed, sync_api
 from tests.e2e.test_bridge import STAND_IN, UA, _sent
 from tests.e2e.test_from_before import AGAIN, MARK, READY, Answers, go, later, more_labs
 
@@ -16,18 +16,6 @@ SCROLLED = "() => Math.round(document.scrollingElement.scrollTop)"
 # Where the page is on every frame from here on.
 WATCH = """() => { window.__at = new Set(); const look = () => { window.__at.add(Math.round(document.scrollingElement.scrollTop)); requestAnimationFrame(look); };
   look(); }"""
-
-
-@pytest.fixture(scope="module")
-def full(tmp_path_factory):
-    """A server with the sample person, whose record is long enough to scroll."""
-    server = Server(tmp_path_factory.mktemp("full"))
-    with server.client() as c:
-        c.post("/api/setup", json={"password": PASSWORD, "profile_name": "Alex", "accept_terms": True}).raise_for_status()
-        c.post("/api/onboarding/done").raise_for_status()
-        c.post("/api/profiles/sample").raise_for_status()
-    yield server
-    server.stop()
 
 
 @pytest.fixture
