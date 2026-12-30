@@ -15,6 +15,7 @@ So every step can be run again, and ends where it should.
     python -m scripts.rollout hold TAG          and what :latest has to be then, as image=TAG or image=
     python -m scripts.rollout stray             the same, if :latest is one that was stopped
     python -m scripts.rollout image             the release that :latest should be, as image=TAG
+    python -m scripts.rollout back IMAGE        an earlier image of that same release, to move :latest back to, as image=VERSION[-refreshed-DATE]
     python -m scripts.rollout from TAG          the releases that people may come to TAG from
 """
 from __future__ import annotations
@@ -160,6 +161,15 @@ def refreshed(version: str) -> list[str]:
     return sorted((n for n in names if re.fullmatch(re.escape(version) + r"-refreshed-\d{8}", n)), reverse=True)
 
 
+def back_to(tag: str, wanted: str) -> str:
+    """A rebuild can be what's wrong, and not the release. Another release isn't gone back to like this: hold() does that."""
+    version = tag.removeprefix("v")
+    there = [*refreshed(version), version]
+    if wanted not in there:
+        raise Problem(f"That isn't an image of {tag}, which everyone is offered. These are: {', '.join(there)}.")
+    return wanted
+
+
 def is_latest_image(release: dict) -> bool:
     version = release["tag_name"].removeprefix("v")
     return bool(now := digest("latest")) and (digest(version) == now or any(digest(tag) == now for tag in refreshed(version)))
@@ -261,6 +271,8 @@ def main(args: list[str]) -> int:
         print(out := f"image={stray(hub, published(hub))}")
     elif what == "image":
         print(out := f"image={image(hub, published(hub))}")
+    elif what == "back":
+        print(out := f"image={back_to(image(hub, published(hub)), tag)}")
     elif what == "from":
         print("\n".join(come_from(published(hub), tag)))
     else:

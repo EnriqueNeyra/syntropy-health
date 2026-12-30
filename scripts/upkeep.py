@@ -1,4 +1,4 @@
-"""What's stuck, and whose it is. Read only: it asks GitHub and prints, and changes nothing.
+"""What's stuck, and whose it is. It asks GitHub and prints, and changes nothing.
 
     python -m scripts.upkeep [OWNER/REPOSITORY ...]        (this one, when none is named)
 
@@ -9,11 +9,15 @@ waits for the owner's yes has the label "needs owner".
 
 Whoever reads this may be able to merge, so it holds no words of anyone outside the project: what they wrote is named by its
 number and who they are. Nor does it send anyone to read what an update's own package says.
+
+Run in the cloud, where the two daily checks are, it also starts daily-check.yml, which does nothing: when that last ran is how the
+same list says on the owner's own computer that the checks have stopped.
 """
 from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import sys
 import tomllib
@@ -35,7 +39,10 @@ GIVEN_UP = timedelta(days=7)        # an update that hasn't passed by then won't
 YOUNG = timedelta(days=5)           # a bad version of a package is usually caught within days (.github/dependabot.yml waits as long)
 # What the Issues workflow runs, only ever inside the sandbox that each run checks first. One that fails is on this list.
 CLAUDE_CODE = {f"scripts/issues/claude-code/{name}" for name in ("package.json", "package-lock.json")}
+PHONES = f"{HERE}-mobile"
+MARK, MISSED = "daily-check.yml", timedelta(days=2)
 # What stops working on a day that's known. (what, the day, how many days before to say so, who renews it)
+AGAIN = (30, 14, 7, 3, 2, 1, 0)      # and how many days before it's said as new again: once isn't enough for something that stops
 RUNS_OUT = [
     ("the Mac app's Developer ID certificate", date(2027, 2, 1), 45, "owner"),
     ("the iPhone app's development certificate", date(2027, 9, 29), 45, "owner"),
@@ -275,6 +282,62 @@ def store(apps: dict) -> list[tuple[str, str]]:
     return [("session", said)] if said else []
 
 
+def runs_out(today: date) -> list[tuple[str, str]]:
+    out = []
+    for what, day, early, whose in RUNS_OUT:
+        if (left := (day - today).days) <= early:
+            when_ = f"runs out on {day:%d %B %Y}, in {left} days" if left > 1 else f"runs out on {day:%d %B %Y}" if left >= 0 else f"ran out on {day:%d %B %Y}"
+            out.append((whose, f"{'(new) ' if left in (early, *AGAIN) or left < 0 else ''}{what} {when_}"))
+    return out
+
+
+def on_testflight(hub: GitHub, now: datetime) -> list[tuple[str, str]]:
+    """An iPhone version that's there for the owner to try, and that people don't have yet. As new when it's uploaded, and weekly."""
+    runs = hub.call("GET", "actions/workflows/testflight.yml/runs?branch=main&status=success&per_page=1")["workflow_runs"]
+    if not runs:
+        return []
+    found = set(re.findall(r"\bMARKETING_VERSION = (\d+(?:\.\d+){1,2});", _text(hub, "ios/SyntropyHealth.xcodeproj/project.pbxproj", runs[0]["head_sha"])))
+    if len(found) != 1:
+        return [("session", "couldn't tell which iPhone version is on TestFlight")]
+    try:
+        out = phones.in_the_app_store()[0]
+    except (OSError, ValueError, KeyError, IndexError):
+        return []      # store() says so
+    if phones.number(version := found.pop()) <= phones.number(out):
+        return []
+    since = when(runs[0]["updated_at"])
+    return [("owner", f"{'(new) ' if (now - since) % timedelta(days=7) < NEW else ''}iPhone app {version} has been on TestFlight since {since:%d %B}, for you to try. "
+                      f"It goes to the App Store once you say so; people have {out}")]
+
+
+def not_running(hub: GitHub, what: str, now: datetime) -> list[tuple[str, str]]:
+    """Whether a daily check has stopped. Asked from anywhere but the check itself."""
+    runs = hub.call("GET", f"actions/workflows/{MARK}/runs?per_page=1")["workflow_runs"]
+    last = when(runs[0]["created_at"] if runs else hub.call("GET", f"actions/workflows/{MARK}")["created_at"])
+    if now - last < MISSED:
+        return []
+    return [("owner", f"(new) the daily check of {what} hasn't run since {last:%d %B}, so nobody has looked after what's stuck there: see claude.ai/code/routines")]
+
+
+def from_here(now: datetime) -> list[tuple[str, str]]:
+    """What the server's list says about the phone apps too, on the owner's own computer: the check in the cloud can't look there."""
+    hub, out = GitHub(PHONES), []
+    for ask in (lambda: on_testflight(hub, now), lambda: not_running(GitHub(HERE), "the server", now), lambda: not_running(hub, "the phone apps and the website", now)):
+        try:
+            out += ask()
+        except Problem as problem:
+            out.append(("session", f"couldn't look at TestFlight or when the daily checks last ran: {problem}"))
+    return out
+
+
+def leave_mark(repository: str) -> list[tuple[str, str]]:
+    try:
+        GitHub(repository).call("POST", f"actions/workflows/{MARK}/dispatches", {"ref": "main"})
+    except Problem as problem:
+        return [("session", f"couldn't start {MARK}, so the owner will be told that this check doesn't run: {problem}")]
+    return []
+
+
 def site_behind(read: dict) -> list[tuple[str, str]]:
     """What came out since the website was last read against it."""
     out = []
@@ -315,12 +378,12 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
         out += releases(*rollout.look(hub), [t["name"] for t in hub.call("GET", "tags?per_page=30")], _text(hub, "CHANGELOG.md", main), now)
         out += issues_unread(hub.call("GET", "actions/workflows/issues.yml/runs?status=failure&per_page=20")["workflow_runs"], now)
         out += store(json.loads(phones.LIST.read_text()))
-        out += [(whose, f"{'(new) ' if day - now.date() == timedelta(days=early) else ''}{what} runs out on {day:%d %B %Y}") for what, day, early, whose in RUNS_OUT if day - now.date() <= timedelta(days=early)]
+        out += runs_out(now.date())
     return out
 
 
 def main(args: list[str]) -> int:
-    now, broken = datetime.now(UTC), False
+    now, broken, cloud = datetime.now(UTC), False, os.environ.get("CLAUDE_CODE_REMOTE") == "true"
     for repository in args or [HERE]:
         print(f"{repository}:")
         try:
@@ -329,6 +392,10 @@ def main(args: list[str]) -> int:
             print(f"  session  couldn't look: {problem}")
             broken = True
             continue
+        if cloud and repository in (HERE, PHONES):
+            found += leave_mark(repository)
+        elif repository == HERE:
+            found += from_here(now)
         for whose, what in sorted(found, reverse=True) or [("", "nothing is stuck")]:
             print(f"  {whose:8} {what}")
     return int(broken)

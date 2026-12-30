@@ -72,6 +72,10 @@ NO_ADVICE = ("Syntropy Health shows what's on record and the standard ranges. It
              "something in the app itself looks wrong, tell me what and I'll look.")
 
 
+OLD_TEXT = ("The old text can still be opened from \"edited\" at the top of the issue. You can delete it there: open the old version, "
+            "then Options, then Delete revision from history.")
+
+
 def private(where: str, what: list[str], *, advice: bool = False) -> str:
     """After something private was taken down. Says what kind of thing, never the thing."""
     gone = ("I removed a comment here because it" if where == "comment" else
@@ -84,8 +88,7 @@ def private(where: str, what: list[str], *, advice: bool = False) -> str:
         "A file attached to it stays on GitHub, at its own address, until GitHub is asked to delete it: support.github.com/contact."
         if any("attached" in w for w in what) else "",
         "" if where == "comment" else
-        "The old text can still be opened from \"edited\" at the top of the issue. You can delete it there: open the old version, "
-        "then Options, then Delete revision from history.",
+        OLD_TEXT,
         "If a password, token or key was in it, please change it." if credential else "",
         "You're welcome to describe the problem again without those details. The simulator's made-up patients are a good way to show one. "
         "If I got this wrong and it was all made up, say so when you post it again.",
@@ -97,7 +100,8 @@ def security() -> str:
         "security",
         "Thanks for reporting this. It may be about security, so I've taken the details off this page and won't go into them here.",
         f"Please send it privately: [open a private report]({REPORT_PRIVATELY}), or email contact@syntropylabs.io with \"Security\" in "
-        "the subject. If it isn't about security, say so here.")
+        "the subject. If it isn't about security, say so here.",
+        OLD_TEXT)
 
 
 def repeat(number: int) -> str:

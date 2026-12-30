@@ -949,7 +949,7 @@ def test_the_wait_is_skipped_only_for_a_reason_on_the_list(monkeypatch, tmp_path
     assert not asked
     assert rollout.main(["now", "v1.2.3", "security"]) == 0 and "Why: security" in (tmp_path / "said").read_text()
     offered = _workflow("rollout.yml")
-    assert offered[True]["workflow_dispatch"]["inputs"]["reason"]["options"] == ["", *rollout.REASONS]
+    assert offered[True]["workflow_dispatch"]["inputs"]["reason"]["options"] == ["not skipped", *rollout.REASONS] and "not skipped" not in rollout.REASONS
 
 
 def test_a_failed_reading_of_an_issue_is_said_whatever_ran_after_it():
@@ -1001,3 +1001,95 @@ def test_the_version_people_are_offered_is_read_from_its_files(monkeypatch):
 def test_the_trial_asks_the_versions_people_have_whether_they_accept_the_signature():
     trial = (Path(upkeep.__file__).parent.parent / ".github/workflows/rollout.yml").read_text()
     assert "updates.fetch_checksums(sys.argv[1])" in trial and 'accepts "$RUNNER_TEMP/new"\n' in trial and 'accepts "$RUNNER_TEMP/$from"\n' in trial
+
+
+@pytest.mark.parametrize("left, says", [(46, None), (45, "(new) "), (44, ""), (30, "(new) "), (15, ""), (14, "(new) "), (1, "(new) "), (0, "(new) "), (-3, "(new) ")])
+def test_what_runs_out_is_said_more_than_once(monkeypatch, left, says):
+    monkeypatch.setattr(upkeep, "RUNS_OUT", [("a certificate", NOW.date() + timedelta(days=left), 45, "owner")])
+    found = upkeep.runs_out(NOW.date())
+    assert (found == []) if says is None else (found[0][0] == "owner" and found[0][1].startswith(f"{says}a certificate r")), found
+    assert left >= 0 or "ran out" in found[0][1]
+
+
+class _Marks:
+    """The phone apps' repository, or this one: when its workflows last ran."""
+    def __init__(self, uploaded=None, version="2.3.0", ran=None, made=None):
+        self.uploaded, self.version, self.ran, self.made, self.did = uploaded, version, ran, made, []
+
+    def call(self, method, path, body=None):
+        if method == "POST":
+            self.did.append((path, body))
+            return None
+        if path.startswith("contents/"):
+            assert path.endswith("ref=abc")
+            return {"content": base64.b64encode(f"MARKETING_VERSION = {self.version};\n".encode() * 2).decode()}
+        if path == "actions/workflows/daily-check.yml":
+            return {"created_at": self.made}
+        at = self.uploaded if "testflight.yml/runs?branch=main&status=success" in path else self.ran
+        return {"workflow_runs": [{"head_sha": "abc", "created_at": at, "updated_at": at}] if at else []}
+
+
+def _ago(**much):
+    return (NOW - timedelta(**much)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@pytest.mark.parametrize("hub, says", [
+    (_Marks(_ago(hours=5)), "(new) iPhone app 2.3.0"), (_Marks(_ago(days=3)), "iPhone app 2.3.0"), (_Marks(_ago(days=7, hours=5)), "(new) iPhone app 2.3.0"),
+    (_Marks(_ago(days=3), version="2.2.1"), None), (_Marks(_ago(days=3), version="2.10.0"), "iPhone app 2.10.0"), (_Marks(), None)])
+def test_an_iphone_version_to_try_is_on_the_list_until_people_have_it(monkeypatch, hub, says):
+    monkeypatch.setattr(upkeep.phones, "in_the_app_store", lambda: ("2.2.1", NOW))
+    found = upkeep.on_testflight(hub, NOW)
+    assert (not found) if says is None else (found[0][0] == "owner" and found[0][1].startswith(says)), found
+
+
+@pytest.mark.parametrize("hub, stopped", [
+    (_Marks(ran=_ago(hours=30)), False), (_Marks(ran=_ago(days=2, hours=1)), True), (_Marks(made=_ago(hours=3)), False), (_Marks(made=_ago(days=3)), True)])
+def test_the_owner_hears_when_the_daily_checks_stop(hub, stopped):
+    found = upkeep.not_running(hub, "the server", NOW)
+    assert bool(found) == stopped and all(whose == "owner" and "hasn't run since" in what for whose, what in found)
+
+
+def test_the_check_in_the_cloud_leaves_its_mark_and_the_owners_computer_reads_it(monkeypatch, capsys):
+    hub = _Marks(_ago(days=3), ran=_ago(days=4))
+    monkeypatch.setattr(upkeep, "GitHub", lambda repository: hub)
+    monkeypatch.setattr(upkeep, "look", lambda repository, now: [])
+    monkeypatch.setattr(upkeep.phones, "in_the_app_store", lambda: ("2.2.1", NOW))
+    monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
+    assert upkeep.main([]) == 0 and hub.did == [("actions/workflows/daily-check.yml/dispatches", {"ref": "main"})] and "nothing is stuck" in capsys.readouterr().out
+    assert upkeep.main([f"{upkeep.HERE}-site"]) == 0 and len(hub.did) == 1
+    capsys.readouterr()
+    monkeypatch.delenv("CLAUDE_CODE_REMOTE")
+    assert upkeep.main([]) == 0 and len(hub.did) == 1
+    said = capsys.readouterr().out
+    assert said.count("  owner ") == 3 and said.count("hasn't run since") == 2 and "TestFlight" in said
+
+    def refused(*_):
+        raise github.Problem("403")
+    monkeypatch.setattr(hub, "call", refused)
+    assert upkeep.main([]) == 0 and "session  couldn't look at TestFlight" in capsys.readouterr().out
+    monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
+    assert upkeep.main([]) == 0 and "session  couldn't start daily-check.yml" in capsys.readouterr().out
+
+
+def test_latest_only_goes_back_to_an_image_of_the_same_release(monkeypatch):
+    monkeypatch.setattr(rollout, "refreshed", lambda version: [f"{version}-refreshed-20261229"])
+    assert [rollout.back_to("v1.2.3", to) for to in ("1.2.3", "1.2.3-refreshed-20261229")] == ["1.2.3", "1.2.3-refreshed-20261229"]
+    for other in ("1.2.2", "v1.2.3", "1.2.3-refreshed-20261222", "latest", "main", ""):
+        with pytest.raises(Problem, match="isn't an image of v1.2.3"):
+            rollout.back_to("v1.2.3", other)
+
+
+def test_the_weekly_image_is_tried_on_the_data_of_the_one_people_have():
+    refresh = yaml.safe_load((ROOT / ".github/workflows/docker-refresh.yml").read_text())["jobs"]
+    tried = next(s["run"] for s in refresh["check"]["steps"] if "upgrade_trial" in s.get("run", ""))
+    assert '--old "docker:$IMAGE:latest" --new docker:syntropy-health:test' in tried and refresh["publish"]["needs"] == "check"
+    assert refresh["check"]["if"] == "inputs.back_to == ''" and refresh["back"]["if"] == "inputs.back_to != ''"
+
+
+def test_an_image_is_started_with_this_folder_and_nothing_of_ours(tmp_path, monkeypatch):
+    if not hasattr(os, "getuid"):
+        pytest.skip("Linux only")
+    monkeypatch.setenv("SYNTROPY_PASSWORD", "x")
+    version = upgrade_trial.Version("docker:an/image:1.2", tmp_path / "data")
+    assert version.python[-3:] == ["--entrypoint", "python", "an/image:1.2"] and f"{tmp_path}:{tmp_path}" in version.python
+    assert f"SYNTROPY_DATA_DIR={tmp_path / 'data'}" in version.python and "SYNTROPY_PASSWORD" not in version.env

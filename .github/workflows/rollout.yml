@@ -28,7 +28,7 @@ on:
       reason:
         description: Only for now, why it can't wait a day
         type: choice
-        options: ["", records at risk, security, broken for everyone, the owner asked]
+        options: [not skipped, records at risk, security, broken for everyone, the owner asked]
         required: false
 
 run-name: ${{ inputs.action == 'trial' && format('Trial {0}', inputs.tag) || format('Rollout {0} {1}', inputs.action, inputs.tag) }}
