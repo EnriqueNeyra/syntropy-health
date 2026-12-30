@@ -396,7 +396,7 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
 
 
 def main(args: list[str]) -> int:
-    now, broken, cloud = datetime.now(UTC), False, os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+    now, broken, work, cloud = datetime.now(UTC), False, False, os.environ.get("CLAUDE_CODE_REMOTE") == "true"
     for repository in args or [HERE]:
         print(f"{repository}:")
         try:
@@ -409,10 +409,11 @@ def main(args: list[str]) -> int:
             found += leave_mark(repository)
         elif repository == HERE:
             found += from_here(now)
-        if cloud and any(whose == "session" for whose, _ in found):
-            found.append(("session", FOUND))
-        for whose, what in sorted(found, key=lambda line: (line[1] != FOUND, line), reverse=True) or [("", "nothing is stuck")]:
+        work = work or any(whose == "session" for whose, _ in found)
+        for whose, what in sorted(found, reverse=True) or [("", "nothing is stuck")]:
             print(f"  {whose:8} {what}")
+    if cloud and work:
+        print(f"  session  {FOUND}")
     return int(broken)
 
 

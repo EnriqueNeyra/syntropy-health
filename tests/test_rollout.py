@@ -1121,3 +1121,6 @@ def test_the_daily_check_may_fix_what_it_comes_across_and_isnt_sent_looking(monk
         assert upkeep.main([]) == 0
         said = capsys.readouterr().out.strip().splitlines()
         assert (upkeep.FOUND in said[-1]) == told and sum(upkeep.FOUND in line for line in said) == told, said
+        assert upkeep.main([upkeep.PHONES, f"{upkeep.HERE}-site"]) == 0      # once and last with more than one repository too
+        said = capsys.readouterr().out.strip().splitlines()
+        assert (upkeep.FOUND in said[-1]) == told and sum(upkeep.FOUND in line for line in said) == told, said
