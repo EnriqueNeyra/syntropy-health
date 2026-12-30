@@ -107,6 +107,14 @@ def _check_with_its_log(backup: Path, incoming: Path, keys: Optional[list[str]],
     say(f"{newest.name} doesn't belong with that backup, so what's in it was left out.")
 
 
+def _opens_here(database: Path) -> bool:
+    """Whether a key this computer has opens what's saved in it."""
+    if db.is_encrypted(database):
+        return security.key_that_opens(database) is not None
+    here = security.existing_key()
+    return not security.has_secrets(database) or bool(here and security.opens(database, here))
+
+
 def _access_here(path: Path) -> Optional[restored_access.Access]:
     """Who can connect to the database that's here, if it can be read at all. Opening a database can empty or remove its log, and
     this one is kept just as it is, so it's read under another name, with a copy of the log."""
@@ -191,13 +199,14 @@ def restore(backup: Path, path: Path, say: Callable[[str], None] = log.warning) 
     ``say`` is told what didn't come in, when the rest did."""
     data = config.data_dir()
     incoming = path.with_name(f"{path.name}.restoring")
-    for leftover in _database_files(incoming):      # from one that was cut off: its log would be taken for this one's
-        leftover.unlink()
     its_key: Optional[bytes] = None
     ours = not security.explicit_source()       # a key someone has set is the one it's opened with from then on
     keys: Optional[list[str]] = None
     archive: Optional[zipfile.ZipFile] = None
+    left_out: list[str] = []
     try:
+        for leftover in _database_files(incoming):      # from one that was cut off: its log would be taken for this one's
+            leftover.unlink()
         with open(backup, "rb") as file:
             if file.read(len(ENCRYPTED)) == ENCRYPTED:
                 raise RestoreRefused("That backup is encrypted, so it can't be restored from here. Nothing has been changed. Set this "
@@ -213,13 +222,13 @@ def restore(backup: Path, path: Path, say: Callable[[str], None] = log.warning) 
         else:
             _copy_in(backup, incoming)
             beside = backup.with_name(KEY_FILE)     # as in a set-aside folder
-            if ours and beside.is_file() and db.is_encrypted(incoming) and security.key_that_opens(incoming) is None:
+            if ours and beside.is_file() and not _opens_here(incoming):
                 its_key = security.key_from_file(beside.read_bytes())
         if its_key and ours:
             keys = [security.database_key(its_key), *security.known_database_keys()]
-        _check_with_its_log(backup, incoming, keys, say)
+        _check_with_its_log(backup, incoming, keys, left_out.append)
         restored_access.settle(incoming, _access_here(path), keys)
-        if its_key and db.is_encrypted(incoming) and not security.opens(incoming, its_key):
+        if its_key and (db.is_encrypted(incoming) or not archive) and not security.opens(incoming, its_key):
             log.warning("The key in %s isn't the one its database needs, so the key here stays", backup)
             its_key = None
         for leftover in (Path(f"{incoming}-wal"), Path(f"{incoming}-shm")):
@@ -232,6 +241,8 @@ def restore(backup: Path, path: Path, say: Callable[[str], None] = log.warning) 
         old_key = security.existing_key(strict=True) or security.key_remembered() if new_key else None
         try:
             backups.add_scans(data / imaging_objects.FOLDER, beside_scans / imaging_objects.FOLDER)
+            if (noted := imaging_objects.whose()).id:
+                imaging_objects.note_whose(noted, beside_scans)
             if archive:
                 _bring_in_scans(archive, data, its_key)
             if new_key and new_key != old_key:
@@ -252,8 +263,11 @@ def restore(backup: Path, path: Path, say: Callable[[str], None] = log.warning) 
             raise
         backups.forget_everything_kept()        # the key it had, say: the server starts again in this same program
         if archive and (unread := _restore_uploads(archive, data)):
-            say(f"{unread} of the files you had added couldn't be read from that backup. What was read from them is here.")
+            left_out.append(f"{unread} of the files you had added couldn't be read from that backup. What was read from them is here.")
+        imaging_objects.belongs_to_whichever_is_here()
         log.warning("Restored the database from %s; what it replaced is in %s", backup, folder)
+        for text in left_out:
+            say(text)
         return folder
     except (OSError, zipfile.BadZipFile, sqlite3.Error, keystore.Unreachable, keystore.CantSave) as exc:
         log.exception("Couldn't restore from %s", backup)

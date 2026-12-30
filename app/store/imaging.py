@@ -149,6 +149,7 @@ def add_series(study: dict[str, Any], facts: dict[str, Any], objects: list[dict[
     series_id = replacing or new_id("ser")      # the same one still, for a page that has it open
     named = {"series_uid", "number", "modality", "kind", "name", "scanner_name", "plane", "images"}
     details = {k: v for k, v in facts.items() if k not in named and v not in (None, [], {})}
+    note_whose()
     before: list[str] = []
     study_id = study["id"]
     with db() as conn:
@@ -320,7 +321,7 @@ def sweep(candidates: Optional[Iterable[str]] = None) -> int:
             from app.services import backups
             if backups.unfinished():
                 return 0
-        not_ours = _others()
+        not_ours = _not_ours()
         names = [n for n in (candidates if candidates is not None else imaging_objects.names()) if n not in not_ours]
         if not names:
             return 0
@@ -440,7 +441,7 @@ def marks_of_profile(profile_id: str, since: Optional[float] = None, until: Opti
     return rows_to_dicts(rows, [*_MARK_JSON, "modalities_json"])
 
 
-_CALLED = "imaging.called"          # what this database calls itself in the notes about scans that aren't its own (imaging_objects)
+_CALLED = "imaging.called"          # what this database calls itself, for the note of whose the scans are (imaging_objects.Whose)
 
 
 def _is_new(conn: Any) -> bool:
@@ -448,49 +449,63 @@ def _is_new(conn: Any) -> bool:
     return conn.execute("SELECT 1 FROM profiles UNION ALL SELECT 1 FROM audit_log WHERE action = 'profile.removed' LIMIT 1").fetchone() is None
 
 
-def _called() -> str:
+def _called(conn: Any) -> Optional[str]:
+    row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_CALLED,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def _call_it() -> str:
+    with read() as conn:
+        called = _called(conn)
+    if called:
+        return called
     with db() as conn:
         conn.execute("INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING",
                      (_CALLED, json.dumps(new_id("store")), time.time()))
-        return json.loads(conn.execute("SELECT value FROM app_settings WHERE key = ?", (_CALLED,)).fetchone()[0])
-
-
-def _others() -> set[str]:
-    """Files in the store that another database named, which are never deleted from here: it may come back."""
-    by, noted = imaging_objects.others()
-    with read() as conn:
-        if _is_new(conn):
-            return set(imaging_objects.names())
-        if not noted:
-            return noted
-        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_CALLED,)).fetchone()
-        if row and json.loads(row[0]) == by:
-            return noted
-        # Another took the place of the one that noted them: the one they belong to, or a backup.
-        return set(imaging_objects.names()) - _named(conn)
+        return _called(conn) or ""
 
 
 def _named(conn: Any) -> set[str]:
     return {r[0] for r in conn.execute("SELECT DISTINCT object FROM imaging_objects")}
 
 
-def note_others() -> set[str]:
-    """Before this database has anyone in it, and so scans of its own: which of those here aren't."""
+def _not_ours() -> set[str]:
+    """Files in the store that aren't deleted from here: another database's, which may come back."""
+    noted = imaging_objects.whose()
+    with read() as conn:
+        settled = noted.readable and (noted.id == _called(conn) if noted.id else not _is_new(conn))
+    return set(noted.others) if settled else set(imaging_objects.names())
+
+
+def note_whose() -> None:
+    """That the scans here are this database's, from now on, and which of them aren't: those of the one that was here before, if
+    it was another. Before it has anyone in it, and so scans of its own."""
     with store_lock:
-        others = _others()
-        if others or imaging_objects.others()[1]:
-            imaging_objects.note_others(_called(), others)
-        return others
+        noted, names = imaging_objects.whose(), set(imaging_objects.names())
+        if not names and not noted.id and noted.readable:
+            return
+        me = _call_it()
+        if noted.id == me:
+            return
+        with read() as conn:
+            named, new = _named(conn), _is_new(conn)
+        others = {name: owner for name, owner in noted.others.items() if name in names}
+        if noted.id:                    # those both have as well
+            others |= {name: noted.id for name in names if name not in others}
+        elif new or not noted.readable:
+            others |= {name: "" for name in names - named if name not in others}
+        imaging_objects.note_whose(imaging_objects.Whose(me, others))
 
 
 def _keep_others() -> None:
-    """Someone moved the last database away, and its scans are still here: they go to a folder of their own. Noted first, so that
-    what can't be moved now, or is this database's as well, stays whatever happens to it here. Call with store_lock held."""
-    others = note_others()
-    with read() as conn:
-        shared = others & _named(conn)
-    if theirs := others - shared:
-        imaging_objects.note_others(_called(), shared | imaging_objects.set_aside(theirs, _called()))
+    """The scans of a database that was here before go to a folder of their own. They were noted first, so what can't be moved now
+    stays whatever happens to it here. Call with store_lock held."""
+    noted = imaging_objects.whose()
+    if noted.others:
+        with read() as conn:
+            named = _named(conn)
+        noted.others = imaging_objects.set_aside(noted.others, named & set(noted.others))
+        imaging_objects.note_whose(noted)
 
 
 def take_back_missing() -> None:
@@ -499,7 +514,7 @@ def take_back_missing() -> None:
         return
     with read() as conn:
         named, new = _named(conn), _is_new(conn)
-    if found := imaging_objects.take_back(named, _called(), new):
+    if found := imaging_objects.take_back(named, _call_it(), new):
         log.warning("%d missing scan files were found in a copy kept beside the database", found)
 
 
@@ -509,10 +524,9 @@ def at_start_up() -> None:
     alone_here = alone.only_server()
     try:
         with store_lock:
+            note_whose()
             if alone_here:
                 _keep_others()
-            else:
-                note_others()
     except OSError as exc:
         log.warning("Scans from another database couldn't be set aside: %s", exc)
     if not alone_here:

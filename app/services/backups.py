@@ -1307,6 +1307,7 @@ def _replace_whats_here(item: Staged, accept_key_problem: bool, actor: str, when
         if when_swapped:
             when_swapped()
         _settle(report, accept_key_problem, actor)
+        imaging_objects.belongs_to_whichever_is_here()
     except (db.StartupProblem, sqlite3.Error, OSError) as exc:
         log.exception("The restored database didn't open")
         if left := _put_back_alone(aside, old_key):
