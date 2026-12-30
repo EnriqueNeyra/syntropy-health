@@ -875,6 +875,7 @@ def test_a_database_too_busy_to_be_put_back_is_left_alone_and_said_to_be(client,
     stop.set()
     reader.join(10)
     maintenance.stop()
+    _background_finished()      # counting that ends after the connections are closed leaves its own open
     db.close_readers()
     assert backups.apply(backups.check(out, SECRET))["put_back_first"]
 
