@@ -18163,7 +18163,7 @@
 {
 "id": "modmed-dr-erica-taylor-llc",
 "name": "Dr. Erica Taylor LLC",
-"location": "Harvey, IL",
+"location": "Chicago, IL",
 "platform": "modmed",
 "fhir_base_url": "https://drericataylor.mmi.prod.fhir.ema-api.com/fhir/r4/"
 },
