@@ -659,3 +659,15 @@ sys.exit(subprocess.run(["jq", "-r", sys.argv[sys.argv.index("--jq") + 1]], inpu
     stale = run(RUN="9", ATTEMPT="1", EVENT="pull_request", HEAD="older")
     assert "AGAIN" not in stale.stdout and stale.returncode == 0, "running an old commit again would cancel the newest one's run"
     assert run(RUN="7", ATTEMPT="1").returncode != 0, "not being able to ask isn't nothing to do"
+
+
+def test_nothing_public_calls_the_app_a_beta():
+    """It isn't one, and people read it as unfinished. (A clinic can be called Beta, and Google's address for Gemini is v1beta.)"""
+    shown = [ROOT / "README.md", ROOT / "CHANGELOG.md", ROOT / "pyproject.toml", ROOT / "SECURITY.md", *(ROOT / ".github").rglob("*.md"),
+             *(ROOT / ".github").rglob("*.yml"), *(ROOT / "docker").rglob("*"), *(ROOT / "desktop").rglob("*"),
+             *(p for p in (ROOT / "app" / "static").rglob("*") if "vendor" not in p.parts), *(ROOT / "scripts").glob("install.*")]
+    text = {p: p.read_text(errors="ignore") for p in shown if p.is_file() and p.suffix not in (".png", ".woff2", ".ico", ".icns", ".jpg")}
+    assert len(text) > 50
+    said = [f"{p.relative_to(ROOT)}: {line.strip()[:100]}" for p, t in text.items() for line in t.splitlines()
+            if re.search(r"\b(?:in|a|public|open|still|early) (?:beta|alpha)\b|\bbeta (?:version|release|software)\b|Status :: [1-4]|\bearly access\b", line, re.I)]
+    assert not said

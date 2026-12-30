@@ -400,6 +400,14 @@ async def oauth_callback(request: Request, background: BackgroundTasks, code: Op
         started = await run_in_threadpool(connections.pop_pending, state) if state else None
         if error == "access_denied":
             return _done(error="Access was not granted. No records were shared.")
+        if error == "invalid_scope" and started and started[0] == "smart" and (
+                await run_in_threadpool(_may_finish, request, started[1])) not in _TURNED_AWAY:
+            context.ACTING_FOR.set(started[1].get("actor"))
+            try:
+                if again := await connect.ask_for_less(started[1]):
+                    return RedirectResponse(again, status_code=303)
+            except SmartError:
+                pass      # the health system's own answer says more than a second failure would
         return _done(error=(error_description or desc or error) if started else "The sign-in didn't finish. Start the connection again.")
     if not code or not state:
         # Token hand-off from the relay arrives in the URL fragment, which only the browser can read.
