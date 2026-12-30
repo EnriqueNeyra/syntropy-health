@@ -162,6 +162,15 @@ export async function render({ el, params, state, was }) {
     if (now) recent.events = [...now.events.filter(isTodays), ...recent.events.filter((e) => !isTodays(e))];
   };
 
+  const noteOf = (e) => (e?.note || "").trim();
+  /** What's typed on the card goes under a note that was saved since, rather than in its place unseen. `was` is the one it was typed on (`touched.on`),
+   * none if today's wasn't here yet. */
+  const noteNow = (typed, was, now) => {
+    if (!now || now === was || typed.startsWith(now)) return typed;
+    const added = was && typed.startsWith(was) ? typed.slice(was.length).trim() : typed.trim();
+    return added ? `${now}\n${added}` : now;
+  };
+
   /** There's a mood, and something the saved check-in doesn't have. Not before it's known whether there is one, nor while one is being saved. */
   const canSave = () => {
     const saved = todays(), d = onCard();
@@ -170,14 +179,14 @@ export async function render({ el, params, state, was }) {
   };
   const drawSave = () => { const save = $('[data-action="save-checkin"]', el); if (save && !saving.has(draftKey)) save.disabled = !canSave(); };
 
-  /** The last 30 days are here. A note begun before that, with nothing in its box, goes under the one that was saved today, rather than in its place unseen. */
+  /** The last 30 days are here. */
   const cameIn = (now) => {
     recent = now;
-    if (!touched.early) return;
-    const was = todays()?.note;
-    delete touched.early;
-    if (!touched.note?.trim()) delete touched.note;
-    else if (was) touched.note = `${was}\n${touched.note}`;
+    if (touched.note === undefined) return;
+    const saved = noteOf(todays()), note = noteNow(touched.note, touched.on ?? saved, saved);
+    delete touched.note;
+    delete touched.on;
+    if (note.trim() !== saved) Object.assign(touched, { note, on: saved });
     keep(touched);
   };
 
@@ -221,7 +230,7 @@ export async function render({ el, params, state, was }) {
     keep({});
     day = dayKey(new Date());
     draftKey = keyFor(day);
-    touched = { ...kept(), ...begun };
+    touched = { ...kept(), ...begun, ...(begun.note !== undefined && { on: "" }) };
     keep(touched);
     if (recent) { drawCheckin(); drawMonth(); }
     if (res) draw();
@@ -345,7 +354,7 @@ export async function render({ el, params, state, was }) {
   const search = () => { if (q !== box.value.trim()) { q = box.value.trim(); limit = PAGE; reload(); } };
   box.addEventListener("input", debounce(search, 250));
   box.addEventListener("change", search);        // left just after the last letter
-  el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note") { if (!recent && touched.note === undefined) touched.early = true; touched.note = e.target.value; keep(touched); drawSave(); } });
+  el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note") { if (touched.note === undefined) touched.on = recent ? noteOf(todays()) : ""; touched.note = e.target.value; keep(touched); drawSave(); } });
   const byId = (id) => res?.events.find((e) => e.id === id);
 
   const off = onAction(el, {
@@ -370,11 +379,13 @@ export async function render({ el, params, state, was }) {
       if (!canSave()) return;
       const shown = onCard(), sent = { ...touched }, key = draftKey;
       const letGo = hold(btn);
-      let saved;
+      const was = sent.on ?? noteOf(todays());
+      let saved, note = sent.note;
       const answer = (async () => {
         await asOfNow();
         saved = todays();
-        const body = checkinEntry({ ...(saved ? { ...asSaved(saved), ...sent } : shown), start: saved ? saved.start_date : new Date().toISOString() });
+        if (saved && note !== undefined) note = noteNow(note, was, noteOf(saved));
+        const body = checkinEntry({ ...(saved ? { ...asSaved(saved), ...sent, ...(note !== undefined && { note }) } : shown), start: saved ? saved.start_date : new Date().toISOString() });
         return saved ? put(`/api/journal/${saved.id}?profile=${encodeURIComponent(profile.id)}`, body) : post("/api/journal", body, { profile: profile.id });
       })();
       saving.set(key, answer.then(() => sent, () => ({})));
@@ -383,6 +394,11 @@ export async function render({ el, params, state, was }) {
       saving.delete(key);
       // It's today's check-in from now on, also while the entries are read again and if that fails: another press changes this one.
       recent.events = [entry, ...recent.events.filter((e) => e.id !== entry.id)];
+      // Typed on while it was being saved: that goes on from the note as it was saved.
+      if (!left && touched.note !== undefined && touched.note !== sent.note) {
+        if (sent.note !== undefined && touched.note.startsWith(sent.note)) touched.note = note + touched.note.slice(sent.note.length);
+        touched.on = noteOf(entry);
+      }
       without(sent);
       toast(saved ? "Check-in updated" : "Checked in", "good");
       if (left) return;

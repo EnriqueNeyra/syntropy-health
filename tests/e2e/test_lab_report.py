@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 
 import pytest
 from playwright.sync_api import expect
@@ -569,6 +570,189 @@ def test_a_test_renamed_and_saved_at_once_isnt_saved_as_the_one_before(browser, 
     assert (one["loinc"], one["unit"]) == ((None, None) if how == "looking it up fails" else ("2345-7", "mg/dL"))
     page.locator(".lab-modal").wait_for(state="detached")
     s.errors[:] = [e for e in s.errors if "500" not in e]
+    s.close()
+    c.close()
+
+
+# Whether it's on file for the test before is answered with which test it is now, one or the other a few steps ahead.
+AT_ONCE = """(hops) => { const real = window.fetch; let first = null; window.fetch = async (u, o) => { const url = String(u);
+  const r = await real(u, o); if (!url.includes('/labs/on-file') && !url.includes('/labs/match')) return r;
+  const body = await r.text(); let extra = 0;
+  const answer = { ok: r.ok, status: r.status, headers: r.headers, text: () => Promise.resolve(body) };
+  if (url.includes('/on-file') && !window.held) return await new Promise((res) => { window.held = () => res(answer); });
+  if (url.includes('/match') && window.held && window.held !== 1) return await new Promise((res) => { const h = window.held; window.held = 1; setTimeout(async () => {
+      const late = async (go, n) => { for (let i = 0; i < n; i++) await null; go(); };
+      late(h, Math.max(0, hops)); late(() => res(answer), Math.max(0, -hops)); }, 50); });
+  return answer; }; }"""
+
+
+@pytest.mark.parametrize("ahead", range(-3, 4))
+def test_two_answers_at_once_dont_put_the_last_test_s_unit_back(browser, fresh_server, ahead):
+    c, s, page = open_report_dialog(browser, fresh_server)
+    page.locator("[data-mode=type]").click()
+    page.wait_for_selector(".lab-modal[data-loaded], [data-loaded] .lab-row", state="attached")
+    name, unit = (page.locator(f".lab-row [data-k={k}]").first for k in ("test", "unit"))
+    page.evaluate(AT_ONCE, ahead)
+    name.fill("ferritin")
+    name.press("Tab")
+    expect(unit).to_have_value("ng/mL")
+    name.fill("Zonulin")
+    name.press("Tab")
+    expect(page.locator(".lab-row").first).to_contain_text("Custom test")
+    page.wait_for_timeout(100)
+    expect(unit).to_have_value("")
+    s.close()
+    c.close()
+
+
+@pytest.mark.parametrize("answer", ["found", "failed"])
+def test_a_name_typed_on_while_the_last_was_looked_up_doesnt_keep_that_one_s_unit(browser, fresh_server, answer):
+    """The answer changed what the app knew and not what the box said, and from then on the unit counted as the person's own."""
+    c, s, page = open_report_dialog(browser, fresh_server)
+    page.locator("[data-mode=type]").click()
+    page.wait_for_selector(".lab-modal[data-loaded], [data-loaded] .lab-row", state="attached")
+    name, unit = (page.locator(f".lab-row [data-k={k}]").first for k in ("test", "unit"))
+    name.fill("glucose")
+    name.press("Tab")
+    expect(unit).to_have_value("mg/dL")
+    held = []
+    page.route("**/api/labs/match", lambda r: held.append(r))
+    with page.expect_request("**/api/labs/match"):
+        name.fill("ferritin")
+        name.press("Tab")
+    name.fill("Zon")
+    with page.expect_response("**/api/labs/match"):
+        held[0].continue_() if answer == "found" else held[0].fulfill(status=500, json={"detail": "No."})
+    page.wait_for_timeout(200)
+    expect(name).to_have_value("Zon")
+    page.keyboard.type("ulin")
+    page.unroute("**/api/labs/match")
+    name.press("Tab")
+    expect(page.locator(".lab-row").first).to_contain_text("Custom test")
+    expect(unit).to_have_value("")
+    expect(name).to_have_value("Zonulin")
+    s.errors[:] = [e for e in s.errors if "500" not in e]
+    s.close()
+    c.close()
+
+
+def typed_in(page, *rows):
+    """Rows typed in, each left before the next: (test, result)."""
+    page.locator("[data-mode=type]").click()
+    page.wait_for_selector(".lab-modal[data-loaded], [data-loaded] .lab-row", state="attached")
+    for n, (test, value) in enumerate(rows):
+        if n:
+            page.locator("[data-add]").click()
+        with page.expect_response("**/api/labs/match"):
+            box(page, n, "test").fill(test)
+            box(page, n, "test").press("Tab")
+        if value:
+            with page.expect_response("**/api/labs/on-file"):
+                box(page, n, "value").fill(value)
+                box(page, n, "value").press("Tab")
+    page.wait_for_timeout(150)
+
+
+def box(page, n, what):
+    return page.locator(f".lab-row[data-i='{n}'] [data-k={what}]")
+
+
+def labs(c, name):
+    rows = c.get("/api/records", params={"type": "labs", "limit": 100}).json()["items"]
+    return [r for r in rows if name.lower() in (r["title"] or "").lower()]
+
+
+def test_save_pressed_straight_from_the_last_result_saves(browser, fresh_server):
+    """In Safari the press was dropped: leaving the box put another text on the button in the middle of it."""
+    c, s, page = open_report_dialog(browser, fresh_server)
+    before = len(labs(c, "ferritin"))
+    typed_in(page, ("ferritin", ""))
+    box(page, 0, "value").fill("48")
+    page.locator("[data-save]").click()
+    expect(page.locator(".toast:has-text('Saved 1 result')")).to_be_visible()
+    assert len(labs(c, "ferritin")) == before + 1
+    s.close()
+    c.close()
+
+
+@pytest.mark.parametrize("how", ["discarded", "another page"])
+def test_what_was_discarded_while_a_name_was_looked_up_isnt_saved(browser, fresh_server, how):
+    c, s, page = open_report_dialog(browser, fresh_server)
+    typed_in(page, ("ferritin", "48"))
+    held, sent = [], []
+    page.on("request", lambda r: sent.append(r.url) if r.method == "POST" and r.url.endswith("/api/labs") else None)
+    page.route("**/api/labs/match", lambda r: held.append(r))
+    box(page, 0, "test").fill("glucose")
+    with page.expect_request("**/api/labs/match"):
+        page.locator("[data-save]").click()
+    expect(page.locator("[data-save]")).to_be_disabled()
+    if how == "discarded":
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Discard").click()
+    else:
+        page.evaluate("() => { location.hash = '#/journal'; }")
+    page.locator(".lab-modal").wait_for(state="detached")
+    at = page.url
+    held[0].continue_()
+    page.wait_for_timeout(600)
+    assert sent == [] and page.url == at
+    s.close()
+    c.close()
+
+
+def test_a_row_left_out_by_hand_stays_out(browser, fresh_server):
+    """Leaving any other box asked what's on file again, which put it back, and it was saved."""
+    c, s, page = open_report_dialog(browser, fresh_server)
+    typed_in(page, ("ferritin", "48"), ("glucose", ""))
+    page.route("**/api/labs/on-file", lambda r: r.fulfill(json={"results": [{"value": "51 ng/mL", "source": "North Clinic", "same": False}, None][:len(r.request.post_data_json["results"])]}))
+    with page.expect_response("**/api/labs/on-file"):
+        box(page, 0, "value").fill("49")
+        box(page, 0, "value").press("Tab")
+    page.locator("[data-keep='0']").click()
+    expect(page.locator(".lab-row[data-i='0']")).to_have_class(re.compile("lab-left-out"))
+    box(page, 1, "value").fill("94")
+    with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/api/labs")) as req:
+        page.locator("[data-save]").click()
+    assert [r["test"] for r in req.value.post_data_json["results"]] == ["Glucose"]
+    s.close()
+    c.close()
+
+
+def test_a_row_thats_on_file_counts_again_once_its_another_test(browser, fresh_server):
+    """Left out as on file, then renamed: it was dropped without a word if looking that up failed."""
+    c, s, page = open_report_dialog(browser, fresh_server)
+    page.route("**/api/labs/on-file", lambda r: r.fulfill(json={"results": [{"value": "497 ng/mL", "source": "North Clinic", "same": True}]}))
+    typed_in(page, ("ferritin", "497"))
+    expect(page.locator(".lab-row[data-i='0']")).to_have_class(re.compile("lab-left-out"))
+    page.unroute("**/api/labs/on-file")
+    page.route("**/api/labs/on-file", lambda r: r.fulfill(status=500, json={"detail": "No."}))
+    page.route("**/api/labs/match", lambda r: r.fulfill(status=500, json={"detail": "No."}))
+    box(page, 0, "test").fill("glucose")
+    with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/api/labs")) as req:
+        page.locator("[data-save]").click()
+    one, = req.value.post_data_json["results"]
+    assert (one["test"], one["value"], one["unit"], one["loinc"]) == ("glucose", 497, None, None)
+    s.errors[:] = [e for e in s.errors if "500" not in e]
+    s.close()
+    c.close()
+
+
+def test_the_boxes_hold_still_while_its_being_saved(browser, fresh_server):
+    """Another name typed after Save was pressed was saved with the code of the one before."""
+    c, s, page = open_report_dialog(browser, fresh_server)
+    typed_in(page, ("ferritin", "48"))
+    held = []
+    page.route("**/api/labs/match", lambda r: held.append(r))
+    box(page, 0, "test").fill("glucose")
+    with page.expect_request("**/api/labs/match"):
+        page.locator("[data-save]").click()
+    expect(page.locator("[data-save]")).to_be_disabled()
+    page.keyboard.type("a1c")
+    expect(box(page, 0, "test")).to_have_value("glucose")
+    with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/api/labs")) as req:
+        held[0].continue_()
+    one, = req.value.post_data_json["results"]
+    assert (one["test"], one["loinc"], one["unit"]) == ("Glucose", "2345-7", "mg/dL")
     s.close()
     c.close()
 

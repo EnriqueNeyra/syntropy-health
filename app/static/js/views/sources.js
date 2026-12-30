@@ -303,7 +303,8 @@ async function openAddHealthSystem(profileId) {
     <div class="dir-foot"><span>Not listed?</span><button class="link-btn" data-action="import">Import a file</button>
       <button class="link-btn" data-action="records">Request by letter</button><button class="link-btn" data-action="custom">FHIR address</button></div>
   </div>`;
-  const m = modal({ title: "Connect a health system", body: list(), onClose: clearPrintedLetter });
+  let open = true;                             // closed, or someone else chosen, while a sign-in was prepared: nobody is sent to it
+  const m = modal({ title: "Connect a health system", body: list(), onClose: () => { open = false; clearPrintedLetter(); } });
   m.el.classList.add("dir-modal");
 
   const part = (id) => m.body.querySelector(`#${id}`);
@@ -405,7 +406,7 @@ async function openAddHealthSystem(profileId) {
       const letGo = hold(btn, html`<span class="spinner"></span> Preparing secure sign-in…`);
       try {
         const res = await post("/api/connections/ehr", { institution_id: id, profile_id: profileId });
-        leaveForSignIn(res.auth_url, letGo);
+        if (open) leaveForSignIn(res.auth_url, letGo);
       } catch (err) { letGo(); toast(err.message, "bad"); }
     },
     discover: async () => {
@@ -422,7 +423,7 @@ async function openAddHealthSystem(profileId) {
       const letGo = hold(btn);
       try {
         const res = await post("/api/connections/ehr", { fhir_base_url: url, client_id: cid, profile_id: profileId });
-        leaveForSignIn(res.auth_url, letGo);
+        if (open) leaveForSignIn(res.auth_url, letGo);
       } catch (err) { letGo(); toast(err.message, "bad"); }
     },
   });
@@ -880,7 +881,7 @@ export async function render({ el, params, state, navigate, leaving, again }) {
     reconnect: async ({ id }) => {
       if (shown.all.find((x) => x.id === id)?.provider === "garmin") return openGarminKey(profile.id, () => refresh(true));
       const res = await post(`/api/connections/${id}/reconnect`);
-      leaveForSignIn(res.auth_url);
+      if (!gone) leaveForSignIn(res.auth_url);
     },
     details: async ({ id }) => {
       const c = await get(`/api/connections/${id}`, undefined, { fresh: true });
@@ -953,7 +954,7 @@ export async function render({ el, params, state, navigate, leaving, again }) {
       if (provider === "garmin" && mode !== "simulated") return openGarminKey(profile.id, () => refresh(true));
       if (mode === "simulated" && !(await confirmDialog("Add simulated data?", "This adds 90 days of made-up wearable readings, for testing. The record is marked as including simulated data until you remove this source.", { confirmLabel: "Add simulated data" }))) return;
       const res = await post("/api/connections/wearable", { provider, mode, profile_id: profile.id });
-      if (res.auth_url) leaveForSignIn(res.auth_url);
+      if (res.auth_url) { if (!gone) leaveForSignIn(res.auth_url); }
       else { toast("Simulated wearable connected", "good"); refresh(); }
     },
     pair: async () => { await openPairing(profile); },

@@ -2,7 +2,7 @@
 // show, comes from the server (/api/record-filters) and is made of what's on record, so a provider that names no clinicians gets no
 // clinician filter. What's chosen is kept in the page's address: Back, a reload and a link all bring it back.
 import { get } from "./api.js";
-import { $, $$, capitalize, CATEGORY_ICON, closeAnimated, debounce, fmtDate, fmtNum, hasWords, html, icon, modal, mount, isoDay, onDate, searchField } from "./ui.js";
+import { $, $$, capitalize, CATEGORY_ICON, closeAnimated, debounce, fmtDate, fmtNum, hasWords, html, icon, modal, mount, remount, isoDay, onDate, searchField } from "./ui.js";
 
 const FACETS = ["type", "date", "source", "clinician", "place", "kind", "status", "result", "has"];
 const LABELS = { type: "Type", date: "Date", source: "Source", clinician: "Clinician", place: "Place", kind: "Kind", status: "Status", result: "Result", has: "Has" };
@@ -75,7 +75,7 @@ export function filterBar({ el, profile, view, params, types = [], searchId, pla
       const count = f === "date" ? 0 : chosen[f].length;
       button.classList.toggle("on", isOn(f));
       button.setAttribute("aria-label", isOn(f) ? `${facetLabel(f)}: ${valueWords(f)}` : facetLabel(f));
-      mount(button, html`<span class="truncate">${isOn(f) && count < 2 ? valueWords(f) : facetLabel(f)}</span>${count > 1 ? html`<span class="filter-n">${count}</span>` : ""}${icon("chevronDown")}`);
+      remount(button, html`<span class="truncate">${isOn(f) && count < 2 ? valueWords(f) : facetLabel(f)}</span>${count > 1 ? html`<span class="filter-n">${count}</span>` : ""}${icon("chevronDown")}`);
     }
     $(".filters-clear", el).hidden = !howMany();
     const n = $(".filters-all .filter-n", el);

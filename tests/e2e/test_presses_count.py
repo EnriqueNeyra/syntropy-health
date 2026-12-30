@@ -667,6 +667,39 @@ def test_a_page_left_open_saves_onto_what_a_phone_did_since(browser, fresh_serve
     s.close()
 
 
+@pytest.mark.parametrize("on_the_phone", ["wrote a note", "added to the note", "changed the mood"])
+def test_a_note_typed_here_goes_under_what_a_phone_wrote_since(browser, fresh_server, on_the_phone):
+    """It took its place, unseen."""
+    c = seed(fresh_server, simulated=False)
+    now = datetime.now(timezone.utc).isoformat()
+    first = on_the_phone != "wrote a note"
+    before = c.post("/api/journal", json={**CHECK_IN, "start": now}).raise_for_status().json() if first else None
+    s = Session(browser, fresh_server)
+    page = s.open("#/journal")
+    page.locator("#jr-checkin .jr-mood").first.wait_for()
+    note = page.locator("#jr-quick-note")
+    expect(note).to_have_value("Slept well" if first else "")
+    page.wait_for_timeout(300)
+    if not first:
+        page.locator(".jr-mood").nth(3).click()
+    note.focus()
+    note.evaluate("(e) => e.setSelectionRange(e.value.length, e.value.length)")
+    page.keyboard.type(". Walked to work" if first else "Walked to work")
+    if on_the_phone == "wrote a note":
+        c.post("/api/journal", json={**CHECK_IN, "start": now, "note": "Took ibuprofen at 9"}).raise_for_status()
+    else:
+        c.put(f"/api/journal/{before['id']}", json={**CHECK_IN, "start": now, **({"note": "Slept well, headache at noon"} if on_the_phone == "added to the note" else {"value": -1})}).raise_for_status()
+    page.click("[data-action='save-checkin']")
+    expect(page.locator(".toast.good")).to_be_visible()
+    says = {"wrote a note": "Took ibuprofen at 9\nWalked to work", "added to the note": "Slept well, headache at noon\n. Walked to work",
+            "changed the mood": "Slept well. Walked to work"}[on_the_phone]
+    one, = checkins(c)
+    assert one["note"] == says
+    expect(note).to_have_value(says)
+    c.close()
+    s.close()
+
+
 def test_past_midnight_the_card_is_the_new_days(browser, fresh_server):
     """It still showed yesterday's as chosen, and a note typed then couldn't be saved."""
     c = seed(fresh_server, simulated=False)

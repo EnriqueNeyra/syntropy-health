@@ -69,3 +69,49 @@ def test_connecting_a_health_system_from_start_to_finish(browser, fresh_server, 
     after = [x for x in c.get("/api/connections", params={"include_disconnected": True}).json()["connections"] if x["kind"] == "ehr"]
     assert [x["id"] for x in after] == [mine["id"]]
     s.close()
+
+
+@pytest.mark.parametrize("how", ["closed", "from the list"])
+def test_nobody_is_sent_to_a_sign_in_theyve_walked_away_from(browser, fresh_server, how):
+    """The dialog was closed while it was prepared, or another page opened, or in the phone apps another person chosen, which does both: the
+    portal opened all the same."""
+    c = seed(fresh_server, simulated=False)
+    assert c.put("/api/settings/developer", json={"enabled": True}).status_code == 200
+    s = Session(browser, fresh_server)
+    page = s.page
+    s.open("#/sources")
+    if how == "from the list":
+        _to_the_portal(page, search="mayo family healthcare")
+        _sign_in(page, "alex.rivera", "allow")
+        expect(page.locator("#src-banner")).to_contain_text("See your Overview", timeout=30000)
+        mine, = [x for x in c.get("/api/connections").json()["connections"] if x["kind"] == "ehr"]
+        assert c.delete(f"/api/connections/{mine['id']}").status_code == 200
+        page.reload()
+        start = page.locator("[data-action=reconnect]:visible").first
+        asks = "**/api/connections/*/reconnect"
+    else:
+        page.locator("[data-action=add]:visible, [data-action=add-ehr]:visible").first.click()
+        from_menu = page.get_by_role("menuitem", name="Connect a health system")
+        expect(page.locator("#dir-q").or_(from_menu)).to_be_visible()
+        if from_menu.count():
+            from_menu.click()
+        page.fill("#dir-q", "mayo family healthcare")
+        page.locator("#dir-grid [data-action=choose]").first.click()
+        start = page.locator("[data-action=go]")
+        asks = "**/api/connections/ehr"
+    held = []
+    page.route(asks, lambda r: held.append(r))
+    with page.expect_request(asks):
+        start.click()
+    if how == "closed":
+        page.keyboard.press("Escape")
+        expect(page.locator(".dir-modal")).to_have_count(0)
+    else:
+        page.evaluate("() => { location.hash = '#/journal'; }")
+        page.locator("#jr-checkin .jr-mood").first.wait_for()
+    at = page.url
+    with page.expect_response(asks):
+        held[0].continue_()
+    page.wait_for_timeout(700)
+    assert page.url == at and page.locator(".leaving").count() == 0
+    s.close()
