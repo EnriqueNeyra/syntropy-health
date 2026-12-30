@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import gzip
+import os
 import re
 import shutil
 
@@ -66,7 +67,8 @@ def test_a_plain_address_is_asked_about_each_time_and_answered_cheaply(client):
     assert client.get("/static/fonts/Satoshi-Variable.woff2").headers["cache-control"] == FOR_GOOD
 
 
-@pytest.mark.parametrize("name", ["../main.py", "../../app/main.py", "%2e%2e/main.py", "js/nothing.js", "js", ""])
+@pytest.mark.parametrize("name", ["../main.py", "../../app/main.py", "%2e%2e/main.py", "js/nothing.js", "js", "", "js/app.js%00.js", "%00.js",
+                                  f"js/{'x' * 300}.js"])
 def test_nothing_outside_the_folder_and_nothing_missing(client, name):
     version = re.search(r"/static/(v-\w+)/", client.get("/").text)[1]
     for base in ("/static/", f"/static/{version}/"):
@@ -91,3 +93,36 @@ async def test_files_that_change_get_a_new_address_and_the_old_one_is_no_longer_
         new = await here.get(next(n for n in after if n.endswith("/js/ui.js")))
     assert old.text == new.text and new.text.endswith("// new\n")       # what's here now, to both
     assert new.headers["cache-control"] == FOR_GOOD and "immutable" not in old.headers.get("cache-control", "")
+    # The page hasn't been looked at since this one changed, so the address it's asked for at still stands for the old one.
+    (root / "js" / "app.js").write_bytes((root / "js" / "app.js").read_bytes() + b"\n// newer\n")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://here") as here:
+        early = await here.get(next(n for n in after if n.endswith("/js/app.js")))
+        other = await here.get(next(n for n in after if n.endswith("/js/ui.js")))
+    assert early.text.endswith("// newer\n") and "immutable" not in early.headers.get("cache-control", "")
+    assert other.headers["cache-control"] == FOR_GOOD
+
+
+@pytest.mark.skipif(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, reason="needs a file this user can't read")
+async def test_a_file_that_cannot_be_read_does_not_take_the_page_with_it(tmp_path):
+    root = tmp_path / "static"
+    shutil.copytree(STATIC_DIR, root)
+    app = FastAPI()
+    files = WebFiles(root)
+    app.mount("/static", files)
+    (root / "js" / "stray.js").write_text("// left behind")
+    (root / "js" / "stray.js").chmod(0)
+    version = re.search(r"/static/(v-\w+)/", files.page())[1]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://here") as here:
+        assert (await here.get(f"/static/{version}/js/stray.js")).status_code == 404
+        assert (await here.get(f"/static/{version}/js/app.js")).headers["cache-control"] == FOR_GOOD
+
+
+def test_a_file_is_held_once_however_its_name_is_written(client):
+    from app.core.web_files import WebFiles
+    client.get("/")
+    files = next(route.app for route in client.app.routes if isinstance(getattr(route, "app", None), WebFiles))
+    client.get("/static/js/app.js")
+    held = len(files._files)
+    for name in ("JS/app.js", "js/APP.js", "js/./app.js", "js//app.js"):
+        client.get(f"/static/{name}")
+    assert len(files._files) == held

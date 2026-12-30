@@ -16,6 +16,7 @@ import gzip
 import hashlib
 import mimetypes
 import re
+import stat
 import threading
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple, Optional
@@ -47,7 +48,7 @@ class WebFiles(StaticFiles):
         self.root = directory
         self._lock = threading.Lock()
         self._files: dict[str, _File] = {}
-        self._seen: Optional[tuple] = None
+        self._known: dict[str, tuple[int, int]] = {}        # the files `_version` stands for, as they were then
         self._version = ""
         self._page = ""
 
@@ -55,21 +56,26 @@ class WebFiles(StaticFiles):
 
     def page(self) -> str:
         """index.html, naming its files where they can be kept for good. Looks at the disk each time, so a file edited while
-        the server runs is new at the next reload."""
+        the server runs is new at the next reload. One that can't be read, or that an update under way is just replacing, is left
+        out: it's asked about each time, and doesn't take the page with it."""
         with self._lock:
-            files = sorted(p for p in self.root.rglob("*") if p.is_file())
-            seen = tuple((p.as_posix(), *_signature(p)) for p in files)
-            if seen != self._seen:
-                digest = hashlib.sha256()
-                for p in files:         # what's in them: a reinstall can leave the dates and sizes as they were
-                    digest.update(f"{p.relative_to(self.root).as_posix()}\0{p.stat().st_size}\0".encode())
-                    digest.update(p.read_bytes())
+            found = {p.relative_to(self.root).as_posix(): sign for p in self.root.rglob("*") if (sign := _signature(p))}
+            if found != self._known or not self._page:
+                digest, known = hashlib.sha256(), {}
+                for name in sorted(found):      # what's in them: a reinstall can leave the dates and sizes as they were
+                    try:
+                        body = (self.root / name).read_bytes()
+                    except OSError:
+                        continue
+                    digest.update(f"{name}\0{len(body)}\0".encode())
+                    digest.update(body)
+                    known[name] = found[name]
                 version = digest.hexdigest()[:16]
                 base = f"/static/v-{version}/"
                 ahead = "".join(f'  <link rel="modulepreload" href="{base}{name}">\n' for name in self._first_scripts())
                 page = (self.root / "index.html").read_text(encoding="utf-8").replace('="/static/', f'="{base}')
                 self._page = page.replace("</head>", f"{ahead}</head>", 1)
-                self._version, self._seen = version, seen
+                self._version, self._known = version, known
             return self._page
 
     def _first_scripts(self) -> list[str]:
@@ -80,8 +86,12 @@ class WebFiles(StaticFiles):
             name = waiting.pop(0)
             if name in found or not (self.root / name).is_file():
                 continue
+            try:
+                script = (self.root / name).read_text(encoding="utf-8")
+            except OSError:
+                continue
             found.append(name)
-            for wanted in _IMPORT.findall((self.root / name).read_text(encoding="utf-8")):
+            for wanted in _IMPORT.findall(script):
                 parts: list[str] = []
                 for part in (PurePosixPath(name).parent / wanted).parts:
                     if part == ".." and parts:
@@ -95,13 +105,16 @@ class WebFiles(StaticFiles):
 
     async def get_response(self, path: str, scope: Scope) -> Response:
         versioned = _VERSIONED.fullmatch(path.replace("\\", "/"))
-        # An address from before an upgrade gets what's here now, which isn't what it stands for: not to be kept.
-        keep = bool(versioned) and versioned[1] == self._version
         name = versioned[2] if versioned else path
         response = await self._answer(name, scope)
-        if keep and response.status_code in (200, 206, 304):
+        # An address from before an upgrade gets what's here now, which isn't what it stands for: not to be kept. Nor is a file that
+        # changed since the page was last looked at, whose new address nobody has yet: it was kept as the old one, for good.
+        if versioned and versioned[1] == self._version and response.status_code in (200, 206, 304) and self._as_known(name):
             response.headers["Cache-Control"] = FOR_GOOD
         return response
+
+    def _as_known(self, name: str) -> bool:
+        return name in self._known and self._known[name] == _signature(self.root / name)
 
     async def _answer(self, name: str, scope: Scope) -> Response:
         if scope["method"] not in ("GET", "HEAD") or Path(name).suffix not in _PACKED:
@@ -120,19 +133,27 @@ class WebFiles(StaticFiles):
         return Response(body, headers=headers, media_type="text/javascript" if name.endswith(".js") else kind)
 
     def _read(self, name: str) -> Optional[_File]:
-        full, stat = self.lookup_path(name)         # keeps to the folder, whatever the name says
-        if stat is None or not Path(full).is_file():
+        try:
+            full, _ = self.lookup_path(name)         # keeps to the folder, whatever the name says
+            signature = _signature(Path(full)) if full else None
+            if signature is None:
+                return None
+            kept = self._files.get(name)
+            if kept and kept.signature == signature:
+                return kept
+            body = Path(full).read_bytes()
+        except (OSError, ValueError):       # no file can be called that, or it can't be read
             return None
-        signature = (stat.st_size, stat.st_mtime_ns)
-        kept = self._files.get(full)
-        if kept and kept.signature == signature:
-            return kept
-        body = Path(full).read_bytes()
         file = _File(signature, body, gzip.compress(body, 9, mtime=0), f'"{hashlib.sha256(body).hexdigest()[:32]}"')
-        self._files[full] = file
+        if name in self._known:             # by its own name only: some disks have a file under every way of writing it
+            self._files[name] = file
         return file
 
 
-def _signature(path: Path) -> tuple[int, int]:
-    stat = path.stat()
-    return stat.st_size, stat.st_mtime_ns
+def _signature(path: Path) -> Optional[tuple[int, int]]:
+    """Changed means it's another file. None: there's no such file, or not for us."""
+    try:
+        about = path.stat()
+    except (OSError, ValueError):
+        return None
+    return (about.st_size, about.st_mtime_ns) if stat.S_ISREG(about.st_mode) else None
