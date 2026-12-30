@@ -12,6 +12,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   comes back by itself once it can.
 - **Fresh data no longer takes the page away.** While it's on its way the page you're looking at stays and can be used, and if it can't
   be had, it stays as it was. What you're typing meanwhile is kept.
+- **A health system that won't let the app stay connected no longer turns the sign-in away.** The app asks again without that, and
+  brings your records in once. This is what kept eClinicalWorks from connecting before 1.11.2, wherever else it may come up.
 - **A long upload finishes on a slow server.** Thousands of readings at once, such as an import or another app's export, could take
   hours: once a step took too long, readings were stored one at a time, with the whole day worked out again after each.
 
