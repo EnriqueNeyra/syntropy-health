@@ -440,7 +440,7 @@ export function markdown(text) {
       const rows = [];
       for (i += 2; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) rows.push(cells(lines[i]));
       out.push(`<div class="table-wrap"><table class="table md-table"><thead><tr>${head.map((c) => `<th>${c}</th>`).join("")}</tr></thead>`
-        + `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+        + `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td${/^\d.{0,13}$/.test(c) ? ' class="nowrap"' : ""}>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
       continue;
     }
     const heading = line.match(/^(#{1,4})\s+(.*)$/);

@@ -6,7 +6,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 ## Unreleased
 
 - Settings' General, Security and AI pages arrive whole, where a part that came a moment later moved the rest down. On a phone or tablet,
-  small text buttons are easier to tap, and Prepare's date button keeps its words on one line.
+  small text buttons are easier to tap, and dates stay on one line in Prepare and in Ask's tables.
 - **What couldn't be loaded can be asked for again, wherever it happens.** Settings' panels, a comparison in Trends, a scan, a record and
   Ask beside a scan only said what went wrong.
 - Every Copy button works in a browser that opened Syntropy Health at its home-network address. Prepare's "today" is right in the evening.
