@@ -17,7 +17,7 @@ import pytest
 from playwright import sync_api as playwright_api
 
 from app.services import ai, ai_local
-from tests.e2e.conftest import left_behind
+from tests.e2e.conftest import APP_MODULE, left_behind
 from tests.local_ai import LocalAI
 
 CSRF = {"X-Requested-With": "syntropy"}
@@ -134,6 +134,7 @@ def page(browser, app):
     base, api, _ = app
     context = browser.new_context(base_url=base, reduced_motion="reduce", viewport={"width": 1100, "height": 800})
     context.add_cookies([{"name": c.name, "value": c.value, "url": base} for c in api.cookies.jar])
+    context.add_init_script(APP_MODULE)
     page = context.new_page()
     page.errors = []
     page.on("pageerror", lambda e: None if left_behind(e) else page.errors.append(str(e)))
