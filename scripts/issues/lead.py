@@ -12,6 +12,7 @@ changes one of the functions that the reading of it named (`is_it`). Otherwise t
 """
 from __future__ import annotations
 
+import ast
 import re
 import sys
 from collections.abc import Callable
@@ -23,7 +24,7 @@ from .github import GitHub, Problem, who
 HERE = "EnriqueNeyra/syntropy-health"
 ROOT = Path(__file__).resolve().parents[2]
 LABEL = "look into"
-MARK = re.compile(r"<!-- syntropy-lead:([\w.,=/ -]{1,1200}) -->")
+MARK = re.compile(r"<!-- syntropy-lead:([\w.,=/ -]{1,1600}) -->")
 
 # How each vendor in app/directory.py is called in what people write.
 VENDORS = {"epic": "epic|mychart", "cerner": "oracle health|cerner", "athena": "athenahealth|athena", "healow": "eclinicalworks|healow|ecw",
@@ -74,20 +75,27 @@ def read(comments: list[dict], root: Path = ROOT) -> dict[str, list[str]]:
         files = [f for f in parts["files"] if _here(f, root)][:6]
         return {"area": [a for a in parts["area"] if a in policy.AREAS][:1], "vendors": [v for v in parts["vendors"] if v in VENDORS][:3],
                 "errors": [e for e in parts["errors"] if e in ERRORS][:3], "files": files,
-                "functions": [n for n in parts["functions"] if any(_spans(n, (root / f).read_text(encoding="utf-8")) for f in files if _code(f))][:3]}
+                "functions": [n for n in parts["functions"] if any(_spans(n, (root / f).read_text(encoding="utf-8"), f.endswith(".py")) for f in files if _code(f))][:3]}
     return {}
 
 
 def _code(name: str) -> bool:
     """The app's own code. A test's name is a sentence, so those aren't names to choose from."""
-    return name.endswith((".py", ".js")) and not name.startswith("tests/")
+    return name.startswith("app/") and name.endswith((".py", ".js"))
 
 
-def _spans(name: str, source: str) -> list[tuple[int, int]]:
-    """The first and last line of each function or class with this name, by how far the lines are indented."""
+def _spans(name: str, source: str, python: bool) -> list[tuple[int, int]]:
+    """The first and last line of what each function with this name does. Python's own reading of its files, without what a function
+    says about itself. JavaScript's by how far the lines are indented: what that gets wrong is too short, or not found."""
     if not re.fullmatch(r"[A-Za-z_]\w{2,59}", name, re.ASCII):
         return []
-    starts = re.compile(rf"([ \t]*)(?:export )?(?:default )?(?:(?:async )?(?:def|class|function) {name}\b|(?:const|let) {name} = (?:async )?(?:function\b|\(.*=>|\w+ =>))")
+    if python:
+        try:
+            made = [n for n in ast.walk(ast.parse(source)) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n.name == name]
+        except (SyntaxError, ValueError):
+            return []
+        return [span for n in made for span in ([(n.lineno, n.body[0].lineno - 1), (n.body[0].end_lineno + 1, n.end_lineno)] if ast.get_docstring(n) else [(n.lineno, n.end_lineno)])]
+    starts = re.compile(rf"([ \t]*)(?:export )?(?:default )?(?:(?:async )?function {name}\b|(?:const|let) {name} = (?:async )?(?:function\b|\(.*=>|\w+ =>))")
     lines, found = source.split("\n"), []
     for first, line in enumerate(lines):
         if not (start := starts.match(line)):
@@ -103,13 +111,15 @@ def _spans(name: str, source: str) -> list[tuple[int, int]]:
 
 
 def is_it(start: dict[str, list[str]], changed: list[dict], source: Callable[[str], str]) -> bool:
-    """Whether a merged fix changed one of the functions that the reading named, which is as much as can be known here. `changed` are
-    GitHub's files, and `source` gives one as it is with the fix. No when nothing was named: then nobody can say what it fixed."""
+    """Whether a fix changed one of the functions that the reading named, which is as much as can be known here: it doesn't say that the
+    change is right. `changed` are GitHub's files, and `source` gives one as it was in the pull request, whose lines those count. No when
+    nothing was named: then nobody can say what it fixed."""
     for file in changed:
         name = file["filename"]
         if name not in start.get("files", []) or not _code(name) or not file.get("patch") or not start.get("functions"):
             continue
-        spans, at = [s for n in start["functions"] for s in _spans(n, source(name))], 0
+        whole, at = source(name), 0
+        spans = [s for n in start["functions"] for s in _spans(n, whole, name.endswith(".py"))]
         for line in file["patch"].split("\n"):
             if hunk := re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", line):
                 at = int(hunk[1])

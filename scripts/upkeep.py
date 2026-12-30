@@ -291,7 +291,7 @@ def leads(found: list[tuple[dict, list[dict]]], open_pulls: list[dict], now: dat
                                f"signing in, and fix that on a branch named issue-{number}. {other}"
                                f"Don't write that it fixes or closes the issue, which GitHub would then close. Its title is told to whoever "
                                f"reported it, so say there what was wrong. What touches the files kept for the owner waits for them (scripts/held.py). "
-                               f"If there's nothing to find: python3 -m scripts.issues.lead {number} nothing"))
+                               f"If you find nothing, or only another fault: python3 -m scripts.issues.lead {number} nothing"))
     return out
 
 

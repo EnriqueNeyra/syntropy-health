@@ -1030,7 +1030,7 @@ def test_an_edit_between_the_check_and_the_reading_stops_it(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def _pull(number=200, issue=120, merged="2026-12-20T00:00:00Z", labels=("automatic fix",), who="syntropy-issues[bot]", ref=None):
-    return {"number": number, "head": {"ref": ref or f"fix/issue-{issue}-99"}, "labels": [{"name": n} for n in labels], "merged_at": merged,
+    return {"number": number, "head": {"ref": ref or f"fix/issue-{issue}-99", "sha": f"head{number}"}, "labels": [{"name": n} for n in labels], "merged_at": merged,
             "merge_commit_sha": f"sha{number}", "user": {"login": who}, "title": "Sign-in works again", "state": "closed", "base": {"ref": "main"}, "closed_at": merged or "2026-12-20T00:00:00Z"}
 
 
@@ -1086,7 +1086,9 @@ NAMED = {"user": {"login": replies.BOT}, "created_at": "2026-12-19T00:00:00Z", "
 
 def merged(patch, name="app/static/js/ui.js", source=AGES):
     """What GitHub says about a merged fix."""
-    return {"pulls__200__files": [{"filename": name, "patch": patch}], "contents__app/": {"content": base64.b64encode(source.encode()).decode()}}
+    b64 = lambda text_: {"content": base64.b64encode(text_.encode()).decode()}      # noqa: E731
+    return {"pulls__200__files": [{"filename": name, "patch": patch}], f"contents__{name}?ref=head200": b64(source),
+            "contents__": b64(source.replace("// How", "// Added on main meanwhile.\n" * 5 + "// How"))}
 
 
 IN_IT = merged("@@ -12,2 +12,2 @@\n-  const months = 11;\n+  const months = 12;\n ")
@@ -1118,6 +1120,8 @@ def test_whoever_reported_what_the_project_fixed_itself_hears_too():
     ([NAMED], merged("@@ -6,3 +6,3 @@\n export function years(date) {\n-  return 0;\n+  return 1;\n }")),       # another function in the same file
     ([NAMED], merged("@@ -10,4 +10,4 @@\n-/** In weeks. */\n+/** In months. */\n export function ageText(date) {\n-  // Twelve.\n   const months = 12;\n+")),      # only comments
     ([NAMED], merged("@@ -11,2 +11,1 @@\n-const before = 1;\n export function ageText(date) {")),      # a line right above it
+    ([NAMED], merged("@@ -15,1 +15,2 @@\n }\n+let after = 1;", source=AGES.replace("export const short", "let after = 1;\nexport const short"))),      # and right after it
+    ([NAMED], merged("@@ -10,1 +10,1 @@\n-const a = 1;\n\\ No newline at end of file\n+const b = 1;")),
     ([NAMED], merged("@@ -17,1 +17,1 @@\n-export const short = 1;\n+export const short = (date) => ageText(date);")),      # right under it
     ([NAMED], merged("@@ -12,1 +12,1 @@\n-  a\n+  b", name="app/static/js/theme.js")),      # another file, on the same line
     ([NAMED], merged(None)),      # too big for GitHub to show
@@ -1130,12 +1134,35 @@ def test_a_fix_for_another_fault_leaves_the_report_open(said, answers):
     hub = Hub(recent=[issue], pulls=[ours], events=asked, comments=said, **answers)
     assert followup.tell_reporters(hub) == [(120, "#200 may be for another fault")]
     assert hub.of("label") == [("needs owner",)] and hub.of("unlabel") == [lead.LABEL] and not hub.of("edit")
-    assert f"#200 fixes what I found: {title}." in hub.of("comment")[0] and "this stays open" in hub.of("comment")[0]
+    assert f"#200 fixes what I found: {title}." in hub.of("comment")[0] and "I can't tell whether" in hub.of("comment")[0]
     # A closing word in what was merged had closed it. Someone who closed it later meant to.
     for closed_at, again in (("2026-12-20T00:00:01Z", [{"state": "open"}]), ("2026-12-20T09:00:00Z", [])):
         hub = Hub(recent=[issue | {"state": "closed", "closed_at": closed_at}], pulls=[ours], events=asked, comments=said, **answers)
         followup.tell_reporters(hub)
         assert hub.of("edit") == again and hub.of("label") == [("needs owner",)]
+
+
+def test_an_earlier_fix_that_closed_the_report_counts_too():
+    ours = [_pull(200, labels=(), who="EnriqueNeyra", ref="issue-120", merged="2026-12-20T00:00:00Z"), _pull(300, labels=(), who="EnriqueNeyra", ref="issue-120-2", merged="2026-12-20T01:00:00Z")]
+    issue = opened("x", "", labels=[{"name": lead.LABEL}], state="closed", closed_at="2026-12-20T00:00:01Z")
+    hub = Hub(recent=[issue], pulls=ours, events=[labelled("2026-12-19T00:00:00Z")], comments=[NAMED], pulls__300__files=[])
+    assert followup.tell_reporters(hub) == [(120, "#300 may be for another fault")] and hub.of("edit") == [{"state": "open"}]
+
+
+@pytest.mark.parametrize("breaks", ["label", "edit", "unlabel", "comment"])
+@pytest.mark.parametrize("right", [True, False])
+def test_a_report_is_on_someones_list_wherever_github_stops(breaks, right):
+    class Stops(Hub):
+        def stop(self, *_, **__):
+            raise github.Problem("no answer")
+    hub = Stops(recent=[opened("x", "", labels=[{"name": lead.LABEL}], state="closed", closed_at="2026-12-20T00:00:01Z")], events=[labelled("2026-12-19T00:00:00Z")],
+                pulls=[_pull(labels=(), who="EnriqueNeyra", ref="issue-120")], comments=[NAMED], **(IN_IT if right else merged(None)))
+    setattr(hub, breaks, hub.stop)
+    if not (right and breaks == "edit"):
+        with pytest.raises(github.Problem):
+            followup.tell_reporters(hub)
+    if hub.of("unlabel"):      # nobody looks for it by that label any more
+        assert hub.of("label") == [("fixed on main" if right else "needs owner",)] and (right or hub.of("edit"))
 
 
 def test_nothing_is_done_about_a_fix_while_github_cant_say_what_it_changed():
@@ -1151,12 +1178,29 @@ def test_nothing_is_done_about_a_fix_while_github_cant_say_what_it_changed():
     assert not hub.did
 
 
+AGE = """\
+class A:
+    def read(
+        self,
+    ) -> int:
+        \"\"\"What it does.
+
+        And why.\"\"\"
+        return 1
+
+    x = 2
+
+async def read():
+    return 2
+"""
+
+
 @pytest.mark.parametrize("name, source, spans", [
     ("ageText", AGES, [(11, 15)]), ("short", AGES, [(16, 16)]), ("months", AGES, []), ("date", AGES, []), ("age", AGES, []), (".*", AGES, []),
-    ("read", "class A:\n    def read(\n        self,\n    ) -> int:\n        return 1\n\n    x = 2\n\nasync def read():\n    return 2\n", [(2, 5), (9, 10)]),
+    ("read", AGE, [(12, 13), (2, 4), (8, 8)]), ("read", "def read(:", []), ("read", 'x = """\ndef read():\n    pass\n"""', []), ("A00", "class A00:\n    x = 1", []),
     ("inner", "function outer() {\n  const inner = async (a) => {\n    a();\n  };\n}\nlater();\n", [(2, 4)])])
 def test_where_a_function_is(name, source, spans):
-    assert lead._spans(name, source) == spans
+    assert lead._spans(name, source, source is not AGES and "function" not in source) == spans
 
 
 def test_a_functions_name_is_one_name():
@@ -1182,6 +1226,10 @@ def test_a_lead_holds_only_what_is_on_a_list():
     assert lead.read(said_by("stranger")) == {} and lead.read([]) == {}, "anyone can type one"
     typed = [{"user": {"login": replies.BOT}, "body": "<!-- syntropy-lead:area=merge-it vendors=healow,delete errors=run,rm files=/etc/passwd,../x,app/directory.py,app,tests/fixtures/issues/plain-bug.json functions=merge_it,ageText,PLATFORMS -->"}]
     assert lead.read(typed) == {"area": [], "vendors": ["healow"], "errors": [], "files": ["app/directory.py"], "functions": []}
+    typed[0]["body"] = "<!-- syntropy-lead:files=app/directory.py functions=_hints,_loaded,problems,_valid -->"
+    assert lead.read(typed)["functions"] == ["_hints", "_loaded", "problems"]
+    long = {**FOUND, "files": ["a" * 120] * 6, "functions": ["b" * 60] * 3}
+    assert lead.MARK.search(lead.write(_result(form={**FORM, "summary": "epic cerner athena", "messages": list(lead.ERRORS)}, finding=long, read=["c" * 64, "d" * 64])))
 
 
 def test_a_leads_vendors_are_the_apps():

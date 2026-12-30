@@ -188,7 +188,7 @@ def another(number: int, title: str) -> str:
     """When the fix isn't in what the reading of the report named, or the reading named nothing."""
     what = said(" ".join(title.split())[:120].rstrip("."))
     return _reply("merged", f"I looked for what causes this, and #{number} fixes what I found{f': {what}' if what else ''}. It goes out with the next version. "
-                            "I can't tell whether it's what you ran into, so this stays open, and I've passed it on.")
+                            "I can't tell whether it's what you ran into, so I've passed this on.")
 
 
 def released(version: str) -> str:
