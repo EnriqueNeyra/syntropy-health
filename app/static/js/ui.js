@@ -60,10 +60,7 @@ export function mount(el, content) {
  * is. An element with an id is followed when it moves. One with `data-own` is drawn by someone else, and left alone.
  */
 export function remount(el, content) {
-  const next = document.createElement("template");
-  next.innerHTML = render(content);
-  finish(next.content);
-  matchChildren(el, next.content);
+  matchChildren(el, mount(el.cloneNode(false), content));
   return el;
 }
 
