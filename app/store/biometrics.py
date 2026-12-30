@@ -104,10 +104,7 @@ def _profile_zone(profile_id: str) -> Optional[str]:
 
 def _tz(profile_id: Optional[str] = None) -> ZoneInfo:
     """A person's home time zone, or without one (or without a person) the server's."""
-    try:
-        return ZoneInfo((profile_id and _profile_zone(profile_id)) or settings.timezone_name())
-    except Exception:  # noqa: BLE001
-        return ZoneInfo("UTC")
+    return settings.zone(_profile_zone(profile_id) if profile_id else None)
 
 
 def zone_at(offset: Optional[int], tz: tzinfo) -> tzinfo:

@@ -8,13 +8,17 @@ Environment variables provide first-run defaults for credentials.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import secrets
 import time
 from typing import Any, Optional
+from zoneinfo import ZoneInfo
 
 from app.core import config, security
 from app.core.db import db, note_if_free, read
+
+log = logging.getLogger("syntropy.settings")
 
 # Platforms that authenticate via SMART on FHIR. Each has a production and a sandbox client ID: one from Settings or the
 # environment (``env`` for production, ``sandbox_env`` for the vendor's sandbox), else Syntropy Health's own
@@ -133,6 +137,24 @@ def delete_prefix_in(conn: Any, prefix: str) -> None:
 
 def timezone_name() -> str:
     return get("display.timezone") or config.timezone_name()
+
+
+_unknown_zones: list[str] = []
+
+
+def zone(name: Optional[str] = None) -> ZoneInfo:
+    """The time zone to tell a day by: this one (a person's), else the server's. One this computer doesn't know, such as a
+    newer one in a backup from another computer, is said in the log once, and the next in line stands in for it."""
+    for one in (name, timezone_name()):
+        if not one:
+            continue
+        try:
+            return ZoneInfo(one)
+        except (ValueError, OSError, KeyError):      # KeyError: ZoneInfoNotFoundError
+            if one not in _unknown_zones:
+                _unknown_zones.append(one)
+                log.warning("This computer doesn't know the time zone %r: days are told by another one", one)
+    return ZoneInfo("UTC")
 
 
 SERVER_ID = "server.id"

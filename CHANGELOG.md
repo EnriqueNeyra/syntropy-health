@@ -38,6 +38,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   hours: once a step took too long, readings were stored one at a time, with the whole day worked out again after each.
 - **Connecting again at 16 eClinicalWorks practices goes to the right one.** Another practice with the same name had taken their
   place in the directory since the start of December.
+- Days are told by the server's time zone, not UTC, when a restored backup names a zone this computer doesn't know, and the log says so. A
+  count of readings that fails is said there too, and isn't started again with every page.
 
 ## 1.11.2
 

@@ -105,12 +105,13 @@ def _store(by_connection: dict[Optional[str], int], by_profile: dict[str, int], 
 
 
 def _recount_in_background() -> None:
-    global _recounting
+    global _recounting, _counted_at
     try:
         by_connection, by_profile = _count()
-    except Exception:  # noqa: BLE001 - keep serving the previous counts
+    except Exception as exc:  # noqa: BLE001 - keep serving the previous counts
+        log.warning("Couldn't recount samples: %s", exc)
         with _lock:
-            _recounting = False
+            _recounting, _counted_at = False, time.time()      # not again with the very next request
             _arrived_while_recounting.clear()
         return
     with _lock:
