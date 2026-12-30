@@ -620,6 +620,22 @@ def test_a_changed_host_or_many_moves_wait_for_a_person(tmp_path):
     assert any("no longer published" in why for why in refresh.summarize(tmp_path)["review"])
 
 
+def test_a_new_listing_on_a_server_its_list_never_had_waits_for_a_person(tmp_path):
+    a = {"id": "a", "name": "Alpha", "platform": "epic", "fhir_base_url": "https://fhir.alpha.example.org/r4"}
+    folder = repo(tmp_path, {"epic.json": [a]})
+    for url, waits in (("https://fhir.riverside.example.com/r4", True), ("https://epicproxy.et1355.epichosted.com.example.net/r4", True), ("https://fhir.alpha.example.org:8443/r4", True),
+                       ("https://fhir.alpha.example.org/r4/two", False), ("https://epicproxy.et1355.epichosted.com/r4", False)):
+        (folder / "epic.json").write_text(json.dumps([a, {**a, "id": "n", "name": "Riverside", "fhir_base_url": url}]))
+        assert any("Riverside is new, on" in why for why in refresh.summarize(tmp_path)["review"]) == waits, url
+
+
+def test_the_servers_that_are_vendors_own_are_the_ones_in_use():
+    for name, servers in refresh.OWN_SERVERS.items():
+        hosts = {refresh.urlsplit(i["fhir_base_url"]).hostname for i in json.loads((ROOT / "app/data/institutions" / name).read_text())}
+        others = [h for h in hosts if not re.fullmatch(servers, h)]
+        assert hosts - set(others) and (name == "epic.json" or not others), (name, others[:5])
+
+
 def test_the_pull_request_text_stays_under_githubs_limit_however_many_sign_ins_fail(tmp_path):
     # The first check of every eClinicalWorks practice found 1,074 error pages, and GitHub refused the text that listed them.
     repo(tmp_path, {"epic.json": [{"id": "a", "name": "A", "platform": "epic", "fhir_base_url": "https://a.example.org/r4"}]})

@@ -1,4 +1,4 @@
-"""What's stuck, and whose it is. Read only: it asks GitHub and prints, and changes nothing.
+"""What's stuck, and whose it is. It asks GitHub and prints, and changes nothing.
 
     python -m scripts.upkeep [OWNER/REPOSITORY ...]        (this one, when none is named)
 
@@ -9,11 +9,15 @@ waits for the owner's yes has the label "needs owner".
 
 Whoever reads this may be able to merge, so it holds no words of anyone outside the project: what they wrote is named by its
 number and who they are. Nor does it send anyone to read what an update's own package says.
+
+Run in the cloud, where the two daily checks are, it also starts daily-check.yml, which does nothing: when that last ran is how the
+same list says on the owner's own computer that the checks have stopped.
 """
 from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import sys
 import tomllib
@@ -22,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote
 
-from scripts import land, phones, release, rollout
+from scripts import held, land, phones, release, rollout
 from scripts.issues.github import GitHub, Problem, when, who
 from scripts.issues.policy import OWNER
 from scripts.land import state
@@ -35,7 +39,10 @@ GIVEN_UP = timedelta(days=7)        # an update that hasn't passed by then won't
 YOUNG = timedelta(days=5)           # a bad version of a package is usually caught within days (.github/dependabot.yml waits as long)
 # What the Issues workflow runs, only ever inside the sandbox that each run checks first. One that fails is on this list.
 CLAUDE_CODE = {f"scripts/issues/claude-code/{name}" for name in ("package.json", "package-lock.json")}
+PHONES = f"{HERE}-mobile"
+MARK, MISSED = "daily-check.yml", timedelta(days=2)
 # What stops working on a day that's known. (what, the day, how many days before to say so, who renews it)
+AGAIN = (30, 14, 7, 3, 2, 1, 0)      # and how many days before it's said as new again: once isn't enough for something that stops
 RUNS_OUT = [
     ("the Mac app's Developer ID certificate", date(2027, 2, 1), 45, "owner"),
     ("the iPhone app's development certificate", date(2027, 9, 29), 45, "owner"),
@@ -130,6 +137,9 @@ def not_yet(hub: GitHub, pull: dict, now: datetime) -> tuple[str, str]:
             return "nobody", f"what it brings was first proposed on {since:%d %B}, and is merged once that's {YOUNG.days} days ago"
     if pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
         return "owner", "its workflow left it for a person, because of what changed in where people sign in"
+    if held.by_itself(hub, pull):
+        if why := held.why(hub.repository, pull, hub.call("GET", f"pulls/{pull['number']}/files?per_page=100")):
+            return "owner", why
     return "", ""
 
 
@@ -170,7 +180,8 @@ def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
             waited, name = now - pull["since"], name.removeprefix("(new) ")
             out.append(("nobody", f"{name}: a check failed, so it waits for the next version") if waited < GIVEN_UP else
                        ("owner", f"{'(new) ' if waited < GIVEN_UP + NEW else ''}{name}: this update hasn't passed since {pull['since']:%d %B}. Wait, or have the app changed for it"))
-        elif pull["not_yet"][0] == "owner":
+        elif pull["not_yet"][0] == "owner" and not (by == OWNER and pull["head"]["ref"] != "directory-refresh" and (how != "passed" or pull["draft"] or pull["mergeable_state"] == "dirty")):
+            # Our own work is finished first, and theirs to say yes to once it passed.
             out.append(("owner", f"{name}: {pull['not_yet'][1]}"))
         elif pull["mergeable_state"] == "dirty":
             out.append(("session", f"{name}: conflicts with main"))
@@ -187,6 +198,30 @@ def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
     return out
 
 
+def ran_out_of_time(hub: GitHub, run: dict) -> bool:
+    """GitHub calls a run cancelled when a job of it reached its time limit, as when someone stopped it. Only its notes tell."""
+    jobs = hub.call("GET", f"actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
+    return any(j["conclusion"] == "timed_out" or j["conclusion"] == "cancelled" and any(
+        "exceeded the maximum execution time" in (n["message"] or "") for n in hub.call("GET", f"check-runs/{j['id']}/annotations?per_page=50")) for j in jobs)
+
+
+OTHER_JOB = re.compile(r"(?:Rollout|Trial|Go back) ")      # what's started by hand under these names isn't the scheduled run done again
+
+
+def with_timeouts(hub: GitHub, runs: list[dict]) -> list[dict]:
+    """One workflow's runs, newest first, where those since the last that finished and that ran out of time say so."""
+    out = [dict(r) for r in runs]
+    for run in out:
+        if run["status"] != "completed" or run["conclusion"] == "skipped" or run["event"] == "workflow_dispatch" and OTHER_JOB.match(run.get("display_title") or ""):
+            continue
+        if run["conclusion"] != "cancelled":
+            break
+        if ran_out_of_time(hub, run):
+            run["conclusion"] = "timed_out"
+            break
+    return out
+
+
 def workflows(listed: list[dict], runs: list[dict]) -> list[tuple[str, str]]:
     """Each workflow's last finished run on main, and any that GitHub has stopped, as it does after 60 quiet days."""
     out = [("session", f"the workflow {plain(w['name'])} is switched off ({w['state']})") for w in listed if w["state"] == "disabled_inactivity"]
@@ -195,9 +230,8 @@ def workflows(listed: list[dict], runs: list[dict]) -> list[tuple[str, str]]:
     for run in runs:      # newest first
         if run["status"] != "completed" or run["conclusion"] in ("cancelled", "skipped"):
             continue
-        # A weekly run that failed and was done again by hand is over with, if the last one by hand passed. Not Rollout: what's
-        # started by hand there is another job.
-        again = run["event"] == "workflow_dispatch" and not re.match(r"(Rollout|Trial) ", run.get("display_title") or "")
+        # A weekly run that failed and was done again by hand is over with, if the last one by hand passed.
+        again = run["event"] == "workflow_dispatch" and not OTHER_JOB.match(run.get("display_title") or "")
         if run["event"] in ("push", "schedule") or again and by_hand_last.setdefault(run["workflow_id"], run["conclusion"]) == "success":
             last.setdefault(run["workflow_id"], run)
     # A release that someone stopped or hurried by hand, when that didn't work and wasn't done again.
@@ -207,7 +241,7 @@ def workflows(listed: list[dict], runs: list[dict]) -> list[tuple[str, str]]:
             by_hand.setdefault(run["display_title"], run)
     out += [("session", f"{plain(title)} was started by hand and didn't finish: {r['html_url']}. Run it again") for title, r in by_hand.items()
             if r["conclusion"] != "success" and not (r["conclusion"] == "cancelled" and title.startswith("Rollout now "))]
-    return out + [("session", f"{plain(r['name'])} fails on main: {r['html_url']}") for r in last.values() if r["conclusion"] != "success"]
+    return out + [("session", f"{plain(r['name'])} {'ran out of time' if r['conclusion'] == 'timed_out' else 'fails'} on main: {r['html_url']}") for r in last.values() if r["conclusion"] != "success"]
 
 
 def issues(found: list[dict], now: datetime) -> list[tuple[str, str]]:
@@ -251,6 +285,66 @@ def store(apps: dict) -> list[tuple[str, str]]:
     return [("session", said)] if said else []
 
 
+def runs_out(today: date) -> list[tuple[str, str]]:
+    out = []
+    for what, day, early, whose in RUNS_OUT:
+        if (left := (day - today).days) <= early:
+            when_ = f"runs out on {day:%d %B %Y}, in {left} days" if left > 1 else f"runs out on {day:%d %B %Y}" if left >= 0 else f"ran out on {day:%d %B %Y}"
+            out.append((whose, f"{'(new) ' if left in (early, *AGAIN) or left < 0 else ''}{what} {when_}"))
+    return out
+
+
+def on_testflight(hub: GitHub, now: datetime) -> list[tuple[str, str]]:
+    """An iPhone version that's there for the owner to try, and that people don't have yet. As new when it's uploaded, and weekly.
+    Only what GitHub uploaded (testflight.yml) is known here, and not a build that a Mac sent itself."""
+    runs = hub.call("GET", "actions/workflows/testflight.yml/runs?branch=main&status=success&per_page=1")["workflow_runs"]
+    if not runs:
+        return []
+    found = set(re.findall(r"\bMARKETING_VERSION = (\d+(?:\.\d+){1,2});", _text(hub, "ios/SyntropyHealth.xcodeproj/project.pbxproj", runs[0]["head_sha"])))
+    if len(found) != 1:
+        return [("session", "couldn't tell which iPhone version is on TestFlight")]
+    try:
+        out = phones.in_the_app_store()[0]
+    except (OSError, ValueError, KeyError, IndexError):
+        return []      # store() says so
+    if phones.number(version := found.pop()) <= phones.number(out):
+        return []
+    since = when(runs[0]["updated_at"])
+    sent = hub.call("GET", "actions/workflows/appstore.yml/runs?branch=main&status=success&per_page=20")["workflow_runs"]
+    if any(r["display_title"] == "App Store submit" and when(r["created_at"]) > since for r in sent):
+        return []      # they said so, and it's with Apple
+    return [("owner", f"{'(new) ' if (now - since) % timedelta(days=7) < NEW else ''}iPhone app {version} has been on TestFlight since {since:%d %B}, for you to try. "
+                      f"It goes to the App Store once you say so; people have {out}")]
+
+
+def not_running(hub: GitHub, what: str, now: datetime) -> list[tuple[str, str]]:
+    """Whether a daily check has stopped. Asked from anywhere but the check itself."""
+    runs = hub.call("GET", f"actions/workflows/{MARK}/runs?per_page=1")["workflow_runs"]
+    last = when(runs[0]["created_at"] if runs else hub.call("GET", f"actions/workflows/{MARK}")["created_at"])
+    if now - last < MISSED:
+        return []
+    return [("owner", f"(new) the daily check of {what} hasn't run since {last:%d %B}, so nobody has looked after what's stuck there: see claude.ai/code/routines")]
+
+
+def from_here(now: datetime) -> list[tuple[str, str]]:
+    """What the server's list says about the phone apps too, on the owner's own computer: the check in the cloud can't look there."""
+    hub, out = GitHub(PHONES), []
+    for ask in (lambda: on_testflight(hub, now), lambda: not_running(GitHub(HERE), "the server", now), lambda: not_running(hub, "the phone apps and the website", now)):
+        try:
+            out += ask()
+        except Problem as problem:
+            out.append(("session", f"couldn't look at TestFlight or when the daily checks last ran: {problem}"))
+    return out
+
+
+def leave_mark(repository: str) -> list[tuple[str, str]]:
+    try:
+        GitHub(repository).call("POST", f"actions/workflows/{MARK}/dispatches", {"ref": "main"})
+    except Problem as problem:
+        return [("session", f"couldn't start {MARK}, so the owner will be told that this check doesn't run: {problem}")]
+    return []
+
+
 def site_behind(read: dict) -> list[tuple[str, str]]:
     """What came out since the website was last read against it."""
     out = []
@@ -273,7 +367,7 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
     listed = hub.call("GET", "actions/workflows?per_page=100")["workflows"]
     active = [f"actions/workflows/{w['id']}/runs?branch={quote(main)}&per_page=20" for w in listed if w["state"] == "active"]
     with ThreadPoolExecutor(6) as together:
-        out = workflows(listed, [r for page in together.map(lambda path: hub.call("GET", path), active) for r in page["workflow_runs"]])
+        out = workflows(listed, [r for page in together.map(lambda path: with_timeouts(hub, hub.call("GET", path)["workflow_runs"]), active) for r in page])
     found = []
     for number in [p["number"] for p in hub.call("GET", "pulls?state=open&per_page=50")]:
         pull = hub.call("GET", f"pulls/{number}")
@@ -291,12 +385,12 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
         out += releases(*rollout.look(hub), [t["name"] for t in hub.call("GET", "tags?per_page=30")], _text(hub, "CHANGELOG.md", main), now)
         out += issues_unread(hub.call("GET", "actions/workflows/issues.yml/runs?status=failure&per_page=20")["workflow_runs"], now)
         out += store(json.loads(phones.LIST.read_text()))
-        out += [(whose, f"{'(new) ' if day - now.date() == timedelta(days=early) else ''}{what} runs out on {day:%d %B %Y}") for what, day, early, whose in RUNS_OUT if day - now.date() <= timedelta(days=early)]
+        out += runs_out(now.date())
     return out
 
 
 def main(args: list[str]) -> int:
-    now, broken = datetime.now(UTC), False
+    now, broken, cloud = datetime.now(UTC), False, os.environ.get("CLAUDE_CODE_REMOTE") == "true"
     for repository in args or [HERE]:
         print(f"{repository}:")
         try:
@@ -305,6 +399,10 @@ def main(args: list[str]) -> int:
             print(f"  session  couldn't look: {problem}")
             broken = True
             continue
+        if cloud and repository in (HERE, PHONES):
+            found += leave_mark(repository)
+        elif repository == HERE:
+            found += from_here(now)
         for whose, what in sorted(found, reverse=True) or [("", "nothing is stuck")]:
             print(f"  {whose:8} {what}")
     return int(broken)
