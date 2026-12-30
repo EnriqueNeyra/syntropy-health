@@ -1,5 +1,5 @@
 {
- "checked": "2026-12-29",
+ "checked": "2026-12-30",
  "servers": {
   "https://arrprd.kdmc.net/fhir/api/fhir/r4": {
    "status": "client_unknown",
@@ -27,6 +27,10 @@
   "https://epicprdext.stfranciscare.org/fhirproxy/api/fhir/r4": {
    "status": "unreachable",
    "since": "2026-12-01"
+  },
+  "https://epicproxy.bhsala.com/fhirproxy/home/api/fhir/r4": {
+   "status": "unreachable",
+   "since": "2026-12-29"
   },
   "https://epicproxy.et0278.epichosted.com/apiproxylegprd/api/fhir/r4": {
    "status": "client_unknown",
@@ -453,6 +457,10 @@
   "https://fhir4.healow.com/fhir/r4/ahjaed": {
    "status": "error_page",
    "since": "2026-11-03"
+  },
+  "https://fhir4.healow.com/fhir/r4/ahjcdd": {
+   "status": "error_page",
+   "since": "2026-12-30"
   },
   "https://fhir4.healow.com/fhir/r4/aiacdd": {
    "status": "error_page",
@@ -2462,6 +2470,10 @@
    "status": "error_page",
    "since": "2026-11-03"
   },
+  "https://fhir4.healow.com/fhir/r4/ejhecd": {
+   "status": "portal_error",
+   "since": "2026-12-30"
+  },
   "https://fhir4.healow.com/fhir/r4/ejhgcd": {
    "status": "error_page",
    "since": "2026-11-03"
@@ -2493,6 +2505,10 @@
   "https://fhir4.healow.com/fhir/r4/facfdd": {
    "status": "error_page",
    "since": "2026-11-03"
+  },
+  "https://fhir4.healow.com/fhir/r4/facjcd": {
+   "status": "error_page",
+   "since": "2026-12-30"
   },
   "https://fhir4.healow.com/fhir/r4/fadaed": {
    "status": "error_page",
@@ -2593,6 +2609,10 @@
   "https://fhir4.healow.com/fhir/r4/fcddca": {
    "status": "error_page",
    "since": "2026-11-03"
+  },
+  "https://fhir4.healow.com/fhir/r4/fceiad": {
+   "status": "error_page",
+   "since": "2026-12-30"
   },
   "https://fhir4.healow.com/fhir/r4/fcfcca": {
    "status": "error_page",
@@ -3832,6 +3852,10 @@
    "status": "error_page",
    "since": "2026-11-03"
   },
+  "https://fhir4.healow.com/fhir/r4/hfhibd": {
+   "status": "error_page",
+   "since": "2026-12-30"
+  },
   "https://fhir4.healow.com/fhir/r4/hfhidd": {
    "status": "error_page",
    "since": "2026-11-03"
@@ -4520,6 +4544,10 @@
    "status": "error_page",
    "since": "2026-11-03"
   },
+  "https://fhir4.healow.com/fhir/r4/iiiicd": {
+   "status": "error_page",
+   "since": "2026-12-30"
+  },
   "https://fhir4.healow.com/fhir/r4/iijcbd": {
    "status": "error_page",
    "since": "2026-11-03"
@@ -5164,13 +5192,12 @@
   }
  },
  "watching": {
-  "https://arr.methodisthospitals.org/fhir/api/fhir/r4": {
+  "https://api.baptist-health.org/interconnect-fhir/api/fhir/r4": {
    "status": "unreachable",
-   "since": "2026-12-29"
-  },
-  "https://epicproxy.bhsala.com/fhirproxy/home/api/fhir/r4": {
-   "status": "unreachable",
-   "since": "2026-12-29"
+   "since": "2026-12-30"
   }
+ },
+ "missing_lists": {
+  "medhost": "2026-12-30"
  }
 }
