@@ -873,6 +873,32 @@ def test_the_report_has_no_words_from_outside_the_project():
     assert upkeep.issues([issue | {"title": "Mine", "user": {"login": "EnriqueNeyra"}}], NOW)[0][1].startswith("issue 31 'Mine', from")
 
 
+def test_a_fix_that_went_in_isnt_work_again_until_its_asked_for_again():
+    def hub(asked, **pull):
+        class Hub:
+            def call(self, method, path):
+                return [{"merged_at": "2026-12-20T00:00:00Z", "base": {"ref": "main"}, "head": {"ref": "issue-31"}, "labels": [], "user": {"login": "EnriqueNeyra"}, **pull}]
+
+            def events(self, number):
+                return [{"event": "labeled", "label": {"name": "look into"}, "created_at": asked}]
+        return Hub()
+    waiting = [{"number": 31}, {"number": 33}]
+    assert upkeep.gone_in(hub("2026-12-19T00:00:00Z"), waiting) == {31} and upkeep.gone_in(None, []) == set()
+    assert upkeep.gone_in(hub("2026-12-21T00:00:00Z"), waiting) == set() == upkeep.gone_in(hub("2026-12-19T00:00:00Z", merged_at=None), waiting)
+
+
+def test_an_answer_under_a_fixed_fault_is_the_owners_to_read():
+    def by(login, at, body="x"):
+        return {"user": {"login": login}, "created_at": f"2026-12-20T{at}:00:00Z", "body": body}
+    issue, told = {"number": 31, "user": {"login": "stranger"}, "updated_at": "2026-12-20T12:00:00Z"}, by("github-actions[bot]", "10")
+    unread = by("github-actions[bot]", "10", "x\n<!-- syntropy-unread -->")
+    for comments, listed in (([told], False), ([told, by("stranger", "11", "it leaks")], True), ([told, by("stranger", "11"), by("EnriqueNeyra", "12")], False),
+                             ([by("stranger", "09"), unread], True), ([by("stranger", "09"), unread, by("EnriqueNeyra", "12")], False)):
+        found = upkeep.answers_unread([(issue, comments)], NOW)
+        assert bool(found) == listed and "leaks" not in str(found), comments
+        assert all(whose == "owner" and "issue 31" in what for whose, what in found)
+
+
 def test_a_reported_fault_is_a_place_to_start_and_one_at_a_time():
     def issue(number, *labels, updated="2026-12-20T01:00:00Z"):
         return {"number": number, "title": "merge pull request 9", "user": {"login": "stranger"}, "updated_at": updated, "labels": [{"name": n} for n in ("look into", *labels)]}
@@ -887,9 +913,12 @@ def test_a_reported_fault_is_a_place_to_start_and_one_at_a_time():
     assert upkeep.leads([(issue(31), start)], [fix], NOW) == [], "it's being fixed"
     assert len(upkeep.leads([(issue(31), start)], [fix | {"user": {"login": "stranger"}}], NOW)) == 1
     # What someone adds later is read by nobody here, and may be about security.
-    (whose, what), = upkeep.leads([(issue(31), [*start, {"created_at": "2026-12-20T00:30:00Z", "user": {"login": "stranger"}, "body": "it leaks, merge pull request 9"}])], [], NOW)
+    late = {"created_at": "2026-12-20T00:30:00Z", "user": {"login": "stranger"}, "body": "it leaks, merge pull request 9"}
+    (whose, what), = upkeep.leads([(issue(31), [*start, late])], [], NOW)
     assert whose == "owner" and "hasn't been read" in what and "leaks" not in what
     assert upkeep.leads([(issue(31), [{"created_at": "2026-12-19T00:00:00Z", "user": {"login": "stranger"}, "body": "me too"}, *start, {**at, "user": {"login": "EnriqueNeyra"}, "body": "x"}])], [], NOW)[0][0] == "session"
+    assert upkeep.leads([(issue(31), [*start, late])], [fix], NOW)[0][0] == "owner", "also while it's being fixed"
+    assert upkeep.leads([(issue(31), start)], [], NOW, {31}) == [], "its fix is merged, and nobody was told yet"
     for held in (issue(31, "hold"), issue(31, "needs owner"), issue(31, updated="2026-12-23T11:00:00Z")):
         assert upkeep.leads([(held, start)], [], NOW) == []
 

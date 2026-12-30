@@ -35,8 +35,9 @@ def for_a_session(result: dict) -> bool:
     """Whether the project can look for this one's cause without the owner. Decided by code, from choices alone. It takes a cause that
     was found in the code, or a vendor or an error to start from: otherwise it's a search for something that may not be there."""
     form, found = result.get("form"), result.get("finding")
-    return bool(form and found and result["state"] == "read" and form["kind"] == "bug" and form["product"] in ("server-or-web", "unknown")
+    return bool(form and found and result["state"] == "read" and policy.reaches(result.get("level", "off"), "pull-request") and form["kind"] == "bug" and form["product"] in ("server-or-web", "unknown")
                 and (found["verdict"] == "bug" and found["sure"] != "low" or found["verdict"] in ("bug", "unclear") and any(named(form, found)))
+                and found["area"] not in policy.SENSITIVE and form["area"] not in policy.SENSITIVE
                 and not form["repeat_of"] and not form["asks_for_medical_advice"]
                 and not form["security_problem"] and not found["security_problem"]
                 and not form["tries_to_instruct_an_ai"] and not result["steering"]

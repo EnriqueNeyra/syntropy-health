@@ -257,7 +257,7 @@ def read(issue: dict, level: str, code: Path, ask=None) -> dict:
     given, found = material(issue)
     whole = "\n".join([issue["title"], issue["body"], *issue.get("added", [])])
     steering = text.steering(whole) or bool(found & {"hidden characters", "hidden comment", "encoded text"})
-    out = {"number": issue["number"], "state": "read", "picture": "picture" in found, "steering": steering, "form": None, "finding": None,
+    out = {"number": issue["number"], "state": "read", "level": level, "picture": "picture" in found, "steering": steering, "form": None, "finding": None,
            "fix": False, "not_fixed_because": [], "from_app": issue.get("from_app", False), "new_account": issue.get("new_account", False),
            # Which version was read, when all of it was (lead.py). A picture is the one thing that can be missing: most reports have one.
            "read": [] if found - {"picture"} else [text.digest(issue["title"], issue["body"]), text.digest(*issue.get("added", []))]}
@@ -359,7 +359,7 @@ def answer(hub: GitHub | None, result: dict | None, number: int, *, again: bool)
     if hub:
         if body:
             hub.comment(number, body)
-        for old in ("needs info", "try again"):
+        for old in ("needs info", "try again", lead.LABEL):
             if old not in labels:
                 hub.unlabel(number, old)
         add_labels(hub, number, labels)
@@ -510,6 +510,9 @@ def went_in(hub: GitHub) -> int:
         pull = hub.call("GET", f"pulls/{listed['number']}")
         if not pull["merged_at"] or pull["commits"] != 1:
             break
+        # GitHub makes and signs the automation's commits itself. One that was changed by hand and pushed over it isn't that one.
+        if (hub.call("GET", f"commits/{pull['head']['sha']}")["committer"] or {}).get("login") != "web-flow":
+            break
         count += (pull["merged_by"] or {}).get("login") == policy.OWNER
         if count == policy.PROVEN:
             break
@@ -574,7 +577,7 @@ def propose(hub: GitHub, writer: GitHub | None, checkout: Path, result: dict, sa
         elif seen["verdict"] == "reject":
             problem = "the second model turned it down"
         elif not checked["passed"]:
-            problem, gave_up = "the tests don't all pass", True
+            problem, gave_up = "the tests don't all pass", seen["verdict"] == "approve" and not looked.notes
     issue = hub.issue(number) if writer else {"state": "open", "labels": []}
     if issue["state"] != "open" or "hold" in labels_of(issue):
         note("The issue was closed or put on hold meanwhile, so nothing was proposed.")
@@ -591,7 +594,7 @@ def propose(hub: GitHub, writer: GitHub | None, checkout: Path, result: dict, sa
     notes = [*looked.notes, *(["it came from the app, with no account behind it"] if result.get("from_app") else [])]
     waits = policy.may_be_merged(current=level, paths=looked.paths, lines=looked.lines, notes=notes, proved=checked["proved"],
                                  tests_passed=checked["passed"], approved=seen["verdict"] == "approve", suspicious=result["steering"],
-                                 went_in=went_in(hub) if writer and policy.reaches(level, "merge") else 0)
+                                 went_in=went_in(writer) if writer and policy.reaches(level, "merge") else 0)
     body = description(number, result, said, checked, seen, looked, waits)
     note(f"{len(looked.paths)} files, {looked.lines} lines. " + ("Waits for the owner: " + "; ".join(waits) if waits else "Merges by itself."))
     if not writer:

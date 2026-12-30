@@ -24,6 +24,19 @@ def fixes(pull: dict) -> int | None:
     return int(match[1]) if match else None
 
 
+def said_since(comments: list[dict]) -> bool:
+    """Whether someone wrote something after the last thing the automation or the owner did. No one has read that."""
+    ours_last = max((c["created_at"] for c in comments if who(c) in (replies.BOT, policy.OWNER)), default="")
+    return any(max(c["created_at"], c.get("updated_at") or "") > ours_last for c in comments if who(c) not in (replies.BOT, policy.OWNER))
+
+
+def with_unread(hub: GitHub, issue: dict, body: str) -> str:
+    """A reply, marked when it goes under something nobody has read, so that the daily list still says so (upkeep.py)."""
+    comments = hub.comments(issue["number"])
+    looked_into = lead.LABEL in labels_of(issue)
+    return f"{body}\n{replies.UNREAD}" if said_since(comments) or looked_into and lead.unread(issue, comments) else body
+
+
 def try_again(hub: GitHub) -> list[int]:
     """Reads again what couldn't be read, once: a second failure is given to the owner by that run."""
     numbers = [i["number"] for i in hub.issues(state="open", labels="try again")][:3]
@@ -35,13 +48,16 @@ def try_again(hub: GitHub) -> list[int]:
 
 
 def missed(hub: GitHub, now: datetime) -> list[int]:
-    """Issues from the last three days that nothing was done about, which is what a broken run looks like from outside."""
+    """Issues from the last three days that nothing was done about, which is what a broken run looks like from outside. So does one that
+    was told of a fix and then heard no more."""
     found = []
     for issue in hub.issues(state="open", sort="created", direction="desc"):
         age = now - when(issue["created_at"])
         if not timedelta(hours=2) < age < timedelta(days=3) or (who(issue) in (policy.OWNER, replies.BOT) and not from_app(issue)):
             continue
-        if labels_of(issue) & {*LABELS, "invalid"} - {APP_FEEDBACK} or any(ours(c) for c in hub.comments(issue["number"])):
+        said = [c for c in hub.comments(issue["number"]) if ours(c)]
+        stopped = bool(said) and replies.TRYING in said[-1]["body"] and now - when(said[-1]["created_at"]) > timedelta(hours=4)
+        if labels_of(issue) & {*LABELS, "invalid"} - {APP_FEEDBACK, "bug" if stopped else ""} or said and not stopped:
             continue
         add_labels(hub, issue["number"], ["needs owner"])
         found.append(issue["number"])
@@ -58,7 +74,8 @@ def tell_reporters(hub: GitHub) -> list[tuple[int, str]]:
             continue
         hub.unlabel(number, "fix ready")
         if merged := next((p for p in from_here if p["merged_at"]), None):
-            hub.comment(number, replies.merged())
+            hub.comment(number, with_unread(hub, issue, replies.merged()))
+            hub.unlabel(number, lead.LABEL)
             add_labels(hub, number, ["fixed on main"])
             told.append((number, f"merged in #{merged['number']}"))
         else:
@@ -70,15 +87,15 @@ def tell_reporters(hub: GitHub) -> list[tuple[int, str]]:
             if pull["base"]["ref"] == "main" and "automatic fix" not in labels_of(pull) and (number := fixes(pull)):
                 last[number] = max(last.get(number, pull), pull, key=lambda p: p["closed_at"])
         under_way = {fixes(p) for p in hub.call("GET", "pulls?state=open&per_page=100")}
-        for number in [i["number"] for i in looked_into if i["number"] in last]:
-            pull = last[number]
+        for issue in [i for i in looked_into if i["number"] in last]:
+            number, pull = issue["number"], last[issue["number"]]
             # Asked for again since that one was merged or closed, or its next one is open: what counts is still to come.
             asked = [e["created_at"] for e in hub.events(number) if e["event"] == "labeled" and e["label"]["name"] == lead.LABEL]
             if number in under_way or not asked or max(asked) > pull["closed_at"]:
                 continue
             hub.unlabel(number, lead.LABEL)
             if pull["merged_at"]:
-                hub.comment(number, replies.looked_for(pull["number"], pull["title"]))
+                hub.comment(number, with_unread(hub, issue, replies.looked_for(pull["number"], pull["title"])))
                 add_labels(hub, number, ["fixed on main"])
                 told.append((number, f"merged in #{pull['number']}"))
             else:
@@ -90,7 +107,7 @@ def tell_reporters(hub: GitHub) -> list[tuple[int, str]]:
         out = pulls_in(hub, latest["tag_name"])
         for issue in waiting:
             if issue["number"] in out:
-                hub.comment(issue["number"], replies.released(latest["tag_name"].lstrip("v")))
+                hub.comment(issue["number"], with_unread(hub, issue, replies.released(latest["tag_name"].lstrip("v"))))
                 hub.unlabel(issue["number"], "fixed on main")
                 add_labels(hub, issue["number"], ["released"])
                 told.append((issue["number"], latest["tag_name"]))
@@ -98,14 +115,12 @@ def tell_reporters(hub: GitHub) -> list[tuple[int, str]]:
 
 
 def pulls_in(hub: GitHub, tag: str) -> set[int]:
-    """The issues whose fix is in a release."""
-    found = set()
+    """The issues whose fix is in a release. With more than one, the last counts: the ones before it weren't it."""
+    last: dict[int, dict] = {}
     for pull in hub.call("GET", "pulls?state=closed&sort=updated&direction=desc&per_page=100"):
         if (number := fixes(pull)) and pull["merged_at"] and pull["base"]["ref"] == "main":
-            compared = hub.call("GET", f"compare/{pull['merge_commit_sha']}...{tag}")
-            if compared["status"] in ("ahead", "identical"):
-                found.add(number)
-    return found
+            last[number] = max(last.get(number, pull), pull, key=lambda p: p["merged_at"])
+    return {n for n, pull in last.items() if hub.call("GET", f"compare/{pull['merge_commit_sha']}...{tag}")["status"] in ("ahead", "identical")}
 
 
 def main(args: list[str]) -> int:

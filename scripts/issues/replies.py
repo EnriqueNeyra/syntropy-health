@@ -8,6 +8,8 @@ import unicodedata
 
 MARK = "<!-- syntropy-issues:{} -->"      # how a later run finds these replies. Trusted only on this workflow's own comments
 BOT = "github-actions[bot]"
+UNREAD = "<!-- syntropy-unread -->"         # put on one that goes under something nobody has read yet
+TRYING = "I'm trying a fix now. If it works, I'll link it here."
 FOOT = "<sub>This is an automatic reply, written with AI, so it can be wrong. If it is, say so here.</sub>"
 REPORT_PRIVATELY = "https://github.com/EnriqueNeyra/syntropy-health/security/advisories/new"
 SETUP = "https://health.syntropylabs.io/setup/"
@@ -140,7 +142,7 @@ def answer(read: dict, found: dict | None, *, will_try: bool, picture: bool) -> 
             ["question", *([] if finding else ["needs owner"])]
     if verdict == "bug":
         return _reply("answer", f"Thanks for the report. {finding or 'I can see how this happens.'}",
-                      "I'm trying a fix now. If it works, I'll link it here." if will_try else "I've passed it on, with what I found.",
+                      TRYING if will_try else "I've passed it on, with what I found.",
                       remove_picture), ["bug", *([] if will_try else ["needs owner"])]
     return _reply("answer", "Thanks for the report. I couldn't tell what causes this from the code alone, so I've passed it on.",
                   remove_picture), ["needs owner"]
@@ -152,7 +154,7 @@ def looked_into(found: dict | None, *, will_try: bool) -> tuple[str, list[str]]:
     verdict = found["verdict"] if found else "unclear"
     kind = {"bug": ["bug"], "idea": ["enhancement"], "in-the-phone-app": ["bug", "phone app"], "not-a-bug": ["question"]}.get(verdict, [])
     if verdict == "bug" and will_try:
-        return _reply("answer", finding or "I can see how this happens.", "I'm trying a fix now. If it works, I'll link it here."), kind
+        return _reply("answer", finding or "I can see how this happens.", TRYING), kind
     return _reply("answer", finding or ("I can see how this happens." if verdict == "bug" else "I couldn't tell what causes this from the code alone."),
                   "I've passed it on, with what I found." if finding else "I've passed it on."), [*kind, "needs owner"]
 

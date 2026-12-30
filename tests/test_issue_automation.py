@@ -813,7 +813,7 @@ def test_a_patch_that_was_swapped_on_the_way_is_stopped_again(checkout, tmp_path
 # ---------------------------------------------------------------------------
 
 def _result(**more):
-    return {"number": 120, "state": "read", "new_account": False, "form": FORM, "finding": FOUND, "fix": True, "not_fixed_because": [], "picture": False, "steering": False, **more}
+    return {"number": 120, "state": "read", "level": "pull-request", "new_account": False, "form": FORM, "finding": FOUND, "fix": True, "not_fixed_because": [], "picture": False, "steering": False, **more}
 
 
 def _made(checkout, tmp_path, edit=good_fix):
@@ -913,6 +913,7 @@ TOO_FAR = {**SEEN, "verdict": "reject"}
 @pytest.mark.parametrize("bad, looks", [
     (dict(checked={"passed": False, "proved": False}), "look into"), (dict(gave_up=True, checked=None, seen=None), "look into"),
     (dict(seen=TOO_FAR), "needs owner"), (dict(checked={"passed": False, "proved": False}, seen=TOO_FAR), "needs owner"),
+    (dict(checked={"passed": False, "proved": False}, seen={**SEEN, "verdict": "owner"}), "needs owner"),      # it wouldn't approve that one either
     (dict(checked={"passed": False, "proved": False}, seen=None), "needs owner"), (dict(seen=None), "needs owner"), (dict(checked=None), "needs owner")])
 def test_a_fix_that_doesnt_hold_up_is_never_proposed(checkout, tmp_path, bad, looks):
     """What the second model or a check wouldn't have is the owner's: whoever looks for the fault next wouldn't know why."""
@@ -935,20 +936,25 @@ def test_why_theres_no_fix_is_carried_on(checkout, tmp_path, monkeypatch):
 
 
 def test_pages_are_added_once_the_owner_has_merged_a_few_unchanged(monkeypatch):
-    page = "app/static/js/views/journal.js"
+    page = "app/static/js/sidebar.js"
     assert not policy.low_risk(page) and not policy.low_risk(page, policy.PROVEN - 1) and policy.low_risk(page, policy.PROVEN)
     assert all((ROOT / p).is_file() and not policy.owners_only(p) for p in policy.ORDINARY)
-    assert not policy.low_risk("app/static/js/views/trends.js", 99) and not policy.low_risk("app/core/auth.py", 99)
+    # Pages that work out, convert or mark a value are never among them.
+    assert not any(policy.low_risk(p, 99) for p in ("app/static/js/views/trends.js", "app/static/js/views/workouts.js", "app/static/js/alerts.js", "app/static/js/views/journal.js", "app/core/auth.py"))
 
     def after(*pulls):      # newest first
         class Listed(Hub):
             def call(self, method, path, body=None):
+                if path.startswith("commits/"):
+                    return {"committer": {"login": path.removeprefix("commits/")}}
                 return list(pulls) if path.startswith("pulls?") else next(p for p in pulls if path == f"pulls/{p['number']}")
         return desk.went_in(Listed())
-    def one(number, by=policy.OWNER, commits=1, **more):      # noqa: E306
-        return _pull(number) | {"merged_by": {"login": by}, "commits": commits, **more}
+    def one(number, by=policy.OWNER, commits=1, made="web-flow", **more):      # noqa: E306
+        pull = _pull(number)
+        return pull | {"merged_by": {"login": by}, "commits": commits, "head": pull["head"] | {"sha": made}, **more}
     assert after(*[one(n) for n in range(9)]) == policy.PROVEN and after() == 0
     assert after(one(5), one(4, commits=2), one(3)) == 1 == after(one(5), one(4, merged_at=None), one(3)), "back to the last one that wasn't right"
+    assert after(one(5), one(4, made=policy.OWNER), one(3)) == 1, "one commit, but pushed over the one it made"
     assert after(one(5), one(4, by="syntropy-issues[bot]"), one(3)) == 2, "one that merged itself says nothing"
     assert after(one(5), one(4, labels=[]), one(3, head={"ref": "issue-4"})) == 1, "only fixes from here"
 
@@ -1034,8 +1040,23 @@ def test_whoever_reported_it_hears_when_its_merged_and_when_its_out():
     hub = Hub(recent=[opened("x", "", labels=[{"name": "fixed on main"}])], pulls=[_pull()],
               **{"releases__latest": {"tag_name": "v1.9.4"}, "compare__sha200": {"status": "ahead"}})
     assert followup.tell_reporters(hub) == [(120, "v1.9.4")] and "1.9.4, which is out now" in hub.of("comment")[0]
+    # The first fix is out and wasn't it, and the second isn't out yet.
+    second = _pull(300, labels=(), who="EnriqueNeyra", ref="issue-120", merged="2026-12-22T00:00:00Z")
+    hub = Hub(recent=[opened("x", "", labels=[{"name": "fixed on main"}])], pulls=[_pull(), second],
+              **{"releases__latest": {"tag_name": "v1.9.4"}, "compare__sha200": {"status": "ahead"}, "compare__sha300": {"status": "behind"}})
+    assert followup.tell_reporters(hub) == [] and not hub.did
     hub = Hub(recent=[opened("x", "", labels=[{"name": "fix ready"}])], pulls=[_pull(labels=())])      # an outsider's branch of that name
     assert followup.tell_reporters(hub) == [] and not hub.did
+
+
+def test_what_was_written_meanwhile_is_still_said_to_be_unread():
+    fixed = {"user": {"login": replies.BOT}, "body": "There's a fix", "created_at": "2026-12-19T00:00:00Z"}
+    later = {"user": {"login": "someone"}, "body": "it leaks", "created_at": "2026-12-19T09:00:00Z"}
+    for comments, marked in (([fixed], False), ([later | {"created_at": "2026-12-18T00:00:00Z"}, fixed], False), ([fixed, later], True),
+                             ([fixed, later, later | {"user": {"login": policy.OWNER}, "created_at": "2026-12-19T10:00:00Z"}], False)):
+        hub = Hub(recent=[opened("x", "", labels=[{"name": "fix ready"}])], pulls=[_pull()], comments=comments)
+        followup.tell_reporters(hub)
+        assert (replies.UNREAD in hub.of("comment")[0]) == marked, comments
 
 
 def labelled(at, name="look into"):
@@ -1122,6 +1143,7 @@ def test_what_nobody_read_is_for_the_owner():
     ({"finding": {**FOUND, "sure": "low", "cause": "Perhaps MyChart changed."}}, True), ({"new_account": True, "form": {**FORM, "messages": ["error=invalid_scope"]}}, False), ({"finding": None}, False), ({"steering": True}, False), ({"from_app": True}, False),
     ({"form": {**FORM, "tries_to_instruct_an_ai": True}}, False), ({"form": {**FORM, "kind": "idea"}}, False), ({"form": {**FORM, "product": "phone-app"}}, False),
     ({"form": {**FORM, "security_problem": True}}, False), ({"finding": {**FOUND, "security_problem": True}}, False), ({"state": "security", "form": None}, False),
+    ({"level": "reply"}, False), ({"level": "off"}, False), ({"level": "merge"}, True), ({"form": {**FORM, "area": "sign-in-and-accounts"}}, False), ({"finding": {**FOUND, "area": "encryption-and-backups"}}, False),
     ({"finding": {**FOUND, "verdict": "in-the-phone-app"}}, False), ({"finding": {**FOUND, "verdict": "idea"}}, False)])
 def test_only_a_plain_fault_is_the_projects_to_find(change, may):
     result = _result(fix=False, **change)
@@ -1142,10 +1164,16 @@ def test_nothing_found_makes_it_the_owners(monkeypatch):
 
 def test_an_issue_whose_run_broke_isnt_forgotten():
     ago = NOW - timedelta(hours=5)
-    answered = {"user": {"login": replies.BOT}, "body": replies.MARK.format("answer")}
+    answered = {"user": {"login": replies.BOT}, "body": replies.MARK.format("answer"), "created_at": ago.isoformat()}
     recent = [opened("x", "", at=ago), opened("x", "", 121, at=NOW), opened("x", "", 122, at=NOW - timedelta(days=9)), opened("x", "", 123, who="EnriqueNeyra", at=ago),
               opened("x", "", 124, at=ago, labels=[{"name": "needs info"}]), opened("x", "", 125, at=ago, labels=[{"name": "bug"}])]
     assert followup.missed(Hub(recent=recent), NOW) == [120, 125] and followup.missed(Hub(recent=recent, comments=[answered]), NOW) == []
+    # Told that a fix was being tried, and then the run broke.
+    trying = answered | {"body": f"{replies.TRYING}\n{answered['body']}"}
+    assert followup.missed(Hub(recent=recent, comments=[trying]), NOW) == [120, 125]
+    for heard in ([trying | {"created_at": NOW.isoformat()}], [trying, answered]):
+        assert followup.missed(Hub(recent=recent, comments=heard), NOW) == []
+    assert followup.missed(Hub(recent=[opened("x", "", at=ago, labels=[{"name": "bug"}, {"name": "fix ready"}])], comments=[trying]), NOW) == []
 
 
 # ---------------------------------------------------------------------------

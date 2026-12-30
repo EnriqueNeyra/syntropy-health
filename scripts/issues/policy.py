@@ -134,9 +134,8 @@ LOW_RISK = ("app/static/css/*.css", "app/static/js/dash-grid.js", "app/static/js
             "app/static/js/theme.js", "tests/test_*.py")
 # And these once PROVEN fixes from here, whatever they changed, were merged by the owner just as they were proposed: pages and
 # controls that don't work out, convert or mark a result. Those that do stay the owner's.
-ORDINARY = ("app/static/js/alerts.js", "app/static/js/filters.js", "app/static/js/note-text.js", "app/static/js/sidebar.js", "app/static/js/sortable.js",
-            "app/static/js/views/document-entry.js", "app/static/js/views/journal.js", "app/static/js/views/prepare.js", "app/static/js/views/records-request.js",
-            "app/static/js/views/timeline.js", "app/static/js/views/workout-detail.js", "app/static/js/views/workouts.js")
+ORDINARY = ("app/static/js/filters.js", "app/static/js/note-text.js", "app/static/js/sidebar.js", "app/static/js/sortable.js",
+            "app/static/js/views/document-entry.js", "app/static/js/views/records-request.js", "app/static/js/views/workout-detail.js")
 PROVEN = 5
 
 MOST_FILES, MOST_LINES = 8, 400              # of any fix; a bigger one is the owner's
@@ -167,6 +166,11 @@ AREAS = {
     "sign-in-and-accounts": False, "encryption-and-backups": False, "pairing-and-network": False,
     "updates-and-releases": False, "desktop-apps": False, "installing": False, "docs": False, "something-else": False,
 }
+
+
+# A fault in one of these is the owner's from the start, not only what a fix for it changes. Signing in to a health system isn't here:
+# which errors a vendor answers with is public, and a fix there that changes more than what's asked for waits by itself (held.py).
+SENSITIVE = ("sign-in-and-accounts", "encryption-and-backups", "pairing-and-network", "ask-and-ai", "updates-and-releases")
 
 
 def may_be_merged(*, current: str, paths: list[str], lines: int, notes: list[str], proved: bool, tests_passed: bool,
