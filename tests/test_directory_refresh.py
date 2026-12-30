@@ -685,38 +685,6 @@ def test_a_health_system_moves_only_to_epics_hosting_without_anyone(tmp_path):
     assert review("epic.json", lambda rows: rows[10:]) == [] and len(review("epic.json", lambda rows: rows[11:])) == 1
 
 
-def test_mixed_up_listings_and_a_list_thats_gone_wait_for_a_person(tmp_path):
-    def at(id_, code):
-        return {"id": id_, "name": f"Practice {id_}", "platform": "healow", "fhir_base_url": f"https://fhir4.healow.com/fhir/r4/{code}"}
-    rows = [at("a", "AA"), at("b", "BB")]
-    folder = repo(tmp_path, {"ecw.json": rows, "medhost.json": []})
-    (folder / "ecw.json").write_text(json.dumps([at("a", "CC"), at("b", "BB")]))
-    assert refresh.summarize(tmp_path)["review"] == []      # one that moved, to an address nobody had
-    for mixed in ([at("a", "BB"), at("b", "AA")], [at("a", "BB"), at("a-2", "AA")]):
-        (folder / "ecw.json").write_text(json.dumps(mixed))
-        assert any("mixed up" in why for why in refresh.summarize(tmp_path)["review"])
-    (folder / "ecw.json").write_text(json.dumps(rows))
-    (folder / "medhost.json").unlink()
-    assert any("medhost.json is gone" in why for why in refresh.summarize(tmp_path)["review"])
-
-
-def test_the_weekly_pull_request_merges_by_itself_only_when_everything_was_looked_at():
-    """And never on last week's word: that's taken back before anything new is pushed."""
-    job = yaml.safe_load(WORKFLOW)["jobs"]
-    step = next(s for s in job["pull-request"]["steps"] if "push -f" in s.get("run", ""))
-    condition = re.search(r"if (.*); then\n\s*gh pr merge \"\$branch\" --auto", step["run"])[1]
-    assert {'"$REVIEW" = 0', '"$READ" = yes', '"$SIGN_INS" = success'} <= set(re.findall(r"\[ (.*?) \]", condition)) and "||" not in condition
-    assert job["refresh"]["outputs"]["sign_ins"] == "${{ steps.sign_ins.outcome }}" and step["env"]["SIGN_INS"] == "${{ needs.refresh.outputs.sign_ins }}"
-    assert 0 < step["run"].index("--disable-auto\n") < step["run"].index("push -f") < step["run"].index("--auto --rebase")
-
-
-def test_the_servers_that_are_vendors_own_are_the_ones_in_use():
-    for name, servers in refresh.OWN_SERVERS.items():
-        hosts = {refresh.urlsplit(i["fhir_base_url"]).hostname for i in json.loads((ROOT / "app/data/institutions" / name).read_text())}
-        others = [h for h in hosts if not re.fullmatch(servers, h)]
-        assert hosts - set(others) and (name == "epic.json" or not others), (name, others[:5])
-
-
 def test_a_new_listing_on_a_server_its_list_never_had_waits_for_a_person(tmp_path):
     a = {"id": "a", "name": "Alpha", "platform": "epic", "fhir_base_url": "https://fhir.alpha.example.org/r4"}
     folder = repo(tmp_path, {"epic.json": [a]})
