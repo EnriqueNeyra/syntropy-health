@@ -148,7 +148,7 @@ export async function render({ el, params, state, was }) {
     const rest = (what) => {
       const { on, ...since } = what, left_ = Object.fromEntries(Object.entries(since).filter(([k, v]) => v !== sent[k]));
       if (left_.note === undefined) return left_;
-      return { ...left_, on: sent.note !== undefined && left_.note.startsWith(sent.note) ? sent.note.trim() : on };      // gone on with from what was sent
+      return { ...left_, on: sent.note?.trim() ?? on };      // what was sent is what it was gone on with from
     };
     if (left) return keep(rest(kept()));         // another drawing of this page may have added to it
     touched = rest(touched);
@@ -171,6 +171,7 @@ export async function render({ el, params, state, was }) {
    * none if today's wasn't here yet. */
   const noteNow = (typed, was, now) => {
     if (!now || now === was || typed.startsWith(now)) return typed;
+    if (was && now.endsWith(`\n${was}`)) return now.slice(0, -was.length) + typed;      // still there, under something newer: this is that part, changed
     const added = was && typed.startsWith(was) ? typed.slice(was.length).trim() : typed.trim();
     return added ? `${now}\n${added}` : now;
   };
@@ -400,13 +401,14 @@ export async function render({ el, params, state, was }) {
       saving.delete(key);
       // It's today's check-in from now on, also while the entries are read again and if that fails: another press changes this one.
       recent.events = [entry, ...recent.events.filter((e) => e.id !== entry.id)];
+      without(sent);
       // Typed on while it was being saved: that goes on from the note as it was saved.
-      if (!left && touched.note !== undefined && touched.note !== sent.note) {
+      if (!left && touched.note !== undefined) {
         const goesOn = sent.note !== undefined && touched.note.startsWith(sent.note);
         touched.note = goesOn ? note + touched.note.slice(sent.note.length) : noteNow(touched.note, touched.on ?? was, noteOf(entry));
         touched.on = noteOf(entry);
+        keep(touched);
       }
-      without(sent);
       toast(saved ? "Check-in updated" : "Checked in", "good");
       if (left) return;
       letGo();
