@@ -703,6 +703,9 @@ def _pull(**over):
             "labels": [], "head": {"ref": "a-thing", "repo": {"id": 1}}, "base": {"repo": {"id": 1}}, "checks": "passed", "not_yet": ("", "")} | over
 
 
+OURS = {"ref": "claude/a-fix", "repo": {"id": 1}}
+
+
 @pytest.mark.parametrize("pull, whose, says", [
     (_pull(), "session", "passed and isn't merged"),
     (_pull(updated_at="2026-12-23T11:00:00Z"), None, None),                       # someone's at it
@@ -714,6 +717,10 @@ def _pull(**over):
     (_pull(not_yet=("owner", "it adds 'left-pad'")), "owner", "(new) pull request 7 'A thing': it adds"),
     (_pull(not_yet=("nobody", "it's young")), "nobody", "pull request 7 'A thing': it's young"),
     (_pull(user={"login": "dependabot[bot]"}), "session", "passed"),
+    (_pull(head=OURS, not_yet=("owner", "it changes app/core/auth.py")), "owner", "it changes app/core/auth.py"),
+    (_pull(head=OURS, not_yet=("owner", "it changes app/core/auth.py"), checks="failed"), "session", "a check failed"),      # finished first
+    (_pull(head=OURS, not_yet=("owner", "it changes app/core/auth.py"), mergeable_state="dirty"), "session", "conflicts"),
+    (_pull(head=OURS, not_yet=("owner", "it changes app/core/auth.py"), draft=True), None, None),
     (_pull(labels=[{"name": "needs owner"}]), "owner", "(new) "),
     (_pull(labels=[{"name": "needs owner"}], updated_at="2026-12-20T01:00:00Z"), "owner", "pull request 7 'A thing': waits for the owner's yes"),
     (_pull(user={"login": "stranger"}), "owner", "outside the project"),          # passing is no reason to merge it
@@ -954,21 +961,28 @@ def test_a_run_that_reached_its_time_limit_counts_as_failed(notes, says):
     runs = upkeep.with_timeouts(Hub(), [run | {"id": 2, "conclusion": "cancelled"}, run | {"id": 1, "conclusion": "success"}])
     found = upkeep.workflows([], runs)
     assert len(found) == len(says) and all(word in found[0][1] for word in says)
+    by_hand = run | {"id": 3, "conclusion": "success", "event": "workflow_dispatch"}
+    for title in ("Trial v1.2.3", "Go back to 1.2.3"):      # another job, and not that one done again
+        runs = upkeep.with_timeouts(Hub(), [by_hand | {"display_title": title}, run | {"id": 2, "conclusion": "cancelled"}])
+        assert len(upkeep.workflows([], runs)) == len(says), title
     passed_since = [run | {"id": 3, "conclusion": "success"}, run | {"id": 2, "conclusion": "cancelled"}]
     assert upkeep.workflows([], upkeep.with_timeouts(Hub(), passed_since)) == []
 
 
 def test_the_wait_is_skipped_only_for_a_reason_on_the_list(monkeypatch, tmp_path):
-    asked = []
-    monkeypatch.setattr(rollout, "look", lambda hub: asked.append(1) or ([], [], ""))
+    out = {"tag_name": "v1.2.3", "prerelease": True, "published_at": (datetime.now(UTC) - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    monkeypatch.setattr(rollout, "look", lambda hub: ([out], [], ""))
     monkeypatch.setattr(rollout, "decide", lambda *a, hurry="": (hurry, "fine", False))
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "said"))
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
     for given in ([], [""], ["it's ready"]):
         with pytest.raises(Problem, match="only skipped for a reason"):
             rollout.main(["now", "v1.2.3", *given])
-    assert not asked
     assert rollout.main(["now", "v1.2.3", "security"]) == 0 and "Why: security" in (tmp_path / "said").read_text()
+    (tmp_path / "said").write_text("")
+    for change in ({"prerelease": False}, {"published_at": "2026-12-01T00:00:00Z"}):      # no wait to skip: an offer that stopped halfway, or one that's due
+        monkeypatch.setattr(rollout, "look", lambda hub, change=change: ([out | change], [], ""))
+        assert rollout.main(["now", "v1.2.3"]) == 0 and not (tmp_path / "said").read_text()
     offered = _workflow("rollout.yml")
     assert offered[True]["workflow_dispatch"]["inputs"]["reason"]["options"] == ["not skipped", *rollout.REASONS] and "not skipped" not in rollout.REASONS
 
@@ -1034,8 +1048,9 @@ def test_what_runs_out_is_said_more_than_once(monkeypatch, left, says):
 
 class _Marks:
     """The phone apps' repository, or this one: when its workflows last ran."""
-    def __init__(self, uploaded=None, version="2.3.0", ran=None, made=None):
-        self.uploaded, self.version, self.ran, self.made, self.did = uploaded, version, ran, made, []
+    def __init__(self, uploaded=None, version="2.3.0", ran=None, made=None, sent=None, title="App Store submit"):
+        self.title = title
+        self.uploaded, self.version, self.ran, self.made, self.sent, self.did = uploaded, version, ran, made, sent, []
 
     def call(self, method, path, body=None):
         if method == "POST":
@@ -1046,8 +1061,8 @@ class _Marks:
             return {"content": base64.b64encode(f"MARKETING_VERSION = {self.version};\n".encode() * 2).decode()}
         if path == "actions/workflows/daily-check.yml":
             return {"created_at": self.made}
-        at = self.uploaded if "testflight.yml/runs?branch=main&status=success" in path else self.ran
-        return {"workflow_runs": [{"head_sha": "abc", "created_at": at, "updated_at": at}] if at else []}
+        at = self.uploaded if "testflight.yml/runs?branch=main&status=success" in path else self.sent if "appstore.yml/runs" in path else self.ran
+        return {"workflow_runs": [{"display_title": self.title, "head_sha": "abc", "created_at": at, "updated_at": at}] if at else []}
 
 
 def _ago(**much):
@@ -1056,7 +1071,9 @@ def _ago(**much):
 
 @pytest.mark.parametrize("hub, says", [
     (_Marks(_ago(hours=5)), "(new) iPhone app 2.3.0"), (_Marks(_ago(days=3)), "iPhone app 2.3.0"), (_Marks(_ago(days=7, hours=5)), "(new) iPhone app 2.3.0"),
-    (_Marks(_ago(days=3), version="2.2.1"), None), (_Marks(_ago(days=3), version="2.10.0"), "iPhone app 2.10.0"), (_Marks(), None)])
+    (_Marks(_ago(days=3), version="2.2.1"), None), (_Marks(_ago(days=3), version="2.10.0"), "iPhone app 2.10.0"), (_Marks(), None),
+    (_Marks(_ago(days=3), sent=_ago(days=9)), "iPhone app 2.3.0"), (_Marks(_ago(days=3), sent=_ago(days=1)), None),
+    (_Marks(_ago(days=3), sent=_ago(days=1), title="App Store status"), "iPhone app 2.3.0")])
 def test_an_iphone_version_to_try_is_on_the_list_until_people_have_it(monkeypatch, hub, says):
     monkeypatch.setattr(upkeep.phones, "in_the_app_store", lambda: ("2.2.1", NOW))
     found = upkeep.on_testflight(hub, NOW)

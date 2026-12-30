@@ -253,13 +253,15 @@ def main(args: list[str]) -> int:
     if what in ("decide", "now"):
         if what == "now" and not number(tag):
             raise Problem("Say which release, like v1.2.3.")
-        if what == "now" and (reason := args[2] if len(args) > 2 else "") not in REASONS:
-            raise Problem(f"The wait is only skipped for a reason: {', '.join(REASONS)}. Without one, it's offered a day after it came out.")
-        due, why, look_at_it = decide(*look(hub), datetime.now(UTC), hurry=tag)
+        seen, now = look(hub), datetime.now(UTC)
+        due, why, look_at_it = decide(*seen, now, hurry=tag)
         if look_at_it and what == "now":
             raise Problem(why)
+        early = what == "now" and due and (made := named(seen[0], due))["prerelease"] and now - when(made["published_at"]) < WAIT
+        if early and (reason := args[2] if len(args) > 2 else "") not in REASONS:
+            raise Problem(f"The wait is only skipped for a reason: {', '.join(REASONS)}. Without one, it's offered a day after it came out.")
         print(f"::warning::{why}" if look_at_it else why)
-        if what == "now" and due and (path := os.environ.get("GITHUB_STEP_SUMMARY")):
+        if early and (path := os.environ.get("GITHUB_STEP_SUMMARY")):
             with open(path, "a", encoding="utf-8") as file:
                 file.write(f"{due} goes out without the day's wait. Why: {reason}.\n")
         out = f"promote={due}"
