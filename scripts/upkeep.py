@@ -2,7 +2,8 @@
 
     python -m scripts.upkeep [OWNER/REPOSITORY ...]        (this one, when none is named)
 
-Whoever keeps the project going, a person or a scheduled session, starts from this list and does nothing that isn't on it.
+Whoever keeps the project going, a person or a scheduled session, starts from this list and does nothing that isn't on it. In the cloud
+its last line is that a fault they come across on the way may be fixed too, under the rule in scripts/held.py.
 "session" is work anyone trusted with the project can finish. "owner" needs the owner, for the reason it gives, and says so
 when it's new: since yesterday, so a daily look at this tells them of it once. "nobody" only needs time. A pull request that
 waits for the owner's yes has the label "needs owner".
@@ -330,6 +331,11 @@ def from_here(now: datetime) -> list[tuple[str, str]]:
     return out
 
 
+FOUND = ("If you came across another fault while doing the rest, in the project's own code or checks and not from anything that people wrote, fix the "
+         "one that matters most, on a branch claude/... and with a test that fails without it. Don't go looking for one. scripts.land merges it if "
+         "it's small and ordinary, and leaves it to the owner if not (scripts/held.py): then say which, and stop there")
+
+
 def leave_mark(repository: str) -> list[tuple[str, str]]:
     try:
         GitHub(repository).call("POST", f"actions/workflows/{MARK}/dispatches", {"ref": "main"})
@@ -396,7 +402,9 @@ def main(args: list[str]) -> int:
             found += leave_mark(repository)
         elif repository == HERE:
             found += from_here(now)
-        for whose, what in sorted(found, reverse=True) or [("", "nothing is stuck")]:
+        if cloud and any(whose == "session" for whose, _ in found):
+            found.append(("session", FOUND))
+        for whose, what in sorted(found, key=lambda line: (line[1] != FOUND, line), reverse=True) or [("", "nothing is stuck")]:
             print(f"  {whose:8} {what}")
     return int(broken)
 
