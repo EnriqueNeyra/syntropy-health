@@ -10,11 +10,12 @@ pre-release or it isn't, and its title says when it was held back (nobody was of
 So every step can be run again, and ends where it should.
 
     python -m scripts.rollout decide            what's due, as promote=TAG
-    python -m scripts.rollout now TAG           the same without the wait: for a fix that people are waiting for
+    python -m scripts.rollout now TAG REASON    the same without the wait, for one of the REASONS below, which the run keeps
     python -m scripts.rollout promote TAG       after :latest has moved
     python -m scripts.rollout hold TAG          and what :latest has to be then, as image=TAG or image=
     python -m scripts.rollout stray             the same, if :latest is one that was stopped
     python -m scripts.rollout image             the release that :latest should be, as image=TAG
+    python -m scripts.rollout back IMAGE        an earlier image of that same release, to move :latest back to, as image=VERSION[-refreshed-DATE]
     python -m scripts.rollout from TAG          the releases that people may come to TAG from
 """
 from __future__ import annotations
@@ -30,6 +31,7 @@ from datetime import UTC, datetime, timedelta
 from scripts.issues.github import GitHub, Problem, when
 
 WAIT = timedelta(hours=24)
+REASONS = ("records at risk", "security", "broken for everyone", "the owner asked")      # to skip it. Nothing else is one
 TRIAL_LATE = timedelta(hours=3)      # it takes a quarter of an hour
 HELD, TAKEN = " (held back)", " (taken back)"
 IMAGE = "enriqueneyra/syntropy-health"
@@ -159,6 +161,15 @@ def refreshed(version: str) -> list[str]:
     return sorted((n for n in names if re.fullmatch(re.escape(version) + r"-refreshed-\d{8}", n)), reverse=True)
 
 
+def back_to(tag: str, wanted: str) -> str:
+    """A rebuild can be what's wrong, and not the release. Another release isn't gone back to like this: hold() does that."""
+    version = tag.removeprefix("v")
+    there = [*refreshed(version), version]
+    if wanted not in there:
+        raise Problem(f"That isn't an image of {tag}, which everyone is offered. These are: {', '.join(there)}.")
+    return wanted
+
+
 def is_latest_image(release: dict) -> bool:
     version = release["tag_name"].removeprefix("v")
     return bool(now := digest("latest")) and (digest(version) == now or any(digest(tag) == now for tag in refreshed(version)))
@@ -242,10 +253,17 @@ def main(args: list[str]) -> int:
     if what in ("decide", "now"):
         if what == "now" and not number(tag):
             raise Problem("Say which release, like v1.2.3.")
-        due, why, look_at_it = decide(*look(hub), datetime.now(UTC), hurry=tag)
+        seen, now = look(hub), datetime.now(UTC)
+        due, why, look_at_it = decide(*seen, now, hurry=tag)
         if look_at_it and what == "now":
             raise Problem(why)
+        early = what == "now" and due and (made := named(seen[0], due))["prerelease"] and now - when(made["published_at"]) < WAIT
+        if early and (reason := args[2] if len(args) > 2 else "") not in REASONS:
+            raise Problem(f"The wait is only skipped for a reason: {', '.join(REASONS)}. Without one, it's offered a day after it came out.")
         print(f"::warning::{why}" if look_at_it else why)
+        if early and (path := os.environ.get("GITHUB_STEP_SUMMARY")):
+            with open(path, "a", encoding="utf-8") as file:
+                file.write(f"{due} goes out without the day's wait. Why: {reason}.\n")
         out = f"promote={due}"
     elif what == "promote":
         promote(hub, tag)
@@ -255,6 +273,8 @@ def main(args: list[str]) -> int:
         print(out := f"image={stray(hub, published(hub))}")
     elif what == "image":
         print(out := f"image={image(hub, published(hub))}")
+    elif what == "back":
+        print(out := f"image={back_to(image(hub, published(hub)), tag)}")
     elif what == "from":
         print("\n".join(come_from(published(hub), tag)))
     else:

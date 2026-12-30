@@ -48,6 +48,11 @@ jobs:
           cache-to: ${{ github.event_name == 'push' && 'type=gha,mode=max' || '' }}
       - name: Smoke test
         run: sh docker/smoke.sh syntropy-health:test
+      # As someone's own server would, when they pull the next one.
+      - name: It takes over the data of the image people have, and that one can come back
+        run: |
+          docker pull --quiet ghcr.io/enriqueneyra/syntropy-health:latest
+          python3 scripts/upgrade_trial.py --old docker:ghcr.io/enriqueneyra/syntropy-health:latest --new docker:syntropy-health:test
       # Compose 2.21, which some NAS systems ship.
       - name: docker-compose.yml works on an older Compose
         run: docker run --rm -v "$PWD:/w:ro" -w /w docker:24.0.5-cli docker compose config -q

@@ -2,7 +2,8 @@
 
     python scripts/upgrade_trial.py --old PYTHON[@FOLDER] --new PYTHON[@FOLDER]
 
-PYTHON is an interpreter, or a virtual environment, that has that version installed, or can import it from FOLDER. CI runs this on every pull request with
+PYTHON is an interpreter, or a virtual environment, that has that version installed, or can import it from FOLDER, or docker:IMAGE for
+what's in an image (on Linux). CI runs this on every pull request with
 the last published release as the old one (.github/workflows/ci.yml), and rollout.yml with a release's own published files before
 anyone is offered it. It works in a temporary folder with its own key, and touches nothing else on the computer.
 
@@ -180,19 +181,26 @@ def never_run(old: dict, new: dict) -> list[str]:
 class Version:
     def __init__(self, given: str, data: Path, app: str = ""):
         self.app = app
+        self.data = data
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("SYNTROPY_", "PYTHONPATH"))}
+        ours = {"SYNTROPY_DATA_DIR": str(data), "SYNTROPY_KEY_STORE": "file", "SYNTROPY_NO_DOTENV": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+        if given.startswith("docker:"):
+            # The image's own Python and app, on this computer's network and with this folder, as whoever runs this.
+            self.python, self.folder = ["docker", "run", "--rm", "-i", "--init", "--network", "host", "--user", f"{os.getuid()}:{os.getgid()}", "-v", f"{data.parent}:{data.parent}",
+                                        *(part for k, v in (ours | {"HOME": str(data)}).items() for part in ("-e", f"{k}={v}")), "--entrypoint", "python",
+                                        given.removeprefix("docker:")], str(data.parent)
+            return
+        self.env |= ours
         python, _, folder = given.partition("@")
         at = Path(python).absolute()
         if at.is_dir():
             at = next(p for p in (at / "bin/python", at / "Scripts/python.exe") if p.exists())
-        self.python, self.folder = str(at), folder or str(data.parent)
-        self.data = data
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("SYNTROPY_", "PYTHONPATH"))} | {
-            "SYNTROPY_DATA_DIR": str(data), "SYNTROPY_KEY_STORE": "file", "SYNTROPY_NO_DOTENV": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+        self.python, self.folder = [str(at)], folder or str(data.parent)
 
     def run(self, code: str, *args: str) -> str:
-        done = subprocess.run([self.python, "-c", code, *args], cwd=self.folder, env=self.env, capture_output=True, text=True, timeout=600)
+        done = subprocess.run([*self.python, "-c", code, *args], cwd=self.folder, env=self.env, capture_output=True, text=True, timeout=600)
         if done.returncode:
-            raise Wrong(f"{self.python} ended with {done.returncode}: {done.stderr.strip()[-1500:]}")
+            raise Wrong(f"{self.python[-1]} ended with {done.returncode}: {done.stderr.strip()[-1500:]}")
         return done.stdout
 
     def look(self) -> dict:
@@ -216,7 +224,7 @@ class Server:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
         self.log = open(version.data.parent / f"server-{time.time_ns()}.log", "w+", encoding="utf-8")
-        command = [version.app] if version.app else [version.python, "-c", "from app.cli import main; main()"]
+        command = [version.app] if version.app else [*version.python, "-c", "from app.cli import main; main()"]
         self.process = subprocess.Popen([*command, "serve", "--host", "127.0.0.1", "--port", str(self.port)],
                                         cwd=version.folder, env=version.env, stdout=self.log, stderr=subprocess.STDOUT)
         self.open = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())).open

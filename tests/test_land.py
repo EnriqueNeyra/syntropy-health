@@ -54,7 +54,7 @@ def test_only_what_passed_is_merged(changes, how, runs, says):
 
 
 def test_it_merges_the_very_commit_it_looked_at(monkeypatch, capsys):
-    hub = Hub({"pulls/9/merge": {"sha": "b" * 40}, "pulls/9": _pull(), "compare/main...": {"behind_by": 0}, f"commits/{'a' * 40}/check-runs": {"check_runs": GREEN},
+    hub = Hub({"pulls/9/merge": {"sha": "b" * 40}, "issues/9": {}, "pulls/9": _pull(), "compare/main...": {"behind_by": 0}, f"commits/{'a' * 40}/check-runs": {"check_runs": GREEN},
                f"commits/{'a' * 40}/status": {"statuses": []}, "git/refs/": None})
     monkeypatch.setattr(land, "GitHub", lambda repository: hub)
     assert land.main([SITE, "9"]) == 0
