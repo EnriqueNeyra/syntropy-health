@@ -12,7 +12,7 @@
 //   person is gray: it says nothing about good or bad.
 // - The pointer only has to be near a value: a chart snaps to the closest one, by mouse, finger or the arrow keys.
 
-import { esc, fmtDate, fmtDateTime, fmtNum, parseDate, isoDay } from "./ui.js";
+import { esc, fmtDate, fmtDateTime, fmtNum, parseDate, isoDay, powers } from "./ui.js";
 
 const TOP = 12, BOTTOM = 26;   // room above the plot, and for the dates under it
 const SIDE = 7;                // so the first and last points aren't cut by the edge of the plot
@@ -555,7 +555,7 @@ export function lineChart(container, series, opts = {}) {
   const all = lines.flatMap((s) => s.pts);
   if (!all.length) return nothing(container, "No data points yet.");
   const num = opts.num || ((v) => fmtNum(v, opts.digits ?? (v && Math.abs(v) < 0.1 ? 4 : undefined)));
-  const text = (v) => `${num(v)}${opts.unit ? ` ${opts.unit}` : ""}`;
+  const text = (v) => `${num(v)}${opts.unit ? ` ${powers(opts.unit)}` : ""}`;
   const band = opts.band && (opts.band.low != null || opts.band.high != null) ? opts.band : null;
   const spread = all.some((p) => p.low != null);
   const measured = extent(spread ? all.flatMap((p) => [p.low ?? p.v, p.high ?? p.v]) : all.map((p) => p.v));
@@ -716,7 +716,7 @@ function farValue(pts, f, num) {
  * point: { t, v, flag?, bound?, prefix?, label? }; opts: { label, num(v), unit, band: { low, high } }
  */
 export function rangeStrip(container, point, opts) {
-  const { low, high } = opts.band, text = `${point.prefix || ""}${opts.num(point.v)}${opts.unit ? ` ${opts.unit}` : ""}`;
+  const { low, high } = opts.band, text = `${point.prefix || ""}${opts.num(point.v)}${opts.unit ? ` ${powers(opts.unit)}` : ""}`;
   const f = { width: Math.max(container.clientWidth || 600, 240), height: 92, plot: { left: 0, top: 0 } };
   const known = [point.v, low, high].filter((v) => v != null);
   let [a, b] = extent(known);
@@ -733,7 +733,7 @@ export function rangeStrip(container, point, opts) {
     + `<path class="pt${point.flag ? " flag" : " open"}${point.bound ? " bound" : ""}" d="${mark(point, x(point.v), row, 6.5)}"/>${place1(point.v, `${point.prefix || ""}${opts.num(point.v)}`, row - 16, "far")}`;
   const row1 = { day: point.t, value: point.v, prefix: point.prefix, text };
   const wasOpen = tableOpen(container);
-  place(container, { f, label: summary(opts.label, [row1], (v) => `${opts.num(v)}${opts.unit ? ` ${opts.unit}` : ""}`), body,
+  place(container, { f, label: summary(opts.label, [row1], (v) => `${opts.num(v)}${opts.unit ? ` ${powers(opts.unit)}` : ""}`), body,
     keys: [["band", "Reference range"], ...(point.flag ? [["flag", "Out of range"]] : []), ...(point.bound ? [["bound", "A limit, like “<5”"]] : [])] });
   valuesTable(container, () => [row1], wasOpen);
   return { show() {} };
@@ -783,7 +783,7 @@ function slotting(slots, f) {
 export function barChart(container, points, opts = {}) {
   const has = points.filter((p) => p.value != null);
   if (!has.length) return nothing(container, "No data for this range.");
-  const text = opts.format || ((v) => `${fmtNum(v, opts.digits)}${opts.unit ? ` ${opts.unit}` : ""}`);
+  const text = opts.format || ((v) => `${fmtNum(v, opts.digits)}${opts.unit ? ` ${powers(opts.unit)}` : ""}`);
   const bare = (v) => (opts.format ? opts.format(v) : fmtNum(v, opts.digits));
   const hi = Math.max(extent(has.map((p) => p.value))[1], opts.avg || 0, opts.goal || 0) * 1.06 || 1;
   const height = opts.height || 220, top = above(opts);

@@ -5,7 +5,7 @@ import { api, get } from "../api.js";
 import { barChart, lineChart, responsive, scatterChart } from "../charts.js";
 import { hoursText, metricUnit, metricValue } from "./overview.js";
 import { convert, displayUnit, feet, fmtMeasure } from "../units.js";
-import { fmtDate, fmtNum, fromTo, html, icon, minus, modal, mount, plural, signed, toast, isoDay, askAgain } from "../ui.js";
+import { fmtDate, fmtNum, fromTo, html, icon, minus, modal, mount, plural, powers, signed, toast, isoDay, askAgain } from "../ui.js";
 
 // Periods, the same words as Workouts and the Journal. "All" asks for ten years; the chart starts at the first day.
 export const ALL_DAYS = 3650;
@@ -53,13 +53,13 @@ export const trendSection = (title, body, { beside = "", padded = false } = {}) 
   <div class="widget-head"><h2>${title}</h2>${beside}</div><div class="widget-panel ${padded ? "card-pad" : ""}">${body}</div></section>`;
 
 /** A value with its unit beside it, lighter. */
-export const amount = (value, unit) => (unit ? html`${value}${unit.startsWith("/") ? "" : " "}<small>${unit}</small>` : value);
+export const amount = (value, unit) => (unit ? html`${value}${unit.startsWith("/") ? "" : " "}<small>${powers(unit)}</small>` : value);
 /** How many of something, written the same way: "3 nights". */
 export const count = (n, word) => amount(fmtNum(n, 0), plural(n, word).replace(/^\S+\s/, ""));
 /** The same from text: "6.1 %", "14/min". A length in feet and inches, or hours and minutes, stays as it is. */
 export function splitUnit(text) {
   // A unit starts as units do, so "1.1", "1:80" and "2+" aren't cut into a number and the rest of it.
-  const m = String(text ?? "").match(/^([<>≤≥]?\s*[-−+]?[\d.,]*\d(?:\s*\/\s*[\d.,]*\d)?)\s*((?!.*\s\d|[eE][-+]?\d|\/\s*\d|(?:st|nd|rd|th)\b)[\p{L}×℃‰%/°#([{].*)$/u);
+  const m = powers(text).match(/^([<>≤≥]?\s*[-−+]?[\d.,]*\d(?:\s*\/\s*[\d.,]*\d)?)\s*((?!.*\s\d|[eE][-+]?\d|\/\s*\d|(?:st|nd|rd|th)\b)[\p{L}×℃‰%/°#([{].*)$/u);
   return m && !/^\d+m$/.test(text) ? amount(signed(m[1]), m[2]) : signed(text);
 }
 

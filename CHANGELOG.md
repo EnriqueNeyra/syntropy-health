@@ -45,6 +45,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - What couldn't be loaded is no longer shown as if there were nothing: Ask's conversations, and the computers paired in Settings.
 - The number on the bell can be read in dark mode, a long test name isn't broken in the middle of a word, and a source's name has room on a
   small phone. The access log says who did something in words, and a visit summary is under Records in the menu.
+- A blood count's unit is written as people write it (×10⁶/µL) wherever it's shown, and the bell follows at once when you mark a result as wrong.
 
 ## 1.11.2
 

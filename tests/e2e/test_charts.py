@@ -442,6 +442,8 @@ UNITS = {
     "1/80": (None, None), "120/80": (None, None), "1st trimester": (None, None),
     "6.1 %": (None, "%"), "14/min": (None, "/min"), "121/77 mmHg": (None, "mmHg"), "<5 mg/L": (None, "mg/L"), "97.9 °F": (None, "°F"),
     "1.2 µIU/mL": (None, "µIU/mL"), "4 #/HPF": (None, "#/HPF"), "6.2 ×10³/µL": (None, "×10³/µL"), "6.2 x10E3/uL": (None, "x10E3/uL"),
+    "4.87 10*6/uL": ("4.87 ×10⁶/µL", "×10⁶/µL"), "4.87 10*12/L": ("4.87 ×10¹²/L", "×10¹²/L"), "-1 x10^3/uL": ("−1 ×10³/µL", "×10³/µL"), "250x10*9/L": ("250 ×10⁹/L", "×10⁹/L"),
+    "110*6/uL": (None, None), "10*6": (None, None),
     "33ng/mL": ("33 ng/mL", "ng/mL"),
 }
 

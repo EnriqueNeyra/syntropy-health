@@ -228,8 +228,11 @@ export function fmtNum(v, digits) {
 export const minus = (text, rounded) => text.replace("-", Number(rounded) === 0 ? "" : "−");
 /** "70–99", and "−8 to −4" where a dash would read as another minus. */
 export const fromTo = (low, high) => ([low, high].some((n) => /^\P{N}*−/u.test(n)) ? `${low} to ${high}` : `${low}–${high}`);     // some languages put a mark before the minus
-/** A number as a lab wrote it, with a real minus sign. */
-export const signed = (text) => String(text ?? "").replace(/^([<>≤≥]=?\s*)?-(?=[\d.])/, "$1−");
+/** A count's unit as people write it: "10*6/uL", the code for it, is ×10⁶/µL. */
+export const powers = (text) => String(text ?? "").replace(/(^|[^\w.]|\d(?=[xX×]))(?:[xX×]\s?)?10[*^](\d{1,2})\/(uL|L|mm3)\b/g,
+  (code, before, n, per) => `${before}${/\d/.test(before) ? " " : ""}×10${[...n].map((d) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]).join("")}/${{ uL: "µL", mm3: "mm³" }[per] || per}`);
+/** What a lab wrote, with a real minus sign and its unit as people write it. */
+export const signed = (text) => powers(text).replace(/^([<>≤≥]=?\s*)?-(?=[\d.])/, "$1−");
 /** A reference range as the server says it ("-8–-4 mmol/L"), written as the ranges on a chart are. */
 export function rangeSaid(text) {
   const m = String(text ?? "").match(/^(-?[\d.,]+)–(-?[\d.,]+)(?![\d–-])([^]*)$/);

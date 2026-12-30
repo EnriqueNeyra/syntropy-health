@@ -926,6 +926,7 @@ select.input.input-sm { padding-right: 28px; }
 /* ---------- Lists & tables ---------- */
 .list { display: flex; flex-direction: column; }
 .list-item { display: flex; align-items: center; gap: 12px; padding: 11px 18px; border-bottom: 1px solid var(--border); }
+.list.flush > .list-item { padding-inline: 0; }      /* in a dialog, under words that start at its edge */
 .list-item:last-child { border-bottom: 0; }
 .list-item.clickable { cursor: pointer; }
 @media (hover: hover) { .list-item.clickable:hover { background: var(--surface-2); } }
@@ -1264,7 +1265,7 @@ label.set-row, summary.set-row { cursor: pointer; }
 .set-field .cid-line { margin-top: 10px; }
 .cid-line { display: flex; flex-wrap: wrap; gap: 8px; }
 .cid-line .input { flex: 1 1 200px; min-width: 0; }
-.set-fold > summary { list-style: none; border-radius: var(--radius); }
+.set-fold > summary { flex-wrap: nowrap; list-style: none; border-radius: var(--radius); }
 .set-fold > summary::-webkit-details-marker { display: none; }
 .set-fold > summary > svg { width: 15px; height: 15px; margin-left: -8px; color: var(--text-4); transition: transform .16s ease; }
 .set-fold[open] > summary > svg { transform: rotate(180deg); }
