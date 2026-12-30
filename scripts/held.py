@@ -2,8 +2,9 @@
 merging, and scripts/upkeep.py puts what it holds on the owner's part of the list.
 
 It's for work that nobody asked for by name: a fix for something the check found (a branch claude/...), or for a fault someone
-reported (issue-NUMBER). It may go in when it's small and touches ordinary parts of the app. Whatever touches the files that
-scripts/issues/policy.py keeps for the owner, or a line near passwords, permissions or whose records they are, waits for them.
+reported (issue-NUMBER), and whatever a Claude session in the cloud opened, which GitHub marks, whatever its branch is called. It may go
+in when it's small and touches ordinary parts of the app. Whatever touches the files that scripts/issues/policy.py keeps for the owner,
+how a result is read and converted, or a line near passwords, permissions or whose records they are, waits for them.
 
 Once they said yes, whoever they said it to puts the label "owner approved" on it and merges it. Never the check itself: in the
 cloud, where it runs, the label counts for nothing.
@@ -14,6 +15,7 @@ import os
 import re
 
 from scripts.issues import guard, policy
+from scripts.issues.github import GitHub, who
 
 ALONE = re.compile(r"(?:claude/.+|issue-\d+(?:-[\w-]+)?)")
 APPROVED = "owner approved"
@@ -21,6 +23,9 @@ SERVER = policy.OWNER + "/syntropy-health"
 
 # Prose about the project and its changes, in the server's repository. The rest there goes by policy.py.
 WORDS = ("CHANGELOG.md", "README.md", ".github/CONTRIBUTING.md")
+# What people's saved records say comes from these: a mistake here changes everyone's, and an update writes it into what they have.
+READING = ("app/connectors/units.py", "app/connectors/fhir_normalize.py", "app/services/renormalize.py", "app/services/lab_report.py", "app/services/ccda.py",
+           "app/services/reading_bounds.py", "app/services/wearable_fixes.py", "app/static/js/units.js")
 AUTOMATION = (".github/*", ".claude/*", "CLAUDE.md", "AGENTS.md", "scripts/*", "*/scripts/*", ".gitignore")
 ELSEWHERE = {
     f"{SERVER}-mobile": {
@@ -105,10 +110,15 @@ def _passed_over(file: dict) -> tuple[str, bool] | None:
     return ids[0], bool(added) or side == "- "
 
 
+def by_itself(hub: GitHub, pull: dict) -> bool:
+    """Whether nobody asked for this one by name. A name for a branch is only a habit, so what a cloud session opened counts too."""
+    if who(pull) != policy.OWNER:
+        return False
+    return bool(ALONE.fullmatch(pull["head"]["ref"])) or (hub.call("GET", f"issues/{pull['number']}").get("performed_via_github_app") or {}).get("slug") == "claude"
+
+
 def why(repository: str, pull: dict, files: list[dict]) -> str:
-    """Why this one waits for the owner although it's the project's own, or nothing. `files` are GitHub's, up to a hundred."""
-    if not ALONE.fullmatch(pull["head"]["ref"]):
-        return ""
+    """Why this one, made `by_itself`, waits for the owner, or nothing. `files` are GitHub's, up to a hundred."""
     if APPROVED in {label["name"].lower() for label in pull["labels"]} and os.environ.get("CLAUDE_CODE_REMOTE") != "true":
         return ""
     if not files or len(files) >= 100:
@@ -121,7 +131,7 @@ def why(repository: str, pull: dict, files: list[dict]) -> str:
         for path in filter(None, (name, file.get("previous_filename"))):
             if one and _passed_over(file) or _only_scopes(file) or repository == SERVER and path in WORDS:
                 continue
-            reason = policy.owners_only(path) if repository == SERVER else next((r for r, patterns in kinds.items() if policy._matches(path.lower(), tuple(p.lower() for p in patterns))), "") if kinds else "nobody said what may change there"
+            reason = ("how results are read, and what saved records say" if path in READING else policy.owners_only(path)) if repository == SERVER else next((r for r, patterns in kinds.items() if policy._matches(path.lower(), tuple(p.lower() for p in patterns))), "") if kinds else "nobody said what may change there"
             if reason:
                 return f"it changes {_name(path)} ({reason})"
         lines = _lines(file)

@@ -137,7 +137,7 @@ def not_yet(hub: GitHub, pull: dict, now: datetime) -> tuple[str, str]:
             return "nobody", f"what it brings was first proposed on {since:%d %B}, and is merged once that's {YOUNG.days} days ago"
     if pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
         return "owner", "its workflow left it for a person, because of what changed in where people sign in"
-    if who(pull) == OWNER and held.ALONE.fullmatch(pull["head"]["ref"]):
+    if held.by_itself(hub, pull):
         if why := held.why(hub.repository, pull, hub.call("GET", f"pulls/{pull['number']}/files?per_page=100")):
             return "owner", why
     return "", ""
@@ -180,7 +180,7 @@ def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
             waited, name = now - pull["since"], name.removeprefix("(new) ")
             out.append(("nobody", f"{name}: a check failed, so it waits for the next version") if waited < GIVEN_UP else
                        ("owner", f"{'(new) ' if waited < GIVEN_UP + NEW else ''}{name}: this update hasn't passed since {pull['since']:%d %B}. Wait, or have the app changed for it"))
-        elif pull["not_yet"][0] == "owner" and not (held.ALONE.fullmatch(pull["head"]["ref"]) and (how != "passed" or pull["draft"] or pull["mergeable_state"] == "dirty")):
+        elif pull["not_yet"][0] == "owner" and not (by == OWNER and pull["head"]["ref"] != "directory-refresh" and (how != "passed" or pull["draft"] or pull["mergeable_state"] == "dirty")):
             # Our own work is finished first, and theirs to say yes to once it passed.
             out.append(("owner", f"{name}: {pull['not_yet'][1]}"))
         elif pull["mergeable_state"] == "dirty":

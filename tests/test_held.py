@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
 from scripts import held, land, upkeep
 
 PHONES, SITE = f"{held.SERVER}-mobile", f"{held.SERVER}-site"
+
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _pull(ref="claude/a-fix", labels=(), who="EnriqueNeyra"):
@@ -22,12 +26,29 @@ def _file(name, patch="@@ -1 +1 @@\n-    a = 1\n+    a = 2", status="modified", 
 ORDINARY = [_file("app/services/trends.py"), _file("tests/test_trends.py", "@@ -1 +1,3 @@\n+def test_it():\n+    assert 1"), _file("CHANGELOG.md", "@@ -1 +1 @@\n+- Sign-in tokens")]
 
 
-@pytest.mark.parametrize("ref, held_", [
-    ("claude/a-fix", True), ("issue-120", True), ("issue-120-second-try", True), ("claude/issue-120", True),
-    ("trends-finish", False), ("reissue-120", False)])
-def test_only_what_nobody_asked_for_by_name_is_held(ref, held_):
-    assert bool(held.why(held.SERVER, _pull(ref), [_file("app/core/auth.py")])) == held_
-    assert held.why(held.SERVER, _pull(ref), ORDINARY) == ""
+class _Hub:
+    repository = held.SERVER
+
+    def __init__(self, app=None):
+        self.app = app
+
+    def call(self, method, path):
+        assert method == "GET" and path in ("pulls/9/files?per_page=100", "issues/9")
+        return [_file("app/core/auth.py")] if "files" in path else {"performed_via_github_app": self.app and {"slug": self.app}}
+
+
+@pytest.mark.parametrize("ref, app, who, held_", [
+    ("claude/a-fix", None, "EnriqueNeyra", True), ("issue-120", None, "EnriqueNeyra", True), ("issue-120-second-try", None, "EnriqueNeyra", True),
+    ("claude/issue-120", None, "EnriqueNeyra", True), ("trends-finish", None, "EnriqueNeyra", False), ("reissue-120", None, "EnriqueNeyra", False),
+    ("fix-issue-120", "claude", "EnriqueNeyra", True), ("trends-finish", "claude", "EnriqueNeyra", True), ("claude/a-fix", None, "someone", False)])
+def test_only_what_nobody_asked_for_by_name_is_held(ref, app, who, held_):
+    pull = _pull(ref, who=who)
+    assert held.by_itself(_Hub(app), pull) == held_ and bool(upkeep.not_yet(_Hub(app), pull, datetime.now(UTC))[0]) == held_
+    assert held.why(held.SERVER, pull, ORDINARY) == ""
+
+
+def test_what_reads_a_result_waits_for_the_owner_and_is_here():
+    assert all((ROOT / name).is_file() and "saved records" in held.why(held.SERVER, _pull(), [_file(name)]) for name in held.READING)
 
 
 @pytest.mark.parametrize("name", [
@@ -122,13 +143,7 @@ def test_the_owners_yes_counts_except_in_the_cloud(monkeypatch):
 
 
 def test_merging_and_the_daily_list_both_ask(monkeypatch):
-    class Hub:
-        repository = held.SERVER
-
-        def call(self, method, path):
-            assert (method, path) == ("GET", "pulls/9/files?per_page=100")
-            return [_file("app/core/auth.py")]
-    whose, why = upkeep.not_yet(Hub(), _pull(), datetime.now(UTC))
-    assert whose == "owner" and "app/core/auth.py" in why and upkeep.not_yet(Hub(), _pull("trends"), datetime.now(UTC)) == ("", "")
+    whose, why = upkeep.not_yet(_Hub(), _pull(), datetime.now(UTC))
+    assert whose == "owner" and "app/core/auth.py" in why and upkeep.not_yet(_Hub(), _pull("trends"), datetime.now(UTC)) == ("", "")
     open_ = _pull() | {"state": "open", "draft": False, "mergeable": True, "head": {"ref": "claude/a-fix", "repo": {"full_name": held.SERVER}}}
     assert "owner's to merge" in land.why_not(open_, "passed", [], held.SERVER, not_yet=(whose, why))
