@@ -89,7 +89,7 @@ def test_what_has_changed_meanwhile_comes_in_place(s):
     page = s.open("#/overview")
     s.open("#/journal")
     later(page, 5 * 60)
-    s.answers.edit = (r"/api/summary", more_labs)
+    s.answers.edit = (r"/api/summary(\?|$)", more_labs)
     s.answers.hold = r"/api/summary"
     go(page, "#/overview")
     page.wait_for_selector(f"{READY} .dash-item[data-id=labs]")
@@ -145,7 +145,7 @@ def test_the_server_gone_is_said_and_the_page_stays(s):
     assert not page.locator(".page-error").count()
     s.page.unroute_all(behavior="ignoreErrors")
     s.answers = Answers(page)
-    s.answers.edit = (r"/api/summary", more_labs)
+    s.answers.edit = (r"/api/summary(\?|$)", more_labs)
     page.locator(".widget-lead", has_text="987").wait_for(timeout=9000)       # by itself, once it answers again
     assert all("ERR_FAILED" in e for e in s.errors)
 
@@ -160,7 +160,7 @@ def test_what_is_open_is_finished_with_before_the_page_is_drawn_again(s, what):
         page.locator("[data-action=edit]").click()
         page.wait_for_selector("#dash.editing")
     page.evaluate(MARK)
-    s.answers.edit = (r"/api/summary", more_labs)
+    s.answers.edit = (r"/api/summary(\?|$)", more_labs)
     later(page, 5 * 60)
     page.evaluate("async () => (await import(document.querySelector('script[type=module]').src)).redrawPage()")
     s.settle()
@@ -175,7 +175,7 @@ def test_what_is_open_is_finished_with_before_the_page_is_drawn_again(s, what):
 
 def test_overview_come_back_to_after_a_while_is_how_things_are_now(s):
     page = s.open("#/overview")
-    s.answers.edit = (r"/api/summary", more_labs)
+    s.answers.edit = (r"/api/summary(\?|$)", more_labs)
     page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     page.wait_for_timeout(400)
     assert "987" not in page.locator("#view").inner_text(), "only just drawn"
