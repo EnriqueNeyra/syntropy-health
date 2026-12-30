@@ -82,7 +82,7 @@ def test_browsers_get_the_doors_own_page_and_pair_only_when_allowed(raw_client):
     client = _signed_in_owner(raw_client)
     browser = _through_door(client.app)
     page = browser.get("/")
-    assert page.status_code == 401 and "answers devices paired with it" in page.text
+    assert page.status_code == 401 and "This browser isn't paired" in page.text
     assert "default-src 'none'" in page.headers["content-security-policy"]
     made = client.post("/api/screens/pairing-code", json={}).json()
     assert browser.post("/pair", data={"code": made["code"]}, follow_redirects=False).status_code == 403

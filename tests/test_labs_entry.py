@@ -176,6 +176,8 @@ def test_a_test_on_the_persons_record_is_marked_and_one_of_their_own_is_offered(
 
 
 def test_typed_names_are_matched_with_their_units(client):
+    written = {r["name"]: r["unit"] for r in client.post("/api/labs/match", json={"tests": [{"test": "TSH"}, {"test": "eGFR"}]}).json()["tests"]}
+    assert list(written.values()) == ["mIU/L", "mL/min/1.73m²"]      # as people write them, and whole
     asked = [{"test": "Lymphs", "unit": "%"}, {"test": "Lymphs", "unit": "x10E3/uL"}, {"test": "Lymphs"}, {"test": "Something else", "unit": "mg/dL"},
              {"test": "Glucose", "value": "Negative"}, {"test": "Glucose", "value": "92", "unit": "mg/dL"}, {"test": "  "}]
     found = client.post("/api/labs/match", json={"tests": asked}).json()["tests"]
@@ -268,3 +270,9 @@ def test_the_csv_keeps_its_columns_and_adds_what_the_lab_said(client):
                            "reference_low", "reference_high", "interpretation", "source", "narrative"]
     assert header[15:] == ["value_as_reported", "comparator", "reference_as_reported", "patient_reported_correction"]
     assert "<0.5 ng/mL,<," in lines[1]
+
+
+def test_no_test_to_choose_from_shows_the_code_for_its_unit(client):
+    """Insulin was offered in u[IU]/mL, and cells in urine in /[HPF]."""
+    codes = [(t["name"], t["unit"]) for t in client.get("/api/labs/catalog").json()["tests"] if t["unit"] and any(mark in t["unit"] for mark in "[]{}*")]
+    assert codes == []

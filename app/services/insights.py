@@ -18,11 +18,12 @@ import statistics
 import traceback
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
 from app.services import insight_stats, reading_bounds
-from app.store import activity, biometrics, goals, record_overrides, records, sleep, training
+from app.store import activity, biometrics, goals, profiles, record_overrides, records, sleep, training
 from app.store.biometrics import METRICS, _tz, local_day
 
 log = logging.getLogger("syntropy.insights")
@@ -49,7 +50,7 @@ def _soft(label: str) -> str:
 
 
 def _today(profile_id: Optional[str] = None) -> date:
-    return datetime.now(_tz(profile_id)).date()
+    return profiles.today(profile_id)
 
 
 def _window(days: int, end: Optional[date] = None, profile_id: Optional[str] = None) -> tuple[date, date]:
@@ -85,7 +86,7 @@ def workout_daily(profile_id: str, start: date, end: date) -> dict[str, dict[str
     minutes: dict[str, float] = defaultdict(float)
     load: dict[str, float] = defaultdict(float)
     for w in ws:
-        day = local_day(w["start_date"], tz)
+        day = local_day(w["start_date"], tz, w.get("tz_offset_min"))        # where it was done, as Training has it
         if start.isoformat() <= day <= end.isoformat():
             minutes[day] += (w["duration_s"] or 0) / 60
             load[day] += training.workout_load(w, mhr)
@@ -725,11 +726,11 @@ def _range_words(lab: dict[str, Any], series: dict[str, Any], last: dict[str, An
     return f" ({text})" if text else ""
 
 
-def _lab_notes(profile_id: str) -> list[dict[str, Any]]:
+def _lab_notes(profile_id: str, flagged: Optional[list[dict[str, Any]]] = None) -> list[dict[str, Any]]:
     """Out-of-range lab results that moved meaningfully, drifted over years or came back: the numbers, and which side of
     the range they're on when the record can say."""
     found = []
-    for lab in records.flagged_labs(profile_id, _today(profile_id)):
+    for lab in records.flagged_labs(profile_id, _today(profile_id)) if flagged is None else flagged:
         # An old result stays on the out-of-range list, marked as older. It isn't news.
         if lab.get("code") and not lab.get("older"):
             note = _lab_note(lab, records.observation_series(profile_id, lab["code"], "labs"))
@@ -787,12 +788,12 @@ def _when(day: str, today: date) -> str:
     return "today" if ago == 0 else "yesterday" if ago == 1 else f"on {_day(day)}"
 
 
-def _critical_labs(profile_id: str) -> list[dict[str, Any]]:
+def _critical_labs(profile_id: str, flagged: Optional[list[dict[str, Any]]] = None) -> list[dict[str, Any]]:
     """Recent results the lab marked critical, as the lab reported them."""
     today = _today(profile_id)
     since = (today - timedelta(days=LAB_FRESH_DAYS)).isoformat()
     out = []
-    for lab in records.flagged_labs(profile_id):
+    for lab in records.flagged_labs(profile_id, today) if flagged is None else flagged:
         day = _iso_day(lab.get("effective_at"))
         if not (lab.get("interpretation") or "").startswith("critical") or not day or day < since:
             continue
@@ -820,7 +821,7 @@ def _guarded(generators: Iterable[Any], profile_id: str) -> list[dict[str, Any]]
         except Exception as exc:  # noqa: BLE001 - one broken source never hides the rest
             # Where and what kind only: an exception's message can carry a person's numbers, and logs get shared.
             frame = traceback.extract_tb(exc.__traceback__)[-1]
-            log.error("Insights: %s failed with %s at %s:%d", fn.__name__, type(exc).__name__, Path(frame.filename).name, frame.lineno)
+            log.error("Insights: %s failed with %s at %s:%d", getattr(fn, "func", fn).__name__, type(exc).__name__, Path(frame.filename).name, frame.lineno)
     return found
 
 
@@ -835,7 +836,12 @@ def with_minus(text: str) -> str:
 
 def insights(profile_id: str, limit: int = 12) -> list[dict[str, Any]]:
     """What's worth knowing right now across every source, what the lab marked critical first."""
-    found = _guarded((_critical_labs, _lab_notes, _changes, _training_notes, _sleep_notes, _goal_notes), profile_id)
+    flagged: Optional[list[dict[str, Any]]] = None      # worked out once for the two that read it
+    try:
+        flagged = records.flagged_labs(profile_id, _today(profile_id))
+    except Exception:  # noqa: BLE001 - each of them tries it again, and says what's wrong
+        pass
+    found = _guarded((partial(_critical_labs, flagged=flagged), partial(_lab_notes, flagged=flagged), _changes, _training_notes, _sleep_notes, _goal_notes), profile_id)
     # A critical result says everything a note about the same test would.
     critical = {i["data"]["code"] for i in found if i["kind"] == "critical" and i["data"].get("code")}
     found = [i for i in found if not (i["kind"] == "lab" and i["data"].get("code") in critical)]

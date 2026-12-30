@@ -183,12 +183,16 @@ def test_staying_before_the_page_has_gone_means_it_never_goes(opened, portal, se
 
 
 def test_the_browsers_back_button_brings_the_page_back_without_the_message(opened, portal, server):
-    # What a browser does on Back when it kept the page: the same page, with everything still on it.
+    # What a browser does on Back when it kept the page: the same page. It's drawn afresh, and what was open over it is gone.
     page = opened(init=when_the_message_shows("window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));"))
     start_connecting(page, portal)
-    page.locator(BUTTON_BACK).wait_for()
-    assert page.locator(".leaving").count() == 0
-    assert page.url.startswith(server.url)
+    page.wait_for_function("() => window.acted === true")
+    page.wait_for_function("() => !document.querySelector('.leaving, .modal')")
+    page.locator("#view:not([aria-busy]) h1:has-text('Sources')").wait_for()
+    page.wait_for_timeout(500)
+    assert page.locator(".leaving").count() == 0 and page.url.startswith(server.url)
+    start_connecting(page, portal)          # and it can be tried again
+    page.wait_for_url(f"{portal.url}/**")
 
 
 def test_the_windows_app_gets_the_same_step(opened, portal, server):

@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.api.deps import check_access, deleting_for_good, request_origin, resolve_profile
 from app.connectors import smart
 from app.connectors.smart import SmartError
-from app.core import auth, context, security
+from app.core import auth, context, own_page, security
 from app.services import connect, sync
 from app.store import accounts, biometrics, connections, devices, profiles, records
 
@@ -199,7 +199,7 @@ def rename(connection_id: str, req: RenameRequest) -> dict:
 @router.delete("/api/connections/{connection_id}", dependencies=[user])
 def remove(connection_id: str, background: BackgroundTasks, delete_data: bool = False) -> dict:
     conn = _mine(connection_id)
-    with deleting_for_good() if delete_data else nullcontext():
+    with deleting_for_good(conn["profile_id"]) if delete_data else nullcontext():
         if sync.is_running(connection_id):
             raise HTTPException(409, "This source is syncing right now. Try again in a minute.")
         if conn["kind"] == "device":
@@ -239,12 +239,6 @@ async def discover(req: DiscoverRequest) -> dict:
 STARTED_ELSEWHERE = "This sign-in was started by someone else on this server, so nothing was added. Start it from your own account."
 EXPIRED = "This sign-in link has expired or was already used. Please start the connection again."
 CHOICE_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
-CHOICE_CSS = """body{font:15px/1.5 -apple-system,system-ui,sans-serif;background:#f6f7f9;color:#0b0b0e;display:flex;align-items:center;
-justify-content:center;min-height:100vh;margin:0;padding:16px;box-sizing:border-box}main{max-width:460px;background:#fff;border-radius:14px;
-padding:24px;box-shadow:0 8px 30px rgba(20,30,60,.08)}h1{font-size:20px;margin:0 0 10px}form{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
-button{border:0;border-radius:9px;padding:11px 16px;font:600 15px -apple-system,system-ui,sans-serif;cursor:pointer;background:#eef0f4;color:#1f2330}
-button.go{background:#2f5bd3;color:#fff}@media (prefers-color-scheme:dark){body{background:#0b0b0e;color:#e7e7ea}main{background:#17171b}
-button{background:#2a2a30;color:#e7e7ea}}"""
 
 
 def _may_finish(request: Request, pending: dict[str, Any]) -> str:
@@ -303,12 +297,10 @@ def choose_page(state: str = "") -> HTMLResponse:
     if not held or held[0] != "choice":
         return _done(error=EXPIRED)
     title, text, yes, no = _choice_text(held[1])
-    page = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
-            f'<meta name="viewport" content="width=device-width,initial-scale=1"><title>{html.escape(title)}</title><style>{CHOICE_CSS}</style></head>'
-            f'<body><main><h1>{html.escape(title)}</h1><p>{html.escape(text)}</p><form method="post" action="/callback/choose">'
-            f'<input type="hidden" name="state" value="{html.escape(state, quote=True)}">'
-            f'<button class="go" name="decision" value="yes">{html.escape(yes)}</button>'
-            f'<button name="decision" value="no">{html.escape(no)}</button></form></main></body></html>')
+    page = own_page.page(title, f'<p>{html.escape(text)}</p><form method="post" action="/callback/choose">'
+                         f'<input type="hidden" name="state" value="{html.escape(state, quote=True)}">'
+                         f'<button class="main" name="decision" value="yes">{html.escape(yes)}</button>'
+                         f'<button name="decision" value="no">{html.escape(no)}</button></form>')
     return HTMLResponse(page, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Security-Policy": CHOICE_CSP})
 
 

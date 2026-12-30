@@ -26,8 +26,8 @@ def s(browser, server):
     s.close()
 
 
-def of_sample(browser, full, width):
-    s = Session(browser, full, width)
+def of_sample(browser, full, width, **how):
+    s = Session(browser, full, width, **how)
     page = s.open("#/overview")
     page.evaluate("""async () => { const { profiles } = await (await fetch('/api/profiles')).json();
       localStorage.setItem('syntropy-profile', profiles.find((p) => p.name !== 'Alex').id); }""")
@@ -316,6 +316,29 @@ def test_the_person_before_is_not_left_under_the_name_of_the_next(app):
         assert not page.locator("#dash").count()
         app.gone = False
         sync_api.expect(page.locator(".page-error")).to_have_count(0, timeout=15000)
+    finally:
+        app.gone = False
+        page.evaluate("(id) => fetch(`/api/profiles/${id}`, { method: 'DELETE', headers: { 'X-Requested-With': 'syntropy' } })", other["id"])
+
+
+@pytest.mark.parametrize("away", [False, True])
+def test_someone_added_since_the_page_was_loaded_can_be_chosen(app, away):
+    """It didn't know them and did nothing. The app loads such a page again, but not one that's still sending files: that one showed the
+    last person's records under the new name."""
+    page = app.open("#/records")
+    page.evaluate("window.same = true")
+    other = page.evaluate("""async () => (await (await fetch('/api/profiles', { method: 'POST', headers: { 'X-Requested-With': 'syntropy', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Added since' }) })).json())""")
+    try:
+        app.gone = away
+        page.evaluate("(id) => { SyntropyShell.setProfile(id); SyntropyShell.refresh(); }", other["id"])
+        if away:
+            page.wait_for_timeout(300)
+            app.gone = False
+            app.refresh()           # as the app does once the server answers again
+        page.wait_for_function("(id) => window.__sent.filter((m) => m.type === 'profiles').at(-1).current === id", arg=other["id"])
+        sync_api.expect(page.locator("#view")).to_contain_text("No records yet")
+        assert page.evaluate("window.same")         # and what it was sending is still on its way
     finally:
         app.gone = False
         page.evaluate("(id) => fetch(`/api/profiles/${id}`, { method: 'DELETE', headers: { 'X-Requested-With': 'syntropy' } })", other["id"])

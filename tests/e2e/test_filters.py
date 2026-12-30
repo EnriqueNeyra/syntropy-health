@@ -57,6 +57,22 @@ def listed(page, count):
     expect(page.locator(".filters-count")).to_have_text(count)
 
 
+@pytest.mark.parametrize("where, box", [("timeline", "#tl-q"), ("records", "#rec-q")])
+def test_a_filter_pressed_straight_after_typing_a_search_opens(session, where, box):
+    """Leaving the box has the filters drawn again, and the one being pressed was drawn away from under the press."""
+    page = session.open(f"#/{where}")
+    kind = page.locator("[data-facet=type] > button")
+    kind.wait_for()
+    page.focus(box)
+    page.keyboard.type("s")
+    at = kind.bounding_box()
+    page.mouse.move(at["x"] + at["width"] / 2, at["y"] + at["height"] / 2)
+    page.mouse.down()
+    page.wait_for_timeout(110)
+    page.mouse.up()
+    expect(kind).to_have_attribute("aria-expanded", "true")
+
+
 @pytest.mark.parametrize("address,list_", [("#/records", "#rec-list"), ("#/timeline", "#tl-body")])
 def test_several_types_can_be_chosen_and_the_address_brings_them_back(session, address, list_):
     page = session.open(address)

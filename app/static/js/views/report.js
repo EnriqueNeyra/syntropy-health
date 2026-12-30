@@ -23,7 +23,6 @@ const flagWord = (interp) => (interp && interp !== "normal" ? capitalize(interp.
 const saidOf = (r) => (r.override ? html`<div class="small muted">Patient-reported: ${r.override.text}</div>` : "");
 const assessedWord = (interp) => (interp === "normal" ? "In range" : flagWord(interp) || "Not assessed");
 const sourcesOf = (m) => (m.sources || []).map((s) => sourceName(s.source_name)).filter(Boolean).join(", ") || sourceName(m.source_name) || "—";
-/** A date with where it came from, on two lines so a table stays narrow. */
 const CONCLUSION_SHOWN = 300;
 function conclusion(p) {
   const text = plainNote(p.narrative) || "—";
@@ -31,9 +30,12 @@ function conclusion(p) {
   const space = text.lastIndexOf(" ", CONCLUSION_SHOWN);
   return html`${text.slice(0, space > 200 ? space : CONCLUSION_SHOWN)}… <span class="small muted">The report continues in <a href="#/records/reports">Records</a>.</span>`;
 }
+/** A date in a table keeps to its line, however wide the column beside it is. */
+const day = (value) => html`<span class="nowrap">${fmtDate(value)}</span>`;
+/** A date with where it came from, on two lines so a table stays narrow. */
 const dated = (date, r) => html`${date}<div class="small muted">${sourcesOf(r)}</div>`;
-const previous = (l) => (l.previous ? html`${signed(l.previous.value_text)}<div class="small muted">${fmtDate(l.previous.effective_at)}</div>` : "—");
-const flaggedRow = (l) => [html`${l.title}${saidOf(l)}`, signed(l.value_text), flagWord(l.interpretation), rangeSaid(l.ref_text) || "—", previous(l), dated(fmtDate(l.effective_at), l)];
+const previous = (l) => (l.previous ? html`${signed(l.previous.value_text)}<div class="small muted">${day(l.previous.effective_at)}</div>` : "—");
+const flaggedRow = (l) => [html`${l.title}${saidOf(l)}`, signed(l.value_text), flagWord(l.interpretation), rangeSaid(l.ref_text) || "—", previous(l), dated(day(l.effective_at), l)];
 const FLAGGED_HEAD = ["Test", "Result", "Flag", "Range", "Previous", "Date and source"];
 const more = (n, what = "more") => (n > 0 ? html`<p class="small muted" style="margin-top:6px">and ${n} ${what}.</p>` : "");
 
@@ -52,10 +54,10 @@ function medRow(m) {
   const notes = [status, m.group_note, m.status_note, m.details?.reported ? "Reported, not prescribed" : null,
     m.override ? `Patient-reported: ${m.override.text}` : null].filter(Boolean).join(". ");
   return [notes ? html`${m.title}<div class="small muted">${notes}</div>` : m.title, m.value_text || "—", m.details?.prescriber || "—",
-    dated(fmtDate(m.last_prescribed), m)];
+    dated(day(m.last_prescribed), m)];
 }
 
-const visitRow = (e) => [fmtDate(e.effective_at), html`${e.title}${saidOf(e)}`, (e.details?.clinicians || [])[0] || "—", e.details?.provider || sourceName(e.source_name) || "—"];
+const visitRow = (e) => [day(e.effective_at), html`${e.title}${saidOf(e)}`, (e.details?.clinicians || [])[0] || "—", e.details?.provider || sourceName(e.source_name) || "—"];
 
 /** Doses of the same vaccine on one row, with every date. Nothing is left off. */
 function vaccineRows(vaccines) {
@@ -119,20 +121,20 @@ export async function render({ el, state }) {
         r.allergies.map((a) => [html`${conflicted(a)}${saidOf(a)}`, a.narrative || "—", capitalize(a.details?.criticality) || "—", sourcesOf(a)]), r.allergy_note || "No allergies on record."))}
 
       ${section("problems", "Active problems", html`${table(["Condition", "ICD-10", "Since", "Source"],
-        r.active_conditions.map((c) => [html`${conflicted(c)}${saidOf(c)}`, c.details?.icd10 || "—", c.details?.onset_text || fmtDate(c.effective_at), sourcesOf(c)]))}
+        r.active_conditions.map((c) => [html`${conflicted(c)}${saidOf(c)}`, c.details?.icd10 || "—", c.details?.onset_text || day(c.effective_at), sourcesOf(c)]))}
         ${r.unconfirmed_conditions?.length ? html`<h3>Unconfirmed, not established diagnoses</h3>${table(["Condition", "Status", "Since", "Source"],
-          r.unconfirmed_conditions.map((c) => [html`${c.title}${saidOf(c)}`, capitalize(c.details?.verification) || "Unconfirmed", fmtDate(c.effective_at), sourcesOf(c)]))}` : ""}
+          r.unconfirmed_conditions.map((c) => [html`${c.title}${saidOf(c)}`, capitalize(c.details?.verification) || "Unconfirmed", day(c.effective_at), sourcesOf(c)]))}` : ""}
         ${r.conditions_status_unknown?.length ? html`<h3>Status not stated</h3>${table(["Condition", "ICD-10", "Recorded", "Source"],
-          r.conditions_status_unknown.map((c) => [html`${c.title}${saidOf(c)}`, c.details?.icd10 || "—", fmtDate(c.effective_at), sourcesOf(c)]))}` : ""}
+          r.conditions_status_unknown.map((c) => [html`${c.title}${saidOf(c)}`, c.details?.icd10 || "—", day(c.effective_at), sourcesOf(c)]))}` : ""}
         ${r.visit_diagnoses?.length ? html`<h3>Diagnoses recorded at visits</h3>${table(["Condition", "ICD-10", "Date", "Source"],
-          r.visit_diagnoses.slice(0, 10).map((c) => [html`${c.title}${saidOf(c)}`, c.details?.icd10 || "—", fmtDate(c.effective_at), sourcesOf(c)]))}${more(r.visit_diagnoses.length - 10)}` : ""}`)}
+          r.visit_diagnoses.slice(0, 10).map((c) => [html`${c.title}${saidOf(c)}`, c.details?.icd10 || "—", day(c.effective_at), sourcesOf(c)]))}${more(r.visit_diagnoses.length - 10)}` : ""}`)}
 
       ${section("medications", "Current medications", html`${table(["Medication", "Instructions", "Prescriber", "Last prescribed and source"], r.active_medications.map(medRow),
           r.medications_to_check?.length ? "None listed as current." : "None on record.")}
         ${r.medications_to_check?.length ? html`<h3>May be out of date</h3>${table(["Medication", "Why", "Last prescribed and source"],
-          r.medications_to_check.map((m) => [html`${m.title}${saidOf(m)}`, m.med_reason || "—", dated(fmtDate(m.last_prescribed), m)]))}` : ""}
+          r.medications_to_check.map((m) => [html`${m.title}${saidOf(m)}`, m.med_reason || "—", dated(day(m.last_prescribed), m)]))}` : ""}
         ${r.medications_planned?.length ? html`<h3>Planned or proposed, not started</h3>${table(["Medication", "Date and source"],
-          r.medications_planned.map((m) => [html`${m.title}${saidOf(m)}`, dated(fmtDate(m.last_prescribed), m)]))}` : ""}
+          r.medications_planned.map((m) => [html`${m.title}${saidOf(m)}`, dated(day(m.last_prescribed), m)]))}` : ""}
         <p class="small muted" style="margin-top:6px">From records, not from what's actually being taken. Confirm this list with the patient.</p>`)}
 
       ${corrected.length ? section("corrected", "On record, and the patient says otherwise", html`${table(["Entry", "The source says", "Patient-reported", "Source"],
@@ -147,20 +149,20 @@ export async function render({ el, state }) {
 
       ${section("labs", "Other latest lab results", html`${table(["Test", "Result", "Flag", "Range", "Previous", "Date and source"],
         r.recent_labs.filter((l) => !["high", "low", "critical_high", "critical_low", "abnormal"].includes(l.interpretation)).map((l) =>
-          [html`${l.title} ${resultStatus(l.status)}${saidOf(l)}`, signed(l.value_text), assessedWord(l.interpretation), rangeSaid(l.ref_text) || "—", previous(l), dated(fmtDate(l.effective_at), l)]),
+          [html`${l.title} ${resultStatus(l.status)}${saidOf(l)}`, signed(l.value_text), assessedWord(l.interpretation), rangeSaid(l.ref_text) || "—", previous(l), dated(day(l.effective_at), l)]),
         r.lab_status?.total ? "Every latest result is listed above." : "No lab results on record.")}${more(r.labs_more, "more tests, in Records")}`)}
 
       ${prefs.questions?.length ? section("questions", "My questions", questionsBlock(prefs.questions)) : ""}
 
       ${section("vitals", "Latest vital signs", html`${table(["Measure", "Value", "Date and source"],
-        r.latest_vitals.map((v) => [html`${v.title}${saidOf(v)}`, recordValue(v), dated(fmtDate(v.effective_at), v)]))}${more(r.vitals_more)}`)}
+        r.latest_vitals.map((v) => [html`${v.title}${saidOf(v)}`, recordValue(v), dated(day(v.effective_at), v)]))}${more(r.vitals_more)}`)}
 
       ${r.home_readings?.length ? section("home", "Home readings", table(["Measure", "Last 7 days", "Last 30 days", "Last reading and source"],
-        r.home_readings.map((m) => [m.label, homeCell(m, m.d7), homeCell(m, m.d30), html`${fmtDate(m.last_at)}<div class="small muted">${m.sources.map(sourceName).join(", ") || "—"}</div>`]))) : ""}
+        r.home_readings.map((m) => [m.label, homeCell(m, m.d7), homeCell(m, m.d30), html`${day(m.last_at)}<div class="small muted">${m.sources.map(sourceName).join(", ") || "—"}</div>`]))) : ""}
 
       ${current.length || oldMeasures.length ? section("wearables", "Wearable and app measures (30 days)", html`${table(["Measure", "Latest", "7-day average", "30-day average", "Days", "As of and source"],
         current.map((m) => [m.label, `${metricValue(m, m.latest.value)} ${metricUnit(m)}`, metricValue(m, m.avg_7d), metricValue(m, m.avg_30d), String(m.spark.length),
-          html`${fmtDate(m.latest.day)}<div class="small muted">${m.latest.source || "—"}</div>`]), "Nothing in the last two weeks.")}
+          html`${day(m.latest.day)}<div class="small muted">${m.latest.source || "—"}</div>`]), "Nothing in the last two weeks.")}
         ${oldMeasures.length ? html`<p class="small muted" style="margin-top:6px">Not shown, nothing recent: ${oldMeasures.join(", ")}.</p>` : ""}`) : ""}
 
       ${r.procedures?.length || r.procedures_unfinished?.length ? section("procedures", "Procedures and surgery", html`${r.procedures.length ? table(["Procedure", "Date and source"],
@@ -169,12 +171,12 @@ export async function render({ el, state }) {
           r.procedures_unfinished.map((p) => [html`${p.title}${saidOf(p)}`, capitalize(p.status.replace(/-/g, " ")), dated(recordDate(p), p)]))}` : ""}`) : ""}
 
       ${r.imaging?.length ? section("imaging", "Recent imaging", html`${table(["Study", "Conclusion", "Date and source"],
-        r.imaging.map((p) => [html`${p.title}${saidOf(p)}`, conclusion(p), dated(fmtDate(p.effective_at), p)]))}${more(r.imaging_more)}`) : ""}
+        r.imaging.map((p) => [html`${p.title}${saidOf(p)}`, conclusion(p), dated(day(p.effective_at), p)]))}${more(r.imaging_more)}`) : ""}
 
       ${r.smoking ? section("smoking", "Smoking status", html`<p class="small facts"><b>${r.smoking.value_text || "—"}</b><span>${fmtDate(r.smoking.effective_at)}</span><span>${sourcesOf(r.smoking)}</span></p>${saidOf(r.smoking)}`) : ""}
 
       ${r.journal?.length ? section("journal", "Logged in the journal (90 days)", table(["Entry", "Times", "Last logged"],
-        r.journal.map((j) => [j.name, String(j.count), fmtDate(j.last_at)]))) : ""}
+        r.journal.map((j) => [j.name, String(j.count), day(j.last_at)]))) : ""}
 
       ${section("immunizations", "Immunizations", html`${table(["Vaccine", "Doses", "Dates", "Source"], vaccineRows(r.immunizations))}
         ${r.immunizations_not_given?.length ? html`<p class="small muted" style="margin-top:6px">Not given: ${r.immunizations_not_given.map((i) =>

@@ -87,7 +87,8 @@ def test_values_that_cannot_be_converted_stay_as_reported(code, value, unit, exp
 
 
 @pytest.mark.parametrize("given,shown", [("[lb_av]", "lb"), ("Cel", "°C"), ("mm[Hg]", "mmHg"), ("{score}", None), ("{beats}/min", "/min"),
-                                         ("mg/dL", "mg/dL"), (None, None), ("m[IU]/L", "mIU/L")])
+                                         ("mg/dL", "mg/dL"), (None, None), ("m[IU]/L", "mIU/L"), ("m[IU]/mL", "mIU/mL"), ("u[IU]/mL", "µIU/mL"),
+                                         ("[IU]/mL", "IU/mL"), ("[IU]/L", "IU/L"), ("10*6/uL", "×10⁶/µL"), ("/[HPF]", "/HPF")])
 def test_units_are_shown_plainly(given, shown):
     assert units.pretty_unit(given) == shown
 
@@ -283,7 +284,7 @@ def test_a_goal_with_few_days_says_nothing(client):
 
 def test_order_is_what_the_lab_marked_critical_then_attention_then_the_rest(client, monkeypatch):
     def fake(kind, tone):
-        return lambda _p: [{"id": kind, "kind": kind, "tone": tone, "data": {}}]
+        return lambda _p, **_known: [{"id": kind, "kind": kind, "tone": tone, "data": {}}]
     with monkeypatch.context() as patch:
         patch.setattr(insights, "_critical_labs", fake("critical", "attention"))
         patch.setattr(insights, "_goal_notes", fake("goal", "good"))

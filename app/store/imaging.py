@@ -25,7 +25,11 @@ log = logging.getLogger("syntropy.imaging")
 # Held while files are written and named by their rows, and while a sweep looks for files no row names: without it a
 # sweep could remove a file an import has stored and is about to name.
 store_lock = threading.RLock()
-_holds = 0                          # backups copying the store just now (files_held)
+# Two imports of one disc at once, or an import and a scan being read again, take turns, series by series. Not store_lock, which a
+# delete and a backup wait for: a large series takes a minute, or many on a small computer. What an import has stored and not named
+# yet is safe while it holds the files (files_held).
+import_turn = threading.RLock()
+_holds = 0                          # backups copying the store and imports adding to it just now (files_held)
 _sweep_after = False                # a sweep was due meanwhile
 
 ORIGINAL, VOLUME, VOLUME_SMALL, PICTURE, POSTER = "original", "volume", "volume_small", "picture", "poster"
@@ -245,7 +249,9 @@ def set_modality(study_id: str, modality: Optional[str]) -> None:
         conn.execute("UPDATE imaging_series SET modality = ? WHERE study_id = ?", (modality, study_id))
 
 
-def objects_of(study_id: str, *, series_id: Optional[str] = None, role: Optional[str] = None) -> list[dict[str, Any]]:
+def objects_of(study_id: str, *, series_id: Optional[str] = None, role: Optional[str] = None, position: Optional[int] = None,
+               but: Optional[str] = None) -> list[dict[str, Any]]:
+    """``but``: every role but this one. A CT has thousands of originals, which only an import and a download need."""
     where, args = ["study_id = ?"], [study_id]
     if series_id:
         where.append("series_id = ?")
@@ -253,6 +259,12 @@ def objects_of(study_id: str, *, series_id: Optional[str] = None, role: Optional
     if role:
         where.append("role = ?")
         args.append(role)
+    if position is not None:
+        where.append("position = ?")
+        args.append(position)       # type: ignore[arg-type]
+    if but:
+        where.append("role != ?")
+        args.append(but)
     with read() as conn:
         rows = conn.execute(f"SELECT * FROM imaging_objects WHERE {' AND '.join(where)} ORDER BY series_id, role, position", args).fetchall()
     return rows_to_dicts(rows, ["details_json"])
@@ -295,8 +307,8 @@ def remove_object(study_id: str, series_id: str, role: str, name: str) -> None:
 
 @contextmanager
 def files_held() -> Iterator[None]:
-    """While a backup copies the store: nothing is deleted, so every file its copy of the database names is still there
-    to copy. What a sweep would have removed meanwhile goes as soon as the copy is done."""
+    """While a backup copies the store, or an import adds to it: nothing is deleted, so every file a copy of the database names is
+    still there to copy, and one that isn't named yet stays. What a sweep would have removed meanwhile goes right after."""
     global _holds, _sweep_after
     with store_lock:
         _holds += 1

@@ -1160,7 +1160,7 @@ def normalize_encounter(res: dict[str, Any]) -> Optional[dict[str, Any]]:
     start = str(period.get("start") or "")
     if len(start) > 10:
         known = _system_value(*(res.get("identifier") or [])) or klass.get("code") or ""
-        rec["dedup_key"] = f"enc|{known}|{_norm_name(title)}|{start[:16]}"
+        rec["dedup_key"] = f"enc|{known}|{_norm_name(title)}|{_minute(start)}"
     return rec
 
 

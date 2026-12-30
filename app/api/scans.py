@@ -18,13 +18,14 @@ from typing import Any, Iterator, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.api.deps import check_access, resolve_profile
 from app.api.labs import _manual_connection
 from app.core import auth
 from app.core.db import audit, db
+from app.core.streamed import Streamed
 from app.services import exports
 from app.services import imaging as scans
 from app.services import imaging_dicom as dicom
@@ -146,7 +147,7 @@ def get_scan(study_id: str) -> dict:
         study = imaging.get_study(study_id) or study
         report = scans.report_of(found, study["profile_id"])
     series = scans.called(imaging.series_of(study_id))
-    objects = [o for o in imaging.objects_of(study_id) if o["role"] != imaging.ORIGINAL]
+    objects = imaging.objects_of(study_id, but=imaging.ORIGINAL)
     size = imaging.study_sizes([study_id]).get(study_id, {"files": 0, "bytes": 0})
     return {**scans.summary(study, series), **size, "series_list": [_series_shown(s, objects) for s in series], "report": report,
             "marks": [_mark(m, series) for m in imaging.marks_of(study_id)], "figure": scans.figure_for(study["profile_id"]),
@@ -299,7 +300,7 @@ def delete_scan(study_id: str) -> dict:
 
 def _object(study_id: str, series_id: str, role: str, position: Optional[int] = None) -> dict[str, Any]:
     _study(study_id)
-    found = [o for o in imaging.objects_of(study_id, series_id=series_id, role=role) if position is None or o["position"] == position]
+    found = imaging.objects_of(study_id, series_id=series_id, role=role, position=position)
     if not found:
         raise HTTPException(404, "Not found")
     return found[0]
@@ -327,7 +328,7 @@ def _send(request: Request, found: dict[str, Any], media_type: str) -> Response:
         imaging_objects.size(found["object"])
     except imaging_objects.Damaged as exc:
         raise HTTPException(404, str(exc)) from exc
-    return StreamingResponse(imaging_objects.read(found["object"], start, end), status_code=status, media_type=media_type, headers=headers)
+    return Streamed(imaging_objects.read(found["object"], start, end), status_code=status, media_type=media_type, headers=headers)
 
 
 @router.get("/{study_id}/series/{series_id}/volume")
@@ -387,9 +388,9 @@ def _send_packed(request: Request, found: dict[str, Any]) -> Response:
     full = str((found.get("details") or {}).get("full_size") or "")
     if "gzip" in (request.headers.get("accept-encoding") or "").lower():
         # As it's kept: the browser unpacks it. Its own Content-Length is the packed size, so the full one is said beside it.
-        return StreamingResponse(imaging_objects.read(found["object"]), media_type="application/octet-stream",
+        return Streamed(imaging_objects.read(found["object"]), media_type="application/octet-stream",
                                  headers={"Content-Encoding": "gzip", "Content-Length": str(found["size"]), "X-Full-Length": full, **_PRIVATE})
-    return StreamingResponse(_unpacked(imaging_objects.read(found["object"])), media_type="application/octet-stream",
+    return Streamed(_unpacked(imaging_objects.read(found["object"])), media_type="application/octet-stream",
                              headers={"X-Full-Length": full, **_PRIVATE})
 
 
@@ -585,6 +586,14 @@ class _Pipe:
 
 
 def _zip_of(study: dict[str, Any], originals: list[dict[str, Any]], ask: Optional[str]) -> Iterator[bytes]:
+    try:
+        yield from _zipped(study, originals, ask)
+    except Exception:
+        exports.note_failed(ask)
+        raise
+
+
+def _zipped(study: dict[str, Any], originals: list[dict[str, Any]], ask: Optional[str]) -> Iterator[bytes]:
     pipe, used, left_out = _Pipe(), set(), None
     with zipfile.ZipFile(pipe, "w", zipfile.ZIP_STORED, allowZip64=True) as archive:       # type: ignore[arg-type]
         for count, original in enumerate(originals, 1):
@@ -614,5 +623,5 @@ def export_scan(study_id: str, ask: Optional[str] = Query(None, max_length=64)) 
     name = re.sub(r"[^\w -]", "", f"{scans.modality_name(study.get('modalities') or [])} {study['study_date'] or ''}".strip()) or "scan"
     with db() as c:
         audit(c, "user", "scan.exported", {"files": len(originals)}, study["profile_id"])
-    return StreamingResponse(_zip_of(study, originals, ask), media_type="application/zip",
+    return Streamed(_zip_of(study, originals, ask), media_type="application/zip",
                              headers={"Content-Disposition": f'attachment; filename="{name}.zip"', **_PRIVATE})

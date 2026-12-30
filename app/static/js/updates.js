@@ -1,7 +1,8 @@
 // Settings → General → Updates (for the server's owner): whether a newer release is out, how this installation gets
 // it, and the choices to check for updates and to install them automatically. See app/services/updates.py.
 
-import { get, post, put } from "./api.js";
+import { get, post, put, whenBack } from "./api.js";
+import { reload } from "./incoming.js";
 import { busy as working, fmtSince, html, icon, mount, toast, askAgain } from "./ui.js";
 
 const PROGRESS = {
@@ -107,7 +108,7 @@ function follow(el) {
     if (!el.isConnected) return;
     let u;
     try { u = await get("/api/system/updates", {}, { fresh: true }); }
-    catch { return; }     // the app is closing to install; it opens again with the new version
+    catch { whenBack(() => { if (el.isConnected) reload(); }); return; }     // the app is closing to install; it opens again with the new version
     draw(el, u);
     if (u.progress && u.progress.state !== "failed") setTimeout(poll, 1500);
   };

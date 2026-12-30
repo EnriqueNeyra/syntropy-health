@@ -31,9 +31,18 @@ export function html(strings, ...values) {
 /** How to find the focused control again after its part of the page is drawn afresh. */
 export function focusKey(el) {
   if (el.id) return `#${CSS.escape(el.id)}`;
-  const attrs = ["data-action", "data-id", "data-day", "data-field", "data-value", "data-i", "data-k", "data-mode", "name", "aria-label"]
-    .filter((a) => el.hasAttribute(a)).map((a) => `[${a}="${CSS.escape(el.getAttribute(a))}"]`);
+  const attrs = [...el.attributes].map((a) => a.name).filter((a) => a.startsWith("data-") || a === "name" || a === "aria-label")
+    .map((a) => `[${a}="${CSS.escape(el.getAttribute(a))}"]`);
   return attrs.length ? el.localName + attrs.join("") : null;
+}
+
+/** Puts the keyboard back on `el`. When that's gone: on the same control drawn again, or on the dialog or the page it would be on. */
+function focusAgain(el, key, orHeading = true) {
+  const dialog = dialogStack.at(-1), within = dialog || document.getElementById("view");
+  const to = el.isConnected ? el : (key && within?.querySelector(key)) || (orHeading && (dialog ? dialog.firstElementChild : within?.querySelector("h1")));
+  if (!to) return;
+  if (to !== el && to.tabIndex < 0) to.tabIndex = -1;       // a heading takes the keyboard only when told to
+  to.focus({ preventScroll: true });
 }
 
 /** What drawing adds, wherever it's drawn. */
@@ -111,7 +120,7 @@ export function onAction(root, handlers) {
     const fn = handlers[target.dataset.action];
     if (!fn) return;
     ev.preventDefault();
-    try { await fn(target.dataset, target, ev); } catch (err) { toast(err.message || String(err), "bad"); console.error(err); }
+    try { await heldBy(target, () => fn(target.dataset, target, ev)); } catch (err) { toast(err.message || String(err), "bad"); console.error(err); }
   };
   // Non-button elements with an action (cards, rows) work from the keyboard too.
   const keys = (ev) => {
@@ -127,6 +136,29 @@ export function onAction(root, handlers) {
     watcher.disconnect(); root.removeEventListener("click", listener); root.removeEventListener("keydown", keys);
   };
 }
+
+/** Runs an action, with its button held for as long as that takes: on a slow server, a press that shows nothing is pressed again. Not
+ * while it asks something in a dialog first. A choice among several (a period, a kind) isn't held: another can be made meanwhile. */
+const byAction = new WeakSet();
+async function heldBy(button, run) {
+  const dialogs = openDialogs.size, out = run();
+  if (typeof out?.then !== "function" || !button.matches("button.btn")) return out;
+  let over = false, letGo = null;
+  const begin = () => {
+    if (over || button.disabled) return;
+    if (openDialogs.size > dialogs) { afterDialog.add(begin); return; }
+    byAction.add(button);
+    letGo = hold(button);
+  };
+  begin();
+  try { return await out; } finally {
+    over = true;
+    afterDialog.delete(begin);
+    byAction.delete(button);
+    letGo?.();
+  }
+}
+const afterDialog = new Set();       // told when a dialog has closed
 
 const NATIVE = "button, a[href], input, select, textarea, summary, label";
 
@@ -506,8 +538,9 @@ export function scrollToTop() {
 // The sign-in screen says this itself, so a request that was turned away adds no message on top.
 export const SIGNED_OUT = "You were signed out. Sign in to carry on.";
 
-export function toast(message, kind = "") {
-  if (message === SIGNED_OUT) return;
+/** A short message in the corner. One with `stays` is there until what this returns is called. */
+export function toast(message, kind = "", { stays = false } = {}) {
+  if (message === SIGNED_OUT) return () => {};
   const box = document.getElementById("toasts");
   const el = document.createElement("div");
   el.className = `toast ${kind}`;
@@ -522,7 +555,8 @@ export function toast(message, kind = "") {
     setTimeout(() => el.remove(), 400);
   };
   el.addEventListener("click", leave);
-  setTimeout(leave, kind === "bad" ? 7000 : 4000);
+  if (!stays) setTimeout(leave, kind === "bad" ? 7000 : 4000);
+  return leave;
 }
 
 /** Copies from a click, and says so. Without https a browser has no clipboard to ask, and the apps' windows can refuse: the old way
@@ -635,7 +669,7 @@ export function holdDialogs(on) {
 export function fieldsChanged(el) {
   return [...el.querySelectorAll("input, textarea, select")].some((f) => {
     if (f.type === "checkbox" || f.type === "radio") return f.checked !== f.defaultChecked;
-    if (f.localName === "select") return [...f.options].some((o) => o.selected !== o.defaultSelected) && f.selectedIndex > 0;
+    if (f.localName === "select") return f.selectedIndex !== Math.max(0, [...f.options].findIndex((o) => o.defaultSelected));
     return f.type !== "hidden" && f.value !== f.defaultValue;
   });
 }
@@ -686,7 +720,7 @@ if (window.visualViewport && window.matchMedia("(pointer: coarse)").matches) {
   fitToKeyboard();
 }
 
-export function modal({ title, body, footer = "", wide = false, drawer = false, onClose, dirty } = {}) {
+export function modal({ title, body, footer = "", wide = false, drawer = false, onClose, dirty, enter = true } = {}) {
   const overlay = document.createElement("div");
   overlay.className = `overlay${drawer ? " drawer-overlay" : ""}`;
   overlay.innerHTML = render(html`
@@ -696,7 +730,7 @@ export function modal({ title, body, footer = "", wide = false, drawer = false, 
       <div class="modal-body">${body}</div>
       ${footer ? html`<div class="modal-foot">${footer}</div>` : ""}
     </div>`);
-  const opener = document.activeElement;
+  const opener = document.activeElement, openerKey = opener && focusKey(opener);
   let closed = false;
   const close = () => {
     if (closed) return;
@@ -712,7 +746,8 @@ export function modal({ title, body, footer = "", wide = false, drawer = false, 
     document.removeEventListener("keydown", onKey);
     closeAnimated(overlay);
     // Keyboard focus goes back where it was before the dialog opened.
-    if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+    if (opener instanceof HTMLElement) focusAgain(opener, openerKey);
+    for (const told of [...afterDialog]) { afterDialog.delete(told); told(); }
     onClose && onClose();
   };
   // Escape closes the dialog on top (a confirmation over an editor closes alone).
@@ -728,6 +763,14 @@ export function modal({ title, body, footer = "", wide = false, drawer = false, 
     if (leave) close();
   };
   overlay.addEventListener("mousedown", (e) => { if (e.target === overlay && !unsaved()) close(); });
+  // Enter in a field is the dialog's main button, in every dialog. Never one that deletes, and not in a search or a table being filled in.
+  if (enter) overlay.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.defaultPrevented || e.isComposing || !e.target.matches("input:not([type=search], [type=checkbox], [type=radio], [type=file], [type=button], [type=submit], [type=range])")) return;
+    const main = overlay.querySelector(".modal-foot .btn-primary");
+    if (!main || overlay.querySelector(".modal-body form [type=submit]")) return;
+    e.preventDefault();
+    main.click();
+  });
   overlay.querySelector("[data-close]").addEventListener("click", askClose);
   // In the iPhone app Cancel asks as well, as it does in the phone's own forms.
   if (document.documentElement.hasAttribute("data-native-nav")) {
@@ -770,11 +813,13 @@ export function modal({ title, body, footer = "", wide = false, drawer = false, 
   const panel = overlay.firstElementChild;
   // A dialog that draws its own heading takes its name from that.
   if (!title) panel.setAttribute("aria-label", panel.querySelector("h1, h2, h3")?.textContent.trim() || "Dialog");
-  // Focus moves into the dialog: its first field, or the dialog itself (so Tab and Escape work from the keyboard).
+  // Focus moves into the dialog: its first field, or the dialog itself (so Tab and Escape work from the keyboard). Also when that
+  // field is a date: on a phone, focus alone opens its picker over what the dialog is for.
   panel.setAttribute("tabindex", "-1");
   const takeFocus = () => requestAnimationFrame(() => {
     if (!closed && (document.activeElement === panel || !panel.contains(document.activeElement))) {
-      (panel.querySelector(".modal-body :is(input:not([type=hidden]), textarea, select, [autofocus])") || panel).focus({ preventScroll: true });
+      const first = panel.querySelector(".modal-body :is(input:not([type=hidden]), textarea, select, [autofocus])");
+      (!first || /^(date|time|month)/.test(first.type) ? panel : first).focus({ preventScroll: true });
     }
   });
   takeFocus();
@@ -836,7 +881,7 @@ export function loading(lines = 3) {
 }
 
 /** A name that may go on to the next line after a slash ("Albumin/creatinine"), which browsers otherwise break inside a word. */
-export const breakable = (name) => String(name ?? "").replace(/(\p{L}\/)(?=\p{L})/gu, "$1\n").split("\n").map((part, i) => (i ? html`<wbr>${part}` : html`${part}`));
+export const breakable = (name) => String(name ?? "").replace(/(\p{L}\/)(?=\p{L}|\d[\d.,]*\s?\p{L})/gu, "$1\n").split("\n").map((part, i) => (i ? html`<wbr>${part}` : html`${part}`));
 
 export function emptyState(title, text, action = "") {
   return html`<div class="empty"><h3>${title}</h3><p>${text}</p>${action}</div>`;
@@ -917,14 +962,30 @@ if (typeof document !== "undefined") {
   window.addEventListener("hashchange", closeTip);
 }
 
-/** Runs an async submit once: its button stays disabled and says it's working until the work is done. */
-export async function busy(button, fn) {
-  if (!button) return fn();
-  if (button.disabled) return undefined;
+/**
+ * Holds a button while what it started goes on, and gives back what lets it go. It can't be pressed again meanwhile, and keeps its
+ * look unless that takes a while (.btn[aria-busy]), so a quick save doesn't flash. `text` is said on it if given. The keyboard is
+ * back on it afterwards if it was there: a browser takes it off a disabled button.
+ */
+export function hold(button, text = "") {
+  const had = document.activeElement === button, key = had && focusKey(button), was = [...button.childNodes];
   button.disabled = true;
   button.setAttribute("aria-busy", "true");
-  try { return await fn(); }
-  finally { button.disabled = false; button.removeAttribute("aria-busy"); }
+  if (text) { button.style.minWidth = `${button.offsetWidth}px`; mount(button, text); }
+  return () => {
+    button.disabled = false;
+    button.removeAttribute("aria-busy");
+    if (text) { button.replaceChildren(...was); button.style.minWidth = ""; }
+    if (had && (!document.activeElement || document.activeElement === document.body)) focusAgain(button, key, false);      // or the one drawn in its place
+  };
+}
+
+/** Runs what a button started, holding it meanwhile. */
+export async function busy(button, fn, text = "") {
+  if (!button) return fn();
+  if (button.disabled && !byAction.has(button)) return undefined;
+  const letGo = hold(button, text);
+  try { return await fn(); } finally { letGo(); }
 }
 
 /**
@@ -965,6 +1026,62 @@ export function askAgain(el, err, again, look = "set-none") {
   mount(el, html`<p class="${look}" role="alert">${err?.message || String(err)} <button class="btn btn-sm" type="button">Try again</button></p>`);
   el.querySelector("button").addEventListener("click", (e) => busy(e.currentTarget, again));
 }
+
+/**
+ * Runs `fn(field)` when someone is done with a date field matching `selector` in `root`. A browser says "change" at every key typed in
+ * one, as soon as what's there is some date: the 3 of March, or the year 20. So one being typed counts when they leave it, press
+ * Enter or stop for a moment (`paused`), and never before its year is whole. One picked from the calendar counts at once.
+ */
+export function onDate(root, selector, fn) {
+  let typedAt = -Infinity, waiting = null, timer = 0;
+  const settle = (paused = false) => {
+    clearTimeout(timer);
+    const field = waiting;
+    if (!field || (field.value && field.value < "1900")) return;
+    waiting = null;
+    fn(field, paused);
+  };
+  root.addEventListener("keydown", (e) => {
+    if (!e.target.matches?.(selector)) return;
+    if (e.key === "Enter") settle();
+    else if (e.key !== "Tab") typedAt = performance.now();
+  });
+  root.addEventListener("change", (e) => {
+    if (!e.target.matches?.(selector)) return;
+    waiting = e.target;
+    clearTimeout(timer);
+    if (performance.now() - typedAt < 1000) timer = setTimeout(settle, 1500, true); else settle();
+  });
+  root.addEventListener("focusout", (e) => { if (e.target === waiting) settle(); });
+}
+
+/** One of a few buttons answers the moment it's pressed, whatever the page is still waiting for. */
+export function markPressed(btn) {
+  for (const b of $$("button", btn.parentElement)) {
+    b.classList.toggle("active", b === btn);
+    b.setAttribute("aria-pressed", String(b === btn));
+  }
+}
+
+/** A search field, with a button that empties it (Escape does too). That counts as typing: the page only listens to the field. */
+export const searchField = ({ id, says, value = "", look = "", more = "" }) => html`<div class="search ${look}">${icon("search")}<input class="input" id="${id}" type="search"
+    enterkeyhint="search" autocomplete="off" placeholder="${says}" aria-label="${says}" value="${value}" ${more}>
+  <button class="filter-x" type="button" data-clear-search aria-label="Clear the search" ${value ? "" : html`hidden`}>${icon("x")}</button></div>`;
+const clearerOf = (field) => field.parentElement?.querySelector?.(":scope > [data-clear-search]");
+function clearSearch(field) {
+  field.value = "";
+  for (const type of ["input", "change"]) field.dispatchEvent(new Event(type, { bubbles: true }));
+  field.focus({ preventScroll: true });
+}
+document.addEventListener("input", (e) => { const x = clearerOf(e.target); if (x) x.hidden = !e.target.value; });
+document.addEventListener("click", (e) => { const x = e.target.closest?.("[data-clear-search]"); if (x) clearSearch(x.parentElement.querySelector("input")); });
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !e.target.value || !clearerOf(e.target)) return;
+  e.stopPropagation();        // not the dialog or the menu it's in
+  clearSearch(e.target);
+}, true);
+/** Whether every word typed is somewhere in `text`: "rate heart" finds Heart rate. */
+export const hasWords = (text, typed) => typed.toLowerCase().split(/\s+/).every((w) => String(text).toLowerCase().includes(w));
 
 export function debounce(fn, ms = 250) {
   let t;
@@ -1062,6 +1179,7 @@ export function dropdown(button, items, at = null) {
     document.removeEventListener("mousedown", outside, true);
     document.removeEventListener("keydown", key, true);
     document.removeEventListener("scroll", scrolled, true);
+    window.removeEventListener("hashchange", close);
     if (openMenu?.el === el) openMenu = null;
   };
   const outside = (e) => { if (!el.contains(e.target) && !button.contains(e.target)) close(); };
@@ -1087,9 +1205,23 @@ export function dropdown(button, items, at = null) {
     if (b.dataset.i != null) runItem(items[Number(b.dataset.i)]);
   });
   document.addEventListener("keydown", key, true);
+  window.addEventListener("hashchange", close);        // Back, with the menu still open
   setTimeout(() => {
     document.addEventListener("mousedown", outside, true);
     document.addEventListener("scroll", scrolled, { passive: true, capture: true });
   });
   openMenu = { el, button, close };
+}
+
+/** `fn` each time the person comes back to this window. A browser says so twice, once for the tab and once for the window. */
+export function onReturn(fn) {
+  let last = 0;
+  const back = () => {
+    if (document.hidden || Date.now() - last < 1000) return;
+    last = Date.now();
+    fn();
+  };
+  window.addEventListener("focus", back);
+  document.addEventListener("visibilitychange", back);
+  return () => { window.removeEventListener("focus", back); document.removeEventListener("visibilitychange", back); };
 }

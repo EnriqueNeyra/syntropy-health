@@ -37,7 +37,7 @@ from starlette.datastructures import Headers
 from starlette.requests import cookie_parser
 from starlette.responses import HTMLResponse, JSONResponse
 
-from app.core import config, settings
+from app.core import config, own_page, settings
 from app.core.ports import nobody_on
 
 log = logging.getLogger("syntropy.door")
@@ -61,7 +61,7 @@ PAIRING = frozenset({
 # is only saying it: they're taken out before the app sees the request.
 PROXY_HEADERS = frozenset({b"forwarded", b"x-forwarded-for", b"x-forwarded-host", b"x-forwarded-proto",
                            b"x-forwarded-port", b"x-forwarded-prefix", b"x-real-ip"})
-REFUSED = "This device isn't paired with this server. Pair it from Syntropy Health → Sources → Phones & watches."
+REFUSED = "This device isn't paired with this server. Pair it from Syntropy Health: a phone in Sources, a computer in Settings → Security."
 SCOPE_MARK = "syntropy.door"
 PAGE_HEADERS = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
                 "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
@@ -128,36 +128,22 @@ def _browsers_allowed() -> bool:
     return bool(settings.get(screens.BROWSERS_SETTING)) or auth.setup_pending()
 
 
-PAGE_CSS = ("body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:30rem;margin:0 auto;padding:12vh 16px;"
-            "color-scheme:light dark}h1{font-size:1.25rem}input{font:inherit;font-size:1.25rem;letter-spacing:.1em;width:100%;"
-            "box-sizing:border-box;padding:.6rem;margin:.5rem 0;text-transform:uppercase}button{font:inherit;padding:.6rem 1.2rem}"
-            ".err{color:#c0392b}")
-
-
 def browser_page(allowed: bool = True, error: Optional[str] = None, setup: bool = False) -> str:
     """The one page an unpaired browser gets from the door. Self-contained: nothing else is served to it."""
-    import html as html_module
-    if allowed and setup:
-        err = f'<p class="err">{html_module.escape(error)}</p>' if error else ""
-        body = ("<h1>Set up Syntropy Health</h1><p>Type the one-time setup code from the server's log (or run "
-                "<code>syntropy-health info</code> on it). This browser is then paired, and you choose your password.</p>" + err +
-                '<form method="post" action="/pair"><input name="code" autocomplete="off" autocapitalize="characters" '
-                'spellcheck="false" placeholder="ABCD-EFGH-JKLM-NPQR" maxlength="24" aria-label="Setup code" required autofocus>'
-                '<button type="submit">Continue</button></form>')
-    elif not allowed:
-        body = ("<h1>This server answers devices paired with it</h1><p>Use the Syntropy Health app on your phone or "
-                "computer, and pair it from Syntropy Health → Sources → Phones &amp; watches, or Settings → Security.</p>")
+    if not allowed:
+        return own_page.page("This browser isn't paired", "<p>Use the Syntropy Health app on your phone or computer, and pair it from "
+                             "Syntropy Health: a phone in Sources, a computer in Settings → Security.</p>", tab=config.APP_NAME)
+    if setup:
+        title, says, button = "Set up Syntropy Health", ("Type the one-time setup code from the server's log, or run <code>syntropy-health info</code> "
+                                                         "on it. You choose your password next."), "Continue"
+        field = 'placeholder="ABCD-EFGH-JKLM-NPQR" aria-label="Setup code"'
     else:
-        err = f'<p class="err">{html_module.escape(error)}</p>' if error else ""
-        body = ("<h1>Pair this browser</h1><p>On the computer running Syntropy Health, open Settings → Security → "
-                "Pair a computer, and type the code it shows.</p>" + err +
-                '<form method="post" action="/pair"><input name="code" autocomplete="off" autocapitalize="characters" '
-                'spellcheck="false" placeholder="ABCD-EFGH-JKLM" maxlength="24" aria-label="Pairing code" required autofocus>'
-                "<button type=\"submit\">Pair</button></form><p><small>Once paired, you sign in with your own password, "
-                "as on the computer itself.</small></p>")
-    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
-            f'content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">'
-            f"<title>Syntropy Health</title><style>{PAGE_CSS}</style></head><body>{body}</body></html>")
+        title, says, button = "Pair this browser", ("On the computer running Syntropy Health, open Settings → Security → Pair a computer, and type the "
+                                                    "code it shows. You sign in next."), "Pair"
+        field = 'placeholder="ABCD-EFGH-JKLM" aria-label="Pairing code"'
+    return own_page.page(title, f'<p>{says}</p><form method="post" action="/pair">{own_page.said(error or "")}'
+                         f'<input class="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" {field}{own_page.wrong(error)} required autofocus>'
+                         f'<button class="main">{button}</button></form>', tab=config.APP_NAME)
 
 
 def gate(app: ASGIApp) -> ASGIApp:
@@ -184,7 +170,7 @@ def gate(app: ASGIApp) -> ASGIApp:
             allowed, setup = await run_in_threadpool(lambda: (_browsers_allowed(), _setup_pending()))
             response = HTMLResponse(browser_page(allowed, setup=setup), status_code=200 if allowed else 401, headers=PAGE_HEADERS)
         else:
-            response = JSONResponse({"detail": REFUSED}, status_code=401, headers={"Cache-Control": "no-store"})
+            response = JSONResponse({"detail": REFUSED, "unpaired": True}, status_code=401, headers={"Cache-Control": "no-store"})
         await response(scope, receive, send)
 
     return door
@@ -341,6 +327,7 @@ def _ports() -> list[int]:
 
 class Door:
     def __init__(self) -> None:
+        self._reopen_at: Optional[str] = None       # closed for a new certificate, and to be opened again here
         self.app: Optional[ASGIApp] = None
         self.loop: Optional[asyncio.AbstractEventLoop] = None
         self.server: Any = None
@@ -375,7 +362,9 @@ class Door:
             if self.port is not None and self.host == host:
                 return self.port
             await self._close()
-            return await self._open(host)
+            port = await self._open(host)
+            self._reopen_at = None
+            return port
 
     async def _open(self, host: str) -> int:
         from app.core import tls
@@ -432,6 +421,7 @@ class Door:
         if self._lock is None:
             return
         async with self._lock:
+            self._reopen_at = None
             await self._close()
 
     async def _close(self) -> None:
@@ -452,15 +442,17 @@ class Door:
         so nothing changes for a paired device but a moment's reconnecting)."""
         from app.core import tls
         while True:
-            await asyncio.sleep(12 * 3600)
+            await asyncio.sleep(60 if self._reopen_at else 12 * 3600)
             try:
                 if self.port is not None and await asyncio.to_thread(tls.renewal_due):
-                    host = self.host
-                    assert self._lock is not None and host is not None
-                    async with self._lock:
+                    self._reopen_at = self.host
+                assert self._lock is not None
+                async with self._lock:
+                    if (host := self._reopen_at) is not None:       # not since turned off
                         await self._close()
                         await self._open(host)
-            except Exception:  # noqa: BLE001 - tried again in half a day
+                        self._reopen_at = None
+            except Exception:  # noqa: BLE001 - tried again in a minute, since nobody can connect until it's open
                 log.exception("Couldn't renew the certificate for other devices")
 
     async def stop(self) -> None:

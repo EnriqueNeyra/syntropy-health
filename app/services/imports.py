@@ -116,8 +116,8 @@ def _update(job_id: str, **fields: Any) -> None:
 
 
 def recover_at_start_up() -> None:
-    """Nothing is importing when the server starts. A job that says otherwise was cut off, and its run with it, and the copy of
-    the upload it was reading is of no more use: it can be gigabytes of someone's health data, and backups would include it."""
+    """Nothing is importing when the server starts. A job that says otherwise was cut off, and its run with it. What it was
+    reading goes in sweep_uploads."""
     if not alone.only_server():         # another one on the same folder: what's importing is its
         return
     now = time.time()
@@ -127,12 +127,6 @@ def recover_at_start_up() -> None:
         conn.execute("UPDATE sync_runs SET status = 'error', finished_at = ?, error = ? WHERE trigger = 'import' AND status = 'running'",
                      (now, INTERRUPTED))
         conn.execute("DELETE FROM import_jobs WHERE started_at < ?", (now - 90 * 86400,))
-    folder = config.data_dir() / "uploads"
-    if folder.is_dir():
-        for leftover in folder.iterdir():
-            if leftover.is_file():
-                leftover.unlink(missing_ok=True)
-                private_files.forget(leftover)
 
 
 def _new_job(kind: str, filename: str, profile_id: str) -> str:
@@ -557,12 +551,15 @@ def _run_apple_health(job_id: str, profile_id: str, path: Path, filename: str, s
 
 
 def sweep_uploads() -> None:
-    """At start-up, when nothing can be importing: what an import that was cut off, or couldn't delete, left behind."""
+    """At start-up, when nothing can be importing: what an import that was cut off, or couldn't delete, left behind. It can be
+    gigabytes of someone's health data, and backups would include it. One that can't be deleted now (another program has it
+    open, on Windows) goes at a later start: it never keeps the server from starting."""
     folder = config.data_dir() / "uploads"
     for leftover in folder.iterdir() if folder.is_dir() and alone.only_server() else []:
         try:
             if leftover.is_file():
-                leftover.unlink()
+                leftover.unlink(missing_ok=True)
+                private_files.forget(leftover)
         except OSError as exc:
             log.warning("Couldn't delete an uploaded export: %s", exc)
 

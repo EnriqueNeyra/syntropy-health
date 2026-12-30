@@ -43,7 +43,6 @@ views/overview.js: raw(listLine(it.spark || [])));
 views/overview.js: raw(w.rows ? `data-rows="${w.rows}" style="--rows:${w.rows}"` : "")}>
 views/settings.js: raw(inv.qr) : "";
 views/sources.js: insertAdjacentHTML("beforeend", res.results.map((i) => institutionButton(i).value).join(""
-views/sources.js: innerHTML = '<span class="spinner"></span> Preparing secure sign-in…';
 views/sources.js: raw(res.qr) : "";
 views/trends.js: raw(listLine(it.spark || []))}
 views/workouts.js: raw(`<svg viewBox="0 0 ${w} ${h}" style="width:100%;background:var(--surface-2, var(--surf

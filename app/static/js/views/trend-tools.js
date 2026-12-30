@@ -5,7 +5,7 @@ import { api, get } from "../api.js";
 import { barChart, lineChart, responsive, scatterChart } from "../charts.js";
 import { hoursText, metricUnit, metricValue } from "./overview.js";
 import { convert, displayUnit, feet, fmtMeasure } from "../units.js";
-import { fmtDate, fmtNum, fromTo, html, icon, minus, modal, mount, plural, powers, signed, toast, isoDay, askAgain } from "../ui.js";
+import { fmtDate, fmtNum, fromTo, html, icon, minus, modal, mount, plural, powers, signed, toast, isoDay, askAgain, breakable, busy } from "../ui.js";
 
 // Periods, the same words as Workouts and the Journal. "All" asks for ten years; the chart starts at the first day.
 export const ALL_DAYS = 3650;
@@ -53,7 +53,7 @@ export const trendSection = (title, body, { beside = "", padded = false } = {}) 
   <div class="widget-head"><h2>${title}</h2>${beside}</div><div class="widget-panel ${padded ? "card-pad" : ""}">${body}</div></section>`;
 
 /** A value with its unit beside it, lighter. */
-export const amount = (value, unit) => (unit ? html`${value}${unit.startsWith("/") ? "" : " "}<small>${powers(unit)}</small>` : value);
+export const amount = (value, unit) => (unit ? html`${value}${unit.startsWith("/") ? "" : " "}<small>${breakable(powers(unit))}</small>` : value);
 /** How many of something, written the same way: "3 nights". */
 export const count = (n, word) => amount(fmtNum(n, 0), plural(n, word).replace(/^\S+\s/, ""));
 /** The same from text: "6.1 %", "14/min". A length in feet and inches, or hours and minutes, stays as it is. */
@@ -231,7 +231,7 @@ export function openGoal(profile, meta, current, suggested, onSaved) {
     footer: html`${current ? html`<button class="btn btn-ghost" data-remove style="margin-right:auto">Remove goal</button>` : ""}
       <button class="btn" data-cancel>Cancel</button><button class="btn btn-primary" data-save>Save goal</button>`,
   });
-  const save = async (target) => {
+  const save = (target, button) => busy(button, async () => {
     const form = m.el.querySelector("#goal-form");
     try {
       await api("/api/goals", { method: "PUT", query: { profile: profile.id },
@@ -241,13 +241,13 @@ export function openGoal(profile, meta, current, suggested, onSaved) {
       toast(target == null ? "Goal removed" : "Goal saved");
       onSaved?.();
     } catch (err) { toast(err.message, "bad"); }
-  };
+  });
   m.el.querySelector("[data-cancel]").addEventListener("click", () => m.close());
-  m.el.querySelector("[data-remove]")?.addEventListener("click", () => save(null));
-  m.el.querySelector("[data-save]").addEventListener("click", () => {
+  m.el.querySelector("[data-remove]")?.addEventListener("click", (e) => save(null, e.currentTarget));
+  m.el.querySelector("[data-save]").addEventListener("click", (e) => {
     const v = Number(m.el.querySelector("[name=target]").value);
     if (!(v > 0)) { toast("Enter a number above zero.", "bad"); return; }
-    save(hours ? v : back(v));
+    save(hours ? v : back(v), e.currentTarget);
   });
   m.el.querySelector("#goal-form").addEventListener("submit", (e) => { e.preventDefault(); m.el.querySelector("[data-save]").click(); });
 }
@@ -270,7 +270,7 @@ export const trendNotes = (list) => (list.some(Boolean) ? html`<div class="trend
 export const chartNotes = (list) => list.map((m) => html`<p>${fmtDate(m.t)}: ${m.label}.</p>`);
 
 // ------------------------------------------------------------------ compare
-async function comparable(profileId) {
+export async function comparable(profileId) {
   return (await get("/api/insights/comparable", { profile: profileId })).measures;
 }
 const GROUP_NAMES = { logged: "Logged in the Journal", journal: "How you felt (Journal)", workouts: "Workouts", sleep: "Sleep", readiness: "Recovery", heart: "Heart",
@@ -304,7 +304,18 @@ function describe(res) {
  * A day pointed at on one of its charts is marked on the other. Returns { stop(), show(day) }, for a day pointed at above it.
  */
 export async function compareCard(host, profile, a, days, state, onChange) {
-  const list = await comparable(profile.id);
+  let list;
+  try { list = await comparable(profile.id); }
+  catch (err) {
+    // The chart above is there whatever comes of this.
+    let card = { stop() {}, show() {} }, over = false;
+    mount(host, html`<section class="widget compare-card"><div class="widget-head"><h2>Compare</h2></div><div class="widget-panel card-pad"></div></section>`);
+    askAgain(host.querySelector(".widget-panel"), err, async () => {
+      const next = await compareCard(host, profile, a, days, state, onChange);
+      if (over) next.stop(); else card = next;
+    });
+    return { stop() { over = true; card.stop(); }, show(day) { card.show(day); } };
+  }
   const options = list.filter((m) => m.key !== a.key);
   if (!options.length) { mount(host, ""); return { stop() {}, show() {} }; }
   const groups = new Map();

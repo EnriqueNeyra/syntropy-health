@@ -89,7 +89,7 @@ def _series_again(study_id: str, series_id: str, instances: list[dicom.Instance]
     stack = stacks[0] if stacks else None
     kind = dicom.classify(frames, stack)
     facts = dicom.series_facts(frames, kind, stack)
-    with imaging.store_lock:
+    with imaging.import_turn, imaging.files_held():
         here = imaging.get_series(study_id, series_id)
         if not here or len(imaging.objects_of(study_id, series_id=series_id, role=imaging.ORIGINAL)) != len(instances):
             return                                      # deleted, or added to, meanwhile: an import reads it the new way itself

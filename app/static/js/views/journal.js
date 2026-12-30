@@ -5,7 +5,7 @@
 
 import { del, get, post, put } from "../api.js";
 import { sayAddress, setToolbar } from "../app.js";
-import { $, confirmDialog, debounce, emptyState, facts, fmtNum, html, icon, loadInto, loading, modal, mount, onAction, plural, raw, sourceName, toast, isoDay } from "../ui.js";
+import { $, confirmDialog, debounce, emptyState, facts, fmtNum, html, icon, loadInto, loading, modal, mount, onAction, onReturn, plural, raw, sourceName, toast, isoDay, hold, busy, hasWords, markPressed, remount, searchField } from "../ui.js";
 import { rangeHash, rangePhrase, rangePicker, rangeQuery, readRange, saveRange, wireRange } from "../range.js";
 
 const RANGE_KEY = "syntropy-journal-range";
@@ -96,11 +96,16 @@ export async function render({ el, params, state, was }) {
   let limit = was?.limit || PAGE;
   let res = null;
   let recent = null;       // the last 30 days of check-ins and moods, for today's card and the strips
+  let left = false;
 
   const load = () => get("/api/biometrics/events", {
     profile: profile.id, view: "journal", ...rangeQuery(range), category: category || undefined, q: q || undefined, limit,
   });
-  const loadRecent = () => get("/api/biometrics/events", { profile: profile.id, view: "journal", days: STRIP_DAYS, limit: 2000 });
+  const loadRecent = async () => {
+    // The page was left while a check-in was being saved, and opened again: whether there's one today is known after that.
+    if (saving.has(draftKey)) without(await saving.get(draftKey));
+    return get("/api/biometrics/events", { profile: profile.id, view: "journal", days: STRIP_DAYS, limit: 2000 });
+  };
   // The slices bookmarked in Scans, in the same range, as entries that open the scan at that slice.
   const loadMarks = () => {
     const r = rangeQuery(range);
@@ -110,7 +115,8 @@ export async function render({ el, params, state, was }) {
       .then(({ marks }) => marks.map((m) => ({ id: `mark:${m.id}`, mark: m, category: "scans", name: m.title, note: m.note,
         start_date: new Date(m.created_at * 1000).toISOString() })), () => []);
   };
-  let marks = [];
+  let marks = [], before = false;
+  let seq = 0;
 
   const syncAddress = () => {
     const parts = [rangeHash(range), category ? `category=${category}` : ""].filter(Boolean);
@@ -124,37 +130,71 @@ export async function render({ el, params, state, was }) {
     <div class="jr-top"><div class="card" id="jr-checkin">${loading(3)}</div><div class="card" id="jr-month">${loading(3)}</div></div>
     <div class="toolbar">
       <div id="jr-range"></div>
-      <div class="search toolbar-search">${icon("search")}<input class="input" id="jr-q" value="${q}" placeholder="Search the journal" aria-label="Search the journal" data-carries-over></div>
+      ${searchField({ id: "jr-q", says: "Search the journal", value: q, look: "toolbar-search", more: "data-carries-over" })}
     </div>
     <div class="seg" id="jr-cats" role="group" aria-label="Show" style="margin-bottom:14px"></div>
     <div id="jr-body">${loading(3)}</div>`);
 
   // ------------------------------------------------------------------ today's check-in
-  // What's picked on the card but not saved yet. It's kept for this tab, for this person, so a session running out or a
-  // reload doesn't lose it.
-  const draftKey = `syntropy-checkin:${state.status?.account?.id}:${profile.id}:${dayKey(new Date())}`;
-  let draft = null;
-  try { draft = JSON.parse(sessionStorage.getItem(draftKey)); } catch {}
-  const keepDraft = () => { try { sessionStorage.setItem(draftKey, JSON.stringify(draft)); } catch {} };
-  const dropDraft = () => { try { sessionStorage.removeItem(draftKey); } catch {} };
-  const todays = () => recent.events.find((e) => e.event_type === "check_in" && e.manual && dayKey(e.start_date) === dayKey(new Date()));
-
-  /** There's a mood, and something the saved check-in doesn't have. */
-  const canSave = () => {
-    const saved = todays();
-    return draft.mood != null && !(saved && draft.mood === saved.value && (draft.energy || null) === (saved.metadata?.energy || null)
-      && (draft.stress || null) === (saved.metadata?.stress || null) && draft.note.trim() === (saved.note || "").trim());
+  // What was picked or typed on the card and isn't saved yet, and only that: the rest is as today's check-in has it, whenever that's
+  // here or changes. It's kept for this tab, for this person, so a session running out or a reload doesn't lose it.
+  const keyFor = (d) => `syntropy-checkin-touched:${state.status?.account?.id}:${profile.id}:${d}`;
+  let day = dayKey(new Date()), draftKey = keyFor(day);
+  const kept = () => { try { return JSON.parse(sessionStorage.getItem(draftKey)) || {}; } catch { return {}; } };
+  const keep = (what) => { try { if (Object.keys(what).length) sessionStorage.setItem(draftKey, JSON.stringify(what)); else sessionStorage.removeItem(draftKey); } catch { /* storage is off */ } };
+  let touched = kept();
+  /** Forgets what has been saved, but not what was changed again since. */
+  const without = (sent) => {
+    const rest = (what) => Object.fromEntries(Object.entries(what).filter(([k, v]) => v !== sent[k]));
+    if (left) return keep(rest(kept()));         // another drawing of this page may have added to it
+    touched = rest(touched);
+    keep(touched);
   };
-  const drawSave = () => { const save = $('[data-action="save-checkin"]', el); if (save) save.disabled = !canSave(); };
+  const isTodays = (e) => e.event_type === "check_in" && e.manual && dayKey(e.start_date) === dayKey(new Date());
+  const todays = () => recent?.events.find(isTodays);
+  const onCard = () => { const saved = todays(); return { mood: null, energy: null, stress: null, note: "", ...(saved && asSaved(saved)), ...touched }; };
+
+  /** Today's check-in as the server has it now: a phone may have made one, changed it or deleted it since this page was opened, and
+   * what was touched here goes onto that. Not waited for longer than a moment: then it's as it was. */
+  const asOfNow = async () => {
+    const asked = get("/api/biometrics/events", { profile: profile.id, view: "journal", days: 2, limit: 500 }, { fresh: true }).catch(() => null);
+    const now = await Promise.race([asked, new Promise((r) => { setTimeout(r, 1500); })]);
+    if (now) recent.events = [...now.events.filter(isTodays), ...recent.events.filter((e) => !isTodays(e))];
+  };
+
+  const noteOf = (e) => (e?.note || "").trim();
+  /** What's typed on the card goes under a note that was saved since, rather than in its place unseen. `was` is the one it was typed on (`touched.on`),
+   * none if today's wasn't here yet. */
+  const noteNow = (typed, was, now) => {
+    if (!now || now === was || typed.startsWith(now)) return typed;
+    const added = was && typed.startsWith(was) ? typed.slice(was.length).trim() : typed.trim();
+    return added ? `${now}\n${added}` : now;
+  };
+
+  /** There's a mood, and something the saved check-in doesn't have. Not before it's known whether there is one, nor while one is being saved. */
+  const canSave = () => {
+    const saved = todays(), d = onCard();
+    return Boolean(recent) && !saving.has(draftKey) && d.mood != null && !(saved && d.mood === saved.value && (d.energy || null) === (saved.metadata?.energy || null)
+      && (d.stress || null) === (saved.metadata?.stress || null) && d.note.trim() === (saved.note || "").trim());
+  };
+  const drawSave = () => { const save = $('[data-action="save-checkin"]', el); if (save && !saving.has(draftKey)) save.disabled = !canSave(); };
+
+  /** The last 30 days are here. */
+  const cameIn = (now) => {
+    recent = now;
+    if (touched.note === undefined) return;
+    const saved = noteOf(todays()), note = noteNow(touched.note, touched.on ?? saved, saved);
+    delete touched.note;
+    delete touched.on;
+    if (note.trim() !== saved) Object.assign(touched, { note, on: saved });
+    keep(touched);
+  };
 
   const drawCheckin = () => {
-    const saved = todays();
-    const d = draft || (saved ? { mood: saved.value, energy: saved.metadata?.energy, stress: saved.metadata?.stress, note: saved.note || "" }
-      : { mood: null, energy: null, stress: null, note: "" });
-    draft = d;
+    const saved = todays(), d = onCard();
     const scale = (name, list, current) => html`<div class="jr-scale" role="radiogroup" aria-label="${name}">${list.map(([v, label]) => html`
       <button type="button" role="radio" class="${current === v ? "active" : ""}" aria-checked="${current === v}" data-action="pick" data-field="${name.toLowerCase()}" data-value="${v}">${label}</button>`)}</div>`;
-    mount($("#jr-checkin", el), html`
+    remount($("#jr-checkin", el), html`
       <div class="card-head"><h3>How are you feeling?</h3>
         <span class="small muted">${saved ? `Checked in at ${timeOf(saved.start_date)}` : "Today"}</span></div>
       <div class="card-body jr-checkin">
@@ -172,10 +212,32 @@ export async function render({ el, params, state, was }) {
             <button class="btn btn-sm btn-ghost" data-action="new" data-kind="medication">${icon("pill")} Medication</button>
             <button class="btn btn-sm btn-ghost" data-action="new" data-kind="period">${icon("heart")} Period</button>
           </div>
-          <button class="btn btn-primary" data-action="save-checkin" ${canSave() ? "" : "disabled"}>${saved ? "Update check-in" : "Save check-in"}</button>
+          <button class="btn btn-primary" data-action="save-checkin" ${saving.has(draftKey) ? "disabled aria-busy=true" : canSave() ? "" : "disabled"}>${saved ? "Update check-in" : "Save check-in"}</button>
         </div>
       </div>`);
+    const note = $("#jr-quick-note", el);
+    if (note.value !== d.note) {
+      const typing = document.activeElement === note, after = note.value.length - note.selectionEnd;
+      note.value = d.note;
+      if (typing) note.setSelectionRange(d.note.length - after, d.note.length - after);
+    }
   };
+
+  /** Left open past midnight, the card is today's: yesterday's check-in goes from it, and what was begun and not saved is today's now. */
+  const newDay = () => {
+    if (day === dayKey(new Date()) || saving.has(draftKey)) return;
+    const begun = touched;
+    keep({});
+    day = dayKey(new Date());
+    draftKey = keyFor(day);
+    touched = { ...kept(), ...begun, ...(begun.note !== undefined && { on: "" }) };
+    keep(touched);
+    if (recent) { drawCheckin(); drawMonth(); }
+    if (res) draw();
+  };
+  const tomorrow = () => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1) - now; };
+  let midnight = setTimeout(function next() { newDay(); midnight = setTimeout(next, tomorrow()); }, tomorrow());
+  const unwatch = onReturn(newDay);       // the computer was asleep at midnight
 
   // ------------------------------------------------------------------ the last 30 days
   const drawMonth = () => {
@@ -223,8 +285,7 @@ export async function render({ el, params, state, was }) {
   const draw = () => {
     const cats = {};
     for (const row of res.summary) cats[row.category] = (cats[row.category] || 0) + row.count;
-    const needle = q.toLowerCase();
-    const found = marks.filter((m) => !needle || `${m.name} ${m.note || ""}`.toLowerCase().includes(needle));
+    const found = marks.filter((m) => hasWords(`${m.name} ${m.note || ""}`, q));
     if (found.length) cats.scans = found.length;
     $("#jr-cats", el).hidden = !Object.keys(cats).length && !category;
     mount($("#jr-cats", el), html`
@@ -252,22 +313,24 @@ export async function render({ el, params, state, was }) {
           <button class="btn btn-sm" data-action="more">Show more</button></div>` : ""}
       </div>`
       : html`<div class="card">${filtered
-        ? emptyState("Nothing matches", `No entries ${rangePhrase(range) ? `${rangePhrase(range)} ` : ""}match these filters.`)
-        : emptyState("Nothing logged yet", html`<span data-to-change>Check in above, or add a symptom, a dose or a note.</span>`)}</div>`);
+        ? emptyState("Nothing matches", `No entries ${rangePhrase(range) ? `${rangePhrase(range)} ` : ""}match these filters.`, html`<button class="btn" data-action="clear-all">Clear filters</button>`)
+        : before ? emptyState("Nothing in this range", "Try a longer range.")
+          : emptyState("Nothing logged yet", html`<span data-to-change>Check in above, or add a symptom, a dose or a note.</span>`)}</div>`);
   };
 
   drawControls();
+  drawCheckin();       // it can be filled in at once: what's here comes in around it
   // Marks don't come from the journal's own list: "Scans" picked, only its counts are wanted, for the other chips.
   const loadList = () => (category === "scans"
     ? get("/api/biometrics/events", { profile: profile.id, view: "journal", ...rangeQuery(range), limit: 1 }).then((r) => ({ ...r, events: [] }))
-    : load());
-  [res, recent, marks] = await Promise.all([loadList(), loadRecent(), loadMarks()]);
-  drawCheckin();
-  drawMonth();
-  draw();
-
-  let seq = 0;
-  const reload = async () => {
+    : load()).then(async (r) => {
+    // Nothing in this range: whether that's all there is.
+    before = !r.events.length && !r.summary.length && range.preset !== "0"
+      && (await get("/api/biometrics/events", { profile: profile.id, view: "journal", days: 0, limit: 1 })).events.length > 0;
+    return r;
+  });
+  // The title bar's button can add something before the page is drawn.
+  async function reload() {
     syncAddress();
     const n = ++seq;
     return loadInto($("#jr-body", el), async () => {
@@ -277,31 +340,33 @@ export async function render({ el, params, state, was }) {
       marks = marked;
       draw();
     });
-  };
-  async function reloadAll() {      // the title bar's button has it before the page is drawn
-    [res, recent, marks] = await Promise.all([loadList(), loadRecent(), loadMarks()]);
-    draft = null;
-    dropDraft();
-    drawCheckin(); drawMonth(); draw();
   }
-  const onRange = wireRange(el, () => range, (r) => { range = r; limit = PAGE; saveRange(range, RANGE_KEY); drawControls(); return reload(); });
+  /** After something was saved. A check-in that's begun and not saved stays as it is. */
+  async function reloadAll() {
+    const cards = async () => {
+      cameIn(await loadRecent());
+      drawCheckin(); drawMonth();
+    };
+    await Promise.all([reload(), cards().catch((err) => { if (recent) toast(err.message, "bad"); })]);
+  }
+  const onRange = wireRange(el, () => range, (r, dated) => { range = r; limit = PAGE; saveRange(range, RANGE_KEY); if (!dated) drawControls(); return reload(); });
   const box = $("#jr-q", el);
   const search = () => { if (q !== box.value.trim()) { q = box.value.trim(); limit = PAGE; reload(); } };
   box.addEventListener("input", debounce(search, 250));
   box.addEventListener("change", search);        // left just after the last letter
-  el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note" && draft) { draft.note = e.target.value; keepDraft(); drawSave(); } });
-  const byId = (id) => res.events.find((e) => e.id === id);
+  el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note") { if (touched.note === undefined) touched.on = recent ? noteOf(todays()) : ""; touched.note = e.target.value; keep(touched); drawSave(); } });
+  const byId = (id) => res?.events.find((e) => e.id === id);
 
   const off = onAction(el, {
     range: onRange,
-    cat: ({ cat }) => { category = cat; limit = PAGE; return reload(); },
+    cat: ({ cat }, btn) => { category = cat; limit = PAGE; markPressed(btn); return reload(); },
+    "clear-all": () => { category = q = box.value = ""; limit = PAGE; box.dispatchEvent(new Event("input", { bubbles: true })); return reload(); },
     more: () => { limit += PAGE; return reload(); },
-    new: ({ kind }) => openEntry(profile, null, reloadAll, [...recent.events, ...res.events], kind),
+    new: ({ kind }) => openEntry(profile, null, reloadAll, [...(recent?.events || []), ...(res?.events || [])], kind),
     entry: ({ id }) => { const e = byId(id); if (e) (e.manual ? openEntry(profile, e, reloadAll, res.events) : openDeviceEntry(e)); },
     pick: ({ field, value }, btn) => {
-      draft[field] = Number(value);
-      draft.note = $("#jr-quick-note", el)?.value ?? draft.note;
-      keepDraft();
+      touched[field] = Number(value);
+      keep(touched);
       // Only what changed: drawing the card again would snap the choice into place rather than easing it.
       for (const b of btn.closest("[role=radiogroup]").querySelectorAll("[role=radio]")) {
         b.classList.toggle("active", b === btn);
@@ -311,24 +376,53 @@ export async function render({ el, params, state, was }) {
       drawSave();
     },
     "save-checkin": async (_, btn) => {
-      const saved = todays();
-      const body = checkinEntry({ mood: draft.mood, energy: draft.energy, stress: draft.stress,
-        note: $("#jr-quick-note", el).value, start: saved ? saved.start_date : new Date().toISOString() });
-      draft.note = body.note || "";
-      keepDraft();
-      btn.disabled = true;
-      try {
-        if (saved) await put(`/api/journal/${saved.id}?profile=${encodeURIComponent(profile.id)}`, body);
-        else await post("/api/journal", body, { profile: profile.id });
-        dropDraft();
-        draft = null;
-        await reloadAll();
-        toast(saved ? "Check-in updated" : "Checked in", "good");
-      } catch (err) { toast(err.message, "bad"); btn.disabled = false; }
+      if (!canSave()) return;
+      const shown = onCard(), sent = { ...touched }, key = draftKey;
+      const letGo = hold(btn);
+      const was = sent.on ?? noteOf(todays());
+      let saved, note = sent.note;
+      const answer = (async () => {
+        await asOfNow();
+        saved = todays();
+        if (saved && note !== undefined) note = noteNow(note, was, noteOf(saved));
+        const body = checkinEntry({ ...(saved ? { ...asSaved(saved), ...sent, ...(note !== undefined && { note }) } : shown), start: saved ? saved.start_date : new Date().toISOString() });
+        return saved ? put(`/api/journal/${saved.id}?profile=${encodeURIComponent(profile.id)}`, body) : post("/api/journal", body, { profile: profile.id });
+      })();
+      saving.set(key, answer.then(() => sent, () => ({})));
+      let entry;
+      try { entry = await answer; } catch (err) { saving.delete(key); letGo(); drawSave(); toast(err.message, "bad"); return; }
+      saving.delete(key);
+      // It's today's check-in from now on, also while the entries are read again and if that fails: another press changes this one.
+      recent.events = [entry, ...recent.events.filter((e) => e.id !== entry.id)];
+      // Typed on while it was being saved: that goes on from the note as it was saved.
+      if (!left && touched.note !== undefined && touched.note !== sent.note) {
+        if (sent.note !== undefined && touched.note.startsWith(sent.note)) touched.note = note + touched.note.slice(sent.note.length);
+        touched.on = noteOf(entry);
+      }
+      without(sent);
+      toast(saved ? "Check-in updated" : "Checked in", "good");
+      if (left) return;
+      letGo();
+      drawCheckin();
+      await reloadAll();
     },
   });
-  return Object.assign(() => off(), { place: () => ({ limit, q }) });
+  const n = ++seq;
+  let first;
+  try { first = await Promise.all([loadList(), loadRecent(), loadMarks()]); } catch (err) { clearTimeout(midnight); unwatch(); off(); throw err; }
+  if (!recent) cameIn(first[1]);
+  drawCheckin();
+  drawMonth();
+  if (n === seq) { [res, , marks] = first; draw(); }         // else another period or kind was chosen meanwhile
+  return Object.assign(() => { left = true; clearTimeout(midnight); unwatch(); off(); }, { place: () => ({ limit, q }) });
 }
+
+// The check-in being saved right now, by whose and which day it is: what of it was changed here, once it's saved. For the page being
+// left and opened again meanwhile: it isn't saved a second time.
+const saving = new Map();
+
+/** What a saved check-in says, as the card has it. */
+const asSaved = (e) => ({ mood: e.value, energy: e.metadata?.energy, stress: e.metadata?.stress, note: e.note || "" });
 
 /** The entry saved for a check-in. */
 function checkinEntry({ mood, energy, stress, note, start }) {
@@ -562,22 +656,23 @@ function openEntry(profile, existing, onSaved, recent, startKind) {
     let body;
     try { body = entry(); } catch (err) { return toast(err.message, "bad"); }
     const btn = m.el.querySelector("[data-save]");
-    btn.disabled = true;
+    const letGo = hold(btn);
     try {
       if (existing) await put(`/api/journal/${existing.id}?profile=${encodeURIComponent(profile.id)}`, body);
       else await post("/api/journal", body, { profile: profile.id });
       m.close();
       toast(existing ? "Entry saved" : "Added to your journal", "good");
       onSaved();
-    } catch (err) { toast(err.message, "bad"); btn.disabled = false; }
+    } catch (err) { letGo(); toast(err.message, "bad"); }
   };
   form.addEventListener("submit", (e) => { e.preventDefault(); save(); });
   m.el.querySelector("[data-save]").addEventListener("click", save);
   m.el.querySelector("[data-cancel]").addEventListener("click", () => m.close());
-  m.el.querySelector("[data-delete]")?.addEventListener("click", async () => {
+  m.el.querySelector("[data-delete]")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     if (!(await confirmDialog("Delete this entry?", "This can't be undone.", { confirmLabel: "Delete", danger: true }))) return;
     try {
-      await del(`/api/journal/${existing.id}`, { profile: profile.id });
+      await busy(btn, () => del(`/api/journal/${existing.id}`, { profile: profile.id }));
       m.close();
       toast("Entry deleted");
       onSaved();

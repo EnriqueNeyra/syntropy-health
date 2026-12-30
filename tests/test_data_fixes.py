@@ -281,6 +281,35 @@ def test_batches_shrink_until_each_holds_the_lock_briefly():
     assert max(s * 0.0002 for s in sizes[3:]) <= 2 * db.BATCH_TARGET_SECONDS + 0.05, sizes
 
 
+def test_work_that_comes_in_pieces_goes_on_at_the_pace_it_had(monkeypatch):
+    """A phone's upload is one batch on most computers. On a slow one it kept everything else from saving for over three seconds, each time."""
+    monkeypatch.setattr(db, "_pace", {})
+    db.ensure_migrated()
+    sizes = []
+
+    def piece(rows, each):
+        def step(conn, at, size):
+            sizes.append(size)
+            time.sleep(min(size, rows - at) * each)
+            return at + size if at + size < rows else None
+        db.write_in_batches(step, cursor=0, size=60, pause=0, pace="a-kind", target=0.05)
+    piece(60, 0.005)            # 0.3 s in one go
+    assert sizes == [60]
+    piece(60, 0.005)
+    assert sizes[1] <= 20 and len(sizes) >= 4
+    sizes.clear()
+    for _ in range(4):          # a day at a time says nothing about how long a full batch takes
+        piece(1, 0.005)
+    assert max(sizes) <= 20
+    sizes.clear()
+    piece(2000, 0)              # and no more than it began with once it's quick again
+    sizes.clear()
+    piece(60, 0)
+    assert sizes == [60]
+    db.write_in_batches(lambda conn, at, size: sizes.append(size), size=60)
+    assert sizes[-1] == 60 and list(db._pace) == ["a-kind"]
+
+
 def test_batches_grow_when_they_are_cheap():
     db.ensure_migrated()
     sizes = []

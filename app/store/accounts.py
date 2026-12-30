@@ -221,11 +221,11 @@ def touch_login(account_id: str) -> None:
 
 
 def set_pref(account_id: str, key: str, value: Any) -> dict[str, Any]:
-    account = get(account_id)
-    if not account:
-        raise LookupError("Account not found")
-    prefs = {**account["prefs"], key: value}
-    with db() as conn:
+    with db() as conn:              # read and written in one step, or a change made on another device meanwhile is lost
+        row = conn.execute("SELECT prefs FROM accounts WHERE id = ?", (account_id,)).fetchone()
+        if not row:
+            raise LookupError("Account not found")
+        prefs = {**json.loads(row[0] or "{}"), key: value}
         conn.execute("UPDATE accounts SET prefs = ?, updated_at = ? WHERE id = ?",
                      (json.dumps({k: v for k, v in prefs.items() if v is not None}), time.time(), account_id))
     return prefs

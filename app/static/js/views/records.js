@@ -9,7 +9,7 @@ import { plainUnits, recordValue } from "../units.js";
 import { flagWord, splitUnit } from "./trend-tools.js";
 import {
   $, capitalize, dropdown, emptyState, fieldsChanged, fmtDate, fmtShortDate, html, icon, loadInto, modal, mount, onAction, parseDate, plural, recordDate, recordKind,
-  resultStatus, sourceName, toast,
+  resultStatus, sourceName, toast, busy,
 } from "../ui.js";
 
 const PAGE = 100, MOST = 1000;     // rows at a time, and the most one request brings
@@ -178,7 +178,7 @@ export async function render({ el, parts, params, state, navigate }) {
   const keepAddress = () => {
     const query = bar.address();
     if (chosen.type.length > 1) for (const t of chosen.type) query.append("type", t);
-    sayAddress(`#/records${chosen.type.length === 1 ? `/${chosen.type[0]}` : ""}${query.size ? `?${query}` : ""}`, { ...history.state, rows: wanted });
+    sayAddress(`#/records${chosen.type.length === 1 ? `/${chosen.type[0]}` : ""}${query.size ? `?${query}` : ""}`, { rows: wanted });
   };
 
   const drawList = () => {
@@ -192,7 +192,7 @@ export async function render({ el, parts, params, state, navigate }) {
     const shown = { mixed: chosen.type.length !== 1, q: chosen.q };
     mount(list, html`${only("immunizations") ? vaccines(items, chosen.q)
       : chosen.sort === "name" ? html`<div class="card">${items.map((r) => recordRow(r, { ...shown, dated: true }))}</div>` : byDate(items, shown, sparse)}
-      ${items.length < total ? html`<div class="rec-more"><span>${items.length} of ${total}</span><button class="btn" data-action="more">Load more</button></div>` : ""}`);
+      ${items.length < total ? html`<div class="rec-more"><span>${items.length.toLocaleString()} of ${total.toLocaleString()}</span><button class="btn" data-action="more">Load more</button></div>` : ""}`);
   };
 
   let loadSeq = 0;
@@ -221,7 +221,7 @@ export async function render({ el, parts, params, state, navigate }) {
     "clear-all": () => { if (chosen.q) { chosen.q = ""; $("#rec-q", el).value = ""; } bar.clearAll(); },
     open: ({ id }) => openRecord(id, again),
     add: (data, button) => dropdown(button, adds),
-    more: () => { wanted = items.length + PAGE; keepAddress(); return load(true); },
+    more: (_, btn) => busy(btn, () => { wanted = items.length + PAGE; keepAddress(); return load(true); }),
   });
 
   await Promise.all([load(), bar.ready]);
@@ -244,14 +244,16 @@ function openSelfReported(profile, done) {
     <label class="field"><span class="label">Since (optional)</span><input class="input" type="date" name="started"></label>
     <label class="field"><span class="label">Note (optional)</span><textarea class="input" name="note" rows="2" maxlength="2000"></textarea></label>
     <div class="row"><button class="btn btn-primary" type="submit">Add</button></div></form>` });
+  const add = m.el.querySelector("#own-form [type=submit]");
   m.el.querySelector("#own-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (add.disabled) return;
     const f = new FormData(e.target);
     const name = String(f.get("name") || "").trim();
     if (!name) { toast("Type a name first.", "bad"); return; }
     try {
-      await post("/api/records/self-reported", { profile_id: profile.id, kind: f.get("kind"), name,
-        how: f.get("how") || null, started: f.get("started") || null, note: f.get("note") || null });
+      await busy(add, () => post("/api/records/self-reported", { profile_id: profile.id, kind: f.get("kind"), name,
+        how: f.get("how") || null, started: f.get("started") || null, note: f.get("note") || null }));
     } catch (err) { toast(err.message, "bad"); return; }
     m.close();
     toast("Added");

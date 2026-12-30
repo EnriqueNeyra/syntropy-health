@@ -3,20 +3,20 @@
 // side by side instead of on two different pages.
 
 import { del, get } from "../api.js";
-import { appBridge, nativeNav, redrawPage, sayAddress } from "../app.js";
+import { appBridge, nativeNav, redrawPage, sayAddress, openAddress } from "../app.js";
 import { barChart, lineChart, listLine, rangeStrip, responsive } from "../charts.js";
 import { metricUnit, metricValue } from "./overview.js";
 import { drawSleep } from "./sleep-view.js";
 import {
   amount, bucket, bucketWord, chartHeight, chartNotes, compareCard, count, fact, flagWord, follow, goalText, hoursTick, isFlagged, loadGoals, loadMarkers, markerList, markerToggle, markersOn,
-  meets, openGoal, orderedParts as ordered, periodShown, pressureName, resultFormat, ALL_DAYS, rangeButtons, saveDays, savedDays, setMarkersOn, splitUnit, trendHead, trendNotes, trendSection,
+  comparable, meets, openGoal, orderedParts as ordered, periodShown, pressureName, resultFormat, ALL_DAYS, rangeButtons, saveDays, savedDays, setMarkersOn, splitUnit, trendHead, trendNotes, trendSection,
 } from "./trend-tools.js";
 import { convert, displayUnit, feet, recordValue } from "../units.js";
 import { openRecord } from "./record-detail.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import {
   breakable, powers, scrollToTop,
-  $, $$, confirmDialog, emptyState, facts, fmtDate, fmtNum, fromTo, html, icon, info, loading, modal, mount, onAction, plural, prefersStill, raw, resultStatus, signed, sourceName, toast,
+  $, $$, askAgain, atOnce, busy, confirmDialog, emptyState, facts, fmtDate, fmtNum, fromTo, html, icon, info, loading, modal, mount, onAction, plural, prefersStill, raw, resultStatus, signed, sourceName, toast, hasWords, loadInto, markPressed, onDate, searchField,
 } from "../ui.js";
 
 const LEFT_OUT_REASON = { range: "Outside what's possible", unit: "In a unit Syntropy Health doesn't know", date: "The date can't be right" };
@@ -44,13 +44,14 @@ async function openReadings(profile, { metric, label, leftOut = false }, onChang
       <div data-rows>${loading(2)}</div>`,
     onClose: () => { if (removed) onChange(); },
   });
-  // Not the date field: in the iPhone app that would open its picker over the list.
-  m.el.focus({ preventScroll: true });
   const rows = $("[data-rows]", m.el);
   const until = $("[data-until]", m.el);
-  const draw = async () => {
+  let turn = 0;
+  const draw = () => loadInto(rows, async () => {
+    const mine = ++turn;
     const { samples } = await get("/api/biometrics/samples", { profile: profile.id, metric, left_out: leftOut || undefined, until: until.value,
                                                                 limit: READINGS_SHOWN }, { fresh: true });
+    if (mine !== turn) return;        // another date was chosen meanwhile
     if (samples.length >= READINGS_SHOWN) until.closest("label").hidden = false;
     mount(rows, samples.length ? html`
       <div class="list flush">${samples.map((s) => html`<div class="list-item">
@@ -64,14 +65,14 @@ async function openReadings(profile, { metric, label, leftOut = false }, onChang
       if (!await confirmDialog("Remove this reading?", "It comes out of your charts and averages, and a later sync won't bring it back. This can't be undone.",
         { confirmLabel: "Remove", danger: true })) return;
       try {
-        await del(`/api/biometrics/samples/${b.dataset.remove}?profile=${encodeURIComponent(profile.id)}`);
+        await busy(b, () => del(`/api/biometrics/samples/${b.dataset.remove}?profile=${encodeURIComponent(profile.id)}`));
         removed = true;
         const row = b.closest(".list-item");
         if (row.parentElement.children.length > 1) row.remove(); else await draw();
       } catch (err) { toast(err.message, "bad"); }
     }));
-  };
-  until.addEventListener("change", () => draw().catch((err) => toast(err.message, "bad")));
+  }, { lines: 2 });
+  onDate(m.el, "[data-until]", draw);
   await draw();
 }
 
@@ -194,6 +195,17 @@ async function resultWithoutNumber(profileId, code, title, category) {
 export async function render({ el, parts, params, state, navigate, was }) {
   const profile = state.profile, asked = location.hash;
   mount(el, loading(3));
+  // A measure's own numbers, and for a night's sleep its nights.
+  const readsOf = (metric, days, source) => {
+    const one = { profile: profile.id, metric, source: source || undefined };
+    return metric === "sleep_duration"
+      ? [get("/api/biometrics/daily", { ...one, days: 7 }), get("/api/biometrics/sleep", { profile: one.profile, days, source: one.source })]
+      : [get("/api/biometrics/daily", { ...one, days }), get("/api/insights/baseline", { ...one, days: Math.max(7, Math.min(days, 3650)) }).catch(() => null)];
+  };
+  // Everything is asked for together: far from home, each time one waits for another is a wait to see.
+  let goalsNow = null, markers = [];
+  const extras = Promise.all([loadGoals(profile.id).then((goals) => { goalsNow = goals; }, () => {}), loadMarkers(profile.id).then((found) => { markers = found; })]).then(() => true);
+  if (params.get("metric")) readsOf(params.get("metric"), savedDays(), was?.key === `m:${params.get("metric")}` ? was.source : "").concat(comparable(profile.id)).forEach((read) => read.catch(() => {}));
   const [labs, vitals, { metrics, left_out: leftOut }, signals] = await Promise.all([
     get("/api/observations", { profile: profile.id, category: "labs", spark: true }).then((r) => r.items),
     get("/api/observations", { profile: profile.id, category: "vitals", spark: true }).then((r) => r.items),
@@ -240,7 +252,7 @@ export async function render({ el, parts, params, state, navigate, was }) {
     const inTopic = items.filter((i) => i.topic === topic);
     selected = inTopic.find((i) => isFlagged(i.interpretation)) || inTopic[0];
   }
-  let filter = was?.filter || "";
+  let filter = was?.filter || history.state?.filter || "";       // back from a chart on a phone, to the list as it was
   let days = savedDays();
   const shown = was?.key === selected?.key ? was : null;       // how its chart was set, before the page was drawn again
   let source = shown?.source || "";
@@ -249,18 +261,19 @@ export async function render({ el, parts, params, state, navigate, was }) {
   let showMarkers = markersOn();
   // Comparing the chosen measure with another (kept in the address, so a link from an insight opens it).
   const cmp = { b: params.get("compare") || null, lag: Number(params.get("lag")) || 0 };
-  const [goalData, markers] = await Promise.all([loadGoals(profile.id).catch(() => null), loadMarkers(profile.id)]);
-  let goalsNow = goalData;
+  const complete = await atOnce(extras);
 
+  // The phone apps have the page's title themselves, so there it stands under the tabs: above them, they moved as it came and went.
+  const addButton = html`<button class="btn" data-action="add-report" id="tr-add-report" hidden>${icon("upload")} Upload a lab report</button>`;
   mount(el, html`
-    <div class="page-head trends-head"><div><h1>Trends</h1></div>
-      <button class="btn" data-action="add-report" id="tr-add-report" hidden>${icon("upload")} Upload a lab report</button></div>
+    <div class="page-head trends-head"><div><h1>Trends</h1></div>${nativeNav ? "" : addButton}</div>
     ${leftOutNote(leftOut)}
     <div class="topics" id="tr-tabs" role="tablist" aria-label="Topic"><span class="topics-thumb"></span>${topics.map(([k, label]) => html`
       <a class="topic" href="#/trends/${k}" data-action="topic" data-topic="${k}" role="tab">${label}</a>`)}</div>
+    ${nativeNav ? addButton : ""}
     <div class="split" id="tr-layout">
       <div class="card split-list">
-        <div class="split-filter search" id="tr-filter-wrap">${icon("search")}<input class="input" id="tr-filter" value="${filter}" placeholder="Filter" aria-label="Filter this list" data-carries-over></div>
+        <div class="split-filter" id="tr-filter-wrap">${searchField({ id: "tr-filter", says: "Filter this list", value: filter, more: "data-carries-over" })}</div>
         <div id="tr-list"></div>
       </div>
       <div class="split-detail stack" id="tr-detail"></div>
@@ -321,7 +334,7 @@ export async function render({ el, parts, params, state, navigate, was }) {
   const drawList = () => {
     const inTopic = items.filter((i) => i.topic === topic);
     $("#tr-filter-wrap", el).hidden = inTopic.length < 10;
-    const shown = filter ? inTopic.filter((i) => i.title.toLowerCase().includes(filter)) : inTopic;
+    const shown = filter ? inTopic.filter((i) => hasWords(i.title, filter)) : inTopic;
     const sections = new Map();
     for (const it of shown) {
       if (!sections.has(it.section)) sections.set(it.section, []);
@@ -422,6 +435,7 @@ export async function render({ el, parts, params, state, navigate, was }) {
           class="${u === shownSet ? "active" : ""}" data-action="unit" data-index="${i}" aria-pressed="${u === shownSet}">${powers(u.unit) || "No unit"} (${u.points.length})</button>`)}</div>
           <span class="small muted">Units that can't be converted get their own chart.</span></div>` : ""}
         ${drawn ? html`<div id="tr-chart" class="${strip ? "strip" : ""}"></div>` : ""}
+        <div id="tr-home"></div>
         ${facts.some(Boolean) && !wordsOnly ? html`<div class="stat-row">${facts}</div>` : ""}
         ${trendNotes(notes)}
         ${marksHere.length || code ? html`<div class="trend-actions">${markerToggle(marksHere.length, showMarkers)}${code ? html`<span class="trend-code">${code}</span>` : ""}</div>` : ""}
@@ -434,10 +448,12 @@ export async function render({ el, parts, params, state, navigate, was }) {
     if (!drawn) return;
     const chartEl = $("#tr-chart", detail);
     // Home readings beside the clinic's, on the same axis: the same measurement, taken elsewhere.
+    let homeFailed = null;
     const home = hasComponents && it.code === BP_PANEL_CODE ? (await Promise.all(HOME_PRESSURE.map(([metric, name], i) =>
-      get("/api/biometrics/daily", { profile: profile.id, metric, days: clinicalDays || 3650 }).then((d) => ({ name, alt: i === 1, faint: true, key: i ? null : "Home readings", points: d.points.map((p) => ({ t: p.day, v: p.value, label: "At home" })) })).catch(() => null))))
+      get("/api/biometrics/daily", { profile: profile.id, metric, days: clinicalDays || 3650 }).then((d) => ({ name, alt: i === 1, faint: true, key: i ? null : "Home readings", points: d.points.map((p) => ({ t: p.day, v: p.value, label: "At home" })) })).catch((err) => { homeFailed = err; return null; }))))
       .filter((line) => line?.points.length) : [];
     if (seq !== drawSeq) return;
+    if (homeFailed) askAgain($("#tr-home", detail), { message: "Your home readings couldn't be loaded." }, drawDetail, "small muted");
     const now = new Date(), period = clinicalDays ? [new Date(now - clinicalDays * 86400000).toISOString(), now.toISOString()] : undefined;
     const events = showMarkers ? marksHere : [];
     const onEvent = (m) => m.record_id && openRecord(m.record_id);
@@ -471,7 +487,7 @@ export async function render({ el, parts, params, state, navigate, was }) {
   const actions = (sources, goal, events) => html`<div class="trend-actions">
       ${sources.length > 1 || source ? html`<select class="input input-sm" id="tr-source" aria-label="Source" title="One device is used for each day, by your device priority">
         <option value="">Best source</option>${sources.map((src) => html`<option value="${src}" ${src === source ? "selected" : ""}>${src}</option>`)}</select>` : ""}
-      <button class="btn btn-sm" data-action="goal">${goal ? "Change goal" : "Set a goal"}</button>
+      <button class="btn btn-sm" data-action="goal">${goal ? "Change goal" : goalsNow ? "Set a goal" : "Goal"}</button>
       <button class="btn btn-sm" data-action="readings">Readings</button>
       ${markerToggle(events, showMarkers)}
     </div>`;
@@ -495,7 +511,9 @@ export async function render({ el, parts, params, state, navigate, was }) {
   const drawWearable = async (detail, it, seq) => {
     const goal = goalsNow?.goals?.[it.metric] || null;
     if (it.metric === "sleep_duration") {
-      const s = await get("/api/biometrics/daily", { profile: profile.id, metric: it.metric, days: 7, source: source || undefined });
+      const reads = readsOf(it.metric, days, source);
+      reads[1].catch(() => {});       // asked along with the first, and read by what draws it
+      const s = await reads[0];
       if (seq !== drawSeq) return;
       stopResize = await drawSleep(detail, {
         profile, days, source, goal, markers, markersOn: showMarkers, back: backBar(), period: rangeButtons(days), actions: (events) => actions(s.sources, goal, events),
@@ -506,10 +524,7 @@ export async function render({ el, parts, params, state, navigate, was }) {
       await drawCompare(detail, it, seq);
       return;
     }
-    const [s, usual] = await Promise.all([
-      get("/api/biometrics/daily", { profile: profile.id, metric: it.metric, days, source: source || undefined }),
-      get("/api/insights/baseline", { profile: profile.id, metric: it.metric, days: Math.max(7, Math.min(days, 3650)), source: source || undefined }).catch(() => null),
-    ]);
+    const [s, usual] = await Promise.all(readsOf(it.metric, days, source));
     if (seq !== drawSeq) return;
     const m = { metric: it.metric, unit: s.unit };
     const unit = metricUnit(m);
@@ -631,19 +646,17 @@ export async function render({ el, parts, params, state, navigate, was }) {
     if (seq === drawSeq) detail.classList.remove("refreshing");
   };
 
-  // A period button answers the moment it's pressed, whatever the chart is still waiting for.
-  const pressed = (btn) => $$("button", btn.parentElement).forEach((b) => {
-    b.classList.toggle("active", b === btn);
-    b.setAttribute("aria-pressed", String(b === btn));
-  });
-
   drawTabs();
   drawList();
   layout();
   await drawDetail();
-  if (wanted) $(".list-item.selected", el)?.scrollIntoView({ block: "nearest" });
+  let left = false;
+  if (!complete) extras.then(() => { if (!left) drawDetail(); });
+  // Its place in the list is only known once the page is on screen.
+  const toChosen = () => $(".list-item.selected", el)?.scrollIntoView({ block: "nearest" });
+  if (wanted) { if (el.isConnected) toChosen(); else el.addEventListener("page-shown", toChosen, { once: true }); }
 
-  $("#tr-filter", el).addEventListener("input", (e) => { filter = e.target.value.trim().toLowerCase(); drawList(); });
+  $("#tr-filter", el).addEventListener("input", (e) => { filter = e.target.value.trim(); drawList(); });
 
   const off = onAction(el, {
     "retry-detail": () => drawDetail(),
@@ -653,7 +666,7 @@ export async function render({ el, parts, params, state, navigate, was }) {
     readings: () => openReadings(profile, { metric: selected.metric, label: selected.title }, redraw),
     topic: ({ topic: t }) => {
       if (t === topic) { showDetail = false; layout(); return; }
-      topic = t; filter = ""; $("#tr-filter", el).value = ""; source = ""; unitChoice = 0; cmp.b = null; cmp.lag = 0;
+      topic = t; filter = $("#tr-filter", el).value = ""; $("[data-clear-search]", el).hidden = true; source = ""; unitChoice = 0; cmp.b = null; cmp.lag = 0;
       const inTopic = items.filter((i) => i.topic === topic);
       selected = inTopic.find((i) => isFlagged(i.interpretation)) || inTopic[0];
       showDetail = false;
@@ -669,8 +682,8 @@ export async function render({ el, parts, params, state, navigate, was }) {
       selected = next;
       // On a phone the chart takes over from the list, so Back has to come back to the list.
       if (narrow() && !nativeNav && !showDetail) {
-        history.replaceState(null, "", `#/trends/${topic}`);
-        history.pushState(null, "", hashFor(next));
+        sayAddress(`#/trends/${topic}`, { filter });
+        openAddress(hashFor(next));
         chartPushed = true;
       } else address();
       showDetail = true;
@@ -682,11 +695,18 @@ export async function render({ el, parts, params, state, navigate, was }) {
       if (chartPushed) { chartPushed = false; history.back(); return; }
       showDetail = false; layout(); address(); scrollToTop();
     },
-    range: ({ days: d }, btn) => { days = Number(d); saveDays(days); pressed(btn); return drawDetail(); },
-    unit: ({ index }) => { unitChoice = Number(index) || 0; return drawDetail(); },
-    "clinical-period": ({ days: d }, btn) => { clinicalDays = Number(d) || 0; pressed(btn); return drawDetail(); },
-    goal: () => {
+    range: ({ days: d }, btn) => { days = Number(d); saveDays(days); markPressed(btn); return drawDetail(); },
+    unit: ({ index }, btn) => { unitChoice = Number(index) || 0; markPressed(btn); return drawDetail(); },
+    "clinical-period": ({ days: d }, btn) => { clinicalDays = Number(d) || 0; markPressed(btn); return drawDetail(); },
+    goal: async (_, btn) => {
       if (selected?.kind !== "wearable") return;
+      // Not known when the page opened: whether there's one already has to be, before one is set.
+      if (!goalsNow) {
+        const it = selected;
+        try { goalsNow = await busy(btn, () => loadGoals(profile.id)); } catch (err) { toast(err.message, "bad"); return; }
+        if (it !== selected || !goalsNow) return;
+        await drawDetail();
+      }
       const g = goalsNow?.goals?.[selected.metric];
       const unit = METRIC_UNITS.get(selected.metric);
       openGoal(profile, { key: selected.metric, metric: selected.metric, label: selected.title, unit }, g,
@@ -695,6 +715,6 @@ export async function render({ el, parts, params, state, navigate, was }) {
     open: ({ id }) => id && openRecord(id),
   });
   if (location.hash === asked) address();        // not if a link asked for another chart while this one was being drawn
-  return Object.assign(() => { off(); turns.removeEventListener("change", layout); if (stopResize) stopResize(); },
+  return Object.assign(() => { left = true; off(); turns.removeEventListener("change", layout); if (stopResize) stopResize(); },
     { place: () => ({ filter, key: selected?.key, source, unitChoice, clinicalDays }) });
 }

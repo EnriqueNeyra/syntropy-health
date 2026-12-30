@@ -66,9 +66,7 @@ def hide_insights(req: HiddenIn, profile: Optional[str] = None) -> dict:
     the person is enough."""
     prof = resolve_profile(profile, "view")
     new = {i[:300] for i in req.ids if i}
-    ids = [i for i in _hidden(prof["id"]) if i not in new] + sorted(new)
-    settings.set(_hidden_key(prof["id"]), ids[-HIDDEN_IDS_KEPT:])
-    return {"ids": ids[-HIDDEN_IDS_KEPT:]}
+    return {"ids": settings.change(_hidden_key(prof["id"]), lambda had: ([i for i in had or [] if i not in new] + sorted(new))[-HIDDEN_IDS_KEPT:])}
 
 
 @router.get("/api/insights/comparable", dependencies=[user])

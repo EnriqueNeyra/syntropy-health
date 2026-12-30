@@ -70,7 +70,64 @@ def test_the_log_says_who_in_words(browser, fresh_server):
         page.reload()
         page.wait_for_selector(".log-row")
         assert page.locator(".log-who").all_inner_texts() == ["", "Automatic", "Command line", "AI", "Removed account", "Removed AI app", "Alex's iPhone", "Claude Desktop",
-                                                                  "Removed computer or browser", "Kitchen laptop"]
+                                                                  "Removed device", "Kitchen laptop"]
+    finally:
+        s.close()
+
+
+SQUEEZED = r"""() => {
+  const found = new Set(), view = document.querySelector('#view'), words = document.createTreeWalker(view, NodeFilter.SHOW_TEXT);
+  for (let n; (n = words.nextNode());) {
+    const p = n.parentElement;
+    if (!p.offsetParent || p.closest('svg, .sr-only, textarea, select, code')) continue;
+    for (const m of n.textContent.matchAll(/[\p{L}\p{N}]{3,}/gu)) {
+      const word = document.createRange(); word.setStart(n, m.index); word.setEnd(n, m.index + m[0].length);
+      const tops = [...word.getClientRects()].filter((r) => r.width > 1).map((r) => r.top);
+      if (Math.max(...tops) - Math.min(...tops) > 8) found.add(`broken in two: ${m[0]} in "${p.textContent.trim().slice(0, 40)}"`);
+    }
+  }
+  for (const n of view.querySelectorAll('.title, .src-name, .segmented button, .jr-scale button'))
+    if (n.offsetParent && getComputedStyle(n).textOverflow === 'ellipsis' && n.scrollWidth > n.clientWidth + 1) found.add(`cut short: ${n.textContent.trim()}`);
+  return [...found];
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 375, 900, 1100])
+def test_no_word_is_broken_and_no_name_cut_short(browser, full, width):
+    """Also in the sizes between a phone and a wide window, where a row can have less room than on a phone."""
+    s = of_sample(browser, full, "desktop" if width > 640 else "phone")
+    try:
+        s.page.emulate_media(reduced_motion="reduce")
+        s.page.set_viewport_size({"width": width, "height": 800})
+        found = {}
+        for where in PAGES:
+            s.open(f"#/{where}")
+            if wrong := s.page.evaluate(SQUEEZED):
+                found[where] = wrong
+        assert not found
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("percent", [120, 135, 200])
+def test_no_name_is_cut_short_at_a_phones_larger_text(browser, full, percent):
+    if browser.browser_type.name != "chromium":
+        pytest.skip("Only Chrome's engine and an iPhone's follow a text size here")
+    s = of_sample(browser, full, "phone", is_mobile=True, has_touch=True)
+    try:
+        s.page.emulate_media(reduced_motion="reduce")
+        s.ctx.add_init_script(f"new MutationObserver(() => {{ if (document.documentElement) document.documentElement.style.webkitTextSizeAdjust = '{percent}%'; }}).observe(document, {{ childList: true }})")
+        s.page.reload()
+        found = {}
+        for where in PAGES:
+            s.open(f"#/{where}")
+            # An address or a setting's own name in the server's files has nowhere better to break.
+            wrong = [w for w in s.page.evaluate(SQUEEZED) if not where.startswith(("settings/general", "settings/ai", "settings/security", "settings/developer"))]
+            cut = s.page.evaluate("""() => [...document.querySelectorAll('.tile .k .truncate, .trend-when span, .log-who, .page-head h1, .mobile-nav a')]
+              .filter((n) => n.offsetParent && n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent.trim())""")
+            if wrong or cut:
+                found[where] = wrong + cut
+        assert not found
     finally:
         s.close()
 

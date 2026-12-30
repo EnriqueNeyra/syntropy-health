@@ -7,7 +7,7 @@
 // measures, marks or interprets: the controls around it (views/scans.js) say what to show, and hear what's shown.
 
 import { createSolid, hideWorker, onDrag, ownWheel, showWorker } from "./scan-3d.js";
-import { reachable, unreachableMessage } from "./api.js";
+import { reachable, unreachableMessage, whenBack, whileThere } from "./api.js";
 import { html, icon, mount } from "./ui.js";
 
 const KINDS = { 2: Uint8Array, 4: Int16Array, 512: Uint16Array, 16: Float32Array };
@@ -29,6 +29,7 @@ const WORDS = { R: "Right", L: "Left", A: "Front", P: "Back", H: "Head", F: "Fee
 const wentWrong = (err, otherwise) => (err instanceof TypeError ? unreachableMessage() : err?.message || otherwise);
 const MAX_ZOOM = 12;
 const ZOOM_STEP = 1.3;
+const STALLED_MS = 30000;    // a download with nothing new for this long has lost its connection, whatever the server says to others
 const WAIT_MS = 700;         // a download shorter than this says nothing: a bar that comes and goes at once is only a flicker
 const TICKS_APART = 7;       // the least room between two of the slice rail's ticks, in CSS pixels
 const SWIPE = 30;            // this far across is a swipe
@@ -270,7 +271,18 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
   let paneShifts = [[0, 0], [0, 0], [0, 0]];            // and how far each is moved, zoomed in
   let marks = [];                                       // the marked slices of what's shown: { plane, position }
 
-  const say = (text) => { message.hidden = !text; message.textContent = text || ""; };
+  /** Words in the picture's place. `again` gets what failed once more: with a button, and by itself once the server is back. */
+  let stopAsking = null;
+  const say = (text, again = null) => {
+    stopAsking?.();
+    stopAsking = null;
+    message.hidden = !text;
+    mount(message, text ? html`<div role="alert"><p>${text}</p>${again ? html`<button class="scan-room-btn" type="button">Try again</button>` : ""}</div>` : "");
+    if (!text || !again) return;
+    const retry = () => { say(""); again(); };
+    message.querySelector("button").addEventListener("click", retry);
+    if (text === unreachableMessage()) stopAsking = whenBack(retry);
+  };
   // Over a picture that can already be looked at, how far the rest has come is a thin line along the top edge.
   let lineDue = 0;
   const lining = (fraction) => {
@@ -727,18 +739,24 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
   // ---------------------------------------------------------------- what's shown
 
   async function download(url, signal, told = waiting) {
-    const res = await fetch(url, { credentials: "same-origin", signal });
+    // Ends when the person goes on to something else, or when nothing comes any more: a browser alone would wait for good.
+    const over = new AbortController(), stop = () => over.abort();
+    signal.addEventListener("abort", stop);
+    try { return await arriving(url, over.signal, told, stop); } finally { signal.removeEventListener("abort", stop); }
+  }
+  async function arriving(url, signal, told, stop) {
+    const res = await whileThere(fetch(url, { credentials: "same-origin", signal }), stop);
     if (!res.ok) {
       const why = res.status === 503 && (await res.json().catch(() => null))?.detail;      // too little memory for 3D, say
       throw new Error(why || (res.status === 404 ? "This series isn't on this computer any more." : "This series couldn't be loaded."));
     }
     // A volume arrives packed and the browser unpacks it, so its length on the wire isn't its size: the server says that beside it.
     const total = Number(res.headers.get("x-full-length")) || (res.headers.get("content-encoding") ? 0 : Number(res.headers.get("content-length")) || 0);
-    if (!total || !res.body) return res.arrayBuffer();
+    if (!total || !res.body) return whileThere(res.arrayBuffer(), stop);
     const bytes = new Uint8Array(total);
     const reader = res.body.getReader();
     for (let got = 0; ;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await soon(reader.read(), stop);
       if (done) break;
       bytes.set(value.subarray(0, Math.max(0, total - got)), got);
       got += value.length;
@@ -746,6 +764,11 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
     }
     return bytes.buffer;
   }
+
+  const soon = (read, stop) => {
+    let late = 0;
+    return Promise.race([read, new Promise((_, fail) => { late = setTimeout(() => { fail(new TypeError("Nothing more came")); stop(); }, STALLED_MS); })]).finally(() => clearTimeout(late));
+  };
 
   /** Takes away what's shown. `quietly` when something else is shown in the same breath: nothing is drawn or said in between. */
   function clear(quietly = false) {
@@ -794,9 +817,9 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
   /**
    * Gets what's to be shown next while what's on screen stays there, then has `put` take its place, all before the screen
    * is next drawn: from one series to another there's never an empty picture between. False when something else was asked
-   * for meanwhile, or when it couldn't be got (said on screen).
+   * for meanwhile, or when it couldn't be got (said on screen, with `again` to ask once more).
    */
-  async function change(got, put, sorry) {
+  async function change(got, put, sorry, again) {
     request?.abort();
     const mine = request = new AbortController();
     changing = true;
@@ -815,7 +838,7 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
     } catch (err) {
       if (err?.name === "AbortError" || mine !== request) return;
       clear();
-      say(sorry(err));
+      say(sorry(err), again);
     }
   }
 
@@ -831,7 +854,8 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
     return asked || spread(volume.data);
   };
 
-  const showStack = ({ url, quick, level = "full", modality, area, sharp, wholeVolume, at, three, shape }) => {
+  const showStack = (asked) => {
+    const { url, quick, level = "full", modality, area, sharp, wholeVolume, at, three, shape } = asked;
     // How much of what's to come the small copy is: every direction at most 256 numbers, as the server makes it.
     const share = quick && shape ? 1 / (1 + shape.reduce((n, side) => n * Math.ceil(side / 256), 1)) : 1;
     return change(
@@ -846,12 +870,12 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
       range = [...shown.suggested];
       if (at?.range?.length === 2 && at.range[1] > at.range[0]) { range = [...at.range]; shown.look = markLook(); }
       lookup();
-      const asked = at?.index ?? null;
-      showPlane(plane, asked === null ? undefined : asLoaded(asked, plane.through));
-      if (quick) sharpen(shown, url, asked === null ? null : { plane, index: asked, opened: shown.index }, share);
+      const marked = at?.index ?? null;
+      showPlane(plane, marked === null ? undefined : asLoaded(marked, plane.through));
+      if (quick) sharpen(shown, url, marked === null ? null : { plane, index: marked, opened: shown.index }, share);
       if (at?.mode) setMode(at.mode);
     },
-    (err) => wentWrong(err, "This series couldn't be loaded."));
+    (err) => wentWrong(err, "This series couldn't be loaded."), () => showStack(asked));
   };
 
   /** Brings in the whole of a series whose small copy is on screen, and puts it in that one's place: the same slice at the
@@ -895,7 +919,7 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
       view = { zoom: 1, x: 0, y: 0 };
       showIndex(index);
     },
-    (err) => wentWrong(err, "This series couldn't be loaded."));
+    (err) => wentWrong(err, "This series couldn't be loaded."), () => showPictures(pictures, { index }));
 
   const imageOf = (url) => new Promise((resolve, reject) => {
     const image = new Image();
@@ -926,7 +950,7 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
       say("");
       drawPicture(image);
       if (mine.pictures[index + 1]?.url) pictureAt(mine, index + 1).catch(() => {});       // the next is likely wanted next
-    }, (err) => { if (shown === mine && mine.index === index) { waiting(null); say(err.message); } });
+    }, (err) => { if (shown === mine && mine.index === index) { waiting(null); say(err.message, loadPicture); } });
   }
 
   /** One of the pictures, the last few of which are kept: back to one that was just on screen is at once. */
@@ -965,7 +989,7 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
     } catch (err) {
       if (err?.name === "AbortError" || shown !== mine || mine.index !== index) return;
       waiting(null);
-      say(wentWrong(err, "This clip couldn't be loaded."));
+      say(wentWrong(err, "This clip couldn't be loaded."), loadPicture);
     }
   }
 
@@ -1037,7 +1061,7 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
   // ---------------------------------------------------------------- models and videos
 
   /** A 3D model (STL, OBJ, PLY and the like) to turn by dragging. `name` ends in its format, which the reader goes by. */
-  const showModel = ({ url, name, onPoster }) => change(
+  const showModel = (asked, { url, name, onPoster } = asked) => change(
     (signal) => Promise.all([download(url, signal), import("../vendor/niivue/niivue.js")]),
     async ([buffer, library], wanted) => {
       hideWorker();         // shown again when the model is cleared away
@@ -1060,17 +1084,22 @@ export function createViewer(host, { onState, onSlice, onLight } = {}) {
       // Drawn once it's on screen: what the list and the rail show for this model from then on.
       if (onPoster) setTimeout(() => { if (model?.viewer === viewer) framed(viewer._captureCanvas?.()?.canvas)?.toBlob((blob) => blob && onPoster(blob), "image/png"); }, 250);
     },
-    (err) => (err.message && !/fetch|NiiVue|WebGL/i.test(err.message) ? err.message : "This model can't be shown here. Its original file is kept."));
+    (err) => (!(err instanceof TypeError) && err.message && !/fetch|NiiVue|WebGL/i.test(err.message) ? err.message : err instanceof TypeError && !/NiiVue|WebGL|undefined|null/i.test(err.message) ? unreachableMessage() : "This model can't be shown here. Its original file is kept."), () => showModel(asked));
 
   /** A video, in the player the system has. Its poster is taken from a frame a little way in, the first time it loads. */
   // ``poster`` is the frame kept from an earlier showing, drawn before it plays (iOS draws nothing until then).
   function showVideo({ url, poster, onPoster }) {
     clear(true);
-    shown = { kind: "video" };
+    const mine = shown = { kind: "video" };
     canvas.hidden = true;
     movie.hidden = false;
     if (poster) movie.poster = poster;
-    movie.onerror = () => { if (shown?.kind === "video") { movie.hidden = true; say("This video can't be played here. Its original file is kept."); } };
+    movie.onerror = async () => {
+      const there = await reachable();
+      if (shown !== mine) return;
+      movie.hidden = true;
+      if (there) say("This video can't be played here. Its original file is kept."); else say(unreachableMessage(), () => showVideo({ url, poster, onPoster }));
+    };
     if (onPoster) {
       const draw = () => stillOf(movie)?.toBlob((blob) => blob && onPoster(blob), "image/jpeg", 0.88);
       movie.onloadeddata = () => {

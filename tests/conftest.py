@@ -212,6 +212,7 @@ def isolated_data(tmp_path, monkeypatch):
     # A real password check takes a quarter of a second, on purpose. test_passwords covers the real settings.
     monkeypatch.setattr(security, "_SCRYPT_N", 2**10)
     db.reset_migration_cache()
+    db._pace.clear()         # how fast this computer was at a kind of work, which another test may have made slow
     sample_counts.forget()   # counts are kept in memory; each test has its own database
     # Failed sign-ins are counted in memory too: another test's wrong passwords mustn't lock this one out.
     auth._failed_logins.clear()

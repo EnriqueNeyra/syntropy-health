@@ -11,7 +11,7 @@ import { openWorkout, duration } from "./workouts.js";
 import { moodLabel } from "./journal.js";
 import { fmtMeasure } from "../units.js";
 import {
-  $, emptyState, facts, html, icon, loadInto, loading, mount, onAction, parseDate, plural, recordKind, resultStatus, sourceName,
+  $, emptyState, facts, html, icon, loadInto, loading, mount, onAction, parseDate, plural, recordKind, resultStatus, sourceName, busy,
 } from "../ui.js";
 
 // The local day (a check-in at 10:48 PM belongs to that evening, not to the next day in UTC).
@@ -69,7 +69,7 @@ export async function render({ el, params, state, navigate, was }) {
     noun: ["entry", "entries"], onChange: () => {
       const query = bar.address();
       for (const t of chosen.type) query.append("type", t);
-      sayAddress(`#/timeline${query.size ? `?${query}` : ""}`, history.state);
+      sayAddress(`#/timeline${query.size ? `?${query}` : ""}`);
       expanded.clear();
       load();
     } });
@@ -106,7 +106,7 @@ export async function render({ el, params, state, navigate, was }) {
       const timeOf = (e) => (e.kind && e.kind !== "record" ? new Date(e.effective_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "");
       const entry = (e) => {
         const { title, facts: about, note } = told(e);
-        return html`<div class="ev" data-action="open" data-id="${e.id}" data-kind="${e.kind || "record"}" data-type="${e.event_type || ""}">
+        return html`<div class="ev" data-action="open" data-id="${e.id}" data-kind="${e.kind || "record"}" data-type="${e.event_type || ""}" data-on="${day}">
           <div class="rec-main"><div class="title">${title}</div>${facts(...about, timeOf(e), shared ? "" : sourceOf(e))}
             ${note ? html`<div class="ev-note">${note}</div>` : ""}${e.override ? html`<div class="meta">You said: ${e.override.text}</div>` : ""}${foundIn(e, chosen.q)}</div>
           ${e.kind && e.kind !== "record" ? "" : valueColumn(e)}</div>`;
@@ -146,10 +146,10 @@ export async function render({ el, params, state, navigate, was }) {
 
   const done = onAction(el, {
     "clear-all": () => { if (chosen.q) { chosen.q = ""; $("#tl-q", el).value = ""; } bar.clearAll(); },
-    open: ({ id, kind, type }) => (kind === "workout" ? openWorkout(profile, id) : kind === "journal" ? navigate("#/journal")
+    open: ({ id, kind, type, on }) => (kind === "workout" ? openWorkout(profile, id) : kind === "journal" ? navigate(`#/journal?from=${on}&to=${on}`)
       : kind === "signal" ? navigate(`#/trends?event=${encodeURIComponent(type)}`) : openRecord(id)),
     labs: ({ day }) => { expanded.add(day); draw(); },
-    more: () => load(true),
+    more: (_, btn) => busy(btn, () => load(true)),
   });
   await Promise.all([load(), bar.ready]);
   // Drawn again in place: as far back as it had been asked for.

@@ -47,6 +47,32 @@ def _bell(page):
     return text
 
 
+def test_nobodys_records_are_on_screen_under_someone_elses_name(browser, two_people):
+    """The name changes at once, so what's under it goes at once too, however long the other person's page takes."""
+    server, alex, sam = two_people
+    s = Session(browser, server)
+    page = s.page
+    page.add_init_script(SLOW)
+    s.open("#/records")
+    page.get_by_text("Potassium").first.wait_for()
+    page.evaluate(f"() => window.__slow.push(['{sam}', 1500])")
+    # Looked at in every frame: whose name is above, and whether Alex's result is there to be seen.
+    page.evaluate("""() => { window.__both = 0; const look = () => {
+      const name = document.querySelector('#profile-btn')?.textContent || '';
+      const there = [...document.querySelectorAll('#view *')].some((n) => n.childElementCount === 0 && n.textContent.includes('Potassium') && n.checkVisibility({ opacityProperty: true }));
+      if (name.includes('Sam') && there) window.__both += 1;
+      window.__frame = requestAnimationFrame(look); }; look(); }""")
+    _switch_to(page, sam)
+    page.wait_for_selector("#view .skeleton")       # and that it's on its way is seen before long
+    page.wait_for_selector("#view:not([aria-busy])")
+    assert "Potassium" not in page.inner_text("#view") and page.locator("#view").is_visible()
+    assert page.evaluate("window.__both") == 0
+    _switch_to(page, alex)
+    page.get_by_text("Potassium").first.wait_for()
+    assert s.errors == []
+    s.close()
+
+
 def test_switching_person_empties_the_bell_until_theirs_have_loaded(browser, two_people):
     server, alex, sam = two_people
     s = Session(browser, server)

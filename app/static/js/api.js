@@ -62,12 +62,21 @@ const serverThere = () => (checking ??= reachable(CHECK_MS).finally(() => { chec
 
 const SILENT = new TypeError("The server didn't answer in time"), GONE = new TypeError("The server went away while saving");
 const GONE_AFTER = 2;       // times in a row without an answer at all: about twenty seconds
+export const UPLOAD_GONE_AFTER = 5;     // an upload may take all the connection there is, and leave none for asking
 /** The first of `tries` to succeed; SILENT is thrown after `ms`. When all have failed, what the first failed with is. */
 function within(ms, ...tries) {
   let timer;
   const late = new Promise((_, fail) => { timer = setTimeout(() => fail(SILENT), ms); });
   return Promise.race([Promise.any(tries).catch((err) => { throw err.errors[0]; }), late]).finally(() => clearTimeout(timer));
 }
+
+let slowNow = 0;
+function slowReads(by) {
+  slowNow += by;
+  listeners.slow.forEach((fn) => fn(slowNow > 0));
+}
+/** `fn(true)` each time a read has taken so long that it's worth saying, though the server is there, and `fn(false)` once none does. */
+export function onSlow(fn) { listeners.slow.push(fn); }
 
 /** `make(signal, begun)` is one try at a read, which says with `begun` that its answer is on its way. Resolves with what it does, or
  * throws what fetch would when there's no reaching the server. */
@@ -91,7 +100,10 @@ async function patient(make) {
     }
     const there = await Promise.race([serverThere(), first.then((got) => [got], () => true)]);
     if (Array.isArray(there)) return there[0];
-    if (there) return await (coming ? within(SLOW_MS, first) : within(SLOW_MS, first, start()));
+    if (there) {
+      slowReads(1);
+      return await (coming ? within(SLOW_MS, first) : within(SLOW_MS, first, start())).finally(() => slowReads(-1));
+    }
     stops[0].abort();
     return await within(SECOND_TRY_MS, start());
   } finally {
@@ -99,17 +111,43 @@ async function patient(make) {
   }
 }
 
-/** Something being saved, asked once, for as long as the server is there. A browser waits a minute or more on a connection that has gone
- * silent, and the button that saves stays busy with it. */
-async function saved(ask) {
-  const stop = new AbortController(), done = ask(stop.signal).then(async (r) => [r, await r.text()]);
-  done.catch(() => {});
+/** `doing`, which is asked once and may take as long as it takes while the server is there. A browser waits a minute or more on a
+ * connection that has gone silent, and what's waiting for it stays busy. `stop` ends it when the server hasn't answered `misses` times. */
+export async function whileThere(doing, stop, misses = GONE_AFTER) {
+  doing.catch(() => {});
   for (let gone = 0; ;) {
-    try { return await within(CHECK_AFTER_MS, done); } catch (err) { if (err !== SILENT) throw err; }
-    gone = await Promise.race([serverThere(), done.then(() => true, () => true)]) ? 0 : gone + 1;
-    if (gone === GONE_AFTER) { stop.abort(); throw GONE; }
+    try { return await within(CHECK_AFTER_MS, doing); } catch (err) { if (err !== SILENT) throw err; }
+    gone = await Promise.race([serverThere(), doing.then(() => true, () => true)]) ? 0 : gone + 1;
+    if (gone === misses) { stop(); throw GONE; }
   }
 }
+
+/** Sends `body` and gives each line of the answer, which is one JSON object, to `each` as it comes. `look(response)` is asked first, and
+ * false ends it there. What fetch throws when there's no reaching the server is thrown here too. */
+export async function streamed(path, body, each, { signal, look }) {
+  const stop = new AbortController(), end = () => stop.abort();
+  signal.addEventListener("abort", end);
+  try {
+    const res = await whileThere(fetch(path, { method: "POST", credentials: "same-origin", signal: stop.signal,
+      headers: { "Content-Type": "application/json", "X-Requested-With": "syntropy" }, body: JSON.stringify(body) }), end);
+    if (res.status === 401) signedOut();
+    if (look?.(res) === false) return;
+    if (!res.ok) throw new Error(await refusal(res));
+    const reader = res.body.getReader(), decoder = new TextDecoder();
+    for (let text = ""; ;) {
+      const { value, done } = await whileThere(reader.read(), end);
+      if (done) return;
+      const lines = (text + decoder.decode(value, { stream: true })).split("\n");
+      text = lines.pop();
+      for (const line of lines) if (line.trim()) each(JSON.parse(line));
+    }
+  } finally { signal.removeEventListener("abort", end); }
+}
+
+const refusal = async (res) => {
+  const { detail } = await res.json().catch(() => ({}));
+  return (Array.isArray(detail) ? detail.map((d) => String(d.msg || "").replace(/^Value error, /, "")).join("; ") : detail) || `Request failed (${res.status})`;
+};
 
 /** A page's code, which the browser fetches by itself: it can't be asked for again while it waits, but the page can say so. */
 export async function codeArrives(loading) {
@@ -119,7 +157,7 @@ export async function codeArrives(loading) {
   }
 }
 
-const listeners = { unauthorized: [], changed: [] };
+const listeners = { unauthorized: [], changed: [], slow: [] };
 export function onUnauthorized(fn) { listeners.unauthorized.push(fn); }
 /** For a page that calls fetch itself (Ask's streaming): the session has ended. */
 export function signedOut() { listeners.unauthorized.forEach((fn) => fn()); }
@@ -136,7 +174,7 @@ function queryString(query) {
 }
 
 /** `keepCache` is for bookkeeping writes (e.g. which alerts were seen) that don't change any data a page shows. */
-export async function api(path, { method = "GET", body, query, form, raw = false, keepCache = false } = {}) {
+export async function api(path, { method = "GET", body, query, form, keepCache = false } = {}) {
   if (method !== "GET" && !keepCache) cache.clear();   // whatever changed may appear in any cached response
   let url = path;
   const qs = queryString(query);
@@ -149,23 +187,23 @@ export async function api(path, { method = "GET", body, query, form, raw = false
   let res, text;
   try {
     // What changes something is asked once: it may have been done, and only its answer was lost.
-    if (raw || form) res = await ask();       // an upload may take all the connection there is
-    else if (method !== "GET") [res, text] = await saved(ask);
-    else [res, text] = await patient(async (signal, begun) => { const r = await ask(signal); begun(); return [r, await r.text()]; });
-    if (raw) return res;
-    text ??= await res.text();
+    if (method !== "GET") {
+      const stop = new AbortController();
+      [res, text] = await whileThere(ask(stop.signal).then(async (r) => [r, await r.text()]), () => stop.abort(), form ? UPLOAD_GONE_AFTER : GONE_AFTER);
+    } else [res, text] = await patient(async (signal, begun) => { const r = await ask(signal); begun(); return [r, await r.text()]; });
   } catch (err) {
     if (err?.name === "AbortError") throw err;
     throw new ApiError(0, err === GONE ? "The server stopped answering, so this may not have been saved. Check before trying again." : unreachableMessage(), null);
   }
   let data = null;
   if (text) { try { data = JSON.parse(text); } catch { data = { detail: text }; } }
-  if (!res.ok) {
-    const signedOut = res.status === 401 && !path.startsWith("/api/auth/");
+  const status = data?.failed || res.status;      // work that took minutes says inside that it failed (app/api/waiting.py)
+  if (!res.ok || data?.failed) {
+    const signedOut = status === 401 && !path.startsWith("/api/auth/");
     if (signedOut) listeners.unauthorized.forEach((fn) => fn());
     let msg = signedOut ? SIGNED_OUT : data && data.detail;
     if (Array.isArray(msg)) msg = msg.map((d) => String(d.msg || "").replace(/^Value error, /, "")).join("; ");
-    throw new ApiError(res.status, msg || `Request failed (${res.status})`, data);
+    throw new ApiError(status, msg || `Request failed (${status})`, data);
   }
   if (method !== "GET" && !keepCache) {
     // Emptied again now it's done: anything asked for while the change was under way may have the old answer.
@@ -175,7 +213,7 @@ export async function api(path, { method = "GET", body, query, form, raw = false
   return data;
 }
 
-// Data fetched in the last few seconds, so going back to a section you just viewed draws straight away instead of
+// Data fetched in the last minute, so going back to a section you just viewed draws straight away instead of
 // waiting on the network again. Any change (POST, PUT, PATCH, DELETE) empties it; pages that poll pass { fresh: true }.
 // Callers get their own copy, since pages adjust what they're given (unit conversions and the like).
 const CACHE_MS = 60000;

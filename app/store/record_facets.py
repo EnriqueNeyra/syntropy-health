@@ -218,7 +218,8 @@ def facets(profile_id: str, n: Narrowing, timeline: bool = False, default_types:
         else:
             options.sort(key=lambda o: (-o["count"], o["label"].lower()))
         out[facet] = options
-    years = Counter(str(lead["effective_at"])[:4] for lead, _ in facts("date") if lead["effective_at"])
+    # Every year a fact is in, and not only its newest: a prescription renewed each year is listed in each of them.
+    years = Counter(year for _, group in facts("date") for year in {records.local_year(str(r["effective_at"])) for r in group if r["effective_at"]})
     years.update({i["value"]: i["count"] for i in (extra or {}).get("year", [])})
     if "" not in kept:
         kept[""] = _facts(rows, n)

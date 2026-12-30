@@ -162,13 +162,16 @@ def test_only_a_row_the_source_retracted_is_removed(prof):
     assert "bad" in after
 
 
-def test_a_resource_that_breaks_the_normalizer_stays_as_it_is(prof, monkeypatch):
-    sync.import_fhir_resources(prof, "File", [glucose(valueQuantity={"value": 90, "unit": "mg/dL"})])
+def test_a_resource_that_breaks_the_normalizer_stays_as_it_is_and_the_log_says_so_once(prof, monkeypatch, caplog):
+    sync.import_fhir_resources(prof, "File", [glucose(rid=rid, valueQuantity={"value": 90, "unit": "mg/dL"}) for rid in ("g", "h")])
     stale("g", value_text="kept")
+    monkeypatch.setattr(renormalize, "_said", set())
     with monkeypatch.context() as patch:
         patch.setattr(fn, "normalize_one", lambda *a: 1 / 0)
         assert run()["changed"] == 0
     assert rows()["g"]["value_text"] == "kept"
+    assert [r.getMessage() for r in caplog.records if r.name == "syntropy.records"] == [
+        "Stored records of the kind Observation couldn't all be read again and stay as they are: ZeroDivisionError"]
 
 
 def test_rows_with_no_or_unreadable_raw_are_left_alone(prof):

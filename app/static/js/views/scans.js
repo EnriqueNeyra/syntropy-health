@@ -2,10 +2,10 @@
 // #/scans is the body and every study as a tile, newest first; #/scans/<id> opens one, full-bleed on black, with
 // its series, the viewer, the radiologist's report and the person's own bookmarks.
 
-import { api, del, get, patch, post, put, signedOut, unreachableMessage } from "../api.js";
-import { busy, confirmDialog, dialogOpen, dropdown, EASE_OUT, emptyState, facts, fmtDate, html, icon, info, loadInto, markdown, modal, mount, onAction, plural, prefersStill, sourceName, toast, isoDay, askAgain } from "../ui.js";
+import { api, del, get, patch, post, put, signedOut, streamed, unreachableMessage, whileThere, UPLOAD_GONE_AFTER } from "../api.js";
+import { busy, confirmDialog, dialogOpen, dropdown, EASE_OUT, emptyState, facts, fmtDate, html, icon, info, loadInto, markdown, modal, mount, onAction, plural, prefersStill, sourceName, toast, isoDay, askAgain, hasWords, searchField } from "../ui.js";
 import { tellLeftOut } from "../backup.js";
-import { appBridge, haptic, nativeNav, setToolbar } from "../app.js";
+import { appBridge, haptic, nativeNav, setToolbar, sayAddress } from "../app.js";
 import { createViewer, pictureOf, PLANE_NAMES } from "../scan-viewer.js";
 import { createFigure } from "../scan-figure.js";
 import { confirmAiProvider, confirmAiSummary, sentTo } from "../consent.js";
@@ -68,6 +68,8 @@ export async function render(context) {
 const DARK_MS = 160;
 const noMotion = () => prefersStill() || nativeNav || document.hidden;       // a phone app moves its own screens
 const curtain = () => document.body.appendChild(Object.assign(document.createElement("div"), { className: "scan-dark" }));
+const SLOW_TO_OPEN_MS = 700;
+const working = (words) => html`<div class="scan-wait"><div class="progress working"><div></div></div><span role="status">${words}</span></div>`;
 
 /** The page a scan is opened from goes dark, all but the picture that was pressed, and the scan comes up in that dark:
  * without it a light window turned black from one frame to the next. */
@@ -75,7 +77,10 @@ function goDark() {
   if (noMotion() || document.querySelector("#view.scan-room-page")) return { whole: null, lift() {} };
   const el = curtain();
   const whole = el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DARK_MS, easing: "ease-out", fill: "forwards" }).finished.catch(() => {});
+  // On a slow server, dark alone looks like nothing is coming.
+  const slow = setTimeout(() => mount(el, working("Opening the scan…")), SLOW_TO_OPEN_MS);
   const lift = () => {
+    clearTimeout(slow);
     window.removeEventListener("hashchange", lift);
     if (!el.isConnected || el.dataset.lifting) return;
     if (document.querySelector("#view .scan-room")) { el.remove(); return; }       // as dark as this is
@@ -330,7 +335,7 @@ function arrival(profile, owner) {
 
 // ------------------------------------------------------------------ the list: the body, and every scan
 
-async function renderList({ el, state }) {
+async function renderList({ el, state, params }) {
   const profile = state.profile;
   const manages = profile.access === "manage";
   const canAdd = manages && !cannotPickFiles();
@@ -338,7 +343,17 @@ async function renderList({ el, state }) {
   let data = { studies: [], areas: [] };
   let figure = null;
   const full = new Map();                  // studies read in full, for what they play, by id
-  const chosen = { area: null, kinds: [], year: "", sort: "newest", q: "" };
+  // Kept in the address: Back from a scan is to the ones it was found among.
+  const chosen = { area: params?.get("part") || null, kinds: params?.getAll("kind") || [], year: params?.get("year") || "", sort: params?.get("sort") === "oldest" ? "oldest" : "newest", q: params?.get("q") || "" };
+  const syncAddress = () => {
+    const p = new URLSearchParams();
+    if (chosen.q.trim()) p.set("q", chosen.q.trim());
+    if (chosen.area) p.set("part", chosen.area);
+    for (const kind of chosen.kinds) p.append("kind", kind);
+    if (chosen.year) p.set("year", chosen.year);
+    if (chosen.sort !== "newest") p.set("sort", chosen.sort);
+    if (!left && !/^#\/scans\/./.test(location.hash)) sayAddress(`#/scans${p.size ? `?${p}` : ""}`);
+  };
 
   mount(el, html`
     <div class="page-head"><div><h1>Scans</h1></div>
@@ -353,10 +368,9 @@ async function renderList({ el, state }) {
   const show = (content, said = []) => { if (!left) mount(box, html`${content}${said.map(([words, tone]) => outcome(words, tone))}`); };
 
   const visible = () => {
-    const words = chosen.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const found = data.studies.filter((s) => (!chosen.area || keyOf(s) === chosen.area) && (!chosen.kinds.length || chosen.kinds.includes(s.kind))
       && (!chosen.year || year(s) === chosen.year)
-      && words.every((w) => `${titleOf(s, data.areas)} ${areaName(s, data.areas)} ${s.kind} ${s.place || ""} ${s.description || ""} ${s.date ? fmtDate(s.date) : ""}`.toLowerCase().includes(w)));
+      && hasWords(`${titleOf(s, data.areas)} ${areaName(s, data.areas)} ${s.kind} ${s.place || ""} ${s.description || ""} ${s.date ? fmtDate(s.date) : ""}`, chosen.q.trim()));
     // A scan with no date comes last, whichever way they go.
     const way = chosen.sort === "oldest" ? 1 : -1;
     return found.sort((a, b) => !a.date - !b.date || way * String(a.date || "").localeCompare(String(b.date || "")));
@@ -453,6 +467,7 @@ async function renderList({ el, state }) {
   /** The filters and the tiles, for what's chosen. */
   const refresh = () => {
     const shown = visible();
+    syncAddress();
     figure?.choose(chosen.area);
     lightUp();
     drawFilters(shown);
@@ -462,7 +477,8 @@ async function renderList({ el, state }) {
   const drawFilters = (shown) => {
     const bar = list.querySelector("#scan-filters");
     if (!bar) return;
-    bar.hidden = data.studies.length < FILTERS_FROM && !chosen.area;
+    // What's chosen always shows, however few scans there are: the address keeps it, and scans can have been deleted since.
+    bar.hidden = data.studies.length < FILTERS_FROM && !(chosen.area || chosen.kinds.length || chosen.year || chosen.q);
     if (bar.hidden) { mount(bar, ""); return; }
     const areaLabel = chosen.area && labelsOf(data.studies).find((l) => `${l.area}:${l.side || ""}` === chosen.area)?.name;
     const kinds = [...new Set(data.studies.filter((s) => !chosen.area || keyOf(s) === chosen.area || chosen.kinds.includes(s.kind)).map((s) => s.kind))];
@@ -470,11 +486,9 @@ async function renderList({ el, state }) {
     const many = data.studies.length >= FILTERS_FROM;
     // The field stays as it is while it's typed in: put in anew at each letter, a phone's keyboard lost some of them.
     if (!bar.querySelector(".filters-row")) {
-      mount(bar, html`${data.studies.length >= SEARCH_FROM ? html`<div class="search scan-search">${icon("search")}<input class="input" type="search" placeholder="Find a scan"
-        aria-label="Find a scan" value="${chosen.q}" autocomplete="off" autocorrect="off" enterkeyhint="search" data-find>
-        <button class="filter-x" type="button" data-action="find-none" aria-label="Clear the search" ${chosen.q ? "" : "hidden"}>${icon("x")}</button></div>` : ""}<div class="filters-row"></div>`);
+      mount(bar, html`${data.studies.length >= SEARCH_FROM || chosen.q ? searchField({ id: "scan-find", says: "Find a scan", value: chosen.q, look: "scan-search", more: html`autocorrect="off" data-find` }) : ""}<div class="filters-row"></div>`);
       const find = bar.querySelector("[data-find]");
-      find?.addEventListener("input", () => { chosen.q = find.value; bar.querySelector(".filter-x").hidden = !chosen.q; refresh(); });
+      find?.addEventListener("input", () => { chosen.q = find.value; refresh(); });
       find?.addEventListener("keydown", (ev) => { if (ev.key === "Enter") find.blur(); });       // the results are there already: the keyboard goes
       // On a phone the figure makes way while looking for a scan, so what's found shows above the keyboard.
       const home = list.querySelector(".scan-home");
@@ -486,9 +500,9 @@ async function renderList({ el, state }) {
     mount(bar.querySelector(".filters-row"), html`
         ${areaLabel ? html`<button class="filter-btn on" type="button" data-action="clear-area" aria-label="${areaLabel}: show every part of the body">
           <span class="truncate">${areaLabel}</span>${icon("x")}</button>` : ""}
-        ${many && kinds.length > 1 ? html`<button class="filter-btn ${chosen.kinds.length ? "on" : ""}" type="button" data-action="filter-kind" aria-haspopup="menu">
+        ${(many && kinds.length > 1) || chosen.kinds.length ? html`<button class="filter-btn ${chosen.kinds.length ? "on" : ""}" type="button" data-action="filter-kind" aria-haspopup="menu">
           <span class="truncate">${chosen.kinds.length === 1 ? kindName(chosen.kinds[0]) : "Type"}</span>${chosen.kinds.length > 1 ? html`<span class="filter-n">${chosen.kinds.length}</span>` : ""}${icon("chevronDown")}</button>` : ""}
-        ${many ? html`<button class="filter-btn ${chosen.year || chosen.sort === "oldest" ? "on" : ""}" type="button" data-action="filter-year"
+        ${many || chosen.year ? html`<button class="filter-btn ${chosen.year || chosen.sort === "oldest" ? "on" : ""}" type="button" data-action="filter-year"
           aria-haspopup="menu" aria-label="Date and order"><span class="truncate">${chosen.year || (chosen.sort === "oldest" ? "Oldest first" : years.length ? "Date" : "Order")}</span>${icon("chevronDown")}</button>` : ""}
         <span class="filters-end"><span class="filters-count" role="status">${plural(shown.length, "scan")}</span></span>`);
   };
@@ -505,7 +519,7 @@ async function renderList({ el, state }) {
     const grid = list.querySelector("#scan-tiles");
     if (!grid) return;
     playIn(null);
-    mount(grid, shown.length ? shown.map(tile) : html`<p class="muted small scan-none">No scans match.</p>`);
+    mount(grid, shown.length ? shown.map(tile) : html`<div class="scan-none">${emptyState("No scans match", "", html`<button class="btn" type="button" data-action="clear-all">Clear filters</button>`)}</div>`);
   };
 
   /** A study with its series, which say what it plays. */
@@ -582,11 +596,10 @@ async function renderList({ el, state }) {
       ]);
     },
     "clear-area": () => { chosen.area = null; refresh(); },
-    "find-none": () => {
+    "clear-all": () => {
+      Object.assign(chosen, { area: null, kinds: [], year: "", q: "" });
       const find = list.querySelector("[data-find]");
-      find.value = "";
-      find.dispatchEvent(new Event("input"));
-      if (!PHONE.matches) find.focus();
+      if (find) { find.value = ""; find.dispatchEvent(new Event("input", { bubbles: true })); } else refresh();
     },
     "filter-kind": (_, button) => chooseFrom(button, [["", "Any type"], ...[...new Set([...data.studies.filter((s) => !chosen.area || keyOf(s) === chosen.area).map((s) => s.kind), ...chosen.kinds])].sort((a, b) => (a === "Scan") - (b === "Scan")).map((k) => [k, kindName(k)])],
       (v) => (v ? chosen.kinds.includes(v) : !chosen.kinds.length), (v) => { chosen.kinds = v ? [v] : []; }),
@@ -599,7 +612,6 @@ async function renderList({ el, state }) {
         ...(years.length > 1 ? ["-", pickOne("Any time", !chosen.year, () => { chosen.year = ""; }),
           ...years.map((y) => pickOne(y, chosen.year === y, () => { chosen.year = y; }))] : [])]);
     },
-    "read-report": ({ id }) => openRecord(id),
     said: () => coming.seen(),
     check: () => openCheck(unchecked(), data, state, { asked: true, after: () => { full.clear(); return draw(); } }),
   });
@@ -739,10 +751,11 @@ async function dataFilesOf({ file, name }) {
   return named && !/^(LOCAL|LIST)/i.test(named) ? [folder + named.replace(/^\.\//, "")] : [];
 }
 
+const NOT_REACHED = "The upload didn't reach Syntropy Health. Check the connection and try again.";
 /** An upload that reports how far along it is, which fetch can't. */
 function send(path, form, onProgress) {
-  return new Promise((resolve, reject) => {
-    const request = new XMLHttpRequest();
+  const request = new XMLHttpRequest();
+  return whileThere(new Promise((resolve, reject) => {
     request.open("POST", path);
     request.setRequestHeader("X-Requested-With", "syntropy");
     request.upload.onprogress = (ev) => { if (ev.lengthComputable) onProgress(ev.loaded / ev.total); };
@@ -753,9 +766,9 @@ function send(path, form, onProgress) {
       if (request.status >= 200 && request.status < 300 && data) resolve(data);
       else reject(Object.assign(new Error(data?.detail || (request.status === 413 ? "That file is too large to add." : `The upload didn't go through (${request.status}).`)), { status: request.status }));
     };
-    request.onerror = () => reject(new Error("The upload didn't reach Syntropy Health. Check the connection and try again."));
+    request.onerror = request.onabort = () => reject(new Error(NOT_REACHED));
     request.send(form);
-  });
+  }), () => request.abort(), UPLOAD_GONE_AFTER).catch((err) => { throw err instanceof TypeError ? new Error(NOT_REACHED) : err; });
 }
 
 // ------------------------------------------------------------------ checking what came in
@@ -864,6 +877,8 @@ function openCheck(studies, { areas, kinds }, state, { others = 0, after, asked 
 // ------------------------------------------------------------------ one study
 
 const PANEL_KEY = "syntropy-scan-panel";          // the side panel left open on a wide screen: "report", or none
+const keepReportOpen = (on) => { try { if (on) localStorage.setItem(PANEL_KEY, "report"); else localStorage.removeItem(PANEL_KEY); } catch { /* storage is off */ } };
+const reportKeptOpen = () => { try { return localStorage.getItem(PANEL_KEY) === "report"; } catch { return false; } };
 const HAPTIC_EVERY_MS = 32;                       // a phone's tick for each slice, no faster than this
 
 /** The keys that pick a CT look, in the order the bar has them. */
@@ -908,6 +923,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
   let marks = study.marks || [];
   let aiOn = Boolean(study.ai);
   let left = false;
+  let stopWaiting = () => {};
   let picture = null, ghost = null;   // the picture it was opened from, growing into the viewer; and while it's still over it
   let current = null;                 // the series on screen
   let vstate = { kind: null };        // what the viewer last said it shows
@@ -1143,7 +1159,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
       mount(textBox, html`<div class="scan-text"><div class="progress working"><div></div></div></div>`);
       Promise.all(series.texts.map((position) => get(`${base}/texts/${position}`))).then((outlines) => {
         if (mine === opened) mount(textBox, outlines.map(outlineCard));
-      }).catch((err) => { if (mine === opened) mount(textBox, html`<div class="banner bad"><div class="grow">${err.message}</div></div>`); });
+      }).catch((err) => { if (mine === opened) askAgain(textBox, err, () => open(series), "scan-text"); });
     } else if (series.volume) {
       still(series);
       const level = small && series.volume_small && series.volume_bytes > 96e6 ? "phone" : "full";
@@ -1236,6 +1252,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
       }) },
       "-",
       { label: "Delete this bookmark", icon: "trash", danger: true, run: async () => {
+        if (!(await confirmDialog("Delete this bookmark?", m.note ? "Its note goes with it. This can't be undone." : "This can't be undone.", { confirmLabel: "Delete", danger: true }))) return;
         try {
           await del(`/api/scans/${study.id}/marks/${m.id}`);
           marks = marks.filter((x) => x.id !== m.id);
@@ -1278,7 +1295,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
       mount(side, sheetFrame(heading, content));
       side.hidden = false;
       room.classList.add("scan-room-paneled");
-      if (kind === "report") localStorage.setItem(PANEL_KEY, "report");
+      if (kind === "report") keepReportOpen(true);
     } else {
       side.hidden = true;
       mount(side, "");
@@ -1292,13 +1309,13 @@ async function renderStudy({ el, state, params, navigate }, id) {
   };
   /** `from`: how far down a phone's sheet has been pulled already. */
   const closePanel = (from = 0) => {
-    const was = panel;
+    const was = panel, inside = side.contains(document.activeElement) || sheet.contains(document.activeElement);
     panel = "";
     for (const b of el.querySelectorAll('.scan-room-top [aria-pressed="true"]')) b.setAttribute("aria-pressed", "false");
     if (!side.hidden) {
       side.hidden = true;
       room.classList.remove("scan-room-paneled");
-      if (was === "report") localStorage.removeItem(PANEL_KEY);
+      if (was === "report") keepReportOpen(false);
     }
     if (!sheet.hidden) {
       scrim.hidden = true;                              // at once: the next touch is the picture's, not the leaving sheet's
@@ -1306,6 +1323,8 @@ async function renderStudy({ el, state, params, navigate }, id) {
       if (prefersStill()) done();
       else sheet.animate([{ transform: `translateY(${from}px)` }, { transform: "translateY(100%)" }], { duration: 200, easing: from ? "ease-out" : "ease-in" }).finished.then(done, done);
     }
+    // The keyboard goes back to what opened it.
+    if (inside) (was === "series" ? currentButton : el.querySelector(`.scan-room-top [data-action="${was}"]`))?.focus({ preventScroll: true });
     // An answer still coming keeps coming: closed to look at the picture and opened again, Ask shows it.
   };
   const togglePanel = (kind) => (panel === kind ? closePanel() : openPanel(kind));
@@ -1394,16 +1413,20 @@ async function renderStudy({ el, state, params, navigate }, id) {
     log.scrollTop = log.scrollHeight;
   };
   const turnHtml = (t) => html`<div class="scan-ask-turn">
-    <div class="scan-ask-q">${t.picture ? html`<img src="${t.picture}" alt="">` : ""}<span>${t.question}</span></div>
-    <div class="scan-ask-a ${t.error ? "bad" : ""}">${t.error ? t.error : t.answer ? markdown(t.answer) : html`<span class="scan-ask-dots" aria-label="Waiting for the answer"></span>`}</div>
-    ${t.by && !t.error ? html`<div class="scan-ask-by">${t.by}</div>` : ""}</div>`;
-  const redrawLog = () => {
-    const log = el.querySelector("#scan-ask-log");
-    if (!log) return;
+    <div class="scan-ask-q">${t.picture ? html`<img src="${t.picture}" alt="">` : ""}<span>${t.question}</span></div>${answerHtml(t)}</div>`;
+  const answerHtml = (t) => html`<div class="scan-ask-a ${t.error ? "bad" : ""}">${t.error ? t.error : t.answer ? markdown(t.answer) : html`<span class="scan-ask-dots" aria-label="Waiting for the answer"></span>`}</div>
+    ${t.by && !t.error ? html`<div class="scan-ask-by">${t.by}</div>` : ""}`;
+  // As an answer comes in, only that answer is drawn, once a frame: each question holds the whole picture it was about.
+  let logDue = 0;
+  const redrawLog = () => { logDue ||= requestAnimationFrame(() => {
+    logDue = 0;
+    const log = el.querySelector("#scan-ask-log"), asked = log?.lastElementChild?.querySelector(".scan-ask-q"), turn = ask.turns.at(-1);
+    if (!asked || !turn) return;
     const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-    mount(log, ask.turns.map(turnHtml));
+    while (asked.nextSibling) asked.nextSibling.remove();
+    asked.after(...mount(document.createElement("div"), answerHtml(turn)).childNodes);
     if (follow) log.scrollTop = log.scrollHeight;
-  };
+  }); };
   const consented = async () => {
     const cfg = ask.cfg;
     if (!cfg.sends_elsewhere) return true;
@@ -1435,47 +1458,25 @@ async function renderStudy({ el, state, params, navigate }, id) {
     ask.controller = new AbortController();
     drawAsk();
     try {
-      const res = await fetch("/api/ai/chat", {
-        method: "POST", credentials: "same-origin", signal: ask.controller.signal,
-        headers: { "Content-Type": "application/json", "X-Requested-With": "syntropy" },
-        body: JSON.stringify({ profile_id: study.profile_id, messages: [...earlier, { role: "user", content: question }], expect,
-          picture: { study_id: study.id, data: picture.slice(picture.indexOf(",") + 1), caption } }),
-      });
-      if (res.status === 401) signedOut();
-      if (res.headers.get("X-Scans-AI") === "off") {
+      let off = false;
+      await streamed("/api/ai/chat", { profile_id: study.profile_id, messages: [...earlier, { role: "user", content: question }], expect,
+        picture: { study_id: study.id, data: picture.slice(picture.indexOf(",") + 1), caption } }, (ev) => {
+        if (ev.type === "delta") turn.answer += ev.text;
+        else if (ev.type === "reset") turn.answer = "";
+        else if (ev.type === "answer") turn.answer = ev.text;
+        else if (ev.type === "error") {
+          turn.error = ev.message;
+          if (ev.config) ask.cfg = ev.config;
+          if (ev.code === "cloud_ack") ask.cfg = { ...ask.cfg, cloud_ack: false };
+          if (ev.code === "summary_ack") ask.cfg = { ...ask.cfg, tools: false, summary_ack: false };
+        } else if (ev.type === "done") turn.by = ev.by || "";
+        redrawLog();
+      }, { signal: ask.controller.signal, look: (res) => { off = res.headers.get("X-Scans-AI") === "off"; return !off; } });
+      if (off) {
         // Turned off somewhere else since this opened: back to the start, which offers it again to whoever can.
         ask.turns.splice(ask.turns.indexOf(turn), 1);
         aiOn = false;
         return;
-      }
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error((Array.isArray(body.detail) ? body.detail.map((d) => d.msg).join("; ") : body.detail) || `Request failed (${res.status})`);
-      }
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        let nl;
-        while ((nl = buffer.indexOf("\n")) >= 0) {
-          const line = buffer.slice(0, nl).trim();
-          buffer = buffer.slice(nl + 1);
-          if (!line) continue;
-          const ev = JSON.parse(line);
-          if (ev.type === "delta") turn.answer += ev.text;
-          else if (ev.type === "reset") turn.answer = "";
-          else if (ev.type === "answer") turn.answer = ev.text;
-          else if (ev.type === "error") {
-            turn.error = ev.message;
-            if (ev.config) ask.cfg = ev.config;
-            if (ev.code === "cloud_ack") ask.cfg = { ...ask.cfg, cloud_ack: false };
-            if (ev.code === "summary_ack") ask.cfg = { ...ask.cfg, tools: false, summary_ack: false };
-          } else if (ev.type === "done") turn.by = ev.by || "";
-          redrawLog();
-        }
       }
       if (!turn.answer && !turn.error) turn.error = "No answer came back. Try again.";
     } catch (err) {
@@ -1517,9 +1518,16 @@ async function renderStudy({ el, state, params, navigate }, id) {
     const sure = await confirmDialog("Delete this scan?", study.files === 1 ? "Its file will be deleted. This can't be undone." : `Its ${study.files} files will be deleted. This can't be undone.`,
       { confirmLabel: "Delete", danger: true });
     if (!sure) return;
-    await del(`/api/scans/${study.id}`);
+    el.inert = true;            // thousands of files take a while to go
+    el.classList.add("refreshing");
+    const wait = curtain();
+    wait.classList.add("clear");
+    const slow = setTimeout(() => mount(wait, working("Deleting the scan…")), SLOW_TO_OPEN_MS);
+    stopWaiting = () => { clearTimeout(slow); wait.remove(); };         // also when the page is left meanwhile
+    try { await del(`/api/scans/${study.id}`); } catch (err) { el.inert = false; el.classList.remove("refreshing"); throw err; } finally { stopWaiting(); }
+    if (left) { toast("Scan deleted"); return; }
     // In the iPhone app this scan is a screen of its own, over the list: deleting it goes back to the list, read again.
-    if (!(nativeNav && appBridge({ type: "changed" }) && appBridge({ type: "back" }))) location.hash = "#/scans";
+    if (!(nativeNav && appBridge({ type: "changed" }) && appBridge({ type: "back" }))) location.replace("#/scans");       // Back isn't to a scan that's gone
   };
   const originals = () => el.querySelector("[data-originals]").click();
   tellLeftOut(el.querySelector("[data-originals]"));
@@ -1697,7 +1705,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
   const first = primary.find((s) => s.id === study.cover_series_id) || primary[0] || also[0];
   if (markAsked) jump(markAsked);
   else if (seriesAsked || first) open(seriesAsked || first, params?.get("view") === "3d" ? { mode: "3d" } : undefined);
-  if (study.report && wide() && localStorage.getItem(PANEL_KEY) === "report") openPanel("report");
+  if (study.report && wide() && reportKeptOpen()) openPanel("report");
 
   // `first`: there's one dark room, and a phone hasn't the memory for two sets of pictures. This one goes before it's drawn again, which
   // is only when this says that there's something else to show.
@@ -1707,6 +1715,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
   };
   return Object.assign(() => {
     left = true;
+    stopWaiting();
     stop();
     stopAsking();
     corners.disconnect();

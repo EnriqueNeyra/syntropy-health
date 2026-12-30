@@ -128,7 +128,7 @@ def test_a_deletion_never_reads_everything_the_person_has(client, monkeypatch, s
 
 def _batches_of_one_size(monkeypatch) -> None:
     """write_in_batches sizes each transaction by how long the last one took, which a test can't know, and waits in between."""
-    def batches(step, *, cursor, size):
+    def batches(step, *, cursor, size, **_):
         while True:
             with db.db() as conn:
                 cursor = step(conn, cursor, size)

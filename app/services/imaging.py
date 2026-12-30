@@ -369,7 +369,7 @@ def _bring_in(profile_id: str, connection_id: str, source_name: str, entries: It
         new, added = False, 0
         try:
             for instances in sorted(series.values(), key=lambda group: (int(group[0].header.get("SeriesNumber") or 0), group[0].series_uid)):
-                with imaging.store_lock:      # two imports of one disc at once take turns, series by series
+                with imaging.import_turn, imaging.files_held():
                     study = imaging.find_study(whom, study_uid) or fresh
                     try:
                         took, here, failed = _take_series(study, instances, source, tick)
@@ -454,7 +454,7 @@ def join(study: dict[str, Any], theirs: dict[str, Any]) -> None:
     places: dict[str, tuple[str, int]] = {}
     marks = imaging.marks_of(study["id"])
     try:
-        with imaging.store_lock:
+        with imaging.import_turn, imaging.files_held():
             for series in imaging.series_of(study["id"]) if not study["study_uid"].startswith(FROM_FILES) else []:
                 source: dict[str, Entry] = {}
                 if PART not in series["series_uid"] and (instances := kept_instances(study["id"], series["id"], source)):
@@ -754,7 +754,7 @@ def _add_series(study: dict[str, Any], instances: list[dicom.Instance], source: 
                     keep_poster(lambda: dicom.picture(pixels_of, instance, side=dicom.POSTER_SIDE, frame=frame))
                     position += 1
 
-    with imaging.store_lock:
+    with imaging.import_turn, imaging.files_held():
         try:
             if kind in dicom.STACKS and stack:
                 keep_stack(stack, facts, objects)
@@ -833,7 +833,7 @@ def _bring_in_files(profile_id: str, connection_id: str, source_name: str, folde
 
     def take(work: Callable[[dict[str, Any]], tuple[int, int, int]]) -> None:
         nonlocal new, added
-        with imaging.store_lock:
+        with imaging.import_turn, imaging.files_held():
             study = imaging.find_study(profile_id, study_uid) or fresh
             try:
                 took, here, failed = work(study)

@@ -6,7 +6,7 @@
 import { api, get } from "../api.js";
 import { appBridge, nativeNav, sayAddress } from "../app.js";
 import { barChart, lineChart, responsive } from "../charts.js";
-import { emptyState, esc, facts, fmtDate, fmtDateTime, fmtDayTime, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, raw, sourceName, toast } from "../ui.js";
+import { emptyState, esc, facts, fmtDate, fmtDateTime, fmtDayTime, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, raw, sourceName, toast, $, busy } from "../ui.js";
 import { amount } from "./trend-tools.js";
 import { convert, displayUnit, fmtMeasure, unitSystem } from "../units.js";
 import { rangeHash, rangeLabel, rangePicker, rangeQuery, readRange, saveRange, wireRange } from "../range.js";
@@ -72,19 +72,19 @@ function openMaxHeartRate(profile, current, onSaved) {
     footer: html`${current.set_by_person ? html`<button class="btn btn-ghost" data-remove style="margin-right:auto">Work it out for me</button>` : ""}
       <button class="btn" data-cancel>Cancel</button><button class="btn btn-primary" data-save>Save</button>`,
   });
-  const save = async (bpm) => {
+  const save = (bpm, button) => busy(button, async () => {
     try {
       await api("/api/biometrics/training/max-heart-rate", { method: "PUT", query: { profile: profile.id }, body: { bpm } });
       m.close();
       onSaved();
     } catch (err) { toast(err.message, "bad"); }
-  };
+  });
   m.el.querySelector("[data-cancel]").addEventListener("click", () => m.close());
-  m.el.querySelector("[data-remove]")?.addEventListener("click", () => save(null));
-  m.el.querySelector("[data-save]").addEventListener("click", () => {
+  m.el.querySelector("[data-remove]")?.addEventListener("click", (e) => save(null, e.currentTarget));
+  m.el.querySelector("[data-save]").addEventListener("click", (e) => {
     const v = Number(m.el.querySelector("[name=bpm]").value);
     if (!(v >= 100 && v <= 240)) { toast("Enter a number from 100 to 240.", "bad"); return; }
-    save(v);
+    save(v, e.currentTarget);
   });
   m.el.querySelector("#max-hr-form").addEventListener("submit", (e) => { e.preventDefault(); m.el.querySelector("[data-save]").click(); });
 }
@@ -108,17 +108,18 @@ export async function render({ el, params, state, was }) {
   let progressBy = was?.progressBy || "";
   let stops = [];
 
-  const load = () => Promise.all([
-    get("/api/biometrics/workouts", { profile: profile.id, ...rangeQuery(range), type: type || undefined, limit }),
-    get("/api/biometrics/training", { profile: profile.id, weeks: 12, type: type || undefined }),
-  ]);
+  const list = async () => {
+    const r = await get("/api/biometrics/workouts", { profile: profile.id, ...rangeQuery(range), type: type || undefined, limit });
+    // Nothing in this range: whether that's all there is.
+    if (!r.types.length && range.preset !== "0") r.before = (await get("/api/biometrics/workouts", { profile: profile.id, days: 0, limit: 1 })).workouts.length > 0;
+    return r;
+  };
+  const load = () => Promise.all([list(), get("/api/biometrics/training", { profile: profile.id, weeks: 12, type: type || undefined })]);
 
   const syncAddress = () => {
     const q = [rangeHash(range), type ? `type=${encodeURIComponent(type)}` : ""].filter(Boolean).join("&");
     sayAddress(`#/workouts${q ? `?${q}` : ""}`);
   };
-
-  const head = html`<div class="page-head"><div><h1>Workouts</h1></div></div>`;
 
   const draw = () => {
     stops.forEach((f) => f()); stops = [];
@@ -142,15 +143,12 @@ export async function render({ el, params, state, was }) {
     const choices = [hasPace && ["pace", isRide(type) ? "Speed" : "Pace"], hasDist && ["distance", "Distance"], ["duration", "Time"], hasHr && ["hr", "Heart rate"]].filter(Boolean);
     if (!choices.some(([k]) => k === progressBy)) progressBy = choices[0][0];
 
-    mount(el, html`${head}
-      <div class="toolbar">
-        ${rangePicker(range)}
-        ${anyInRange || type ? html`<select class="input toolbar-select" data-type-filter data-carries-over aria-label="Kind of workout">
+    mount($("#wk-type", el), html`${anyInRange || type ? html`<select class="input toolbar-select" data-type-filter data-carries-over aria-label="Kind of workout">
           <option value="">All workouts</option>
           ${types.map((t) => html`<option value="${t.name}" ${t.name === type ? "selected" : ""}>${t.name} (${t.count})</option>`)}
           ${type && !types.some((t) => t.name === type) ? html`<option value="${type}" selected>${type} (0)</option>` : ""}
-        </select>` : ""}
-      </div>
+        </select>` : ""}`);
+    mount($("#wk-body", el), html`
       ${anyEver ? html`
       <div class="tiles wk-tiles" style="margin-bottom:16px">
         ${[["Workouts", fmtNum(s.count, 0), ""], ["Time", duration(s.duration_s), ""],
@@ -211,13 +209,14 @@ export async function render({ el, params, state, was }) {
           <div class="list">${s.by_type.map((t) => html`
             <button class="list-item clickable wk-type" data-action="type" data-name="${t.name}">
               <span class="ev-icon">${icon(workoutIcon(t.name))}</span>
-              <div class="grow" style="min-width:0"><div class="row between"><span class="title truncate">${t.name}</span><b class="small">${t.count}</b></div>
+              <div class="grow" style="min-width:0"><div class="row between"><span class="title">${t.name}</span><b class="small">${t.count}</b></div>
                 <div class="wk-bar"><span style="width:${(t.count / maxCount) * 100}%"></span></div>
                 ${facts(duration(t.duration_s), t.distance_m && distance(t.distance_m))}</div>
             </button>`)}</div></div>` : ""}
       </div>`
-      : html`<div class="card">${anyInRange || type
-        ? emptyState("No workouts in this range", "Try a longer range, or all kinds of workouts.")
+      : html`<div class="card">${anyInRange || type || res.before
+        ? emptyState("No workouts in this range", type ? "Try a longer range, or all kinds of workouts." : "Try a longer range.",
+          type ? html`<button class="btn" data-action="type" data-name="">All kinds</button>` : "")
         : emptyState("No workouts yet", "They come from the phone apps, Oura and WHOOP.",
           html`<a class="btn btn-primary" href="#/sources">${icon("plus")} Add a source</a>`)}</div>`}`);
 
@@ -257,13 +256,16 @@ export async function render({ el, params, state, was }) {
     }
   };
 
-  mount(el, html`${head}${loading(3)}`);
+  mount(el, html`<div class="page-head"><div><h1>Workouts</h1></div></div>
+    <div class="toolbar"><div id="wk-range">${rangePicker(range)}</div><div id="wk-type"><select class="input toolbar-select" aria-label="Kind of workout" disabled><option>${type || "All workouts"}</option></select></div></div>
+    <div id="wk-body">${loading(3)}</div>`);
   [res, tr] = await load();
   draw();
 
   let seq = 0, last = { range, type, limit };
   const reload = async () => {
-    const n = ++seq;
+    const n = ++seq, body = $("#wk-body", el);
+    body.classList.add("refreshing");
     syncAddress();       // at once: the page drawn again meanwhile, for fresh data, is drawn with this choice
     let next;
     try { next = await load(); } catch (err) {
@@ -272,7 +274,9 @@ export async function render({ el, params, state, was }) {
       ({ range, type, limit } = last);
       saveRange(range, RANGE_KEY);
       syncAddress();
+      mount($("#wk-range", el), rangePicker(range));
       draw();
+      body.classList.remove("refreshing");
       toast(err.message, "bad");
       return;
     }
@@ -281,8 +285,13 @@ export async function render({ el, params, state, was }) {
     [res, tr] = next;
     document.documentElement.classList.add("no-intro");       // the same page with other numbers, not a new one
     draw();
+    body.classList.remove("refreshing");
   };
-  const onRange = wireRange(el, () => range, (r) => { range = r; limit = PAGE; saveRange(range, RANGE_KEY); return reload(); });
+  const onRange = wireRange(el, () => range, (r, dated) => {
+    range = r; limit = PAGE; saveRange(range, RANGE_KEY);
+    if (!dated) mount($("#wk-range", el), rangePicker(range));
+    return reload();
+  });
   el.addEventListener("change", (e) => {
     if (!e.target.matches("[data-type-filter]")) return;
     type = e.target.value;
@@ -307,7 +316,7 @@ function workoutRow(w) {
   const also = w.also_recorded_by?.length ? `also ${w.also_recorded_by.map((d) => sourceName(d.source_name)).join(", ")}` : "";
   return html`<button class="list-item clickable wk-row" data-action="workout" data-id="${w.id}">
     <span class="ev-icon">${icon(workoutIcon(w.name))}</span>
-    <div class="grow" style="min-width:0"><div class="title truncate">${w.name}</div>
+    <div class="grow" style="min-width:0"><div class="title">${w.name}</div>
       ${facts(fmtDayTime(w.start_date), [sourceName(w.source_name), also].filter(Boolean).join(", "), w.has_route && "Route")}</div>
     <span class="wk-stats hide-narrow">${stats.map((s) => html`<span>${s && amount(...s.split(" "))}</span>`)}</span>
     <b class="small wk-duration">${duration(w.duration_s)}</b></button>`;
@@ -316,7 +325,8 @@ function workoutRow(w) {
 /** A workout's details (route map, heart rate, zones, splits) in a side panel; in the iPhone app, a screen of its own. */
 export async function openWorkout(profile, id) {
   if (nativeNav && appBridge({ type: "visit", hash: `#/_workout/${encodeURIComponent(id)}` })) return;
-  const m = modal({ title: "Workout", body: loading(3), drawer: true });
+  let stop = null;
+  const m = modal({ title: "Workout", body: loading(3), drawer: true, onClose: () => stop?.() });
   let detail;
   try {
     detail = await workoutDetail(profile, id);
@@ -325,7 +335,7 @@ export async function openWorkout(profile, id) {
     throw err;
   }
   m.setBody(detail.body);
-  detail.draw(m.el);
+  stop = detail.draw(m.el);
 }
 
 /** A workout as a page (#/_workout/<id>): the iPhone app's workout screen. */
@@ -333,7 +343,7 @@ export async function renderWorkout({ el, parts, state }) {
   const detail = await workoutDetail(state.profile, decodeURIComponent(parts[0] || ""));
   el.dataset.appTitle = detail.workout.name;
   mount(el, html`<div class="card card-pad workout-page">${detail.body}</div>`);
-  detail.draw(el);
+  return detail.draw(el);
 }
 
 /** What a workout's panel or page shows, and `draw(container)` for its chart once it's on the page. */
@@ -369,13 +379,14 @@ async function workoutDetail(profile, id) {
         ${w.heart_rate.length ? "" : "This workout only has an average heart rate, so all of it counts in one zone."}</p></div>` : ""}
     ${w.splits?.length ? html`<div><h3>Splits</h3><table class="table"><thead><tr><th>${splitUnit}</th><th class="num">Time</th><th>${isRide(w.name) ? "Speed" : "Pace"}</th></tr></thead>
       <tbody>${w.splits.map((s) => html`<tr><td>${s.partial ? fmtMeasure(s.distance_m, "m", "distance_walking_running") : s.n}</td>
-        <td class="num">${duration(s.seconds).replace(" min", "m")}${s.seconds === fastest ? html` <span class="badge good">Fastest</span>` : ""}</td>
+        <td class="num">${mmss(s.seconds)}${s.seconds === fastest ? html` <span class="badge good">Fastest</span>` : ""}</td>
         <td>${paceText(w.name, s.seconds / (s.distance_m / 1000))}</td></tr>`)}</tbody></table></div>` : ""}
   </div>`;
   const draw = (container) => {
-    if (!w.heart_rate.length) return;
-    lineChart(container.querySelector("#wk-hr"), [{ name: "Heart rate", points: w.heart_rate.map((p) => ({ t: p.t, v: p.avg })) }],
-      { unit: "bpm", label: "Heart rate", height: 180 });
+    const box = container.querySelector("#wk-hr");
+    if (!box) return null;
+    return responsive(box, () => lineChart(box, [{ name: "Heart rate", points: w.heart_rate.map((p) => ({ t: p.t, v: p.avg })) }],
+      { unit: "bpm", label: "Heart rate", height: 180 }));
   };
   return { workout: w, body, draw };
 }

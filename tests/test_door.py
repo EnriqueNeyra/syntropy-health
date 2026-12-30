@@ -39,7 +39,7 @@ def _refused(r) -> bool:
     if r.status_code != 401:
         return False
     if r.headers.get("content-type", "").startswith("text/html"):
-        return "answers devices paired with it" in r.text
+        return "This browser isn't paired" in r.text
     return r.json().get("detail") == door_module.REFUSED
 
 
@@ -277,7 +277,7 @@ def test_the_door_speaks_https_with_the_servers_own_key(real_door):
     status, body = _pinned_get(port, "/api/wearables/pair", tls.pin())
     assert status == 200 and json.loads(body)["server_url"] == f"https://127.0.0.1:{port}"
     status, body = _pinned_get(port, "/api/profiles", tls.pin())
-    assert status == 401 and json.loads(body)["detail"] == door_module.REFUSED
+    assert status == 401 and json.loads(body) == {"detail": door_module.REFUSED, "unpaired": True}
     with pytest.raises(ssl.SSLError):
         _pinned_get(port, "/api/wearables/pair", "a-different-key")
 

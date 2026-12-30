@@ -176,9 +176,11 @@ export async function refreshAlerts(profile, status, known = null) {
       loadState(profile.id),
     ]);
     next = { marks, list: collect({ profile, summary, connections, status }) };
-  } catch { /* nothing to show, rather than what was there before */ }
+  } catch { /* said below, unless there's an earlier answer */ }
   // Asked again since (or switched person while loading): that answer is the one to show.
   if (turn !== asked || profile.id !== profileId || profile.id !== onScreen()) return;
+  // One moment without the server doesn't empty the bell: what it showed is still theirs, and it asks again in a while.
+  if (!next && answer) return;
   ({ seen, dismissed } = next ? next.marks : { seen: new Set(), dismissed: new Set() });
   alerts = next ? next.list.filter((a) => !dismissed.has(a.id)) : [];
   answer = !!next;

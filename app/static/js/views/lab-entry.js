@@ -1,7 +1,7 @@
 // Add lab results: typed in, or read from a report (a PDF, or a photo of each page) on the server or with the person's AI provider
 // key, then checked row by row beside the pages they came from, and saved with the originals kept.
-import { api, get, post } from "../api.js";
-import { $, $$, fieldsChanged, fmtDate, html, icon, modal, mount, toast, isoDay, prefersStill } from "../ui.js";
+import { api, get, post, whenBack } from "../api.js";
+import { $, $$, fieldsChanged, fmtDate, html, icon, modal, mount, remount, toast, isoDay, prefersStill, busy, onDate } from "../ui.js";
 import { confirmAiProvider } from "../consent.js";
 
 const nativeNav = document.documentElement.hasAttribute("data-native-nav");
@@ -131,6 +131,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
   const m = modal({ title: "Add lab results", wide: true, body: "",
     dirty: () => fieldsChanged(m.el) || rows.some((r) => r.test || r.value),
     onClose: () => { closePicker(); closed.abort(); },
+    enter: false,
     footer: html`<span class="small muted grow" id="lab-foot-note"></span><button class="btn" data-cancel>Cancel</button><button class="btn btn-primary" data-save>Save results</button>` });
   m.el.classList.add("lab-modal");
   m.el.querySelector("[data-cancel]").addEventListener("click", m.close);
@@ -148,6 +149,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
   const source = $("#lab-source", m.el);
   const review = $("#lab-review", m.el);
 
+  const FIELDS = ["test", "value", "unit", "ref_low", "ref_high"];
   const readRows = () => {
     const dateBox = $("#lab-date", m.el);
     if (dateBox) collected = dateBox.value;
@@ -155,13 +157,19 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     $$(".lab-row", m.el).forEach((tr) => {
       const row = rows[Number(tr.dataset.i)];
       if (!row) return;
-      for (const k of ["test", "value", "unit", "ref_low", "ref_high"]) row[k] = tr.querySelector(`[data-k="${k}"]`).value.trim();
+      for (const k of FIELDS) row[k] = tr.querySelector(`[data-k="${k}"]`).value.trim();
     });
   };
 
+  // Whether a row is left out: as the person chose, or because it's on file already. Both are about what the row said then: with another
+  // test, result or day it's another result, and counts again from that moment.
+  const what = (r) => [r.test, r.value, r.date || collected].map((x) => String(x ?? "").trim().toLowerCase()).join("|");
+  const onFile = (r) => (r.onFile?.about === what(r) ? r.onFile : null);
+  const leftOut = (r) => (r.chosen?.about === what(r) ? r.chosen.out : Boolean(onFile(r)?.same));
+
   const noteFor = (r, i) => {
     const hard = (r.unsure || []).map((k) => FIELD_WORDS[k]).filter(Boolean);
-    const file_ = r.onFile;
+    const file_ = onFile(r);
     return html`
       ${r.matched && r.printed && !sameText(r.printed, r.test) ? html`<div class="small muted">Printed as ${r.printed}</div>` : ""}
       ${!r.matched && r.test && r.checked ? html`<div class="small muted">Custom test</div>` : ""}
@@ -169,21 +177,27 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
       ${r.readHere && r.unsure?.includes("value") ? html`<div class="small lab-hard" data-read-here>${icon("alert")} This computer read ${r.readHere}: check the result.</div>`
         : hard.length ? html`<div class="small lab-hard">${icon("alert")} Hard to read: check ${words(hard)}.</div>` : ""}
       ${file_ ? html`<div class="small lab-on-file" data-on-file>
-        ${file_.same ? html`Already on file for this day: ${file_.value}${file_.source ? ` (${file_.source})` : ""}. ${r.skip ? "Left out, so it isn't saved twice." : ""}`
+        ${file_.same ? html`Already on file for this day: ${file_.value}${file_.source ? ` (${file_.source})` : ""}. ${leftOut(r) ? "Left out, so it isn't saved twice." : ""}`
           : html`On file for this day with another result: ${file_.value}${file_.source ? ` (${file_.source})` : ""}.`}
-        <button class="btn btn-sm btn-ghost" data-keep="${i}">${r.skip ? "Add anyway" : "Leave out"}</button></div>` : ""}
+        <button class="btn btn-sm btn-ghost" data-keep="${i}">${leftOut(r) ? "Add anyway" : "Leave out"}</button></div>` : ""}
       <div class="small muted" data-outside>${outsideRange(r)}</div>
       <div class="small lab-problem" data-row-problem role="alert"></div>`;
   };
 
+  /** A unit filled in for the person is selected once they're in its box, so what they type takes its place. */
+  const takeOver = (box, row) => {
+    if (!row.givenUnit || box !== document.activeElement) return;
+    if (box.value === row.givenUnit) box.setSelectionRange(0, box.value.length);
+    row.givenUnit = "";
+  };
+
+  /** The rows as they are now. The boxes stay the same ones: this comes while the next is typed in, and while a button is pressed. */
   const drawRows = () => {
     const keep = review.scrollTop;
-    const choosing = picker && { id: picker.input.id, chosen: picker.chosen };       // the next test, typed while the last one was asked about
-    closePicker();
     const hard = rows.filter((r) => r.unsure?.length).length;
-    const already = rows.filter((r) => r.skip).length;
+    const already = rows.filter(leftOut).length;
     const fromReport = Boolean(readAs);
-    mount(review, html`<div class="stack">
+    remount(review, html`<div class="stack">
       ${readAs ? html`<div class="banner warn small"><div class="grow">${readAs === "text" ? "Check each row against the page before saving."
           : "Photos and scanned pages are read with mistakes. Check each row against the page before saving."}
           ${hard ? ` ${hard === 1 ? "1 row was" : `${hard} rows were`} hard to read and ${hard === 1 ? "is" : "are"} marked.` : ""}</div></div>` : ""}
@@ -196,28 +210,34 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
       </div>
       <div class="table-wrap"><table class="table lab-table">
         <thead><tr><th>Test</th><th>Result</th><th>Unit</th><th>Range low</th><th>Range high</th><th aria-label="Remove row"></th></tr></thead>
-        <tbody>${rows.map((r, i) => html`<tr class="lab-row ${r.skip ? "lab-left-out" : ""}" data-i="${i}" data-loinc="${r.loinc || ""}" data-flag="${r.flag || ""}" data-date="${r.date || ""}" data-matched="${r.matched || ""}">
-          <td class="lab-cell-test" data-label="Test"><input class="input ${r.unsure?.includes("test") ? "lab-unsure" : ""}" data-k="test" id="lab-test-${i}" value="${r.test || ""}" placeholder="${fromReport ? "" : "e.g. Ferritin"}" aria-label="Test"
+        <tbody>${rows.map((r, i) => html`<tr class="lab-row ${leftOut(r) ? "lab-left-out" : ""}" data-i="${i}" data-loinc="${r.loinc || ""}" data-flag="${r.flag || ""}" data-date="${r.date || ""}" data-matched="${r.matched || ""}">
+          <td class="lab-cell-test" data-label="Test"><input class="input ${r.unsure?.includes("test") ? "lab-unsure" : ""}" data-k="test" id="lab-test-${i}" placeholder="${fromReport ? "" : "e.g. Ferritin"}" aria-label="Test"
               role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" autocapitalize="off" spellcheck="false">
             ${noteFor(r, i)}</td>
-          <td class="lab-cell-value" data-label="Result"><input class="input ${r.unsure?.includes("value") ? "lab-unsure" : ""}" data-k="value" id="lab-value-${i}" value="${r.value ?? ""}" placeholder="${fromReport ? "" : "48"}" aria-label="Result" autocapitalize="off" autocomplete="off"></td>
-          <td class="lab-cell-unit" data-label="Unit"><input class="input ${r.unsure?.includes("unit") ? "lab-unsure" : ""}" data-k="unit" id="lab-unit-${i}" value="${r.unit || ""}" placeholder="${fromReport ? "" : "ng/mL"}" aria-label="Unit" autocapitalize="off" spellcheck="false"></td>
-          <td class="lab-cell-low" data-label="Range low"><input class="input ${r.unsure?.includes("range") ? "lab-unsure" : ""}" data-k="ref_low" id="lab-ref_low-${i}" value="${r.ref_low ?? ""}" aria-label="Range low"></td>
-          <td class="lab-cell-high" data-label="Range high"><input class="input ${r.unsure?.includes("range") ? "lab-unsure" : ""}" data-k="ref_high" id="lab-ref_high-${i}" value="${r.ref_high ?? ""}" aria-label="Range high"></td>
+          <td class="lab-cell-value" data-label="Result"><input class="input ${r.unsure?.includes("value") ? "lab-unsure" : ""}" data-k="value" id="lab-value-${i}" placeholder="${fromReport ? "" : "48"}" aria-label="Result" autocapitalize="off" autocomplete="off"></td>
+          <td class="lab-cell-unit" data-label="Unit"><input class="input ${r.unsure?.includes("unit") ? "lab-unsure" : ""}" data-k="unit" id="lab-unit-${i}" placeholder="${fromReport ? "" : "ng/mL"}" aria-label="Unit" autocapitalize="off" spellcheck="false"></td>
+          <td class="lab-cell-low" data-label="Range low"><input class="input ${r.unsure?.includes("range") ? "lab-unsure" : ""}" data-k="ref_low" id="lab-ref_low-${i}" aria-label="Range low"></td>
+          <td class="lab-cell-high" data-label="Range high"><input class="input ${r.unsure?.includes("range") ? "lab-unsure" : ""}" data-k="ref_high" id="lab-ref_high-${i}" aria-label="Range high"></td>
           <td class="lab-cell-remove"><button class="btn btn-ghost btn-icon btn-sm" data-remove="${i}" aria-label="Remove row">${icon("x")}</button></td></tr>`)}</tbody>
       </table></div>
       <div><button class="btn btn-sm" data-add>${icon("plus")} Add another test</button></div>
       <p class="hint">Ranges are optional. A range like "&lt;200" has only a high end.</p>
     </div>`);
+    // What the boxes hold is put in them here, and only here: Safari doesn't tell of a change back to what a box was drawn with.
+    // One that already says it keeps its spaces and the cursor.
+    const put = (box, value) => { if (box && box.value.trim() !== value) box.value = value; };
+    put($("#lab-date", review), collected);
+    put($("#lab-name", review), String(lab || "").trim());
+    $$(".lab-row", review).forEach((tr, i) => {
+      for (const k of FIELDS) put(tr.querySelector(`[data-k="${k}"]`), String(rows[i][k] ?? "").trim());
+      takeOver(tr.querySelector("[data-k=unit]"), rows[i]);
+    });
     review.scrollTop = keep;
-    const again = choosing && document.getElementById(choosing.id);
-    if (again && again === document.activeElement) {
-      openPicker(again);
-      if (picker && choosing.chosen >= 0) choosePick(choosing.chosen);
-    }
-    const count = rows.filter((r) => !r.skip && r.test && String(r.value ?? "").trim()).length;
-    const save = m.el.querySelector("[data-save]");
-    save.textContent = count ? `Save ${count} result${count === 1 ? "" : "s"}` : "Save results";
+    // The list under the next test's name stays too, for as long as that box does.
+    if (picker && picker.input === document.activeElement) { tiePicker(); placePicker(); } else closePicker();
+    const count = rows.filter((r) => !leftOut(r) && r.test && String(r.value ?? "").trim()).length;
+    // In place: Safari drops a press whose button gets another text in the middle of it, and leaving a box to press this one draws the rows.
+    remount(m.el.querySelector("[data-save]"), count ? `Save ${count} result${count === 1 ? "" : "s"}` : "Save results");
     $("#lab-foot-note", m.el).textContent = already ? `${already} already on file ${already === 1 ? "is" : "are"} left out.` : "";
   };
 
@@ -331,39 +351,63 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     const asked = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.test && (collected || r.date));
     for (const r of rows) if (!r.test || !(collected || r.date)) r.onFile = null;
     if (!asked.length) return;
+    const about = asked.map(({ r }) => what(r));
     let out;
     try {
       out = await api("/api/labs/on-file", { method: "POST", keepCache: true, body: { profile_id: profile.id, collected: collected || isoDay(), results: asked.map(({ r }) => ({
         test: r.test, loinc: r.loinc || null, value: String(r.value ?? ""), date: r.date || null })) } });
     } catch { return; }    // a convenience: being unable to check doesn't stop a save
     asked.forEach(({ r }, n) => {
-      r.onFile = out.results[n] || null;
-      if (!r.kept) r.skip = Boolean(r.onFile?.same);
+      if (what(r) === about[n]) r.onFile = out.results[n] && { ...out.results[n], about: about[n] };
     });
   };
 
+  // What leaving a box, choosing a test or changing the day has started, and hasn't come back yet. Saving waits for it.
+  const looking = new Set();
+  const lookUp = (started) => { looking.add(started); return started.finally(() => looking.delete(started)); };
+
+  /** A unit that was filled in with a test goes with it when it becomes another one. One the person typed, or a report's, stays. */
+  const ownUnit = (r) => Boolean(r.unit) && r.unit !== r.filledUnit;
+  const fillUnit = (r, unit) => { r.unit = r.givenUnit = r.filledUnit = unit; };
+
   /** Which test each of these rows' names belongs with, so a result joins that test's history under its usual name. */
-  const matchRows = async (which) => {
+  const matchRows = async (which, { still = () => true, then = () => {} } = {}) => {
     const asked = which.filter((r) => String(r.test ?? "").trim());
     for (const r of which) if (!String(r.test ?? "").trim()) Object.assign(r, { loinc: "", matched: "", checked: false });
-    if (!asked.length) return;
+    if (!asked.length) { then(); return; }
+    const names = asked.map((r) => r.test);
     let out;
     try {
       // By the name as printed while the box still shows the test that name was matched to: its unit may have been corrected since.
       out = await api("/api/labs/match", { method: "POST", keepCache: true, body: { profile_id: profile.id, tests: asked.map((r) => ({
-        test: r.printed && r.matched && sameText(r.test, r.matched) ? r.printed : r.test, unit: r.unit || null, value: String(r.value ?? "") || null })) } });
-    } catch { return; }
+        test: r.printed && r.matched && sameText(r.test, r.matched) ? r.printed : r.test, unit: (ownUnit(r) && r.unit) || null, value: String(r.value ?? "") || null })) } });
+    } catch {
+      if (!still()) return;
+      // The code and the unit it was given with are the last test's, if it's another one now.
+      for (const r of asked) if (!sameText(r.test, r.wasMatched)) {
+        Object.assign(r, { loinc: "", matched: "", checked: false });
+        if (!ownUnit(r)) fillUnit(r, "");
+      }
+      then();
+      return;
+    }
+    if (!still()) return;
     asked.forEach((r, n) => {
-      const found = out.tests[n];
+      if (r.test !== names[n]) return;       // called something else by now, which is looked up on its own
+      const found = out.tests[n], was = what(r);
       r.checked = true;
       r.loinc = found?.loinc || "";
       r.matched = found?.name || "";
       if (found) {
         r.test = found.name;
-        if (!r.unit && found.unit) r.unit = found.unit;
-      } else if (r.printed && sameText(r.test, r.wasMatched)) r.test = r.printed;     // no longer that test: back to what's printed
+      }
+      if (!r.unit || !ownUnit(r)) fillUnit(r, found?.unit || "");
+      if (!found && r.printed && sameText(r.test, r.wasMatched)) r.test = r.printed;     // no longer that test: back to what's printed
       r.wasMatched = r.matched;
+      r.lookedUp = r.test;
+      for (const said of [r.chosen, r.onFile]) if (said?.about === was) said.about = what(r);      // the same result, by its test's usual name
     });
+    then();         // at once: whatever else is answered now reads the boxes, and they'd still have the last test's unit
   };
 
   // ---- Reading a report
@@ -382,7 +426,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
   };
 
   const fromReport = (r, offset, date) => ({ test: r.matched_test || r.test, printed: r.test, value: r.value ?? r.value_text ?? "", unit: r.unit, ref_low: r.ref_low, ref_high: r.ref_high,
-    ref_text: r.ref_text, loinc: r.loinc, flag: r.flag, date: r.date || date || null, matched: r.matched_test || "", wasMatched: r.matched_test || "", checked: true, unsure: r.unsure || [],
+    ref_text: r.ref_text, loinc: r.loinc, flag: r.flag, date: r.date || date || null, matched: r.matched_test || "", wasMatched: r.matched_test || "", lookedUp: r.matched_test || r.test, checked: true, unsure: r.unsure || [],
     readHere: r.read_here || "", where: r.where ? { ...r.where, page: r.where.page + offset } : null });
 
   const readFiles = async (list, how, { add = false } = {}) => {
@@ -475,6 +519,13 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     picker.input.removeAttribute("aria-controls");
     picker = null;
   }
+  /** Says to a screen reader that the list belongs to the box, and which test in it is chosen. */
+  const tiePicker = () => {
+    picker.input.setAttribute("aria-expanded", "true");
+    picker.input.setAttribute("aria-controls", picker.menu.id);
+    if (picker.chosen >= 0) picker.input.setAttribute("aria-activedescendant", picker.options[picker.chosen].id);
+    else picker.input.removeAttribute("aria-activedescendant");
+  };
   const placePicker = () => {
     const r = picker.input.getBoundingClientRect();
     const width = Math.min(Math.max(r.width, 300), window.innerWidth - 16);
@@ -487,10 +538,8 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
   const choosePick = (i) => {
     picker.chosen = i;
     picker.options.forEach((o, k) => { o.classList.toggle("active", k === i); o.setAttribute("aria-selected", String(k === i)); });
-    if (i >= 0) {
-      picker.options[i].scrollIntoView({ block: "nearest" });
-      picker.input.setAttribute("aria-activedescendant", picker.options[i].id);
-    } else picker.input.removeAttribute("aria-activedescendant");
+    if (i >= 0) picker.options[i].scrollIntoView({ block: "nearest" });
+    tiePicker();
   };
   const openPicker = (input, { all = false } = {}) => {
     const typed = input.value.trim();
@@ -508,32 +557,30 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
       menu.addEventListener("mousedown", (e) => e.preventDefault());
       menu.addEventListener("click", (e) => { const o = e.target.closest("[data-n]"); if (o) pick(picker.found[Number(o.dataset.n)]); });
       picker = { menu, input, options: [], chosen: -1, found: [] };
-      input.setAttribute("aria-expanded", "true");
-      input.setAttribute("aria-controls", menu.id);
     }
     picker.found = found;
     mount(picker.menu, found.map((t, n) => html`<div class="lab-pick" role="option" id="lab-pick-${n}" data-n="${n}" aria-selected="false">
       <span class="grow truncate">${t.name}</span>${t.unit ? html`<span class="small muted">${t.unit}</span>` : ""}</div>`));
     picker.options = [...picker.menu.children];
     picker.chosen = -1;
+    tiePicker();
     placePicker();
   };
-  /** A test chosen from the list: its usual name, its code (so the result joins that test's history) and, in an empty box, its unit. */
+  /** A test chosen from the list: its usual name, its code (so the result joins that test's history) and its unit, unless one was typed. */
   const pick = async (t) => {
     const input = picker.input;
     const tr = input.closest(".lab-row");
     closePicker();
     // Into the boxes at once: Enter also counts as leaving the box, and what it holds then is what gets looked up.
     input.value = t.name;
-    const unit = tr.querySelector("[data-k=unit]");
-    if (!unit.value.trim() && t.unit) unit.value = t.unit;
     readRows();
     const row = rows[Number(tr.dataset.i)];
-    Object.assign(row, { loinc: t.loinc, matched: t.name, wasMatched: t.name, checked: true, printed: sameText(row.printed, t.name) ? "" : row.printed });
+    if (!ownUnit(row)) { fillUnit(row, t.unit || ""); tr.querySelector("[data-k=unit]").value = row.unit; }
+    Object.assign(row, { loinc: t.loinc, matched: t.name, wasMatched: t.name, lookedUp: t.name, checked: true, printed: sameText(row.printed, t.name) ? "" : row.printed });
     if (row.unsure) row.unsure = row.unsure.filter((u) => u !== "test");
     // On to the result at once: what's typed while the record is asked about this test is kept.
     tr.querySelector("[data-k=value]").focus();
-    await checkOnFile();
+    await lookUp(checkOnFile());
     readRows();
     drawRows();
   };
@@ -584,8 +631,12 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     if (!t) return;
     if (t.dataset.mode) { readRows(); mode = t.dataset.mode; failure = ""; drawRows(); layout(); }
     else if (t.hasAttribute("data-add")) { readRows(); rows.push({}); drawRows(); $$(".lab-row [data-k=test]", m.el).at(-1).focus(); }
-    else if (t.dataset.remove !== undefined) { readRows(); rows.splice(Number(t.dataset.remove), 1); if (!rows.length) rows.push({}); drawRows(); }
-    else if (t.dataset.keep !== undefined) { readRows(); const r = rows[Number(t.dataset.keep)]; r.skip = !r.skip; r.kept = !r.skip; drawRows(); }
+    else if (t.dataset.remove !== undefined) {
+      readRows(); rows.splice(Number(t.dataset.remove), 1); if (!rows.length) rows.push({}); drawRows();
+      // The last one's button went with it: on to the one above.
+      if (!t.isConnected) $$("[data-remove]", m.el).at(-1).focus();
+    }
+    else if (t.dataset.keep !== undefined) { readRows(); const r = rows[Number(t.dataset.keep)]; r.chosen = { out: !leftOut(r), about: what(r) }; drawRows(); }
     else if (t.dataset.zoom) { if (t.dataset.zoom === "reset") setZoom(1); else stepZoom(t.dataset.zoom === "in" ? 1 : -1); }
     else if (t.dataset.read) {
       const again = files.length ? files : retry;
@@ -618,37 +669,50 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     // Onto a report that's already here, more pages of it. Onto the empty box, the report.
     useFiles(dropped, { add: files.length > 0 && pages.length > 0 && mode === "report" });
   });
+  onDate(m.el, "#lab-date", async (field, paused) => {
+    readRows();
+    await lookUp(checkOnFile());
+    // Stopped for a moment in the middle of typing it: the rows say what's on file once the field is left.
+    if (paused && document.activeElement === field) field.addEventListener("blur", () => { readRows(); drawRows(); }, { once: true });
+    else { readRows(); drawRows(); }
+  });
   // A name or unit typed in is looked up, so the result joins its test's history under that test's usual name. What the page says
   // about a corrected value no longer applies.
-  m.el.addEventListener("change", async (e) => {
-    const k = e.target.dataset?.k;
-    if (e.target.id === "lab-date") { readRows(); await checkOnFile(); drawRows(); return; }
-    if (!k) return;
+  m.el.addEventListener("change", (e) => { if (e.target.dataset?.k) lookUp(boxLeft(e)); });
+  const boxLeft = async (e) => {
+    const k = e.target.dataset.k;
     const tr = e.target.closest(".lab-row");
     readRows();
     const row = rows[Number(tr.dataset.i)];
     if (k === "value") row.flag = "";
+    if (k === "unit") row.filledUnit = "";
     if (k === "ref_low" || k === "ref_high") row.ref_text = "";
     if (row.unsure) row.unsure = row.unsure.filter((u) => u !== k && !(u === "range" && (k === "ref_low" || k === "ref_high")));
     e.target.classList.remove("lab-unsure");
     if (k !== "test" && k !== "unit" && k !== "value") return;
     const asked = `${row.test}|${row.unit}`;
-    if (k !== "value" && !(k === "test" && row.matched && row.test === row.matched)) await matchRows([row]);
-    if (!m.el.isConnected || rows[Number(tr.dataset.i)] !== row) return;
-    // Typed on while it was being looked up: what's in the boxes now is looked up when they're left.
-    const now = `${tr.querySelector("[data-k=test]")?.value.trim()}|${tr.querySelector("[data-k=unit]")?.value.trim()}`;
-    if (tr.isConnected && now !== asked) return;
-    const typing = document.activeElement?.closest?.(".lab-row") === tr && document.activeElement.dataset.k;
-    const typed = typing ? document.activeElement.value : null;
-    const kept = { test: row.test, unit: row.unit, loinc: row.loinc, matched: row.matched };
-    readRows();
-    Object.assign(row, kept);
-    if (typing && !["test", "unit"].includes(typing)) row[typing] = typed.trim();
+    // Not once it was typed on while it was being looked up: what's in the boxes then is looked up when they're left.
+    const still = () => {
+      const at = rows.indexOf(row), box = (name) => $(`.lab-row[data-i="${at}"] [data-k=${name}]`, m.el);      // one above it may have been removed
+      return m.el.isConnected && at >= 0 && (!box("test") || `${box("test").value.trim()}|${box("unit").value.trim()}` === asked);
+    };
+    let shown = false;
+    const found = () => {
+      const { test, unit } = row;
+      readRows();
+      Object.assign(row, { test, unit });        // as it was found to be called
+      drawRows();
+      shown = true;
+    };
+    if (k !== "value" && !(k === "test" && row.matched && row.test === row.matched)) await matchRows([row], { still, then: found });
+    else found();
+    if (!shown) return;
     await checkOnFile();
+    readRows();
     drawRows();
-    // The box being typed in keeps exactly what's in it, cursor and all.
-    const back = typing && $(`.lab-row[data-i="${tr.dataset.i}"] [data-k="${typing}"]`, m.el);
-    if (back && typed !== null && !["test", "unit"].includes(typing)) back.value = typed;
+  };
+  m.el.addEventListener("click", (e) => {
+    if (e.target.dataset?.k === "unit") takeOver(e.target, rows[Number(e.target.closest(".lab-row").dataset.i)]);
   });
   m.el.addEventListener("input", (e) => {
     const tr = e.target.closest?.(".lab-row");
@@ -656,10 +720,21 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     const get_ = (k) => tr.querySelector(`[data-k="${k}"]`).value;
     tr.querySelector("[data-outside]").textContent = outsideRange({ value: get_("value"), ref_low: get_("ref_low"), ref_high: get_("ref_high") });
   });
-  m.el.querySelector("[data-save]").addEventListener("click", async (e) => {
+  const saveButton = m.el.querySelector("[data-save]");
+  /** What's saved is what's in the boxes: they can't be changed while something is waited for. False if the dialog was closed meanwhile. */
+  const waitFor = async (doing) => {
+    const frame = $(".lab-entry", m.el);
+    frame.inert = true;
+    try { await doing; } finally { frame.inert = false; }
+    return !closed.signal.aborted;
+  };
+  const save = async () => {
     closePicker();
+    // A box still being typed in counts as left. On an iPhone, pressing the button doesn't take the focus out of it.
+    const typing = document.activeElement;
+    if (m.el.contains(typing) && typing.matches("input, textarea, select")) typing.blur();
+    if (!(await waitFor(Promise.all([ready, ...looking])))) return;
     readRows();
-    await ready;
     const dateBox = $("#lab-date", m.el);
     if (dateBox && !dateBox.reportValidity()) return;
     // A half-filled row or an unreadable range is pointed out where it is. It's never left out with a message that sounds like success.
@@ -667,7 +742,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     let blocked = false;
     $$(".lab-row", m.el).forEach((tr) => {
       const i = Number(tr.dataset.i);
-      const problems = rows[i].skip ? [] : checks[i].problems || [];
+      const problems = leftOut(rows[i]) ? [] : checks[i].problems || [];
       tr.querySelector("[data-row-problem]").textContent = problems.join(" ");
       blocked = blocked || problems.length > 0;
     });
@@ -675,46 +750,52 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
       $$(".lab-row", m.el).find((tr) => tr.querySelector("[data-row-problem]").textContent)?.scrollIntoView({ block: "center" });
       return toast("Some rows need fixing before they can be saved. Fix them, or remove them.", "bad");
     }
-    // A name typed and saved without leaving its box hasn't been looked up yet.
-    const unchecked = rows.filter((r, i) => !checks[i].empty && !r.skip && !r.checked);
-    if (unchecked.length) await matchRows(unchecked);
+    // A name that couldn't be looked up when its box was left. Never saved with the code of what it was called before.
+    const unknown = rows.filter((r, i) => !checks[i].empty && !leftOut(r) && (!r.checked || !sameText(r.test, r.lookedUp)));
+    if (unknown.length && !(await waitFor(matchRows(unknown, { then: drawRows })))) return;
     const results = rows.flatMap((r, i) => {
-      if (checks[i].empty || r.skip) return [];
+      if (checks[i].empty || leftOut(r)) return [];
       const v = String(r.value).trim();
       return [{ test: r.test, loinc: r.loinc || null,
                 ...(NUMBER.test(v) ? { value: Number(v) } : { value_text: v }), unit: r.unit || null,
                 ...checks[i].bounds, ref_text: r.ref_text || null, flag: r.flag || null, date: r.date || null }];
     });
     if (!results.length) {
-      return toast(rows.some((r) => r.skip) ? "Every result here is already on file, so there's nothing new to save." : "Enter at least one test and its result.", "bad");
+      return toast(rows.some(leftOut) ? "Every result here is already on file, so there's nothing new to save." : "Enter at least one test and its result.", "bad");
     }
-    e.target.disabled = true;
+    const entry = { profile_id: profile.id, collected, lab: lab || null, results };
+    let sending;
+    if (files.length && (readAs || pages.length)) {
+      const form = new FormData();
+      for (const f of files) form.append("files", f);
+      form.append("entry", JSON.stringify(entry));
+      sending = api("/api/labs/report", { method: "POST", form });
+    } else sending = post("/api/labs", entry);
     try {
-      const entry = { profile_id: profile.id, collected, lab: lab || null, results };
-      let res;
-      if (files.length && (readAs || pages.length)) {
-        const form = new FormData();
-        for (const f of files) form.append("files", f);
-        form.append("entry", JSON.stringify(entry));
-        res = await api("/api/labs/report", { method: "POST", form });
-      } else {
-        res = await post("/api/labs", entry);
-      }
+      const here = await waitFor(sending), res = await sending;
       toast(`Saved ${res.records} result${res.records === 1 ? "" : "s"}`, "good");
+      if (!here) return;           // it was on its way already, and they're somewhere else by now
       m.close();
       if (onSaved) onSaved(addressOfAdded(res, results, collected));
-    } catch (err) { toast(err.message, "bad"); e.target.disabled = false; }
-  });
+    } catch (err) { toast(err.message, "bad"); }
+  };
+  saveButton.addEventListener("click", () => busy(saveButton, save));      // held from the start: what comes before the save is asked for too
 
   draw();
   // What the dialog needs to know loads behind it, and fills in without moving anything.
-  const ready = Promise.all([get("/api/labs/catalog", { profile: profile.id }), get("/api/ai/config"), get("/api/labs/reader")]).then(([c, a, r]) => {
-    tests = c.tests; short = c.short || {}; ai = a; reader = r;
+  const learn = () => Promise.all([get("/api/labs/catalog", { profile: profile.id }), get("/api/ai/config"), get("/api/labs/reader")]
+    .map((asked) => asked.catch(() => null))).then(([c, a, r]) => {
+    if (c) { tests = c.tests; short = c.short || {}; }
+    if (a) ai = a;
+    if (r) reader = r;
     m.el.dataset.loaded = "";
     // Only the words change, not the box: a file picker opened from the box hands its choice to that box, and to a new
     // one in its place the choice would go nowhere.
     mount($("[data-drop-hint]", source), dropHint());
     mount($(".lab-drop-area > .banner.bad", source), failureSays());
-  }).catch((err) => { m.close(); toast(err.message, "bad"); });
+    return Boolean(c && a && r);
+  });
+  // Results can be typed in without any of it. What didn't come is asked for once more when the server answers again.
+  const ready = learn().then((all) => { if (!all && !closed.signal.aborted) closed.signal.addEventListener("abort", whenBack(learn)); });
   if (chosenFirst.length) { await ready; useFiles(chosenFirst); }
 }

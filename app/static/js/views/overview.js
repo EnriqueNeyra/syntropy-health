@@ -1,4 +1,4 @@
-import { api, del, get, put } from "../api.js";
+import { api, del, get, put, whenBack } from "../api.js";
 import { isStale, refreshAlerts } from "../alerts.js";
 import { haptic } from "../app.js";
 import { barChart, listLine, responsive, sparkline } from "../charts.js";
@@ -9,8 +9,8 @@ import { inWords } from "./records.js";
 import { flagWord, isFlagged, splitUnit } from "./trend-tools.js";
 import { duration, openWorkout } from "./workouts.js";
 import {
-  $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, facts, fmtDate, fmtDateTime, fmtNum, fmtSince, holdPlace, html, icon, loading, modal, mount, onAction,
-  plural, prefersStill, rangeSaid, raw, recordDate, resultStatus, sourceName, toast, isoDay,
+  $, $$, ageText, askAgain, capitalize, confirmDialog, easeHeight, emptyState, facts, fmtDate, fmtDateTime, fmtNum, fmtSince, holdPlace, html, icon, loading, modal, mount, onAction,
+  plural, prefersStill, rangeSaid, raw, recordDate, resultStatus, sourceName, toast, isoDay, hold,
 } from "../ui.js";
 import { displayUnit, fmtMeasure, recordValue, unitSystem } from "../units.js";
 
@@ -43,12 +43,11 @@ export function metricUnit(m) {
 /** One number: what it is, the latest value, and how the last month went. */
 export function tile(m, extra = "", goal = null) {
   // The date is only worth the space when the latest value isn't from today.
-  const today = isoDay();
+  const when = m.latest.day !== isoDay() ? fmtDate(m.latest.day).replace(/,? \d{4}$/, "") : m.latest.partial ? "So far" : "";
   return html`<div class="card tile" ${extra}>
-    <div class="k"><span class="truncate">${m.label}</span>${m.latest.day !== today ? html`<span class="faint">${fmtDate(m.latest.day).replace(/,? \d{4}$/, "")}</span>`
-      : m.latest.partial ? html`<span class="faint">So far</span>` : ""}</div>
+    <div class="k"><span class="truncate">${m.label}</span>${when ? html`<span class="faint">${when}</span>` : ""}</div>
     <div class="v">${metricValue(m, m.latest.value)}<small>${metricUnit(m)}</small></div>
-    <div class="s"><span>7-day avg ${metricValue(m, m.avg_7d)}</span>${goal ? html`<span class="tile-goal">Goal met ${goal.met} of ${goal.days} days${goal.streak >= 3 ? `, ${goal.streak} in a row` : ""}</span>` : ""}</div>
+    <div class="s">${when ? html`<span class="tile-when">${when}</span>` : ""}<span>7-day avg ${metricValue(m, m.avg_7d)}</span>${goal ? html`<span class="tile-goal">Goal met ${goal.met} of ${goal.days} days${goal.streak >= 3 ? `, ${goal.streak} in a row` : ""}</span>` : ""}</div>
     ${raw(sparkline(m.spark))}
   </div>`;
 }
@@ -196,7 +195,7 @@ export const WIDGETS = [
       const list = d.goals?.progress || [];
       const of = (g) => ({ metric: g.metric, unit: g.unit });
       return list.length ? section("Goals", html`<div class="list">${list.map((g) => html`<a class="list-item clickable goal-row" href="#/trends?metric=${g.metric}">
-          <div class="grow"><div class="title truncate">${g.label}</div>
+          <div class="grow"><div class="title">${g.label}</div>
             ${facts(`${g.direction === "min" ? "At least" : "At most"} ${metricValue(of(g), g.target)} ${metricUnit(of(g))}`, g.streak >= 3 ? `${g.streak} days in a row` : "")}</div>
           <span class="goal-days" aria-hidden="true">${g.history.slice(-7).map((h) => html`<i class="${h.met ? "met" : h.partial ? "open" : ""}" title="${fmtDate(h.day)}: ${metricValue(of(g), h.value)}"></i>`)}</span>
           <span class="value">${g.met} of ${g.days}<span class="sr-only"> days met</span></span></a>`)}</div>`, { beside: html`<span class="widget-note">Last 7 days</span>` }) : "";
@@ -217,13 +216,14 @@ export const WIDGETS = [
   { id: "journal", title: "How you've been feeling", desc: "Your latest check-ins, moods and symptoms from the Journal", size: "m", on: true, needs: ["events"],
     render: (d) => listSection("How you've been feeling", d.events.events, (e) => {
       const word = e.category === "stateOfMind" && e.value != null ? moodLabel(e.value) : e.value_label;
-      return html`<a class="list-item clickable" href="#/journal"><div class="grow"><div class="title truncate">${e.name === "State of Mind" ? "Mood" : e.name}</div>
+      const day = isoDay(new Date(e.start_date));
+      return html`<a class="list-item clickable" href="#/journal?from=${day}&to=${day}"><div class="grow"><div class="title">${e.name === "State of Mind" ? "Mood" : e.name}</div>
           ${facts(fmtDateTime(e.start_date))}</div>${word ? html`<span class="row-word">${word}</span>` : ""}</a>`;
     }, { href: "#/journal", more: "Journal" }) },
   { id: "workouts", title: "Recent workouts", desc: "Your latest workouts from the phone apps and wearables", size: "m", on: true, needs: ["workouts"],
     render: (d) => listSection("Recent workouts", d.workouts.workouts, (w) => html`
       <div class="list-item clickable" data-action="workout" data-id="${w.id}">
-        <div class="grow"><div class="title truncate">${w.name}</div>${facts(fmtDateTime(w.start_date), sourceName(w.source_name))}</div>
+        <div class="grow"><div class="title">${w.name}</div>${facts(fmtDateTime(w.start_date), sourceName(w.source_name))}</div>
         <span class="row-figure">${w.distance_m ? splitUnit(fmtMeasure(w.distance_m, "m", "distance_walking_running")) : ""}</span>
         <span class="row-figure">${duration(w.duration_s)}</span>
       </div>`, { href: "#/workouts", more: "All workouts" }) },
@@ -297,7 +297,7 @@ export const WIDGETS = [
         <div class="grow title">${i.title}</div><span class="row-when">${recordDate(i)}</span></div>`, { href: "#/records/immunizations" }) },
   { id: "sources", title: "Sources", desc: "Each connected source and when it was last updated", size: "m", on: false, needs: ["conns"],
     render: (d) => listSection("Sources", d.connections, (c) => html`
-      <a class="list-item clickable" href="#/sources"><div class="grow title truncate">${sourceName(c.display_name)}</div>
+      <a class="list-item clickable" href="#/sources"><div class="grow title">${sourceName(c.display_name)}</div>
         ${c.access_ended ? html`<span class="row-when">Imported ${fmtSince(c.last_sync_at)}</span>` : c.status === "needs_reauth" ? html`<span class="row-when warn-text">Reconnect needed</span>`
           : c.status === "error" ? html`<span class="row-when bad-text">Update failed</span>` : html`<span class="row-when">Updated ${fmtSince(c.last_sync_at)}</span>`}</a>`,
       { href: "#/sources", more: "Manage sources" }) },
@@ -368,6 +368,7 @@ export async function render({ el, state, navigate, again, was, whenFree }) {
   // So do the insights, the slowest to work out: most layouts show them, and waiting for the layout first held up the page.
   const early = { summary: get("/api/summary", { profile: profile.id }), conns: get("/api/connections", { profile: profile.id }),
     bio: get("/api/biometrics/overview", { profile: profile.id, brief: true }) };
+  for (const p of Object.values(early)) p.catch(() => {});      // said by the page, when it comes to it
   // The rest belongs to one section each, asked for once however often it's needed. One that can't be had says so in its own
   // place, and one that's slow comes into it when it's ready: neither holds up the page.
   const PARTS = {
@@ -537,7 +538,7 @@ export async function render({ el, state, navigate, again, was, whenFree }) {
   const fillLines = async () => {
     const spots = $$("[data-line]", el);
     if (!spots.length) return;
-    results ??= get("/api/observations", { profile: profile.id, category: "labs", spark: true }).then((r) => r.items).catch(() => []);
+    results ??= get("/api/observations", { profile: profile.id, category: "labs", spark: true }).then((r) => r.items, () => { results = null; return []; });      // asked for again the next time
     const found = await results;
     for (const spot of spots) {
       const it = found.find((o) => o.codes?.includes(spot.dataset.line) || o.key === spot.dataset.line || o.title === spot.dataset.line);
@@ -596,10 +597,23 @@ export async function render({ el, state, navigate, again, was, whenFree }) {
         if (left) return;
         if (!customized) layout = startLayout();
         redraw();
+        askWhenBack();
       }));
     }
   };
+  /** What couldn't be had because the server was away is asked for again once it's back, and drawn when it's all there. */
+  let stopAsking = null;
+  const askWhenBack = () => {
+    const lost = [...parts].filter(([, it]) => it.state === "failed" && it.err?.status === 0).map(([name]) => name);
+    if (left || stopAsking || !lost.length) return;
+    stopAsking = whenBack(async () => {
+      await Promise.all(lost.map((name) => { const it = part(name); it.followed = true; return it.done; }));
+      stopAsking = null;
+      whenFree(() => { if (!left) { redraw(); askWhenBack(); } });
+    });
+  };
   follow();
+  askWhenBack();
   // The bell's sources are this page's. Not when another person was chosen while it loaded: they'd be this person's, shown for the next.
   if (profile.id === state.profile?.id) refreshAlerts(profile, state.status, data.connections);
 
@@ -627,8 +641,8 @@ export async function render({ el, state, navigate, again, was, whenFree }) {
       redraw();
     },
     again: async ({ id }, button) => {
-      button.disabled = true;
-      await Promise.all(BY_ID.get(id).needs.filter((n) => PARTS[n]).map((n) => part(n).done));
+      const letGo = hold(button);
+      await Promise.all(BY_ID.get(id).needs.filter((n) => PARTS[n]).map((n) => part(n).done)).finally(letGo);
       if (left) return;
       redraw();
       // The keyboard goes on from what the button brought.
@@ -676,6 +690,8 @@ export async function render({ el, state, navigate, again, was, whenFree }) {
     mount($("#dash-actions", el), headActions());
     const grid = $("#dash", el);
     grid?.classList.toggle("editing", on);
+    grid?.classList.toggle("edited", !on);
+    if (!on) setTimeout(() => grid?.classList.remove("edited"), 250);
     if (grid) quietCards(grid, on);
     const hint = $("#dash-hint", el);
     easeHeight(hint, () => mount(hint, on ? EDIT_HINT : ""));
@@ -695,7 +711,7 @@ export async function render({ el, state, navigate, again, was, whenFree }) {
     saved: save,
   });
   // Leaving straight after a change still saves it.
-  const leave = () => { left = true; off(); stopArranging(); if (saveTimer) { clearTimeout(saveTimer); sendLayout(); } stopCharts.forEach((stop) => stop()); };
+  const leave = () => { left = true; off(); stopArranging(); stopAsking?.(); if (saveTimer) { clearTimeout(saveTimer); sendLayout(); } stopCharts.forEach((stop) => stop()); };
   const place = () => ({ allInsights: data.allInsights, parts: [...parts].filter(([, it]) => it.state === "here").map(([name]) => name) });
   return Object.assign(leave, { place });
 }
@@ -730,14 +746,15 @@ function openAdd({ profile, getLayout, hasRecords, isEmpty, onAdd }) {
           <div class="widget-panel dash-add-numbers">${list.map((x) => row(`m:${x.metric}`, x.label))}</div>`)
         : html`<p class="small muted">${metrics.length ? "Every number you have is on your Overview." : "Numbers appear once a wearable or a phone app sends data."}</p>`}`);
   };
-  get("/api/biometrics/metrics", { profile: profile.id }).then((r) => { metrics = r.metrics; draw(); })
-    .catch((err) => m.setBody(html`<p class="muted">${err.message}</p>`));
+  const load = () => get("/api/biometrics/metrics", { profile: profile.id }).then((r) => { metrics = r.metrics; draw(); })
+    .catch((err) => askAgain(m.body, err, load, "small muted"));
+  load();
   m.body.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-add]");
     if (!b) return;
-    b.disabled = true;
+    const letGo = hold(b);
     try { await onAdd(b.dataset.add); }
-    catch (err) { b.disabled = false; toast(err.message, "bad"); return; }
+    catch (err) { letGo(); toast(err.message, "bad"); return; }
     draw();
   });
 }

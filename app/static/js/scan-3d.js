@@ -483,7 +483,7 @@ export function createSolid(stage, { before, download, waiting, say, onChange })
       letHeldGo(0);
       const there = await reachable();
       if (mine !== turn) return;
-      say(!there ? unreachableMessage() : err.message && !/NiiVue|WebGL|undefined|null/i.test(err.message) ? err.message : "This series can't be shown in 3D here.");
+      say(!there ? unreachableMessage() : err.message && !/NiiVue|WebGL|undefined|null/i.test(err.message) ? err.message : "This series can't be shown in 3D here.", show);
     }
   }
 
@@ -661,7 +661,7 @@ export function createSolid(stage, { before, download, waiting, say, onChange })
       if (err?.name === "AbortError" || mine !== request) return;
       waiting(null);
       const there = await reachable();
-      if (mine === request) say(there ? "This series can't be shown in 3D here." : unreachableMessage());
+      if (mine === request) say(there ? "This series can't be shown in 3D here." : unreachableMessage(), () => open(next));
     }
   }
 

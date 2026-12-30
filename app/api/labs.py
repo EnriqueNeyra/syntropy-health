@@ -12,7 +12,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
 
 from app.api.deps import check_access, resolve_profile
-from app.connectors import fhir_normalize
+from app.connectors import fhir_normalize, units
 from app.core import auth
 from app.core.db import audit, db, new_id
 from app.services import ai, lab_report
@@ -32,6 +32,12 @@ COMPARED = re.compile(r"^\s*(<=|>=|≤|≥|<|>)\s*(\d+(?:\.\d+)?|\.\d+)\s*$")
 LOINC_CODE = re.compile(r"\d{1,7}-\d")
 
 
+def _written(unit: Optional[str]) -> Optional[str]:
+    """A unit for someone to read and save: as people write it ("mIU/L", not "m[IU]/L"), if that's still known to be the same one."""
+    pretty = units.pretty_unit(unit)
+    return pretty if units.unit_key(pretty) == units.unit_key(unit) else unit
+
+
 def _on_record(profile_id: str) -> list[dict[str, Any]]:
     """The person's own tests that have a standard code, so a new result can continue one's history."""
     return [{"name": i["title"], "loinc": i["code"], "unit": (i["latest"] or {}).get("unit"), "key": i["key"]}
@@ -48,10 +54,10 @@ def catalog(profile: Optional[str] = None) -> dict:
     on_record = {t["key"] for t in yours}
     common = lab_catalog.common_labs()
     series = {lab_catalog.series_key(t["loinc"], lab_catalog.LOINC, None) for t in common}
-    tests = [{"name": t["name"], "loinc": t["loinc"], "unit": re.sub(r"\{[^}]*\}", "", t.get("unit") or "") or None,
+    tests = [{"name": t["name"], "loinc": t["loinc"], "unit": _written(t.get("unit")),
               "names": [*t.get("aliases", []), *t.get("by_unit", [])],
               "on_record": lab_catalog.series_key(t["loinc"], lab_catalog.LOINC, None) in on_record} for t in common]
-    tests += [{"name": t["name"], "loinc": t["loinc"], "unit": t["unit"], "names": [], "on_record": True} for t in yours if t["key"] not in series]
+    tests += [{"name": t["name"], "loinc": t["loinc"], "unit": _written(t["unit"]), "names": [], "on_record": True} for t in yours if t["key"] not in series]
     return {"tests": tests, "short": lab_catalog.SHORT, "common": common, "yours": [{k: t[k] for k in ("name", "loinc", "unit")} for t in yours]}
 
 
@@ -63,11 +69,11 @@ def _matcher(profile_id: Optional[str]) -> Any:
     def find(name: str, unit: Optional[str], worded: bool) -> Optional[dict[str, Any]]:
         test = lab_catalog.test_for_result(name, unit, worded)
         if test:
-            return {"loinc": test["loinc"], "name": test["name"], "unit": re.sub(r"\{[^}]*\}", "", test.get("unit") or "") or None}
+            return {"loinc": test["loinc"], "name": test["name"], "unit": _written(test.get("unit"))}
         if lab_catalog.known(name):      # a common test's name that isn't that test here: a urinalysis' "Glucose", "Neutrophils" with no unit
             return None
         same = [t for t in mine if lab_catalog.same_name(t["name"], name)]
-        return {k: same[0][k] for k in ("loinc", "name", "unit")} if len({t["loinc"] for t in same}) == 1 else None
+        return {"loinc": same[0]["loinc"], "name": same[0]["name"], "unit": _written(same[0]["unit"])} if len({t["loinc"] for t in same}) == 1 else None
 
     find.codes = {t["loinc"]: t["name"] for t in mine}     # type: ignore[attr-defined]
     return find

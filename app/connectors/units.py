@@ -12,6 +12,7 @@ are apples to apples. A unit with no known factor for that analyte stays as it w
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Callable, Optional, Union
 
 UCUM = "http://unitsofmeasure.org"
@@ -25,7 +26,10 @@ _SAME_UNIT = {
     "ng/ml": ("ug/l",),
     "pg/ml": ("ng/l",),
     "miu/l": ("uiu/ml", "u[iu]/ml", "m[iu]/l", "mu/l", "uu/ml", "mciu/ml"),
-    "u/l": ("iu/l", "[iu]/l", "miu/ml"),
+    "u/l": ("iu/l", "[iu]/l", "miu/ml", "m[iu]/ml", "mu/ml"),
+    "iu/ml": ("[iu]/ml",),
+    "/hpf": ("/[hpf]",),
+    "/lpf": ("/[lpf]",),
     "mm/h": ("mm/hr", "mm/hour"),
     "mmhg": ("mm[hg]", "mm hg"),
     "%": ("percent", "pct"),
@@ -45,6 +49,7 @@ _SAME_UNIT = {
 _SPELLINGS = {spelled: key for key, spellings in _SAME_UNIT.items() for spelled in spellings}
 
 
+@lru_cache(maxsize=4096)       # a record has a few dozen units, and one page asks for them thousands of times
 def unit_key(unit: Optional[str]) -> str:
     """One spelling for each unit, for telling whether two results can share an axis. "" for no unit at all."""
     if not unit:
@@ -210,7 +215,7 @@ def pretty_unit(unit: Optional[str]) -> Optional[str]:
         return unit
     return {
         "[lb_av]": "lb", "[in_i]": "in", "Cel": "°C", "[degF]": "°F", "degF": "°F", "degC": "°C", "mm[Hg]": "mmHg", "/min": "/min",
-        "10*3/uL": "×10³/µL", "m[IU]/L": "mIU/L", "mL/min/{1.73_m2}": "mL/min/1.73m²", "ug/dL": "µg/dL",
+        "10*3/uL": "×10³/µL", "10*6/uL": "×10⁶/µL", "m[IU]/L": "mIU/L", "m[IU]/mL": "mIU/mL", "u[IU]/mL": "µIU/mL", "[IU]/L": "IU/L", "[IU]/mL": "IU/mL", "mL/min/{1.73_m2}": "mL/min/1.73m²", "ug/dL": "µg/dL",
         "kg/m2": "kg/m²", "beats/minute": "bpm", "breaths/minute": "/min", "/[HPF]": "/HPF", "/[LPF]": "/LPF",
         "pounds": "lb", "pound": "lb", "lbs": "lb", "kilograms": "kg", "kilogram": "kg", "inches": "in", "inch": "in",
         "degrees F": "°F", "deg F": "°F", "fahrenheit": "°F", "degrees C": "°C", "deg C": "°C", "celsius": "°C",

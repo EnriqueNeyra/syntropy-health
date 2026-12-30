@@ -1026,23 +1026,29 @@ export function listLine(points) {
  * frame of a resize is what makes it stutter, and meanwhile the drawing just stretches. `tall` follows its height too.
  */
 export function responsive(container, draw, { tall = false } = {}) {
-  let lastWidth = 0, lastHeight = 0, timer = null;
-  const check = () => {
+  let lastWidth = 0, lastHeight = 0, timer = null, frame = 0, hidden = true;
+  const stopWaiting = () => { clearTimeout(timer); cancelAnimationFrame(frame); timer = null; frame = 0; };
+  const check = (watched = false) => {
     const w = container.clientWidth, h = tall ? container.clientHeight : 0;
+    // Out of sight there's nothing to draw for. Back at the size it was drawn at, it's still right.
+    if (!w) { if (timer || frame) lastWidth = 0; stopWaiting(); hidden = true; return; }
+    const back = hidden;
+    hidden = false;
     if (Math.abs(w - lastWidth) <= 8 && Math.abs(h - lastHeight) <= 8) return;
-    const first = !lastWidth;
     lastWidth = w;
     lastHeight = h;
-    clearTimeout(timer);
-    if (first) draw();
-    else timer = setTimeout(draw, 90);
+    stopWaiting();
+    if (!back) timer = setTimeout(() => { timer = null; draw(); }, 90);
+    else if (watched) frame = requestAnimationFrame(() => { frame = 0; draw(); });      // not while sizes are being told: the chart's own height would change them
+    else draw();
   };
-  const ro = new ResizeObserver(check);
+  const ro = new ResizeObserver(() => check(true));
   ro.observe(container);
   // A page is built before it's on screen. Drawn the moment it arrives, its first frame already has the chart.
   const page = container.closest("main.content");
-  page?.addEventListener("page-shown", check, { once: true });
+  const shown = () => check();
+  page?.addEventListener("page-shown", shown, { once: true });
   // Already on screen, it's drawn now rather than from the observer, where the chart's own height would set it off again.
   if (container.isConnected) check();
-  return () => { ro.disconnect(); clearTimeout(timer); page?.removeEventListener("page-shown", check); };
+  return () => { ro.disconnect(); stopWaiting(); page?.removeEventListener("page-shown", shown); };
 }

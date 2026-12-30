@@ -200,6 +200,20 @@ def test_the_apps_bell_opens_the_alerts_and_not_overview(browser, server, asked)
     s.close()
 
 
+def test_trends_topics_stay_where_they_are_in_the_app(app):
+    """Only Labs has a button to upload a report. Above the topics, it moved them as it came and went."""
+    page = app.open("#/trends/labs")
+    tabs, at = page.locator("#tr-tabs"), "(n) => n.getBoundingClientRect().top"
+    page.locator("#tr-add-report").wait_for()
+    top = tabs.evaluate(at)
+    tabs.locator("[data-topic=heart]").click()
+    page.locator("#tr-add-report").wait_for(state="hidden")
+    assert tabs.evaluate(at) == top
+    tabs.locator("[data-topic=labs]").click()
+    page.locator("#tr-add-report").wait_for()
+    assert tabs.evaluate(at) == top
+
+
 def test_alerts_says_theres_nothing_only_once_the_server_has_said_so(browser, server):
     s = Session(browser, server)
     page = s.open("#/settings")

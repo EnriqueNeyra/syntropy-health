@@ -135,6 +135,14 @@ def test_numbers_side_by_side_are_one_panel(browser, fresh_server):
     # What's under each number starts at the same height, whether or not the number has a unit.
     under = tiles.evaluate_all("(items) => items.map((i) => Math.round(i.querySelector('.v').nextElementSibling.getBoundingClientRect().top - i.getBoundingClientRect().top))")
     assert len(set(under)) == 1, under
+    # Also with names of any length and numbers from another day, whose day is under the number: here, all of them.
+    page.evaluate("""async () => { const { tile } = await appModule('views/overview.js'), { mount } = await appModule('ui.js');
+      const m = (label) => ({ label, metric: 'resting_heart_rate', unit: 'count/min', latest: { day: '2020-01-02', value: 52 }, avg_7d: 53, spark: [] });
+      const [a, b] = [...document.querySelectorAll('.dash-item.is-tile .dash-inner')].slice(0, 2); window.__was = [a.innerHTML, b.innerHTML];
+      mount(a, tile(m('Sleep'))); mount(b, tile(m('Resting heart rate'))); }""")
+    level = tiles.evaluate_all("(items) => items.slice(0, 2).map((i) => [Math.round(i.querySelector('.v').getBoundingClientRect().top), i.querySelector('.truncate').scrollWidth <= i.querySelector('.truncate').clientWidth, i.innerText.includes('Jan 2')])")
+    assert level[0] == level[1] and level[0][1:] == [True, True], level
+    page.evaluate("() => [...document.querySelectorAll('.dash-item.is-tile .dash-inner')].slice(0, 2).forEach((n, i) => { n.innerHTML = window.__was[i]; })")
     # A day of 10,000 steps or more: the unit stays beside the number, so the row stays even whatever the day was like.
     steps = page.locator(".dash-item.is-tile", has_text="Steps").locator(".v")
     for wide in (360, 375, 390):
@@ -370,6 +378,23 @@ SQUEEZED = r"""() => {
   }
   return { cut, sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth };
 }"""
+
+
+@pytest.mark.parametrize("percent", [100, 135, 200])
+def test_the_bell_is_seen_behind_its_count_at_any_text_size(browser, fresh_server, percent):
+    """The number grew over it, and at 150 % most of the bell was gone."""
+    if browser.browser_type.name != "chromium":
+        pytest.skip("Only Chrome's engine and an iPhone's follow a text size here")
+    c = seed(fresh_server, simulated=False)
+    s = Session(browser, fresh_server, width="phone", is_mobile=True, has_touch=True)
+    s.ctx.add_init_script(f"new MutationObserver(() => {{ if (document.documentElement) document.documentElement.style.webkitTextSizeAdjust = '{percent}%'; }}).observe(document, {{ childList: true }})")
+    page = s.open("#/overview")
+    over = page.evaluate("""() => { const count = [...document.querySelectorAll('.count-badge')].find((x) => x.parentElement.offsetParent); count.hidden = false; count.textContent = 12;
+      const bell = count.parentElement.querySelector('svg').getBoundingClientRect(), n = count.getBoundingClientRect();
+      return Math.max(0, bell.right - n.left) * Math.max(0, n.bottom - bell.top) / (bell.width * bell.height); }""")
+    assert over < .5, over
+    s.close()
+    c.close()
 
 
 @pytest.mark.parametrize("percent", [100, 135, 200])

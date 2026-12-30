@@ -12,7 +12,7 @@ import logging
 import re
 import secrets
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
 from app.core import config, security
@@ -124,9 +124,33 @@ def set(key: str, value: Any) -> None:  # noqa: A001 - mirrors dict API
             conn.execute(_PUT, (key, json.dumps(stored), time.time()))
 
 
+def change(key: str, make: Callable[[Any], Any]) -> Any:
+    """What ``make`` turns it into, read and written in one step: two devices changing one list at the same moment both count.
+    Not for secrets."""
+    with db() as conn:
+        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
+        value = make(json.loads(row["value"]) if row else None)
+        conn.execute(_PUT, (key, json.dumps(value), time.time()))
+    return value
+
+
 def note(key: str, value: Any) -> bool:
     """For what the app can do without, and no secret: left out (False) rather than waited for while something else is writing."""
     return note_if_free(_PUT, (key, json.dumps(value), time.time()))
+
+
+_firsts: dict[str, Any] = {}
+
+
+def first(key: str, value: Any) -> Any:
+    """What ``key`` has, and the first time that's ``value`` from now on. Nobody waits for it to be written: while something else is
+    writing it's remembered here, and goes in the next time it's asked for."""
+    kept = get(key)
+    if kept is None:
+        kept = _firsts.setdefault(key, value)
+        if note(key, kept):
+            _firsts.pop(key, None)
+    return kept
 
 
 def delete_prefix_in(conn: Any, prefix: str) -> None:

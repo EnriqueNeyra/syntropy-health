@@ -14,6 +14,7 @@ source itself says was a mistake, which is also what the next sync of a live con
 from __future__ import annotations
 
 import json
+import logging
 import time
 from typing import Any, Optional
 
@@ -22,13 +23,16 @@ from app.core import data_fixes
 from app.core.db import audit, dumps
 from app.core.sqlite import sqlite3
 
-NAME = "records-renormalize-5"       # 5: "x1000/mcL" is K/uL, which a result's key is made from
+log = logging.getLogger("syntropy.records")
+
+NAME = "records-renormalize-6"       # 6: a visit's key has the moment it began, however its source writes the time, and mIU/mL is m[IU]/mL
 
 _DERIVED = ("category", "title", "code_system", "code", "code_display", "effective_at", "effective_end", "status", "value_num", "value_text",
             "unit", "value_norm", "unit_norm", "ref_low", "ref_high", "ref_text", "interpretation", "details_json", "narrative", "dedup_key")
 # Details added after normalization, from outside the resource: by the set it came in (panel, result_refs), or by a sync fetching a
 # note's or report's text from its link (body_fingerprint, body_stale, and full_text, a report's whole text beside its conclusion).
 _KEPT_DETAILS = ("panel", "body_fingerprint", "body_stale", "result_refs", "full_text", "body_reader")
+_said: set[tuple[str, str]] = set()     # one line for each kind of failure, not for each of ten thousand records
 _NO_NAME = {fhir_normalize.UNNAMED_MEDICATION, "Medication"}
 
 
@@ -50,7 +54,11 @@ def reread(row: dict[str, Any], person: Optional[dict[str, Any]]) -> Any:
         return None
     try:
         rec = fhir_normalize.normalize_one(res, lambda ref: _stored_medication(row), person)
-    except Exception:  # noqa: BLE001 - a bug in reading one resource never costs the stored record
+    except Exception as exc:  # noqa: BLE001 - a bug in reading one resource never costs the stored record
+        kind = (str(res["resourceType"])[:40], type(exc).__name__)
+        if kind not in _said:
+            _said.add(kind)
+            log.warning("Stored records of the kind %s couldn't all be read again and stay as they are: %s", *kind)
         return None
     if rec is None:
         return "remove" if fhir_normalize.retracted(res) else None

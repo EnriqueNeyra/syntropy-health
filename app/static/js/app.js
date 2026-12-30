@@ -1,6 +1,6 @@
 // Application shell: session bootstrap, hash router, navigation and profile switching.
 
-import { api, clearCache, codeArrives, fromBefore, get, onDataChanged, onUnauthorized, post, put, reachable, unreachableMessage, whenBack } from "./api.js";
+import { api, clearCache, codeArrives, fromBefore, get, onDataChanged, onSlow, onUnauthorized, post, put, reachable, unreachableMessage, whenBack } from "./api.js";
 import { alertsFollow, markAllSeen, onAlertsChange, refreshAlerts, renderPanel, dismiss, unreadCount } from "./alerts.js";
 import {
   $, $$, appMenuChosen, busy, closeAnimated, closeDialogs, dialogOpen, dropdown, focusKey, holdDialogs, html, icon, initials, loading, modal, mount, onAction,
@@ -60,7 +60,10 @@ const phoneWidth = window.matchMedia("(max-width: 820px)");
   probe.setAttribute("aria-hidden", "true");
   probe.textContent = "0";
   document.body.append(probe);
-  new ResizeObserver(() => document.documentElement.toggleAttribute("data-large-text", probe.offsetHeight >= 30)).observe(probe);
+  new ResizeObserver(() => {
+    document.documentElement.toggleAttribute("data-larger-text", probe.offsetHeight >= 24);
+    document.documentElement.toggleAttribute("data-large-text", probe.offsetHeight >= 30);
+  }).observe(probe);
 }
 /** No sidebar here: the sections are in a bar and a menu. */
 export const noSidebar = () => embedded || phoneWidth.matches;
@@ -229,22 +232,35 @@ export function navigate(hash) {
 /** The section a "#/…" address belongs to. */
 function routeOf(hash) { return hash.replace(/^#\/?/, "").split(/[/?]/)[0] || "overview"; }
 
-/** What a page shows, said by its address: a link to it, a reload or Back opens the same. Not once another section has been asked for: this
- * page is on screen until that one is there, and an answer or a pause in typing can come in between. */
-export function sayAddress(hash, state = null) {
-  if (routeOf(hash) === parseHash().route) history.replaceState(state, "", hash);
+/** What a page shows, said by its address: a link to it, a reload or Back opens the same, where it was. Not once another section has been
+ * asked for: this page is on screen until that one is there, and an answer or a pause in typing can come in between. */
+export function sayAddress(hash, more = null) {
+  if (routeOf(hash) !== parseHash().route) return;
+  const same = shownHash === location.hash;
+  history.replaceState(more ? { ...history.state, ...more } : history.state, "", hash);
+  if (same) shownHash = location.hash;       // how far down it is will be kept under this address
+}
+
+/** For something this page opens in its own place (a chart instead of the list, on a phone): Back comes to what it showed before, where
+ * it was. */
+export function openAddress(hash) {
+  scrollMemo.set(location.hash, pageScroller().scrollTop);
+  history.pushState({ seen: true, within: true }, "", hash);
+  shownHash = location.hash;
 }
 
 /** Shows another address in place of this one: redirects from old addresses, which must not open a new screen. */
 function redirect(hash) { history.replaceState(null, "", hash); route(); }
 
+let wanted = null;         // whom the phone app asked for, while this page still has to find out who that is
 export function setProfile(id) {
+  wanted = null;
   state.profileId = id;
   try { localStorage.setItem("syntropy-profile", id); } catch {}
   // First, so the bell is already empty of the last person's alerts when the shell is drawn for this one.
   refreshAlerts(state.profile, state.status);
   renderShell();
-  route();
+  route({ person: true });
 }
 
 export async function refreshProfiles() {
@@ -798,8 +814,15 @@ function focusPage() {
   target.focus({ preventScroll: true });
 }
 
-// How far down each address was, for coming Back to it.
+// How far down each address was, for coming Back to it. Not left to the browser: it would go to the next page's place before saying that
+// it's on its way there, which was taken for where the last one had been. And on a reload it's there before the page is.
 const scrollMemo = new Map();
+const PLACES = "syntropy-places";
+try { for (const [hash, y] of JSON.parse(sessionStorage.getItem(PLACES)) || []) scrollMemo.set(hash, y); } catch { /* storage is off */ }
+window.addEventListener("pagehide", () => {
+  scrollMemo.set(shownHash, pageScroller().scrollTop);
+  try { sessionStorage.setItem(PLACES, JSON.stringify([...scrollMemo].slice(-60))); } catch { /* storage is off */ }
+});
 let shownHash = null;
 let drawn = null;           // the page on screen, once it has all it shows
 let drawnAt = 0;
@@ -807,7 +830,8 @@ let landing = null;         // the address was opened and isn't on screen yet: {
 let stopWaiting = null;     // asking whether the server is back, for a page it couldn't answer, or waiting for a moment to draw it again
 
 /** Draws the current address. `keepScroll` redraws in place (fresh data) without going back to the top: the page that's there stays, and
- * can be used, until the new one is ready, and stays for good if that can't be had. */
+ * can be used, until the new one is ready, and stays for good if that can't be had. `person`: it's someone else's now, and what's on
+ * screen goes at once, since the name above it is no longer theirs. */
 async function route(opts) {
   if (!$("#view")) return;      // setup, sign-in and first run have no pages yet: the address waits until they're done
   const keepScroll = opts?.keepScroll === true;
@@ -860,6 +884,7 @@ async function route(opts) {
   // Fresh data asked for before it's there: it's still opened as it would have been.
   const restoreTo = keepScroll ? landing?.restoreTo : history.state?.seen ? scrollMemo.get(location.hash) : undefined;
   if (!keepScroll) landing = { restoreTo };
+  history.scrollRestoration = "manual";      // for this address: Safari keeps it for each
   // `within`: the page before this one is the app's too, so a page's own back button can go to it.
   if (!history.state?.seen) history.replaceState({ ...history.state, seen: true, within }, "");
   const newSection = name !== shownRoute && shownRoute !== null;
@@ -876,6 +901,7 @@ async function route(opts) {
   // Being drawn: for screen readers, which wait until it's ready to read it out.
   next.setAttribute("aria-busy", "true");
   $("#view").setAttribute("aria-busy", "true");
+  if (opts?.person) { $("#view").inert = true; $("#view").dataset.someoneElse = ""; }       // and out of sight (app.css)
   // Another section's content rises in; a tab or filter within the same page, and fresh data, swap in place. Only the
   // content moves: the sidebar and top bar stay put. (A View Transition cross-faded the whole window, which
   // double-exposed both pages, dimmed the Mac app's see-through sidebar and made the top bar jump.)
@@ -888,12 +914,16 @@ async function route(opts) {
   // `leaving`: what a page listens to outside itself ends with this, whether the page is left, replaced or never came to be.
   const over = new AbortController();
   for (const type of ["pointerdown", "beforeinput", "change"]) next.addEventListener(type, startedOn, true);
+  let line;
+  simulated.then((has) => { line = has; });
+  const drawLine = () => { if (seq === renderSeq) drawSimulatedNote(line, standing); };
   const show = () => {
     if (shown || seq !== renderSeq) return;
     shown = true;
     drawn = onScreen = null;
     const current = $("#view"), arriving = Boolean(landing);
     landing = null;
+    if (!next.firstChild) mount(next, loading(3));       // its code, or the first it asks for, is still on its way
     const focused = !arriving && current.contains(document.activeElement) ? focusIn(document.activeElement) : null;
     next.id = "view";
     if (motion && !document.hidden) {     // hidden, the animation may never run and leave it see-through
@@ -908,13 +938,14 @@ async function route(opts) {
       reopen?.(next);
     };
     if (arriving) swap(); else holdPlace(current.parentElement, swap);
-    // Shown while it's still loading, the page has the line above it before its own content: after it, it would push that down.
-    simulated.then((has) => { if (seq === renderSeq) drawSimulatedNote(has, standing); });
+    // Shown while it's still loading, the page has the line above it before its own content: after it, it would push that down. And before
+    // it goes to its place, which is counted from the top.
+    if (line === undefined) simulated.then(drawLine); else drawLine();
     if (arriving) scrollToTop();
     focused?.(next);
     if (restoreTo) { pageScroller().scrollTop = restoreTo; reached = pageScroller().scrollTop; }
   };
-  const timer = standing ? null : setTimeout(show, PLACEHOLDER_AFTER_MS);
+  const timer = standing ? null : setTimeout(show, opts?.person ? PROGRESS_AFTER_MS : PLACEHOLDER_AFTER_MS);
   const progress = setTimeout(() => { if (seq === renderSeq) setLoading(true); }, PROGRESS_AFTER_MS);
   try {
     const mod = await codeArrives(def.load());
@@ -953,6 +984,11 @@ async function route(opts) {
         next.replaceChildren(pageError(err));
       }
       if (err?.status === 0) stopWaiting = whenBack(() => (err.code && !kept ? reload() : drawAgain()));
+      // Its code didn't come, which a browser doesn't say more about. If that's because the server is away, it comes by itself too.
+      else if (isCode(err)) {
+        if (await reachable()) get("/api/status", undefined, { fresh: true }).catch(() => {});       // refused, if this browser isn't paired any more: see onUnauthorized
+        else if (seq === renderSeq) stopWaiting = whenBack(kept ? drawAgain : reload);
+      }
       if (gone) accessEnded();
     }
   } finally {
@@ -960,7 +996,7 @@ async function route(opts) {
     clearTimeout(progress);
     if (seq === renderSeq) {
       setLoading(false);
-      simulated.then((has) => { if (seq === renderSeq) drawSimulatedNote(has, standing); });
+      simulated.then(drawLine);
     }
     if (!kept) show();
     // Shown before it was ready (a slow server), it was too short to go back to its place. Not if it's been scrolled since.
@@ -1149,11 +1185,13 @@ function drawSimulatedNote(has, standing) {
   if (box) mount(box, has ? html`<div class="view-only-note sim-note" role="note">${icon("alert")}<span><b>Includes simulated data.</b> Remove it in <a class="sim-link" href="#/sources">Sources</a>.</span></div>` : "");
 }
 
+/** The page's code didn't load, or isn't of the same version as the rest (Chrome calls that a SyntaxError): the server was updated, and a
+ * reload fetches the new version, or it can't be reached. */
+const isCode = (err) => err?.code === true || ((err instanceof TypeError || err instanceof SyntaxError) && /module|import|export/i.test(err.message || ""));
+
 /** A page that couldn't be drawn: what happened, in words, and a way to try again. */
 function pageError(err) {
-  // The page's code didn't load, or isn't of the same version as the rest (Chrome calls that a SyntaxError): the server was updated, and a
-  // reload fetches the new version, or it can't be reached.
-  const code = err?.code === true || ((err instanceof TypeError || err instanceof SyntaxError) && /module|import|export/i.test(err.message || ""));
+  const code = isCode(err);
   const message = code ? `${unreachableMessage().replace(/, then try again\.$/, ".")} If Syntropy Health was just updated, reload the page.`
     : (err?.message || String(err));
   // The iPhone app shows its own "can't reach your server" screen, like its other screens, over this one.
@@ -1215,7 +1253,18 @@ window.SyntropyShell = nativeNav ? {
   /** Shows a section in this page, which the app took from its ready screens. */
   visit(hash) { closePopover(); redirect(hash); },
   /** Another screen switched person, or the app's person menu did. */
-  setProfile(id) { if (id !== state.profileId && state.profiles.some((p) => p.id === id)) setProfile(id); },
+  async setProfile(id) {
+    if (id === state.profileId) { wanted = null; return; }
+    if (!state.profiles.some((p) => p.id === id)) {
+      // Added since this page was loaded. The app loads it again for that, but not one that's sending files: it went on with the last
+      // person's records under the new name.
+      wanted = id;
+      const people = await get("/api/profiles", null, { fresh: true }).then((r) => r.profiles, () => []);
+      if (wanted !== id || !people.some((p) => p.id === id)) return;
+      state.profiles = people;
+    }
+    setProfile(id);
+  },
   /** The phone's Back: closes what's open over the page, as Escape does. Says whether there was anything to close. */
   back() {
     const panel = window.matchMedia("(max-width: 1023px)").matches && document.querySelector(".ask-split[data-side='open']");
@@ -1225,7 +1274,7 @@ window.SyntropyShell = nativeNav ? {
     return true;
   },
   /** Something changed elsewhere: draw this section again from fresh data. */
-  refresh() { clearCache(); if (state.status) { route({ keepScroll: true }); refreshAlerts(state.profile, state.status); } },
+  refresh() { clearCache(); if (wanted) this.setProfile(wanted); else if (state.status) { route({ keepScroll: true }); refreshAlerts(state.profile, state.status); } },
   openAlerts() { openAlerts(null); },
   /** The accent was chosen on another screen or in the app's own Settings. */
   setAccent(id) { if (id !== currentAccent()) themeTransition(() => applyAccent(id)); },
@@ -1322,7 +1371,7 @@ function renderLogin({ signedOut = false } = {}) {
         try {
           await post("/api/auth/login", { password: $("#l-pass").value, account });
           try { if (who) localStorage.setItem("syntropy-account", who.id); } catch {}
-          boot();
+          await boot();
         } catch (err) { toast(err.message, "bad"); $("#l-pass").select(); }
       });
     });
@@ -1414,7 +1463,7 @@ function renderJoin(code = "") {
           const res = await post("/api/invites/accept", { code, password: pass, accept_terms: true, name: $("#j-name")?.value.trim() || undefined });
           try { localStorage.setItem("syntropy-account", res.account.id); localStorage.removeItem("syntropy-profile"); } catch {}
           history.replaceState(null, "", "#/");
-          boot();
+          await boot();
         } catch (err) { toast(err.message, "bad"); }
       });
     });
@@ -1433,11 +1482,11 @@ function renderJoinWhileSignedIn(code) {
     <div class="row" style="gap:10px"><button class="btn" type="button" data-cancel>Stay signed in</button>
       <button class="btn btn-primary grow" type="button" data-out>Sign out and join</button></div>`);
   document.querySelector("[data-cancel]").addEventListener("click", () => { history.replaceState(null, "", "#/"); boot(); });
-  document.querySelector("[data-out]").addEventListener("click", async () => {
-    await post("/api/auth/logout");
+  document.querySelector("[data-out]").addEventListener("click", (e) => busy(e.currentTarget, async () => {
+    try { await post("/api/auth/logout"); } catch (err) { toast(err.message, "bad"); return; }
     state.status = null;
     renderJoin(code);
-  });
+  }));
 }
 
 // ------------------------------------------------------------------ boot
@@ -1462,7 +1511,7 @@ async function boot() {
     }
     return;
   }
-  if (!state.status.setup_complete) return renderSetup(state.status, () => { history.replaceState(null, "", "#/"); boot(); });
+  if (!state.status.setup_complete) return renderSetup(state.status, () => { history.replaceState(null, "", "#/"); return boot(); });
   // An invitation link: #/join/ABCD-EFGH
   const { route: first, parts: joinParts } = parseHash();
   if (first === "join" && !embedded) {
@@ -1538,12 +1587,34 @@ let heldFor = null;       // whose dialogs are waiting behind the sign-in screen
 // The session ran out (or was signed out elsewhere) while the app was open: the sign-in screen, as it shows on opening
 // (who's signing in, with names to choose from nearby), drawn once however many requests were turned away.
 let signingIn = false;
+// A page with nothing to show yet isn't left without a word when the server takes its time.
+let saidSlow = null;
+window.addEventListener("hashchange", () => { saidSlow?.(); saidSlow = null; });
+onSlow((slow) => {
+  if (slow && saidSlow) return;
+  saidSlow?.();
+  const empty = [...document.querySelectorAll("#view .skeleton")].some((n) => n.offsetParent);
+  saidSlow = slow && empty ? toast("The server is taking a while. Still waiting…", "", { stays: true }) : null;
+});
+
+/** Whether this tab hasn't been loaded again for that in the last minute. Something in between that keeps pages would send this one back. */
+function firstReload() {
+  try {
+    const key = "syntropy-unpaired-at", last = Number(sessionStorage.getItem(key));
+    sessionStorage.setItem(key, String(Date.now()));
+    return Date.now() - last > 60000;
+  } catch { return false; }
+}
 onUnauthorized(async () => {
   if (signingIn) return;
   signingIn = true;
   clearCache();
   const was = state.status?.account?.id ?? null;
-  try { state.status = await get("/api/status", undefined, { fresh: true }); } catch { state.status = null; }
+  let unpaired = false;
+  try { state.status = await get("/api/status", undefined, { fresh: true }); } catch (err) { state.status = null; unpaired = Boolean(err.body?.unpaired); }
+  // This browser was removed from the paired ones: a password doesn't get it back in, and what the server sends it now is the page
+  // that takes a code. The Mac, Windows and phone apps have their own.
+  if (unpaired && !embedded && !document.documentElement.hasAttribute("data-shell") && firstReload()) { location.reload(); return undefined; }
   signingIn = false;
   if (state.status?.authenticated) return tellFiles();
   stopFiles();

@@ -739,6 +739,35 @@ def test_a_narrow_window_shows_the_list_or_a_chart_and_not_both_squeezed(browser
         s.close()
 
 
+def test_a_chart_that_was_out_of_sight_comes_back_at_its_new_size_without_a_page_error(browser, server):
+    """It was drawn while the browser was telling sizes, which changed one of them again: a page error, now and then."""
+    s = Session(browser, server)
+    try:
+        s.page.set_viewport_size({"width": 860, "height": 800})
+        page = s.open("#/trends/heart")
+        page.locator("#tr-list .list-item", has_text="Resting heart rate").click()
+        page.wait_for_selector("#tr-chart svg")
+        # A chart as tall as it's wide changes the size of what it's in each time it's drawn.
+        page.evaluate("""async () => {
+          const { responsive } = await import([...performance.getEntriesByType("resource")].map((r) => r.name).find((u) => u.endsWith("/js/charts.js")));
+          const box = document.createElement("div"), draws = window.draws = [];
+          box.id = "made-up";
+          document.querySelector("#view").append(box);
+          responsive(box, () => { draws.push(box.clientWidth); box.innerHTML = `<div style="height:${box.clientWidth}px"></div>`; });
+        }""")
+        for width in (760, 700, 760, 640):
+            page.evaluate("() => { document.getElementById('made-up').hidden = true; }")
+            page.wait_for_timeout(120)
+            page.set_viewport_size({"width": width, "height": 800})
+            page.evaluate("() => { document.getElementById('made-up').hidden = false; }")
+            page.wait_for_timeout(120)
+            box = page.locator("#made-up").bounding_box()
+            assert abs(box["width"] - box["height"]) <= 1
+        assert 0 not in page.evaluate("window.draws") and s.errors == []
+    finally:
+        s.close()
+
+
 def test_the_iphone_app_has_the_only_way_back_from_a_chart(browser, server):
     s = Session(browser, server, "phone", user_agent=UA)
     try:
