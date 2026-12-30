@@ -97,7 +97,9 @@ def browser() -> Iterator[Any]:
         # E2E_ENGINE=firefox or webkit: the other engines people use this with, where they're installed.
         engine = os.environ.get("E2E_ENGINE")
         try:
-            chrome = getattr(p, engine).launch(headless=True) if engine else p.chromium.launch(channel="chrome", headless=True)
+            # On a Mac, Firefox's Tab goes only where the system's setting for keyboards says, which leaves out everything but fields.
+            more = {"firefox_user_prefs": {"accessibility.tabfocus": 7}} if engine == "firefox" else {}
+            chrome = getattr(p, engine).launch(headless=True, **more) if engine else p.chromium.launch(channel="chrome", headless=True)
         except sync_api.Error as exc:
             if engine:      # asked for by name, so skipping would pass with nothing tested
                 raise

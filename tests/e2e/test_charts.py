@@ -79,10 +79,8 @@ def test_a_chart_clicked_has_no_ring_and_one_reached_by_key_has_the_app_s(board)
     board.locator("#chart > svg").click()
     assert board.evaluate(outline) == ["svg", "none"]
     board.keyboard.press("ArrowLeft")
-    board.evaluate("document.activeElement.blur()")
-    board.keyboard.press("Tab")
-    while board.evaluate("document.activeElement.tagName") != "svg":
-        board.keyboard.press("Tab")
+    board.keyboard.press("Tab")             # on to the next, and back
+    board.keyboard.press("Shift+Tab")
     assert board.evaluate(outline) == ["svg", "solid"]
 
 
@@ -351,8 +349,8 @@ def test_the_range_says_its_limits_and_no_two_numbers_sit_on_each_other(board):
     board.evaluate("line([{ t: day(400), v: 5.6 }, { t: day(5), v: 6.1, flag: true }], { band: { low: 4, high: 5.6 }, num: (v) => v.toFixed(1), places: 1 })")
     texts = board.evaluate("""() => [...document.querySelectorAll('#chart .axis text')].map((t) => {
       // The characters alone: to Firefox, the edge that keeps them readable over a line is part of an element's box.
-      const o = t.getBBox(), m = t.getScreenCTM(), s = t.ownerSVGElement.getBoundingClientRect();
-      const b = { left: o.x * m.a + m.e, right: (o.x + o.width) * m.a + m.e, top: o.y * m.d + m.f, bottom: (o.y + o.height) * m.d + m.f };
+      const o = t.getExtentOfChar(0), z = t.getExtentOfChar(t.getNumberOfChars() - 1), m = t.getScreenCTM(), s = t.ownerSVGElement.getBoundingClientRect();
+      const b = { left: o.x * m.a + m.e, right: (z.x + z.width) * m.a + m.e, top: o.y * m.d + m.f, bottom: (o.y + o.height) * m.d + m.f };
       return { text: t.textContent, strong: t.classList.contains('strong'), left: b.left, right: b.right, top: b.top, bottom: b.bottom, inside: b.left >= s.left - 1 && b.right <= s.right + 1 }; })""")
     assert {"5.6", "4.0"} <= {t["text"] for t in texts}
     assert all(t["inside"] for t in texts)
