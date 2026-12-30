@@ -212,7 +212,7 @@ export async function api(path, { method = "GET", body, query, form, keepCache =
   return data;
 }
 
-// Data fetched in the last few seconds, so going back to a section you just viewed draws straight away instead of
+// Data fetched in the last minute, so going back to a section you just viewed draws straight away instead of
 // waiting on the network again. Any change (POST, PUT, PATCH, DELETE) empties it; pages that poll pass { fresh: true }.
 // Callers get their own copy, since pages adjust what they're given (unit conversions and the like).
 const CACHE_MS = 60000;

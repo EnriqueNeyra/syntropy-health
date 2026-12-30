@@ -413,6 +413,7 @@ def test_editing_outlives_a_change_of_page_and_theme(open_session):
     assert page.locator("#nav.nav-edit .nav-row").count() == len(USUAL)
     # The sidebar goes with a narrow window, and the editor with it.
     page.set_viewport_size({"width": 500, "height": 800})
+    page.wait_for_selector("#nav:not(.nav-edit)", state="attached")      # a window made wide again in the same moment was never narrow
     page.set_viewport_size({"width": 1280, "height": 800})
     page.wait_for_selector("#nav:not(.nav-edit)")
     assert page.locator("#nav a[aria-current=page]").get_attribute("href") == "#/journal"

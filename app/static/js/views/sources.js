@@ -116,6 +116,13 @@ function origin(c) {
   return "";
 }
 
+/** "1 procedure, 4 care plans": the kinds of records come named as a page's title would name them, in the plural. */
+const NOT_BY_S = { allergies: ["allergy", "allergies"], care_team: ["care team member"], coverage: ["insurance plan"] };
+const counted = ({ category, count, label }) => {
+  const [one, many] = NOT_BY_S[category] || [label.toLowerCase().replace(/s$/, "")];
+  return plural(count, one, many);
+};
+
 const MODE_TAGS = { simulated: "Simulated", sandbox: "Sandbox" };
 
 /**
@@ -707,7 +714,7 @@ export async function render({ el, params, state, navigate, leaving, again }) {
     arriving = null;
     const counts = (await get(`/api/connections/${encodeURIComponent(c.id)}`, undefined, { fresh: true }).catch(() => ({}))).record_counts || [];
     if (!counts.length || gone) return;
-    bannerShown = html`<div class="banner info"><div class="grow"><b>${shownName(c)}</b>: ${counts.map((x) => `${x.count.toLocaleString()} ${x.label.toLowerCase()}`).join(", ")}.</div>
+    bannerShown = html`<div class="banner info"><div class="grow"><b>${shownName(c)}</b>: ${counts.map(counted).join(", ")}.</div>
       <a class="btn btn-sm btn-primary" href="#/overview">See your Overview</a> <a class="btn btn-sm" href="#/sources?add=ehr">Add another source</a></div>`;
     const box = $("#src-banner", el);
     if (box) mount(box, bannerShown);
