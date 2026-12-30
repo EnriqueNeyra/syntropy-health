@@ -5,6 +5,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **The Mac app opens in about two seconds instead of nearly five.** Its window waited, hidden, for a sign that never came.
 - Settings' General, Security and AI pages arrive whole, where a part that came a moment later moved the rest down. On a phone or tablet,
   small text buttons are easier to tap, and dates stay on one line in Prepare and in Ask's tables.
 - **What couldn't be loaded can be asked for again, wherever it happens.** Settings' panels, a comparison in Trends, a scan, a record and

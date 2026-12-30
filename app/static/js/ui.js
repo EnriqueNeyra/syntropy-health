@@ -97,7 +97,11 @@ export function unhandledActions() {
 
 /** Delegated click handling: <button data-action="name" data-id="..."> */
 export function onAction(root, handlers) {
-  for (const old of actionRoots) if (!old.root.isConnected) actionRoots.delete(old);     // pages drawn over without saying so
+  // Pages drawn over without saying so. One still being drawn isn't on screen yet either.
+  for (const old of actionRoots) {
+    if (old.root.isConnected) old.shown = true;
+    else if (old.shown) actionRoots.delete(old);
+  }
   const entry = { root, handlers };
   actionRoots.add(entry);
   const listener = async (ev) => {

@@ -5,6 +5,8 @@ import os
 
 import pytest
 
+from tests.e2e.conftest import Session
+
 FETCHED = """performance.getEntriesByType('resource').filter((e) => new URL(e.name).pathname.startsWith('/static/') && e.transferSize > 0)
              .map((e) => new URL(e.name).pathname)"""
 
@@ -23,3 +25,18 @@ def test_the_files_are_fetched_once_and_never_asked_about_again(session):
     page.wait_for_selector("#dash")
     assert page.evaluate(FETCHED) == []
     assert all(url.startswith((session.server.url, "about:", "data:", "blob:")) for url in asked), asked
+
+
+@pytest.mark.parametrize("sign_in", [True, False])
+def test_the_macs_window_is_told_there_is_something_to_see(browser, server, sign_in):
+    """It stays hidden until then, and a hidden window draws no frames: waiting for one kept every start waiting for four seconds."""
+    s = Session(browser, server, sign_in=sign_in, user_agent="Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 SyntropyHealthDesktop/9.9.9 (Mac)")
+    s.ctx.add_init_script("""window.requestAnimationFrame = () => 0;
+      window.webkit = { messageHandlers: { syntropyDesktop: { postMessage: (m) => { if (JSON.parse(m).type === 'ready')
+        (window.__told ||= []).push(Boolean(document.querySelector('#view:not([aria-busy]), form'))); } } } };""")
+    page = s.page
+    page.goto(f"{server.url}/#/journal")
+    page.wait_for_function("() => window.__told", polling=50)
+    page.wait_for_timeout(900)
+    assert page.evaluate("window.__told") == [True], "told once, with something to see"
+    s.close()

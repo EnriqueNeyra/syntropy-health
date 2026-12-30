@@ -179,9 +179,16 @@ if (shell === "mac") {
     && !e.target.closest("a, button, input, select, textarea, label, summary, [role=button], [data-action], .popover, .overlay");
   document.addEventListener("mousedown", (e) => { if (inTitlebar(e)) { e.preventDefault(); desktopBridge({ type: "drag" }); } });
   document.addEventListener("dblclick", (e) => { if (inTitlebar(e)) desktopBridge({ type: "titlebar-double-click" }); });
-  // Show the window once the page has drawn (it stays hidden until then, so it never flashes blank).
-  requestAnimationFrame(() => requestAnimationFrame(() => desktopBridge({ type: "ready" })));
 }
+
+// The Mac's window stays hidden until there's something in it, so it never flashes blank. Nothing here can wait for a frame to be
+// drawn: a hidden window draws none. A page that takes its time is shown as far as it has come.
+let hiddenYet = shell === "mac";
+function showWindow() {
+  if (hiddenYet) desktopBridge({ type: "ready" });
+  hiddenYet = false;
+}
+if (hiddenYet) setTimeout(showWindow, 600);
 
 export const state = {
   status: null,
@@ -933,6 +940,7 @@ async function route(opts) {
     if (seq === renderSeq) {
       page.removeAttribute("aria-busy");
       if (!next.querySelector(".page-error")) { drawn = page; if (!kept) drawnAt = Date.now(); }
+      showWindow();
     }
     // Unless the page put focus somewhere itself, or a dialog is open over it.
     if (newSection && !nativeNav && seq === renderSeq && !next.contains(document.activeElement) && !document.querySelector(".overlay")) focusPage();
@@ -1435,6 +1443,6 @@ window.addEventListener("hashchange", () => {
     else route();
   }
 });
-boot();
+boot().then(() => { if (!$("#view")) showWindow(); });      // signing in, or a first step
 
 export { api, esc };
