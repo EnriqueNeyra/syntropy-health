@@ -264,7 +264,10 @@ def restore(backup: Path, path: Path, say: Callable[[str], None] = log.warning) 
         backups.forget_everything_kept()        # the key it had, say: the server starts again in this same program
         if archive and (unread := _restore_uploads(archive, data)):
             left_out.append(f"{unread} of the files you had added couldn't be read from that backup. What was read from them is here.")
-        imaging_objects.belongs_to_whichever_is_here()
+        try:
+            imaging_objects.belongs_to(None)
+        except OSError as exc:              # it's restored: the scans it doesn't have are set aside at the start instead
+            log.warning("Whose scans these are couldn't be written down: %s", exc.strerror)
         log.warning("Restored the database from %s; what it replaced is in %s", backup, folder)
         for text in left_out:
             say(text)

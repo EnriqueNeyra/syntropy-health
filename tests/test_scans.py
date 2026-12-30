@@ -714,7 +714,7 @@ def test_a_backup_brings_the_scans_back_on_a_new_computer(client, disc, tmp_path
         _move_to(m, new_computer)
         cli.main(["restore", str(out), "--yes"] + ([] if plain else ["--passphrase-file", str(pw)]))
         assert "3 scans" in capsys.readouterr().out
-        files = [f for f in (new_computer / "imaging").rglob("*") if f.is_file()]
+        files = [f for f in (new_computer / "imaging" / "objects").rglob("*") if f.is_file()]
         assert files and all(f.read_bytes()[:8] == b"SYNIMG1\n" for f in files) and not (new_computer / "imaging" / "plain").exists()
         for c, login in _sign_in():
             assert login.status_code == 200, login.text
@@ -2277,7 +2277,7 @@ def _others_disc() -> bytes:
 
 def _move_away(data: Path) -> Path:
     """The database, by hand, to somewhere the app doesn't know of."""
-    away = data.parent / f"{data.name}-elsewhere"
+    away = data.parent / f"{data.name}-elsewhere-{len(list(data.parent.glob(f'{data.name}-elsewhere-*')))}"
     away.mkdir()
     for f in data.glob("syntropy.db*"):
         shutil.move(f, away / f.name)
@@ -2383,6 +2383,91 @@ def test_two_databases_can_take_turns_by_hand(client, disc, isolated_data):
         assert _originals(here) == wanted
         here.__exit__(None, None, None)
         waiting, wanted, other = hold, other, wanted
+
+
+def test_scans_that_came_back_stay_with_their_database_when_another_takes_its_place_again(client, disc, isolated_data, recovery):
+    """The one in between has no scans, so nothing here said whose those that came back are."""
+    _bring_in(client, disc)
+    shown = _originals(client)
+    client.__exit__(None, None, None)
+    recovery.set_aside(isolated_data / "syntropy.db")
+    second = _start_again(sign_in=False)
+    _set_up(second)
+    second.__exit__(None, None, None)
+    away = _move_away(isolated_data)
+    _put_back(isolated_data)
+    first = _start_again()
+    assert _originals(first) == shown
+    first.__exit__(None, None, None)
+    first_away = _move_away(isolated_data)
+    _bring_home(isolated_data, away)
+    _start_again().__exit__(None, None, None)
+    _move_away(isolated_data)
+    _bring_home(isolated_data, first_away)
+    first = _start_again()
+    assert _originals(first) == shown
+    first.__exit__(None, None, None)
+
+
+def test_a_restored_backup_s_scans_are_its_own_before_the_next_start(client, disc, isolated_data, tmp_path_factory):
+    from tests.test_backups import SECRET, _check, _make
+    client.__exit__(None, None, None)
+    other = _move_away(isolated_data)
+    second = _start_again(sign_in=False)
+    _set_up(second)
+    _bring_in(second, disc)
+    shown = _originals(second)
+    backup = _make(tmp_path_factory.mktemp("backup"))
+    _delete_scans(second)               # or the copy made before the restore has them too
+    checked = _check(second, backup.read_bytes(), passphrase=SECRET).json()
+    assert second.post("/api/restore/apply", json={"id": checked["id"]}).status_code == 200
+    second.__exit__(None, None, None)
+    restored = _move_away(isolated_data)
+    _bring_home(isolated_data, other)
+    _start_again().__exit__(None, None, None)
+    _move_away(isolated_data)
+    _bring_home(isolated_data, restored)
+    again = _start_again()
+    assert _originals(again) == shown
+    again.__exit__(None, None, None)
+
+
+def test_scans_from_before_there_was_a_note_aren_t_the_next_database_s(client, disc, isolated_data, monkeypatch):
+    """They couldn't be moved at its first start, it has the same disc, and then deletes it."""
+    from app.core.db import db as writing
+    from app.store import imaging_objects
+    _bring_in(client, disc)
+    before, shown = _scan_files(isolated_data), _originals(client)
+    with writing() as conn:
+        conn.execute("DELETE FROM app_settings WHERE key = 'imaging.called'")
+    (isolated_data / "imaging" / "whose.json").unlink()
+    client.__exit__(None, None, None)
+    away = _move_away(isolated_data)
+    with monkeypatch.context() as m:
+        m.setattr(imaging_objects.os, "replace", lambda a, b, real=os.replace: (_ for _ in ()).throw(PermissionError(13, "held open"))
+                  if Path(a).name in before else real(a, b))
+        fresh = _start_again(sign_in=False)
+        _set_up(fresh)
+        _bring_in(fresh, disc)
+        fresh.__exit__(None, None, None)
+    fresh = _start_again()
+    _delete_scans(fresh)
+    fresh.__exit__(None, None, None)
+    _move_away(isolated_data)
+    _bring_home(isolated_data, away)
+    again = _start_again()
+    assert _originals(again) == shown
+    again.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize("note", ['{"id": null, "others": null}', "[]", '{"id": "x", "never": 3}', '"x"'])
+def test_a_note_that_isn_t_one_doesn_t_stop_the_start(client, disc, isolated_data, note):
+    _bring_in(client, disc)
+    client.__exit__(None, None, None)
+    (isolated_data / "imaging" / "whose.json").write_text(note)
+    again = _start_again()
+    assert all(_originals(again))
+    again.__exit__(None, None, None)
 
 
 def test_a_note_of_whose_the_scans_are_that_can_t_be_read_deletes_nothing(client, disc, isolated_data):

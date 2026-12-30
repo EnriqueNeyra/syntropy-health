@@ -232,7 +232,10 @@ class Whose:
 
 def whose(place: Optional[Path] = None) -> Whose:
     try:
-        return Whose(**json.loads(((place or config.data_dir()) / FOLDER / _WHOSE).read_text()))
+        noted = Whose(**json.loads(((place or config.data_dir()) / FOLDER / _WHOSE).read_text()))
+        if not isinstance(noted.others, dict) or not isinstance(noted.never, list):
+            raise ValueError("not a note")
+        return noted
     except FileNotFoundError:
         return Whose()
     except (OSError, ValueError, TypeError) as exc:
@@ -251,20 +254,22 @@ def note_whose(noted: Whose, place: Optional[Path] = None) -> None:
     os.replace(new, note)
 
 
-def belongs_to_whichever_is_here() -> None:
-    """After a restore, which has kept a copy of everything: what isn't in the backup can go, as it always has."""
+def belongs_to(database: Optional[str]) -> None:
+    """After a restore, which has kept a copy of everything: what isn't in the backup can go, as it always has. None: to whichever
+    database is here at the next start."""
     noted = whose()
-    if noted.readable and noted.id:
-        note_whose(replace(noted, id=None))
+    if noted.readable and noted.id != database and (noted.id or next(names(), None)):
+        note_whose(replace(noted, id=database))
 
 
-def set_aside(others: dict[str, str], shared: set[str]) -> dict[str, str]:
-    """Files that belong to another database go to a folder of their own, and those this one has as well (``shared``) are in both.
-    Returns the ones that couldn't be put there yet: held open, say."""
+def set_aside(others: dict[str, str], shared: set[str], database: Optional[str]) -> dict[str, str]:
+    """Files that belong to another database than this one (``database``) go to a folder of their own, and those this one has as
+    well (``shared``) are in both. Returns the ones that couldn't be put there yet: held open, say."""
     left: dict[str, str] = {}
     for owner in sorted(set(others.values())):
         place = next((p for p in places_kept() if owner and whose(p).id == owner and not _has_its_database(p)), None) or db.aside_folder(config.data_dir())
-        note_whose(Whose(owner or None), place)
+        noted = whose(place)
+        note_whose(replace(noted, id=owner) if owner else replace(noted, never=[*noted.never, database or ""]), place)
         for name in (n for n, o in others.items() if o == owner):
             target = place / FOLDER / "objects" / name[:2] / name
             try:

@@ -477,12 +477,18 @@ def _not_ours() -> set[str]:
     return set(noted.others) if settled else set(imaging_objects.names())
 
 
-def note_whose() -> None:
+def belong_here() -> None:
+    """After a restore: the scans here are the restored database's, whatever is put in its place before the next start."""
+    with store_lock:
+        imaging_objects.belongs_to(_call_it())
+
+
+def note_whose(coming: bool = False) -> None:
     """That the scans here are this database's, from now on, and which of them aren't: those of the one that was here before, if
-    it was another. Before it has anyone in it, and so scans of its own."""
+    it was another. Before it has anyone in it, and so scans of its own, and before any come back (``coming``)."""
     with store_lock:
         noted, names = imaging_objects.whose(), set(imaging_objects.names())
-        if not names and not noted.id and noted.readable:
+        if not names and not coming and not noted.id and noted.readable:
             return
         me = _call_it()
         if noted.id == me:
@@ -504,7 +510,7 @@ def _keep_others() -> None:
     if noted.others:
         with read() as conn:
             named = _named(conn)
-        noted.others = imaging_objects.set_aside(noted.others, named & set(noted.others))
+        noted.others = imaging_objects.set_aside(noted.others, named & set(noted.others), noted.id)
         imaging_objects.note_whose(noted)
 
 
@@ -514,6 +520,8 @@ def take_back_missing() -> None:
         return
     with read() as conn:
         named, new = _named(conn), _is_new(conn)
+    if named:
+        note_whose(coming=True)
     if found := imaging_objects.take_back(named, _call_it(), new):
         log.warning("%d missing scan files were found in a copy kept beside the database", found)
 
