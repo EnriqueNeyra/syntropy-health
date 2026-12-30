@@ -268,6 +268,7 @@ export async function render({ el, params, state }) {
     const next = await load();
     if (n !== seq) return;   // a newer choice is already loading
     [res, tr] = next;
+    document.documentElement.classList.add("no-intro");       // the same page with other numbers, not a new one
     draw();
   };
   const onRange = wireRange(el, () => range, (r) => { range = r; limit = PAGE; saveRange(range, RANGE_KEY); return reload(); });
@@ -283,7 +284,7 @@ export async function render({ el, params, state }) {
     type: ({ name }) => { type = name; limit = PAGE; return reload(); },
     more: () => { limit += PAGE; return reload(); },
     workout: ({ id }) => openWorkout(profile, id),
-    progress: ({ by }) => { progressBy = by; draw(); },
+    progress: ({ by }) => { progressBy = by; document.documentElement.classList.add("no-intro"); draw(); },
     "max-hr": () => openMaxHeartRate(profile, tr.max_hr, reload),
   });
   return () => { off(); stops.forEach((f) => f()); };

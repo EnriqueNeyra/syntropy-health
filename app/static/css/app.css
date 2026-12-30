@@ -2458,7 +2458,7 @@ html.keyboard-up[data-native-nav] .jr-form textarea { flex: none; height: 110px;
 
 /* A chart fades in, whether it's the first or the same one with other numbers: nothing to wait for before it can be read. */
 .chart svg.intro, .spark.intro { animation: appear .18s ease both; }
-:root.no-intro .spark.intro { animation: none; }
+:root.no-intro :is(.chart svg.intro, .spark.intro) { animation: none; }
 @keyframes appear { from { opacity: 0; } }
 
 /* Scrollbars follow the theme and stay out of the way (where the browser lets a page style them). */

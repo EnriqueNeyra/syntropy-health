@@ -3,7 +3,7 @@
 // side by side instead of on two different pages.
 
 import { del, get } from "../api.js";
-import { appBridge, nativeNav } from "../app.js";
+import { appBridge, nativeNav, redrawPage } from "../app.js";
 import { barChart, lineChart, listLine, rangeStrip, responsive } from "../charts.js";
 import { metricUnit, metricValue } from "./overview.js";
 import { drawSleep } from "./sleep-view.js";
@@ -215,7 +215,7 @@ export async function render({ el, parts, params, state, navigate }) {
   const topics = TOPICS.filter(([k]) => items.some((i) => i.topic === k));
   const addReport = () => openLabEntry(profile, (address) => navigate(address), { report: true });
   // The page again, from what's stored now: a removed reading can change a day, its measure's latest value, or whether it's listed.
-  const redraw = () => navigate(location.hash);
+  const redraw = redrawPage;
   const seeLeftOut = () => openReadings(profile, { leftOut: true }, redraw);
 
   if (!items.length) {

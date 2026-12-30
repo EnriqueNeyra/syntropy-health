@@ -3,7 +3,7 @@
 import { api, clearCache, codeArrives, get, onDataChanged, onUnauthorized, post, put, unreachableMessage, whenBack } from "./api.js";
 import { alertsFollow, markAllSeen, onAlertsChange, refreshAlerts, renderPanel, dismiss, unreadCount } from "./alerts.js";
 import {
-  $, $$, appMenuChosen, busy, closeAnimated, closeDialogs, dropdown, holdDialogs, html, icon, initials, loading, modal, mount, onAction,
+  $, $$, appMenuChosen, busy, closeAnimated, closeDialogs, dropdown, focusKey, holdDialogs, html, icon, initials, loading, modal, mount, onAction,
   pageScroller, scrollToTop, toast, esc, wordmark, SIGNED_OUT,
 } from "./ui.js";
 import { renderOnboarding, renderPasswordGate, renderSetup, renderTermsGate } from "./onboarding.js";
@@ -206,6 +206,9 @@ function parseHash() {
   const parts = path.split("/").filter(Boolean);
   return { route: parts[0] || "overview", parts: parts.slice(1), params: new URLSearchParams(query) };
 }
+
+/** The page again from what's stored now, where it is: after something on it was saved. */
+export function redrawPage() { route({ keepScroll: true }); }
 
 export function navigate(hash) {
   // In the iPhone app another section opens as its own screen, with a back button to this one.
@@ -858,6 +861,7 @@ async function route(opts) {
     shown = true;
     drawn = null;
     const current = $("#view");
+    const focused = keepScroll && current.contains(document.activeElement) ? focusKey(document.activeElement) : null;
     next.id = "view";
     if (motion && !document.hidden) {     // hidden, the animation may never run and leave it see-through
       next.classList.add("page-enter");
@@ -867,6 +871,7 @@ async function route(opts) {
     // What needs a size to lay itself out (charts, the Overview's grid) does it now, before this page is ever painted half done.
     next.dispatchEvent(new Event("page-shown"));
     if (!keepScroll) scrollToTop();
+    if (focused) next.querySelector(focused)?.focus({ preventScroll: true });
     if (restoreTo) { pageScroller().scrollTop = restoreTo; reached = pageScroller().scrollTop; }
   };
   const timer = standing ? null : setTimeout(show, PLACEHOLDER_AFTER_MS);

@@ -1,6 +1,6 @@
 import { del, get, post } from "../api.js";
 import {
-  $, EASE_OUT, confirmDialog, debounce, dropdown, emptyState, fmtDate, fmtDateTime, fmtSince, html, icon, info, loading, modal, mount,
+  $, EASE_OUT, confirmDialog, debounce, dropdown, emptyState, fmtDate, fmtDateTime, fmtSince, html, icon, info, loading, modal, mount, remount,
   onAction, plural, prefersStill, raw, toast, whyNot,
 } from "../ui.js";
 import { embedded, setToolbar, state as appState } from "../app.js";
@@ -597,6 +597,7 @@ export async function render({ el, params, state, navigate }) {
   let pollTimer = null;
   let gone = false;                       // the page was left: an answer still on its way draws nothing
   let shown = { all: [], devices: [] };   // what the page is showing, for the "⋯" menus
+  let drawnOnce = false;
   const removing = new Map();             // sources on their way out, and what's being done, kept when the page is drawn again
   const showRemoving = () => {
     for (const [id, word] of removing) {
@@ -645,16 +646,14 @@ export async function render({ el, params, state, navigate }) {
 
     // In the iPhone app, Add is the title bar's + menu.
     const appAdd = setToolbar(appState.profile?.access === "view" ? [] : [{ id: "add", title: "Add a Source", symbol: "plus", menu: addMenu() }]);
-    // The keyboard stays where it was: this is drawn again while something updates.
-    const had = el.contains(document.activeElement) ? document.activeElement : null;
-    const place = had && (had.id ? `#${had.id}` : had.dataset.action ? `[data-action="${had.dataset.action}"]${had.dataset.id ? `[data-id="${CSS.escape(had.dataset.id)}"]` : ""}` : "");
-    mount(el, html`
+    // Drawn again every moment while something updates, so only what's different changes.
+    (drawnOnce ? remount : mount)(el, html`
       <div class="page-head src-head"><div><h1>Sources</h1>${summary ? html`<p id="src-summary" class="src-summary">${summary}</p>` : ""}</div>
         ${appAdd || !all.length ? "" : html`<button class="btn ${broken.length ? "" : "btn-primary"} src-head-add" data-action="add" aria-haspopup="menu" aria-expanded="false">${icon("plus")} Add a source</button>`}</div>
-      <div id="src-banner"></div>
+      <div id="src-banner" data-own></div>
       <div class="src-layout">
         <div class="src-connected">
-          <div id="imp-status"></div><p class="sr-only" id="imp-said" role="status"></p>
+          <div id="imp-status" data-own></div><p class="sr-only" id="imp-said" role="status" data-own></p>
           ${group("Needs attention", broken.map(row), "src-broken")}
           ${group("Medical records", rest("ehr"))}
           ${group("Phones & watches", rest("device"))}
@@ -667,9 +666,8 @@ export async function render({ el, params, state, navigate }) {
         <div class="src-side">${offers(all.filter((c) => c.kind === "wearable"))}${fileArea()}</div>
       </div>
     `);
-    if (place) $(place, el)?.focus({ preventScroll: true });
+    drawnOnce = true;
     showRemoving();
-    wireUploads();
     drawFiles();
     renderBanner();
     showArrived(all);
@@ -775,10 +773,13 @@ export async function render({ el, params, state, navigate }) {
     }
   };
 
-  const wireUploads = () => {
-    // The value is cleared each time, so choosing the same file again after a failure counts as a choice.
-    $("#imp-file", el)?.addEventListener("change", (e) => { const chosen = [...e.target.files]; e.target.value = ""; take(chosen); });
-  };
+  // The value is cleared each time, so choosing the same file again after a failure counts as a choice.
+  el.addEventListener("change", (e) => {
+    if (e.target.id !== "imp-file") return;
+    const chosen = [...e.target.files];
+    e.target.value = "";
+    take(chosen);
+  });
 
   // A file can be let go anywhere on the page: the box only says so. A dialog over the page has its own way with files.
   const takesDrops = () => $("#imp-file", el) && !document.querySelector(".overlay") && !document.documentElement.hasAttribute("data-view-only");

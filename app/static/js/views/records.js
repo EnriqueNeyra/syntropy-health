@@ -217,19 +217,19 @@ export async function render({ el, parts, params, state, navigate }) {
   /** A document just added: the list has it, and it opens, so it's seen where it went. */
   const showAdded = (id) => { again(); openRecord(id, again); };
 
-  await Promise.all([load(), bar.ready]);
-  // Arriving from adding a document on another page: it opens here. The address then forgets it, so a reload doesn't open it again.
-  if (params.get("open")) {
-    keepAddress();
-    openRecord(params.get("open"), again);
-  }
-
   const done = onAction(el, {
     "clear-all": () => { if (chosen.q) { chosen.q = ""; $("#rec-q", el).value = ""; } bar.clearAll(); },
     open: ({ id }) => openRecord(id, again),
     add: (data, button) => dropdown(button, adds),
     more: () => { wanted = items.length + PAGE; keepAddress(); return load(true); },
   });
+
+  await Promise.all([load(), bar.ready]);
+  // Arriving from adding a document on another page: it opens here. The address then forgets it, so a reload doesn't open it again.
+  if (params.get("open")) {
+    keepAddress();
+    openRecord(params.get("open"), again);
+  }
   return () => { bar.close(); done(); };
 }
 

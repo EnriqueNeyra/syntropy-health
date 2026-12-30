@@ -28,11 +28,19 @@ export function html(strings, ...values) {
 }
 
 /** How to find the focused control again after its part of the page is drawn afresh. */
-function focusKey(el) {
+export function focusKey(el) {
   if (el.id) return `#${CSS.escape(el.id)}`;
   const attrs = ["data-action", "data-id", "data-field", "data-value", "data-i", "data-k", "data-mode", "name", "aria-label"]
     .filter((a) => el.hasAttribute(a)).map((a) => `[${a}="${CSS.escape(el.getAttribute(a))}"]`);
   return attrs.length ? el.localName + attrs.join("") : null;
+}
+
+/** What drawing adds, wherever it's drawn. */
+function finish(root) {
+  // Cards sit directly under the page's heading, whatever tag they're drawn with.
+  for (const h of root.querySelectorAll(".card-head h3")) h.setAttribute("aria-level", "2");
+  // A table wider than a phone scrolls in its own box, which the keyboard has to be able to reach.
+  for (const t of root.querySelectorAll(".table-wrap")) t.tabIndex = 0;
 }
 
 export function mount(el, content) {
@@ -40,14 +48,44 @@ export function mount(el, content) {
   const active = document.activeElement;
   const key = active && active !== el && el.contains(active) ? focusKey(active) : null;
   el.innerHTML = render(content);
-  // Cards sit directly under the page's heading, whatever tag they're drawn with.
-  for (const h of el.querySelectorAll(".card-head h3")) h.setAttribute("aria-level", "2");
-  // A table wider than a phone scrolls in its own box, which the keyboard has to be able to reach.
-  for (const t of el.querySelectorAll(".table-wrap")) t.tabIndex = 0;
+  finish(el);
   // Keyboard users stay where they were when a control redraws the section it's in.
   if (key) el.querySelector(key)?.focus({ preventScroll: true });
   return el;
 }
+
+/**
+ * Draws `content` into `el` by changing only what's different, for a page drawn again every moment while something updates. What
+ * stays the same is the same element: a spinner keeps turning, a press isn't cut off half way, and the keyboard stays where it
+ * is. An element with an id is followed when it moves. One with `data-own` is drawn by someone else, and left alone.
+ */
+export function remount(el, content) {
+  const next = document.createElement("template");
+  next.innerHTML = render(content);
+  finish(next.content);
+  matchChildren(el, next.content);
+  return el;
+}
+
+function matchChildren(now, next) {
+  let at = now.firstChild;
+  for (const want of [...next.childNodes]) {
+    let have = at;
+    if (want.id) have = [...now.children].find((c) => c.id === want.id) || null;
+    else while (have?.id && have.nodeType === 1) have = have.nextSibling;       // that one is someone's: it's looked for by name
+    if (!have || have.nodeName !== want.nodeName || (have.id || "") !== (want.id || "")) { now.insertBefore(want, at); continue; }
+    if (have !== at) now.insertBefore(have, at); else at = at.nextSibling;
+    if (want.nodeType !== 1) { if (have.nodeValue !== want.nodeValue) have.nodeValue = want.nodeValue; continue; }
+    if (want.hasAttribute("data-own")) continue;
+    for (const { name } of [...have.attributes]) if (!want.hasAttribute(name) && !IN_USE.has(name)) have.removeAttribute(name);
+    for (const { name, value } of want.attributes) if (have.getAttribute(name) !== value && !(IN_USE.has(name) && have.hasAttribute(name))) have.setAttribute(name, value);
+    matchChildren(have, want);
+  }
+  while (at) { const gone = at; at = at.nextSibling; gone.remove(); }
+}
+// Changed by using the page, not by drawing it: a menu that's open, and what markControls adds.
+const IN_USE = new Set(["aria-expanded", "open", "role", "tabindex"]);
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 

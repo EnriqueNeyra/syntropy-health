@@ -1,7 +1,7 @@
 import { api, del, get, patch, post, put } from "../api.js";
 import {
   ACCENTS, appBridge, applyAccent, currentAccent, customizeSections, embedded, nativeNav, noSidebar, refreshProfiles, sendPreferences,
-  setAccent, setProfile, setTheme, state as appState, themePreference,
+  setAccent, setProfile, setTheme, state as appState, themePreference, redrawPage,
 } from "../app.js";
 import { regionSystem, setUnitPreference, unitPreference } from "../units.js";
 import { renderAiTab } from "./settings-ai.js";
@@ -130,7 +130,10 @@ export async function render({ el, parts, state, navigate }) {
     opening = compact() && !chosen;
   });
   const body = $("#set-body", el);
-  const redraw = () => navigate(`#/settings/${tab}`);
+  const redraw = () => {
+    if (parts[1]) history.replaceState(history.state, "", `#/settings/${tab}`);      // what the address pointed out has been seen
+    redrawPage();
+  };
   // A window made narrower or wider goes between the two layouts, keeping the page (and what's typed in it) as it is. The
   // list by itself has no page behind it: that's fetched once there's room.
   const alone = compact() && !chosen;

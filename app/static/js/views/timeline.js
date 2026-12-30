@@ -143,8 +143,6 @@ export async function render({ el, params, state, navigate }) {
     draw();
   };
 
-  await Promise.all([load(), bar.ready]);
-
   const done = onAction(el, {
     "clear-all": () => { if (chosen.q) { chosen.q = ""; $("#tl-q", el).value = ""; } bar.clearAll(); },
     open: ({ id, kind, type }) => (kind === "workout" ? openWorkout(profile, id) : kind === "journal" ? navigate("#/journal")
@@ -152,5 +150,6 @@ export async function render({ el, params, state, navigate }) {
     labs: ({ day }) => { expanded.add(day); draw(); },
     more: () => load(true),
   });
+  await Promise.all([load(), bar.ready]);
   return () => { bar.close(); done(); };
 }

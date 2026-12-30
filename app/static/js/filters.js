@@ -301,6 +301,7 @@ export function filterBar({ el, profile, view, params, types = [], searchId, pla
   clearSearch.addEventListener("click", () => { search.value = ""; typed(); drawButtons(); search.focus(); });
   drawButtons();
 
-  // `ready` is the first answer, for the page to wait for and fail with.
-  return { ready: refresh(), chosen, query, refresh: recountAll, clearAll, address: search_, active: () => Boolean(howMany() || chosen.q), close: () => { left = true; open?.close(); sheet?.close(); } };
+  // `ready` is the first answer, for the page to wait for. Without it the page still has its list and its search, and the choices
+  // come with the next change.
+  return { ready: recountAll(), chosen, query, refresh: recountAll, clearAll, address: search_, active: () => Boolean(howMany() || chosen.q), close: () => { left = true; open?.close(); sheet?.close(); } };
 }

@@ -5,6 +5,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Pages stay still.** Saving a setting leaves you where you were instead of at the top, charts don't blink when a page updates, and
+  Sources changes only what's new while something is updating. Records and Timeline open what you tap as soon as the list is there.
 - **A page always finishes loading, or says why it can't.** When the connection drops or the server falls asleep, a page used to wait for
   minutes with nothing to see. It now asks again on a new connection, says within twenty seconds when the server can't be reached, and
   comes back by itself once it can.
