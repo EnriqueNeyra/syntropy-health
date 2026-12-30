@@ -343,7 +343,7 @@ const SESSIONS_SHOWN = 4;
 
 async function renderSecurity(body, { settings, redraw }) {
   const [{ sessions }, encryption, paired] = await Promise.all([get("/api/auth/sessions"), get("/api/settings/encryption"),
-    get("/api/screens").catch(() => ({ screens: [], browsers: false }))]);
+    get("/api/screens").catch((err) => ({ screens: [], err }))]);
   const on = settings.auth_required;
   const others = sessions.filter((s) => !s.device_name && !s.current);
   const ordered = [...sessions].sort((a, b) => Number(b.current || 0) - Number(a.current || 0));
@@ -359,8 +359,8 @@ async function renderSecurity(body, { settings, redraw }) {
     ${section("Computers and browsers", html`
       ${paired.screens.map((sc) => row(sc.name, `Paired ${fmtDate(sc.created_at)}${sc.last_seen_at ? `, last seen ${fmtSince(sc.last_seen_at)}` : ""}`,
         html`<button class="btn btn-sm btn-ghost" data-action="unpair-screen" data-id="${sc.id}" data-name="${sc.name}">Remove</button>`))}
-      ${paired.screens.length ? "" : html`<p class="set-none">None yet.</p>`}
-      ${isOwner() ? switchRow("browsers-on", "Let browsers on other devices pair", "Less secure than the apps: a browser can't verify this server.", paired.browsers) : ""}`,
+      ${paired.err ? html`<div id="paired-screens"></div>` : paired.screens.length ? "" : html`<p class="set-none">None yet.</p>`}
+      ${isOwner() && !paired.err ? switchRow("browsers-on", "Let browsers on other devices pair", "Less secure than the apps: a browser can't verify this server.", paired.browsers) : ""}`,
       { action: html`<button class="btn btn-sm" data-action="pair-screen">Pair a computer</button>`,
         tip: "Another computer opens Syntropy Health with the Mac or Windows app, paired once with a code. Whoever uses it still signs in." })}
     ${section(household() ? "Where you're signed in" : "Signed-in browsers", html`${ordered.slice(0, SESSIONS_SHOWN).map(session)}
@@ -375,6 +375,7 @@ async function renderSecurity(body, { settings, redraw }) {
         <li>Saved sign-ins are encrypted a second time inside the database.</li>
         <li>Each phone and AI app has its own access, which you can revoke.</li>
         <li>Every sign-in, update and export is in the <a href="#/settings/log">access log</a>.</li></ul></section>`);
+  if (paired.err) askAgain($("#paired-screens", body), paired.err, () => redraw());
   const netPanel = asBefore("net-panel", body);
   const askNet = () => networkStatus().then((net) => {
     if (isOwner()) renderNetworkPanel(netPanel, net, { onChange: () => redraw() });

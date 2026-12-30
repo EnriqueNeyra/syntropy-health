@@ -1232,3 +1232,19 @@ def test_the_panel_and_tools_work_in_webkit(webkit, app, width, shell):
     page.wait_for_selector(".msg-ai:last-child .msg-foot.ready")
     assert page.errors == [] and page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth + 1")
     context.close()
+
+
+def test_conversations_that_cannot_be_had_are_not_taken_for_none(page, app):
+    """A chat list that couldn't be loaded opened an empty new conversation, as if there had never been one."""
+    app[2].script.append({"text": "Your labs are fine."})
+    _ask(page)
+    _finished(page)
+    page.evaluate("location.hash = '#/journal'")
+    page.wait_for_selector("#jr-checkin")
+    page.route("**/api/ai/chats?*", lambda route: route.fulfill(status=500, json={"detail": "It broke"}))
+    page.evaluate("location.hash = '#/ask'")
+    error = page.locator(".page-error")
+    playwright_api.expect(error).to_contain_text("It broke")
+    page.unroute("**/api/ai/chats?*")
+    error.get_by_role("button", name="Try again").click()
+    page.get_by_text("Your labs are fine.").wait_for()

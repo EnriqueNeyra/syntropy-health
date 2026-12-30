@@ -64,14 +64,15 @@ export async function render({ el, state, params, navigate }) {
   const native = appCan("composer") && appCan("toolbar");
   const q = { profile: profile.id };
   const chatPath = (id) => `/api/ai/chats/${encodeURIComponent(id)}?profile=${encodeURIComponent(profile.id)}`;
-  let chats = (await get("/api/ai/chats", q, { fresh: true }).catch(() => ({ chats: [] }))).chats;
+  // One that can't be had isn't passed over for a new one, as if there had never been any.
+  let chats = (await get("/api/ai/chats", q, { fresh: true })).chats;
   let chatId = newId();
   let messages = [];
   // Pick up the conversation in the address or the latest one, unless a new one was asked for (File → New Chat in the
   // desktop app). An address from before switching person names a conversation that isn't theirs.
   if (params?.get("new")) history.replaceState(history.state, "", "#/ask");
   else {
-    const load = (id) => get(`/api/ai/chats/${encodeURIComponent(id)}`, q, { fresh: true }).catch(() => null);
+    const load = (id) => get(`/api/ai/chats/${encodeURIComponent(id)}`, q, { fresh: true }).catch((err) => { if (err.status === 404) return null; throw err; });
     const open = (params?.get("chat") && await load(params.get("chat"))) || (chats[0] && await load(chats[0].id));
     if (open) { chatId = open.id; messages = open.messages; }
   }

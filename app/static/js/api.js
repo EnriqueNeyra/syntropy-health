@@ -60,7 +60,8 @@ const CHECK_AFTER_MS = 5000, CHECK_MS = 4000, SECOND_TRY_MS = 8000, SLOW_MS = 60
 let checking = null;        // one question, however many are waiting
 const serverThere = () => (checking ??= reachable(CHECK_MS).finally(() => { checking = null; }));
 
-const SILENT = new TypeError("The server didn't answer in time");
+const SILENT = new TypeError("The server didn't answer in time"), GONE = new TypeError("The server went away while saving");
+const GONE_AFTER = 2;       // times in a row without an answer at all: about twenty seconds
 /** The first of `tries` to succeed; SILENT is thrown after `ms`. When all have failed, what the first failed with is. */
 function within(ms, ...tries) {
   let timer;
@@ -95,6 +96,18 @@ async function patient(make) {
     return await within(SECOND_TRY_MS, start());
   } finally {
     for (const stop of stops) stop.abort();     // what has answered has nothing left to stop
+  }
+}
+
+/** Something being saved, asked once, for as long as the server is there. A browser waits a minute or more on a connection that has gone
+ * silent, and the button that saves stays busy with it. */
+async function saved(ask) {
+  const stop = new AbortController(), done = ask(stop.signal).then(async (r) => [r, await r.text()]);
+  done.catch(() => {});
+  for (let gone = 0; ;) {
+    try { return await within(CHECK_AFTER_MS, done); } catch (err) { if (err !== SILENT) throw err; }
+    gone = await Promise.race([serverThere(), done.then(() => true, () => true)]) ? 0 : gone + 1;
+    if (gone === GONE_AFTER) { stop.abort(); throw GONE; }
   }
 }
 
@@ -137,13 +150,14 @@ export async function api(path, { method = "GET", body, query, form, raw = false
   let res, text;
   try {
     // What changes something is asked once: it may have been done, and only its answer was lost.
-    if (raw || method !== "GET") res = await ask();
+    if (raw || form) res = await ask();       // an upload may take all the connection there is
+    else if (method !== "GET") [res, text] = await saved(ask);
     else [res, text] = await patient(async (signal, begun) => { const r = await ask(signal); begun(); return [r, await r.text()]; });
     if (raw) return res;
     text ??= await res.text();
   } catch (err) {
     if (err?.name === "AbortError") throw err;
-    throw new ApiError(0, unreachableMessage(), null);
+    throw new ApiError(0, err === GONE ? "The server stopped answering, so this may not have been saved. Check before trying again." : unreachableMessage(), null);
   }
   let data = null;
   if (text) { try { data = JSON.parse(text); } catch { data = { detail: text }; } }

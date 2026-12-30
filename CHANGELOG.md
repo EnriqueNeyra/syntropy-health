@@ -40,6 +40,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   place in the directory since the start of December.
 - Days are told by the server's time zone, not UTC, when a restored backup names a zone this computer doesn't know, and the log says so. A
   count of readings that fails is said there too, and isn't started again with every page.
+- **Saving ends when the server is gone.** On a connection that had gone silent the button stayed busy for a minute or more. It now stops
+  after about 20 seconds and says that it may not have been saved. A slow server is still waited for.
+- What couldn't be loaded is no longer shown as if there were nothing: Ask's conversations, and the computers paired in Settings.
 
 ## 1.11.2
 
