@@ -631,6 +631,7 @@ def audit_log(limit: int = 100, principal: auth.Principal = Depends(auth.require
                             (*params, max(1, min(limit, 500)))).fetchall()
         names = {r["id"]: r["name"] for r in conn.execute("SELECT a.id, p.name FROM accounts a JOIN profiles p ON p.id = a.profile_id")}
         devices = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM devices")}
+        screens = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM screens")}
         known = {"source": {r["id"]: r["display_name"] for r in conn.execute("SELECT id, display_name FROM connections")},
                  "person": names,
                  "for": {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM profiles")},
@@ -638,7 +639,7 @@ def audit_log(limit: int = 100, principal: auth.Principal = Depends(auth.require
     events = rows_to_dicts(rows)
     for e in events:
         kind, _, ref = (e["actor"] or "").partition(":")
-        e["who"] = (names.get(ref) if kind == "user" else devices.get(ref) if kind == "device" else
+        e["who"] = (names.get(ref) if kind == "user" else devices.get(ref) if kind == "device" else screens.get(ref) if kind == "screen" else
                     (known["app"].get(ref) or ref or "AI app on this computer") if kind == "mcp" else
                     "Ask" if kind == "ask" else
                     ai_agents.AGENTS.get(ref.partition(":")[0], {}).get("label") if kind == "agent" and ":" in ref else None) or e["actor"]

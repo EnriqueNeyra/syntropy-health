@@ -699,7 +699,7 @@ const AUDIT_ACTIONS = {
 };
 // Who did it, for what has no name of its own here, or no longer has one.
 const BY = { user: "", ai: "AI", cli: "Command line", scheduler: "Automatic", system: "Automatic" };
-const GONE_BY = { user: "Removed account", device: "Removed device", mcp: "Removed AI app", agent: "AI app" };
+const GONE_BY = { user: "Removed account", device: "Removed device", screen: "Removed computer or browser", mcp: "Removed AI app", agent: "AI app" };
 function whoDid({ who, actor = "" }) {
   const [kind, ref] = [actor?.split(":")[0] || "", actor?.slice(actor.indexOf(":") + 1) || ""];
   if (who && who !== actor && !(who === ref && /^[0-9a-f-]{12,}$/.test(ref))) return who;

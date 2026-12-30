@@ -758,9 +758,9 @@ function centerSection(smooth) {
 
 /** Moves the highlight to the current section without rebuilding the navigation, unless a hidden one comes or goes. */
 function markActive(current) {
-  const visiting = current === shownRoute ? guest : layout.hidden.has(current) ? current : null;
-  if (visiting !== guest) { guest = visiting; renderNav(); }
   const section = sectionOf(current);
+  const visiting = current === shownRoute ? guest : layout.hidden.has(section) ? section : null;
+  if (visiting !== guest) { guest = visiting; renderNav(); }
   for (const a of document.querySelectorAll("#nav a, #mobile-nav a, #section-bar a")) {
     const here = a.getAttribute("href") === `#/${section}`;
     a.classList.toggle("active", here);

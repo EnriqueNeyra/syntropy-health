@@ -1248,3 +1248,20 @@ def test_conversations_that_cannot_be_had_are_not_taken_for_none(page, app):
     page.unroute("**/api/ai/chats?*")
     error.get_by_role("button", name="Try again").click()
     page.get_by_text("Your labs are fine.").wait_for()
+
+
+def test_a_conversation_that_cannot_be_opened_leaves_the_others_and_a_new_one(page, app):
+    app[2].script.append({"text": "Your labs are fine."})
+    _ask(page)
+    _finished(page)
+    page.evaluate("location.hash = '#/journal'")
+    page.wait_for_selector("#jr-checkin")
+    page.route("**/api/ai/chats/*", lambda route: route.fulfill(status=500, json={"detail": "It broke."}) if route.request.method == "GET" else route.fallback())
+    page.evaluate("location.hash = '#/ask'")
+    said = page.locator("[data-lost]")
+    playwright_api.expect(said).to_contain_text("Your last conversation couldn't be opened: It broke.")
+    assert page.locator(".page-error").count() == 0
+    page.unroute("**/api/ai/chats/*")
+    said.get_by_role("button", name="Try again").click()
+    page.get_by_text("Your labs are fine.").wait_for()
+    assert said.count() == 0

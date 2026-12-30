@@ -64,12 +64,13 @@ def test_the_log_says_who_in_words(browser, fresh_server):
     try:
         page = s.open("#/settings/log")
         events = [("user", "user"), ("scheduler", "scheduler"), ("cli", "cli"), ("ai", "ai"), ("user:acc_1", "user:acc_1"), ("mcp:0123456789abcdef", "0123456789abcdef"),
-                  ("device:d1", "Alex's iPhone"), ("mcp:t1", "Claude Desktop")]
+                  ("device:d1", "Alex's iPhone"), ("mcp:t1", "Claude Desktop"), ("screen:scr_1", "screen:scr_1"), ("screen:scr_2", "Kitchen laptop")]
         page.route("**/api/audit?*", lambda r: r.fulfill(json={"events": [{"at": 1767000000 - i, "action": "connection.created", "actor": actor, "who": who, "detail": None}
                                                                          for i, (actor, who) in enumerate(events)]}))
         page.reload()
         page.wait_for_selector(".log-row")
-        assert page.locator(".log-who").all_inner_texts() == ["", "Automatic", "Command line", "AI", "Removed account", "Removed AI app", "Alex's iPhone", "Claude Desktop"]
+        assert page.locator(".log-who").all_inner_texts() == ["", "Automatic", "Command line", "AI", "Removed account", "Removed AI app", "Alex's iPhone", "Claude Desktop",
+                                                                  "Removed computer or browser", "Kitchen laptop"]
     finally:
         s.close()
 
