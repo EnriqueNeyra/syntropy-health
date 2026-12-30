@@ -150,7 +150,9 @@ class Session:
         self.ctx.add_init_script(APP_MODULE)
         self.page = self.ctx.new_page()
         self.page.on("pageerror", lambda e: None if left_behind(e) else self.errors.append(f"page error: {e}"))
-        self.page.on("console", lambda m: self.errors.append(f"console: {m.text}") if m.type == "error" else None)
+        # Firefox writes down that what draws in 3D tried whether it may make code of its own (it may not, and does without).
+        self.page.on("console", lambda m: self.errors.append(f"console: {m.text}")
+                     if m.type == "error" and not ("a JavaScript eval" in m.text and "/vendor/niivue/" in m.text) else None)
         self.page.set_default_timeout(10000)
         self.signed_in = sign_in
         if sign_in:
