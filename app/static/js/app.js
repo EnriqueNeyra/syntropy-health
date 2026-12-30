@@ -880,6 +880,8 @@ async function route(opts) {
       next.addEventListener("animationend", () => next.classList.remove("page-enter"), { once: true });
     }
     current.replaceWith(next);
+    // Shown while it's still loading, the page has the line above it before its own content: after it, it would push that down.
+    simulated.then((has) => { if (seq === renderSeq) drawSimulatedNote(has); });
     // What needs a size to lay itself out (charts, the Overview's grid) does it now, before this page is ever painted half done.
     next.dispatchEvent(new Event("page-shown"));
     if (!keepScroll) scrollToTop();

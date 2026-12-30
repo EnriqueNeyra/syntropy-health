@@ -153,6 +153,23 @@ def test_a_page_arrives_with_the_parts_that_come_at_once(session, tab, part):
     assert seen and not any(seen), "shown before it was whole"
 
 
+def test_the_line_above_a_slow_page_is_there_before_its_content(session):
+    """A page slow enough to show grey boxes got its content first and "Includes simulated data" after, pushing it down."""
+    page = session.open("#/journal")
+
+    def slowly(route) -> None:
+        page.wait_for_timeout(700)
+        route.continue_()
+    page.route("**/api/observations?*", slowly)
+    page.route("**/api/goals?*", slowly)
+    page.evaluate("""() => { window.__tops = []; const look = () => { const tabs = document.querySelector('#tr-tabs');
+      if (tabs) window.__tops.push(Math.round(tabs.getBoundingClientRect().top)); requestAnimationFrame(look); }; look(); }""")
+    session.open("#/trends")
+    page.wait_for_selector(".sim-note")
+    session.settle()
+    assert len(set(page.evaluate("window.__tops"))) == 1
+
+
 def test_alerts_that_could_not_be_had_can_be_asked_for_again(session):
     page = session.page
     page.route("**/api/profiles/*/alerts", lambda route: route.fulfill(status=500, json={"detail": "No."}))
