@@ -1,7 +1,7 @@
 // Add lab results: typed in, or read from a report (a PDF, or a photo of each page) on the server or with the person's AI provider
 // key, then checked row by row beside the pages they came from, and saved with the originals kept.
 import { api, get, post, whenBack } from "../api.js";
-import { $, $$, fieldsChanged, fmtDate, html, icon, modal, mount, toast, isoDay, prefersStill, busy, onDate } from "../ui.js";
+import { $, $$, fieldsChanged, fmtDate, html, icon, modal, mount, remount, toast, isoDay, prefersStill, busy, onDate } from "../ui.js";
 import { confirmAiProvider } from "../consent.js";
 
 const nativeNav = document.documentElement.hasAttribute("data-native-nav");
@@ -149,6 +149,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
   const source = $("#lab-source", m.el);
   const review = $("#lab-review", m.el);
 
+  const FIELDS = ["test", "value", "unit", "ref_low", "ref_high"];
   const readRows = () => {
     const dateBox = $("#lab-date", m.el);
     if (dateBox) collected = dateBox.value;
@@ -156,7 +157,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     $$(".lab-row", m.el).forEach((tr) => {
       const row = rows[Number(tr.dataset.i)];
       if (!row) return;
-      for (const k of ["test", "value", "unit", "ref_low", "ref_high"]) row[k] = tr.querySelector(`[data-k="${k}"]`).value.trim();
+      for (const k of FIELDS) row[k] = tr.querySelector(`[data-k="${k}"]`).value.trim();
     });
   };
 
@@ -177,14 +178,13 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
       <div class="small lab-problem" data-row-problem role="alert"></div>`;
   };
 
+  /** The rows as they are now. The boxes stay the same ones: this comes while the next is typed in, and while a button is pressed. */
   const drawRows = () => {
     const keep = review.scrollTop;
-    const choosing = picker && { id: picker.input.id, chosen: picker.chosen };       // the next test, typed while the last one was asked about
-    closePicker();
     const hard = rows.filter((r) => r.unsure?.length).length;
     const already = rows.filter((r) => r.skip).length;
     const fromReport = Boolean(readAs);
-    mount(review, html`<div class="stack">
+    remount(review, html`<div class="stack">
       ${readAs ? html`<div class="banner warn small"><div class="grow">${readAs === "text" ? "Check each row against the page before saving."
           : "Photos and scanned pages are read with mistakes. Check each row against the page before saving."}
           ${hard ? ` ${hard === 1 ? "1 row was" : `${hard} rows were`} hard to read and ${hard === 1 ? "is" : "are"} marked.` : ""}</div></div>` : ""}
@@ -198,24 +198,29 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
       <div class="table-wrap"><table class="table lab-table">
         <thead><tr><th>Test</th><th>Result</th><th>Unit</th><th>Range low</th><th>Range high</th><th aria-label="Remove row"></th></tr></thead>
         <tbody>${rows.map((r, i) => html`<tr class="lab-row ${r.skip ? "lab-left-out" : ""}" data-i="${i}" data-loinc="${r.loinc || ""}" data-flag="${r.flag || ""}" data-date="${r.date || ""}" data-matched="${r.matched || ""}">
-          <td class="lab-cell-test" data-label="Test"><input class="input ${r.unsure?.includes("test") ? "lab-unsure" : ""}" data-k="test" id="lab-test-${i}" value="${r.test || ""}" placeholder="${fromReport ? "" : "e.g. Ferritin"}" aria-label="Test"
+          <td class="lab-cell-test" data-label="Test"><input class="input ${r.unsure?.includes("test") ? "lab-unsure" : ""}" data-k="test" id="lab-test-${i}" placeholder="${fromReport ? "" : "e.g. Ferritin"}" aria-label="Test"
               role="combobox" aria-autocomplete="list" aria-expanded="false" autocomplete="off" autocapitalize="off" spellcheck="false">
             ${noteFor(r, i)}</td>
-          <td class="lab-cell-value" data-label="Result"><input class="input ${r.unsure?.includes("value") ? "lab-unsure" : ""}" data-k="value" id="lab-value-${i}" value="${r.value ?? ""}" placeholder="${fromReport ? "" : "48"}" aria-label="Result" autocapitalize="off" autocomplete="off"></td>
-          <td class="lab-cell-unit" data-label="Unit"><input class="input ${r.unsure?.includes("unit") ? "lab-unsure" : ""}" data-k="unit" id="lab-unit-${i}" value="${r.unit || ""}" placeholder="${fromReport ? "" : "ng/mL"}" aria-label="Unit" autocapitalize="off" spellcheck="false"></td>
-          <td class="lab-cell-low" data-label="Range low"><input class="input ${r.unsure?.includes("range") ? "lab-unsure" : ""}" data-k="ref_low" id="lab-ref_low-${i}" value="${r.ref_low ?? ""}" aria-label="Range low"></td>
-          <td class="lab-cell-high" data-label="Range high"><input class="input ${r.unsure?.includes("range") ? "lab-unsure" : ""}" data-k="ref_high" id="lab-ref_high-${i}" value="${r.ref_high ?? ""}" aria-label="Range high"></td>
+          <td class="lab-cell-value" data-label="Result"><input class="input ${r.unsure?.includes("value") ? "lab-unsure" : ""}" data-k="value" id="lab-value-${i}" placeholder="${fromReport ? "" : "48"}" aria-label="Result" autocapitalize="off" autocomplete="off"></td>
+          <td class="lab-cell-unit" data-label="Unit"><input class="input ${r.unsure?.includes("unit") ? "lab-unsure" : ""}" data-k="unit" id="lab-unit-${i}" placeholder="${fromReport ? "" : "ng/mL"}" aria-label="Unit" autocapitalize="off" spellcheck="false"></td>
+          <td class="lab-cell-low" data-label="Range low"><input class="input ${r.unsure?.includes("range") ? "lab-unsure" : ""}" data-k="ref_low" id="lab-ref_low-${i}" aria-label="Range low"></td>
+          <td class="lab-cell-high" data-label="Range high"><input class="input ${r.unsure?.includes("range") ? "lab-unsure" : ""}" data-k="ref_high" id="lab-ref_high-${i}" aria-label="Range high"></td>
           <td class="lab-cell-remove"><button class="btn btn-ghost btn-icon btn-sm" data-remove="${i}" aria-label="Remove row">${icon("x")}</button></td></tr>`)}</tbody>
       </table></div>
       <div><button class="btn btn-sm" data-add>${icon("plus")} Add another test</button></div>
       <p class="hint">Ranges are optional. A range like "&lt;200" has only a high end.</p>
     </div>`);
+    // What the boxes hold is put in them here, and only here: Safari doesn't tell of a change back to what a box was drawn with.
+    // One that already says it keeps its spaces and the cursor.
+    const put = (box, value) => { if (box && box.value.trim() !== value) box.value = value; };
+    put($("#lab-date", review), collected);
+    put($("#lab-name", review), String(lab || "").trim());
+    $$(".lab-row", review).forEach((tr, i) => {
+      for (const k of FIELDS) put(tr.querySelector(`[data-k="${k}"]`), String(rows[i][k] ?? "").trim());
+    });
     review.scrollTop = keep;
-    const again = choosing && document.getElementById(choosing.id);
-    if (again && again === document.activeElement) {
-      openPicker(again);
-      if (picker && choosing.chosen >= 0) choosePick(choosing.chosen);
-    }
+    // The list under the next test's name stays too, for as long as that box does.
+    if (picker && picker.input === document.activeElement) { tiePicker(); placePicker(); } else closePicker();
     const count = rows.filter((r) => !r.skip && r.test && String(r.value ?? "").trim()).length;
     const save = m.el.querySelector("[data-save]");
     save.textContent = count ? `Save ${count} result${count === 1 ? "" : "s"}` : "Save results";
@@ -476,6 +481,13 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     picker.input.removeAttribute("aria-controls");
     picker = null;
   }
+  /** Says to a screen reader that the list belongs to the box, and which test in it is chosen. */
+  const tiePicker = () => {
+    picker.input.setAttribute("aria-expanded", "true");
+    picker.input.setAttribute("aria-controls", picker.menu.id);
+    if (picker.chosen >= 0) picker.input.setAttribute("aria-activedescendant", picker.options[picker.chosen].id);
+    else picker.input.removeAttribute("aria-activedescendant");
+  };
   const placePicker = () => {
     const r = picker.input.getBoundingClientRect();
     const width = Math.min(Math.max(r.width, 300), window.innerWidth - 16);
@@ -488,10 +500,8 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
   const choosePick = (i) => {
     picker.chosen = i;
     picker.options.forEach((o, k) => { o.classList.toggle("active", k === i); o.setAttribute("aria-selected", String(k === i)); });
-    if (i >= 0) {
-      picker.options[i].scrollIntoView({ block: "nearest" });
-      picker.input.setAttribute("aria-activedescendant", picker.options[i].id);
-    } else picker.input.removeAttribute("aria-activedescendant");
+    if (i >= 0) picker.options[i].scrollIntoView({ block: "nearest" });
+    tiePicker();
   };
   const openPicker = (input, { all = false } = {}) => {
     const typed = input.value.trim();
@@ -509,14 +519,13 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
       menu.addEventListener("mousedown", (e) => e.preventDefault());
       menu.addEventListener("click", (e) => { const o = e.target.closest("[data-n]"); if (o) pick(picker.found[Number(o.dataset.n)]); });
       picker = { menu, input, options: [], chosen: -1, found: [] };
-      input.setAttribute("aria-expanded", "true");
-      input.setAttribute("aria-controls", menu.id);
     }
     picker.found = found;
     mount(picker.menu, found.map((t, n) => html`<div class="lab-pick" role="option" id="lab-pick-${n}" data-n="${n}" aria-selected="false">
       <span class="grow truncate">${t.name}</span>${t.unit ? html`<span class="small muted">${t.unit}</span>` : ""}</div>`));
     picker.options = [...picker.menu.children];
     picker.chosen = -1;
+    tiePicker();
     placePicker();
   };
   /** A test chosen from the list: its usual name, its code (so the result joins that test's history) and, in an empty box, its unit. */
@@ -645,17 +654,13 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     // Typed on while it was being looked up: what's in the boxes now is looked up when they're left.
     const now = `${tr.querySelector("[data-k=test]")?.value.trim()}|${tr.querySelector("[data-k=unit]")?.value.trim()}`;
     if (tr.isConnected && now !== asked) return;
-    const typing = document.activeElement?.closest?.(".lab-row") === tr && document.activeElement.dataset.k;
-    const typed = typing ? document.activeElement.value : null;
-    const kept = { test: row.test, unit: row.unit, loinc: row.loinc, matched: row.matched };
+    const { test, unit } = row;
     readRows();
-    Object.assign(row, kept);
-    if (typing && !["test", "unit"].includes(typing)) row[typing] = typed.trim();
-    await checkOnFile();
+    Object.assign(row, { test, unit });        // as it was found to be called
     drawRows();
-    // The box being typed in keeps exactly what's in it, cursor and all.
-    const back = typing && $(`.lab-row[data-i="${tr.dataset.i}"] [data-k="${typing}"]`, m.el);
-    if (back && typed !== null && !["test", "unit"].includes(typing)) back.value = typed;
+    await checkOnFile();
+    readRows();
+    drawRows();
   });
   m.el.addEventListener("input", (e) => {
     const tr = e.target.closest?.(".lab-row");

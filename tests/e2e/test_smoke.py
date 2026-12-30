@@ -203,7 +203,7 @@ def test_back_returns_to_where_the_page_was_scrolled(browser, server):
     page.go_back()
     page.wait_for_selector("#imp-status", state="attached")
     s.settle()
-    assert page.evaluate("window.scrollY") == 300
+    assert abs(page.evaluate("window.scrollY") - 300) <= 1          # Firefox rounds a place between two pixels either way
     # Going there afresh starts at the top.
     s.open("#/journal")
     s.open("#/sources")

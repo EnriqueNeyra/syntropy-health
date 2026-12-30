@@ -70,7 +70,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - A zip backup restored from that page can be one that holds its own key. It said the key wasn't on this computer.
 - **Nothing you've typed or chosen is lost on the way.** A check-in half filled in stays when you log something else, a date can be typed in Journal,
   Workouts and lab results, and a question half typed in Ask is there when you come back. "Add lab results" no longer closes by itself when something
-  it can do without couldn't be loaded.
+  it can do without couldn't be loaded, and what you type in the next row while the last one is looked up stays, with the cursor where it was.
 - **Back takes you where you were:** the same place in the list, with the search, the filters and the period you had chosen, in Records, Timeline,
   Journal, Workouts, Trends and Scans.
 - **What you press counts once, and shows that it's working.** On a slow server a lab result or a medicine could be saved twice, and many buttons

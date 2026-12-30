@@ -73,8 +73,8 @@ def test_a_date_counts_once_it_is_whole(session):
         field.evaluate("(f, v) => { f.focus(); f.dispatchEvent(new KeyboardEvent('keydown', { key: v.slice(-1), bubbles: true })); f.value = v; for (const e of ['input', 'change']) f.dispatchEvent(new Event(e, { bubbles: true })); }", typed)
     page.wait_for_timeout(300)
     assert not asked
-    field.evaluate("(f) => f.blur()")
-    session.settle()
+    with page.expect_request("**/api/records*"):          # settled can be before it's asked
+        field.evaluate("(f) => f.blur()")
     assert asked and all("2024-03-15" in u for u in asked if "00" in u and "03-15" in u)
     assert not session.errors
 

@@ -5,12 +5,26 @@ import base64
 import json
 
 import pytest
+from playwright.sync_api import expect
 
 from tests.e2e.conftest import CSRF, Session, add_record, seed
 from tests.e2e.test_ask_browser import Model
 from tests.test_lab_report import pdf, two_columns
 
 REPORT = two_columns()
+
+
+def shown(page) -> list[str]:
+    return [i.input_value() for i in page.locator(".lab-row [data-k=test]").all()]
+
+
+def row_of(page, test: str):
+    """The row of a test, once it's there. A box's contents aren't in the page's source, so no selector finds them."""
+    for _ in range(100):
+        if test in (names := shown(page)):
+            return page.locator(".lab-row").nth(names.index(test))
+        page.wait_for_timeout(100)
+    raise AssertionError(f"no row for {test}, only {names}")
 
 
 def drop_on(page, selector, name="report.pdf", data=REPORT, kind="application/pdf"):
@@ -47,7 +61,7 @@ def test_a_report_dropped_on_sources_ends_up_everywhere_and_stays_with_its_resul
 
     # Choosing a row points out its line on the page.
     # A name the lab shortens is shown as the test it's filed under, with what was printed under it.
-    row = page.locator(".lab-row", has=page.locator("[data-k=test][value='White blood cells']"))
+    row = row_of(page, "White blood cells")
     assert "Printed as WBC" in row.inner_text()
     value = row.locator("[data-k=value]")
     value.click()
@@ -121,14 +135,14 @@ def test_results_already_on_file_are_pointed_out_and_left_out(browser, fresh_ser
     page.wait_for_selector(".lab-drop")
     page.locator("#lab-file").set_input_files({"name": "report.pdf", "mimeType": "application/pdf", "buffer": REPORT})
     page.wait_for_selector(".lab-panes.lab-both")
-    glucose = page.locator(".lab-row", has=page.locator("[data-k=test][value='Glucose']"))
-    sodium = page.locator(".lab-row", has=page.locator("[data-k=test][value='Sodium']"))
+    glucose = row_of(page, "Glucose")
+    sodium = row_of(page, "Sodium")
     assert "Already on file" in glucose.inner_text() and "lab-left-out" in glucose.get_attribute("class")
     assert "another result" in sodium.inner_text() and "lab-left-out" not in sodium.get_attribute("class")
     assert page.locator("[data-save]").inner_text() == "Save 3 results"
     glucose.locator("[data-keep]").click()
     assert page.locator("[data-save]").inner_text() == "Save 4 results"
-    page.locator(".lab-row", has=page.locator("[data-k=test][value='Glucose']")).locator("[data-keep]").click()
+    row_of(page, "Glucose").locator("[data-keep]").click()
     assert page.locator("[data-save]").inner_text() == "Save 3 results"
     # Changing the day asks again: on another day, nothing's on file.
     page.locator("#lab-date").fill("2026-09-11")
@@ -193,10 +207,6 @@ def open_report_dialog(browser, fresh_server, *files):
     return c, s, page
 
 
-def shown(page) -> list[str]:
-    return [i.input_value() for i in page.locator(".lab-row [data-k=test]").all()]
-
-
 def test_several_files_chosen_together_are_one_report(browser, fresh_server):
     c, s, page = open_report_dialog(browser, fresh_server, ("page 1.pdf", PAGE_ONE), ("page 2.pdf", PAGE_TWO))
     page.locator(".lab-page").nth(1).wait_for()
@@ -205,7 +215,7 @@ def test_several_files_chosen_together_are_one_report(browser, fresh_server):
     assert shown(page) == ["Glucose", "Sodium", "Lymphocytes %", "Lymphocytes (absolute)"]
     assert page.locator("#lab-date").input_value() == "2026-09-12"          # the first page says the day for both
     # A row from the second file points at the second page.
-    page.locator(".lab-row", has=page.locator("[data-k=test][value='Lymphocytes %']")).locator("[data-k=value]").click()
+    row_of(page, "Lymphocytes %").locator("[data-k=value]").click()
     assert page.locator(".lab-page[data-page='1'] .lab-mark").count() == 1
     page.locator("[data-save]").click()
     page.wait_for_selector("#rec-added")
@@ -288,14 +298,14 @@ def test_an_ai_app_on_the_computer_is_offered_to_read_every_file_and_where_it_di
 
 def test_pages_can_be_added_to_what_was_read(browser, fresh_server):
     c, s, page = open_report_dialog(browser, fresh_server, ("page 1.pdf", PAGE_ONE))
-    row = page.locator(".lab-row", has=page.locator("[data-k=test][value='Glucose']")).locator("[data-k=value]")
+    row = row_of(page, "Glucose").locator("[data-k=value]")
     row.fill("93")                                                          # a correction made before the next page arrives
     row.press("Tab")
     page.locator("#lab-more").set_input_files({"name": "page 2.pdf", "mimeType": "application/pdf", "buffer": PAGE_TWO})
     page.locator(".lab-page").nth(1).wait_for()
     page.locator(".lab-pages-head", has_text="2 files").wait_for()
     assert shown(page)[:2] == ["Glucose", "Sodium"] and "Lymphocytes %" in shown(page)
-    assert page.locator(".lab-row", has=page.locator("[data-k=test][value='Glucose']")).first.locator("[data-k=value]").input_value() == "93"
+    assert row_of(page, "Glucose").locator("[data-k=value]").input_value() == "93"
     # Choosing another starts over.
     page.locator("#lab-file").set_input_files({"name": "page 2.pdf", "mimeType": "application/pdf", "buffer": PAGE_TWO})
     page.locator(".lab-pages-head", has_text="page 2.pdf").wait_for()
@@ -307,7 +317,7 @@ def test_pages_can_be_added_to_what_was_read(browser, fresh_server):
 
 def test_pages_that_cant_be_read_leave_the_report_thats_open(browser, fresh_server):
     c, s, page = open_report_dialog(browser, fresh_server, ("page 1.pdf", PAGE_ONE))
-    row = page.locator(".lab-row", has=page.locator("[data-k=test][value='Glucose']")).locator("[data-k=value]")
+    row = row_of(page, "Glucose").locator("[data-k=value]")
     row.fill("93")
     row.press("Tab")
     before = shown(page)
@@ -377,6 +387,57 @@ def test_a_test_is_chosen_from_a_list_that_knows_what_labs_call_it(browser, fres
     third.fill("Zonulin")
     third.press("Tab")
     page.locator(".lab-row").nth(2).get_by_text("Custom test").wait_for()
+    assert s.errors == []
+    s.close()
+    c.close()
+
+
+def test_what_is_typed_and_pressed_while_a_result_is_checked_counts(browser, fresh_server):
+    """Leaving a box asks the server about it, and the answer draws the rows again: over what's typed in the next one by then, and
+    under the button being pressed."""
+    c, s, page = open_report_dialog(browser, fresh_server)
+    page.locator("[data-mode=type]").click()
+    page.wait_for_selector(".lab-modal[data-loaded], [data-loaded] .lab-row", state="attached")
+    names = page.locator(".lab-row [data-k=test]")
+    values = page.locator(".lab-row [data-k=value]")
+    held = []
+    page.route("**/api/labs/on-file", lambda route: held.append(route))
+    names.nth(0).click()
+    names.nth(0).press_sequentially("a1c")
+    page.locator("#lab-picker .lab-pick", has_text="Hemoglobin A1c").click()
+    values.nth(0).press_sequentially("5.4")
+    names.nth(1).click()
+    names.nth(1).press_sequentially("vitamin ")
+    page.wait_for_selector("#lab-picker .lab-pick")
+    names.nth(1).evaluate("(f) => f.setSelectionRange(3, 3)")
+    with page.expect_response("**/api/labs/on-file"):
+        for route in held:
+            route.continue_()
+    page.unroute("**/api/labs/on-file")
+    expect(page.locator("[data-save]")).to_have_text("Save 1 result")
+    page.wait_for_timeout(200)
+    assert held and names.nth(1).input_value() == "vitamin " and values.nth(0).input_value() == "5.4"
+    assert names.nth(1).evaluate("(f) => [f === document.activeElement, f.selectionStart]") == [True, 3]
+    assert page.locator("#lab-picker .lab-pick").count()
+    # Escape is still for the list: the dialog doesn't ask whether to throw everything away.
+    names.nth(1).press("Escape")
+    page.wait_for_selector("#lab-picker", state="detached")
+    assert page.locator(".modal").count() == 1
+    # A press as long as a person's, on a button in the rows, right after typing.
+    names.nth(1).fill("")
+    values.nth(0).click()
+    page.keyboard.type("5")
+    rows = page.locator(".lab-row").count()
+    page.locator("[data-add]").scroll_into_view_if_needed()
+    page.locator("[data-add]").click(delay=300)
+    expect(page.locator(".lab-row")).to_have_count(rows + 1)
+    assert values.nth(0).input_value() == "5.45"
+    # With a row taken out, each of the others keeps what it holds.
+    names.nth(1).fill("Zonulin")
+    values.nth(1).fill("30")
+    page.locator("[data-remove='0']").click(delay=300)
+    expect(page.locator(".lab-row")).to_have_count(rows)
+    assert names.nth(0).input_value() == "Zonulin" and values.nth(0).input_value() == "30"
     assert s.errors == []
     s.close()
     c.close()
