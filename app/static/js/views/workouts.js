@@ -145,7 +145,7 @@ export async function render({ el, params, state, was }) {
     mount(el, html`${head}
       <div class="toolbar">
         ${rangePicker(range)}
-        ${anyInRange || type ? html`<select class="input toolbar-select" data-type-filter data-in-address aria-label="Kind of workout">
+        ${anyInRange || type ? html`<select class="input toolbar-select" data-type-filter data-carries-over aria-label="Kind of workout">
           <option value="">All workouts</option>
           ${types.map((t) => html`<option value="${t.name}" ${t.name === type ? "selected" : ""}>${t.name} (${t.count})</option>`)}
           ${type && !types.some((t) => t.name === type) ? html`<option value="${type}" selected>${type} (0)</option>` : ""}

@@ -199,6 +199,7 @@ export const state = {
 
 let cleanup = null;
 let ownAddress = null;
+let onScreen = null;       // what the page on screen had set, while the one to take its place is being drawn
 /**
  * For a page that follows its own address itself rather than being drawn again (File → New Chat while on Ask): `fn(route,
  * params)` returns true if it did. Lasts until the page goes.
@@ -835,7 +836,9 @@ async function route(opts) {
   const standing = there && !cleanup?.first;
   // Another page is on its way: the one on screen is let go of below, so it can't stand in for that one if it doesn't come.
   if (!standing) drawn = null;
-  const before = { address: ownAddress, toolbar: toolbarItems, composer: composerHandlers };
+  // What the page on screen had set. Asked for again before the last drawing was there, it's what it had before that one.
+  const before = (standing && onScreen) || { address: ownAddress, toolbar: toolbarItems, composer: composerHandlers };
+  onScreen = standing ? before : null;
   // What the page on screen has been opened to, for the one that takes its place: a page says so with `off.place`.
   const was = (standing && cleanup?.place?.()) || null;
   ownAddress = null;
@@ -885,7 +888,7 @@ async function route(opts) {
   const show = () => {
     if (shown || seq !== renderSeq) return;
     shown = true;
-    drawn = null;
+    drawn = onScreen = null;
     const current = $("#view"), arriving = Boolean(landing);
     landing = null;
     const focused = !arriving && current.contains(document.activeElement) ? focusIn(document.activeElement) : null;
@@ -1040,10 +1043,10 @@ function startedOn(e) {
   fields = new Map([...fields].filter(([known]) => known.isConnected));
   fields.set(f, e.type !== "change" ? said(f) : ticked(f) ? !f.checked : null);      // changed already
 }
-/** Whether one is being written in, or says something that isn't kept anywhere yet. `data-in-address`: it's in the page's address, so
- * the page drawn again says the same. */
+/** Whether one is being written in, or says something that isn't kept anywhere yet. `data-carries-over`: the page drawn again
+ * says the same, by its address or by what the one before handed on (`place`). */
 const unfinished = () => [...fields].some(([f, was]) => f.isConnected && f.closest("#view")
-  && ((f === document.activeElement && !chosen(f)) || (said(f) !== was && !f.closest("[data-in-address]"))));
+  && ((f === document.activeElement && !chosen(f)) || (said(f) !== was && !f.closest("[data-carries-over]"))));
 // Saved: a box ticked or a choice made is on the server now, and so is what was typed if it's in what was sent.
 const written = (v) => (v && typeof v === "object" ? Object.values(v).flatMap(written) : [String(v ?? "").trim()]);
 onDataChanged((sent) => {
@@ -1102,6 +1105,7 @@ async function letUp() {
 
 /** The page on screen stays after all: what the one meant to replace it had set is its own again. */
 function putBack({ address, toolbar, composer }) {
+  onScreen = null;
   ownAddress = address;
   if (toolbarItems !== toolbar) setToolbar(toolbar);
   if (composerHandlers !== composer) setComposer(composer);
@@ -1510,8 +1514,9 @@ async function boot() {
     freshen();
   });
   // Fetch the other sections' code in the background so the first visit to each doesn't wait for it. In the phone apps each section
-  // has a screen of its own, and all of them would fetch everything.
-  if (!nativeNav) setTimeout(() => Object.values(ROUTES).forEach((r) => r.load().catch(() => {})), 1500);
+  // has a screen of its own, and all of them would fetch everything. One after the other: on a connection gone silent, all of them
+  // together would hold every one the browser allows, with none left to find out that it's back.
+  if (!nativeNav) setTimeout(async () => { for (const r of Object.values(ROUTES)) await r.load().catch(() => {}); }, 1500);
 }
 /** Overview, left open and come back to, is how things are now. (The phone apps ask for theirs by themselves.) */
 async function freshen() {

@@ -191,7 +191,7 @@ async function resultWithoutNumber(profileId, code, title, category) {
   };
 }
 
-export async function render({ el, parts, params, state, navigate }) {
+export async function render({ el, parts, params, state, navigate, was }) {
   const profile = state.profile, asked = location.hash;
   mount(el, loading(3));
   const [labs, vitals, { metrics, left_out: leftOut }, signals] = await Promise.all([
@@ -240,11 +240,11 @@ export async function render({ el, parts, params, state, navigate }) {
     const inTopic = items.filter((i) => i.topic === topic);
     selected = inTopic.find((i) => isFlagged(i.interpretation)) || inTopic[0];
   }
-  let filter = "";
+  let filter = was?.filter || "";
   let days = savedDays();
-  let source = "";
-  let unitChoice = 0;
-  let clinicalDays = 0;
+  let source = was?.source || "";
+  let unitChoice = was?.unitChoice || 0;
+  let clinicalDays = was?.clinicalDays || 0;
   let showMarkers = markersOn();
   // Comparing the chosen measure with another (kept in the address, so a link from an insight opens it).
   const cmp = { b: params.get("compare") || null, lag: Number(params.get("lag")) || 0 };
@@ -259,7 +259,7 @@ export async function render({ el, parts, params, state, navigate }) {
       <a class="topic" href="#/trends/${k}" data-action="topic" data-topic="${k}" role="tab">${label}</a>`)}</div>
     <div class="split" id="tr-layout">
       <div class="card split-list">
-        <div class="split-filter search" id="tr-filter-wrap">${icon("search")}<input class="input" id="tr-filter" placeholder="Filter" aria-label="Filter this list"></div>
+        <div class="split-filter search" id="tr-filter-wrap">${icon("search")}<input class="input" id="tr-filter" value="${filter}" placeholder="Filter" aria-label="Filter this list" data-carries-over></div>
         <div id="tr-list"></div>
       </div>
       <div class="split-detail stack" id="tr-detail"></div>
@@ -694,5 +694,6 @@ export async function render({ el, parts, params, state, navigate }) {
     open: ({ id }) => id && openRecord(id),
   });
   if (location.hash === asked) address();        // not if a link asked for another chart while this one was being drawn
-  return () => { off(); turns.removeEventListener("change", layout); if (stopResize) stopResize(); };
+  return Object.assign(() => { off(); turns.removeEventListener("change", layout); if (stopResize) stopResize(); },
+    { place: () => ({ filter, source, unitChoice, clinicalDays }) });
 }

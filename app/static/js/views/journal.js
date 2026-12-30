@@ -92,7 +92,7 @@ export async function render({ el, params, state, was }) {
   const profile = state.profile;
   let range = readRange(params, RANGE_KEY, "90");
   let category = CATEGORY_LABELS[params.get("category")] ? params.get("category") : "";
-  let q = "";
+  let q = was?.q || "";
   let limit = was?.limit || PAGE;
   let res = null;
   let recent = null;       // the last 30 days of check-ins and moods, for today's card and the strips
@@ -124,7 +124,7 @@ export async function render({ el, params, state, was }) {
     <div class="jr-top"><div class="card" id="jr-checkin">${loading(3)}</div><div class="card" id="jr-month">${loading(3)}</div></div>
     <div class="toolbar">
       <div id="jr-range"></div>
-      <div class="search toolbar-search">${icon("search")}<input class="input" id="jr-q" placeholder="Search the journal" aria-label="Search the journal"></div>
+      <div class="search toolbar-search">${icon("search")}<input class="input" id="jr-q" value="${q}" placeholder="Search the journal" aria-label="Search the journal" data-carries-over></div>
     </div>
     <div class="seg" id="jr-cats" role="group" aria-label="Show" style="margin-bottom:14px"></div>
     <div id="jr-body">${loading(3)}</div>`);
@@ -324,7 +324,7 @@ export async function render({ el, params, state, was }) {
       } catch (err) { toast(err.message, "bad"); btn.disabled = false; }
     },
   });
-  return Object.assign(() => off(), { place: () => ({ limit }) });
+  return Object.assign(() => off(), { place: () => ({ limit, q }) });
 }
 
 /** The entry saved for a check-in. */

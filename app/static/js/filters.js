@@ -57,7 +57,7 @@ export function filterBar({ el, profile, view, params, types = [], searchId, pla
     return chosen[f].map((v) => known.get(v) || WORDS[f]?.[v] || capitalize(v)).join(", ");
   }
 
-  mount(el, html`<div class="filters" role="search" data-in-address>
+  mount(el, html`<div class="filters" role="search" data-carries-over>
     <div class="filters-top"><div class="search">${icon("search")}<input class="input" id="${searchId}" type="search" enterkeyhint="search" autocomplete="off" placeholder="${placeholder}" aria-label="${placeholder}" value="${chosen.q}">
         <button class="filter-x" type="button" data-clear-search aria-label="Clear the search" hidden>${icon("x")}</button></div>
       <button class="btn filters-all" type="button" aria-haspopup="dialog">${icon("sliders")} Filters<span class="filter-n" hidden></span></button></div>

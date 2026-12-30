@@ -520,3 +520,55 @@ def test_back_to_the_list_of_trends_is_the_list(phone):
     page.go_back()
     page.locator("#tr-list [data-action=pick]:visible").first.wait_for()
     assert not page.locator("#tr-detail").is_visible()
+
+
+def test_what_a_list_is_narrowed_to_stays_and_does_not_keep_new_data_out(desk):
+    """A filter typed in Trends counted as something being written: nothing on the page was updated any more."""
+    page = desk.open("#/trends/labs")
+    page.locator("#tr-filter").fill("chol")
+    page.locator("#tr-filter").press("Tab")
+    listed = page.locator("#tr-list [data-action=pick]").count()
+    page.evaluate(MARK)
+    page.evaluate(REDRAW)
+    page.wait_for_selector(AGAIN)
+    assert page.locator("#tr-filter").input_value() == "chol" and page.locator("#tr-list [data-action=pick]").count() == listed
+    desk.open("#/journal")
+    page.locator("#jr-q").fill("head")
+    page.locator("#jr-q").press("Tab")
+    page.wait_for_timeout(400)
+    page.evaluate(MARK)
+    page.evaluate(REDRAW)
+    page.wait_for_selector(AGAIN)
+    assert page.locator("#jr-q").input_value() == "head"
+
+
+def test_asked_twice_for_fresh_data_the_title_bar_is_still_the_pages(app):
+    """Its New Entry belonged to a drawing that never came to be: what was added didn't show."""
+    page = app.page
+    app.open("#/journal")
+    page.wait_for_selector(READY)
+    answers = Answers(page)
+    answers.refuse = (r"/api/biometrics/events", "The disk is full.")
+    answers.hold = answers.refuse[0]
+    for _ in range(2):
+        app.refresh()
+        page.wait_for_timeout(300)
+    answers.let_go()
+    page.locator(".toast").get_by_text("The disk is full.").first.wait_for()
+    page.wait_for_timeout(300)
+    answers.refuse = None
+    page.evaluate("() => SyntropyShell.action('new')")
+    page.locator(".overlay [data-kind=other]").click()
+    page.locator(".overlay [name=name]").fill("Allergy shot")
+    page.locator(".overlay .btn-primary").click()
+    page.locator("#view #jr-body").get_by_text("Allergy shot").first.wait_for(timeout=6000)
+
+
+def test_the_other_pages_code_does_not_take_every_connection(s):
+    """On a connection gone silent, what was being fetched ahead held all six: that it was back wasn't noticed for half a minute."""
+    page, asked, started = s.page, [], []
+    page.route("**/js/views/*.js", lambda route: asked.append(route.request.url) if started else route.fallback())
+    s.open("#/overview")
+    started.append(True)
+    page.wait_for_timeout(2500)
+    assert 0 < len(asked) < 6, asked
