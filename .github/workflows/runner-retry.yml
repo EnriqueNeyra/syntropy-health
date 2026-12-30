@@ -7,15 +7,15 @@ name: Runner retry
 # counts them), those jobs are run again. A job that ran and failed is never run again here: that's a failure to read.
 # Nor is a run that someone cancelled, which GitHub calls cancelled and not failed, or one for a pull request that has
 # closed or has newer commits: that would take a Mac from the run that counts, or cancel it.
-#   workflow_run   as soon as a CI or AI tools run fails, at most twelve times. GitHub gives up on a job after 15 to 20
-#                  minutes, so that's about four hours: Macs have been short for two at a time
+#   workflow_run   as soon as a CI, AI tools or Supply chain run fails, at most twelve times. GitHub gives up on a job after
+#                  15 to 20 minutes, so that's about four hours: Macs have been short for two at a time
 #   schedule       releases and their trials, which need a Mac too: at most seven times. GitHub skips many scheduled runs,
 #                  so those can be hours apart. Another workflow starts releases with its own token, and GitHub tells
 #                  nobody when such a run ends
 # It runs from main with nothing checked out, so a pull request can't change what it does.
 on:
   workflow_run:      # zizmor: ignore[dangerous-triggers] nothing from the run is checked out or executed
-    workflows: [CI, AI tools]
+    workflows: [CI, AI tools, Supply chain]
     types: [completed]
   schedule:
     - cron: "7,37 * * * *"
