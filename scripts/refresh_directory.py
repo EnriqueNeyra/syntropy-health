@@ -842,10 +842,8 @@ def summarize(root: Path) -> dict[str, Any]:
                 review.append(f"{after['name']} moved from {_host(before)} to {_host(after)}, which isn't its vendor's own server: new connections would "
                               "sign in there.")
         # On a server that thousands share, only the rest of the address says which practice it is.
-        were, are = {address_key(i["fhir_base_url"]) for i in old.values()}, {address_key(i["fhir_base_url"]) for i in new.values()}
-        for k in moved:
-            if address_key(new[k]["fhir_base_url"]) in were and address_key(old[k]["fhir_base_url"]) in are:
-                review.append(f"{new[k]['name']} ({k}) has the address that was another listing's, and its own is still there: they may be mixed up.")
+        were = {address_key(i["fhir_base_url"]) for i in old.values()}
+        review += [f"{new[k]['name']} ({k}) now has the address that another listing had: they may be mixed up." for k in moved if address_key(new[k]["fhir_base_url"]) in were]
         # One on a server that nothing in the list was on, unless the vendor runs it: new, or an old one under another name.
         hosts = {_host(i) for i in old.values()}
         for after in (new[k] for k in new if k not in old and _host(new[k]) not in hosts and not servers.fullmatch(_host(new[k]))):
