@@ -87,6 +87,7 @@ CONCURRENCY = 24
 PER_HOST = 2                   # at once on one health system's own server
 SHARED_HOST = 8                # at once on a vendor's host that serves many health systems
 SHARED_AT = 50                 # servers on one host that make it a vendor's shared one
+MOST_IN_CHROME = 300           # of one vendor's. A usual week has 20 in all; when one vendor's 18,272 all failed at once, opening each would have taken hours
 RETRY_DELAYS = (2.0, 6.0)      # a busy name resolver or a moment's 503 isn't the health system's fault
 RETRY_AFTER_MAX = 30.0         # the longest a 429's Retry-After is waited for
 MOST_BLOCKED = 0.02            # --write-status keeps the last file when more of one vendor's servers than this were blocked,
@@ -371,6 +372,10 @@ async def browser_pass(results: list[Result], redirect_uri: str) -> Optional[str
     todo = [r for r in results if r.status not in ("ok", "unreachable", *TURNED_AWAY) and r.start_url and not _settled(r)]
     if not todo:
         return None
+    of: dict[str, list[Result]] = defaultdict(list)
+    for r in todo:
+        of[r.platform].append(r)
+    todo = [r for theirs in of.values() for r in (theirs if len(theirs) <= MOST_IN_CHROME else random.sample(theirs, MOST_IN_CHROME))]
     try:
         from playwright.async_api import async_playwright
     except ImportError:
@@ -508,18 +513,20 @@ async def check_all(servers: dict[str, tuple[str, list[str]]], redirect_uri: str
 
 
 def too_many_blocked(results: list[Result]) -> list[str]:
-    """The vendors that turned the checker away too often for this run's warnings to replace the last ones."""
+    """The vendors that turned the checker away too often for this run's warnings to replace the last ones, or where fewer than half of the
+    servers got as far as a sign-in: that's the vendor or this computer in trouble, and not thousands of practices each with a fault."""
     per_platform: dict[str, Counter] = defaultdict(Counter)
     for r in results:
         per_platform[r.platform][r.status] += 1
-    return [f"{platform}: {counts['blocked']} of {sum(counts.values())} blocked"
+    return [f"{platform}: {counts['blocked']} of {n} blocked, {counts['ok']} ok"
             for platform, counts in sorted(per_platform.items())
-            if counts["blocked"] > max(BLOCKED_FLOOR, MOST_BLOCKED * sum(counts.values()))]
+            if counts["blocked"] > max(BLOCKED_FLOOR, MOST_BLOCKED * (n := sum(counts.values()))) or (n > BLOCKED_FLOOR and counts["ok"] * 2 < n)]
 
 
 def _no(result: Result) -> bool:
-    """Whether that's an answer about Syntropy Health, and not about the health system. healow says a plain 401 to a client it doesn't know."""
-    return result.status in TURNED_AWAY or (result.status == "portal_error" and len(result.hops) == 1 and result.hops[0].startswith(("400 ", "401 ")))
+    """Whether that's an answer about Syntropy Health, and not about the health system. healow says a plain 401 to a client it doesn't know. A plain 400
+    could be about either, so it isn't counted: that's what its list of practices answered on 2026-12-29, when nothing was wrong with what was asked."""
+    return result.status in TURNED_AWAY or (result.status == "portal_error" and len(result.hops) == 1 and result.hops[0].startswith("401 "))
 
 
 def turned_away(results: list[Result]) -> list[str]:
@@ -588,7 +595,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"{STATUS_FILE.relative_to(REPO_ROOT)} keeps the last warnings.", file=sys.stderr)
             return 1
         if refused := too_many_blocked(results):
-            print(f"\nToo many servers turned the check away to trust its warnings ({'; '.join(refused)}), so "
+            print(f"\nToo many servers failed at once to trust this run's warnings ({'; '.join(refused)}), so "
                   f"{STATUS_FILE.relative_to(REPO_ROOT)} keeps the last ones.", file=sys.stderr)
             return 1
         previous = json.loads(STATUS_FILE.read_text()) if STATUS_FILE.exists() else {}

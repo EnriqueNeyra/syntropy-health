@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 from collections import Counter
 from pathlib import Path
 from typing import Callable
@@ -363,7 +364,7 @@ def test_write_status_keeps_the_last_warnings_when_a_vendor_turned_the_check_awa
     monkeypatch.setattr(check, "_entries", lambda *a: [])
     assert check.main(["--write-status", "--no-browser"]) == 1
     assert json.loads(status_file.read_text())["checked"] == "2026-11-02"
-    assert check.too_many_blocked(asyncio.run(throttled({}, RELAY))) == ["healow: 30 of 1000 blocked"]      # not Mayo's one
+    assert check.too_many_blocked(asyncio.run(throttled({}, RELAY))) == ["healow: 30 of 1000 blocked, 970 ok"]      # not Mayo's one
 
 
 # ---------------------------------------------------------------------------
@@ -486,7 +487,7 @@ def test_a_server_in_trouble_isnt_a_vendor_that_turns_the_app_away():
             return httpx.Response(code, text="<title>No</title>")
         found = asyncio.run(check_all({"https://h.example.org/r4": ("healow", ["H"])}, RELAY, httpx.MockTransport(handle)))
         return turned_away(found)
-    assert vendor(401) and vendor(400) and not vendor(500) and not vendor(503)
+    assert vendor(401) and not vendor(400) and not vendor(500) and not vendor(503)
 
 
 def test_a_release_isnt_held_back_by_a_vendor_that_is_only_down():
@@ -494,3 +495,37 @@ def test_a_release_isnt_held_back_by_a_vendor_that_is_only_down():
     steps = (Path(__file__).parent.parent / ".github/workflows/sign-ins.yml").read_text()
     assert "github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/')" in steps and '"$said" = 3' in steps
     assert "gh workflow run" in (Path(__file__).parent.parent / ".github/workflows/tag-release.yml").read_text()
+
+
+def test_a_vendor_that_fails_everywhere_isnt_opened_page_by_page_or_recorded(monkeypatch):
+    """healow answered nothing usable to one of GitHub's computers, and 18,272 pages went to Chrome, 3 at a time."""
+    from scripts import check_sign_in as check
+    opened = Counter()
+
+    async def look(browser, user_agent, url, redirect_host):
+        opened[url.split("/")[2]] += 1
+        return "portal_error", "HTTP 400"
+    monkeypatch.setattr(check, "_open_in_browser", look)
+
+    class Anything:
+        def __getattr__(self, name):
+            async def call(*args, **kwargs):
+                return "HeadlessChrome" if name == "evaluate" else self
+            return self if name == "chromium" else call
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+    module = type(sys)("playwright.async_api")
+    module.async_playwright = Anything
+    monkeypatch.setitem(sys.modules, "playwright", type(sys)("playwright"))
+    monkeypatch.setitem(sys.modules, "playwright.async_api", module)
+
+    def failed(host, platform, n, status="portal_error"):
+        return [check.Result(status, "HTTP 400", f"https://{host}/{i}", start_url=f"https://{host}/{i}", platform=platform) for i in range(n)]
+    results = failed("healow.example.com", "healow", 5000) + failed("epic.example.org", "epic", 12) + failed("epic.example.org", "epic", 400, "ok")
+    assert asyncio.run(check.browser_pass(results, RELAY)) is None
+    assert opened == {"healow.example.com": check.MOST_IN_CHROME, "epic.example.org": 12}
+    assert check.too_many_blocked(results) == ["healow: 0 of 5000 blocked, 0 ok"], "its practices would each be marked as broken in the app"
