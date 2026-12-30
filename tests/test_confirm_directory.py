@@ -233,6 +233,12 @@ def test_only_what_the_server_it_left_was_already_listed_as_isnt_a_second_one(ju
     new_there = row("epic-lakeside-health", "Lakeside Health", OLD + "/plain", None, "Lakeside Health System, Inc.")
     text, waits, _, _ = judged([LAKESIDE], [MOVED, new_there])
     assert waits == 1 and "more than one address" in text
+    # On one server, each address by that name counts.
+    host = "https://fhir.lakeside.example"
+    mine, plain, third = row("epic-a", "Lakeside", host + "/HOME/R4"), row("epic-b", "Lakeside Medicine", host + "/R4"), row("epic-c", "Lakeside Hospital", host + "/third/R4")
+    after = {**mine, "fhir_base_url": plain["fhir_base_url"]}
+    assert judged([mine, plain], [after], says=("Lakeside", "fhir.lakeside.example"))[1] == 0
+    assert judged([mine, plain, third], [after, third], says=("Lakeside", "fhir.lakeside.example"))[1] == 1
     # Nor is a clinic there one that only has the network in common.
     clinic = {**new_there, "name": "Riverbend Clinic"}
     assert judged([LAKESIDE, clinic], [MOVED, clinic])[1] == 1
