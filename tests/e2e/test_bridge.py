@@ -216,6 +216,8 @@ def test_alerts_says_theres_nothing_only_once_the_server_has_said_so(browser, se
         if held:
             break
         page.wait_for_timeout(100)
+    page.unroute("**/api/profiles/*/alerts")
+    page.route("**/api/profiles/*/alerts", lambda route: route.abort())      # the second try too
     for route in held:
         route.abort()
     panel.get_by_text("Your alerts couldn't be loaded.").wait_for()

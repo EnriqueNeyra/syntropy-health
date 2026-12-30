@@ -162,7 +162,7 @@ def test_a_picture_or_3d_that_never_reached_the_server_says_so(open_scan):
     """Not that the picture is broken, or that the scan has no 3D: both open once the server is back."""
     lost = "Can't reach Syntropy Health."
     s = open_scan("survey")
-    s.page.route("**/api/**", lambda route: route.abort())
+    s.page.route("**/*", lambda route: route.abort())
     s.page.keyboard.press("End")
     s.page.get_by_text(lost).first.wait_for()
     assert all("ERR_FAILED" in e for e in s.errors)
