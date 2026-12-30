@@ -1508,6 +1508,8 @@ async function boot() {
   if (started) return;
   started = true;
   setInterval(() => { if (!document.hidden && state.status?.authenticated) refreshAlerts(state.profile, state.status); }, 5 * 60 * 1000);
+  // A result marked as wrong, typed in or deleted, and a source that's gone, are in the alerts or out of them at once.
+  onDataChanged((sent, path) => { if (/^\/api\/(records|labs|connections)\b/.test(path)) refreshAlerts(state.profile, state.status); });
   // Alerts cleared on another device (the computer, or the iPhone app) disappear here when this page is looked at again.
   // So does another arrangement of the sections.
   document.addEventListener("visibilitychange", () => {

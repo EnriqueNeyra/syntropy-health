@@ -1665,6 +1665,10 @@ html.keyboard-up .modal.dir-modal { height: 100%; }
 /* On its own rather than among Settings' rows: while setting up, and in the pairing dialog's note. */
 .onboard-card .net-panel { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
 .onboard-card .net-panel > * + * { border-top: 1px solid var(--border); }
+/* The card is as narrow as a phone: an address has a line to itself. */
+.onboard-card .addr-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.onboard-card .addr-row > * { grid-column: 1; }
+.onboard-card .addr-row .btn { grid-column: 2; grid-row: 1 / span 2; }
 .modal .net-panel :is(.set-row, .set-none) { min-height: 0; padding: 6px 0; }
 
 /* ---------- Updates (Settings → General) ---------- */

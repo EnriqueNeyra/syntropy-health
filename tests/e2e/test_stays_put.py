@@ -583,6 +583,16 @@ def test_a_result_said_to_be_wrong_is_no_alert_on_any_page(browser, fresh_server
             page.wait_for_timeout(600)
             assert not page.evaluate(in_bell, wrong), where
         page.locator(".dash-item[data-id=labs]").get_by_text("You said: Wrong or not this person").first.wait_for()
+        # Taken back and said again from a page: the bell knows at once, wherever they are.
+        page = s.open("#/journal")
+        page.wait_for_timeout(1000)         # the alerts every page asks for when it opens
+        for call, there in (("m.del(url)", True), ("m.put(url, { state: 'wrong' })", False)):
+            page.evaluate(f"(url) => appModule('api.js').then((m) => {call})", f"/api/records/{wrong}/override")
+            for _ in range(20):
+                if page.evaluate(in_bell, wrong) is there:
+                    break
+                page.wait_for_timeout(200)
+            assert page.evaluate(in_bell, wrong) is there
     finally:
         s.close()
         c.close()
