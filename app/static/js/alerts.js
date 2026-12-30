@@ -3,7 +3,7 @@
 
 import { api, get } from "./api.js";
 import { isSample } from "./sample.js";
-import { fmtDate, html, icon, mount, plural, rangeSaid, signed } from "./ui.js";
+import { fmtDate, html, icon, mount, plural, rangeSaid, signed, isoDay } from "./ui.js";
 
 // Earlier versions kept what was seen and dismissed in each browser; the server keeps it now, so clearing alerts on
 // the computer also clears them in the iPhone app. Anything still in this browser is handed over once.
@@ -122,7 +122,7 @@ function collect({ profile, summary, connections, status }) {
   }
   for (const p of status?.problems || []) {
     // Dismissing one lasts the day: it's still true tomorrow, and matters more than anything else here.
-    out.push({ id: `problem:${p.id}:${new Date().toISOString().slice(0, 10)}`, level: "bad", icon: "alert", title: p.title, text: p.text, href: "#/settings/general", action: "Open Settings" });
+    out.push({ id: `problem:${p.id}:${isoDay()}`, level: "bad", icon: "alert", title: p.title, text: p.text, href: "#/settings/general", action: "Open Settings" });
   }
   // About the whole server, not a person: with the owner's own alerts only, so dismissing it once is the end of it.
   if (status?.never_backed_up && profile.id === status.account?.profile_id) {

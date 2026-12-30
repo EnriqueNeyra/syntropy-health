@@ -2,7 +2,7 @@
 // Used by Settings → Security, onboarding and the iPhone pairing dialog.
 import { get, post, put } from "./api.js";
 import { askToSwitchNetwork } from "./phone-password.js";
-import { $, busy, html, icon, mount, onAction, toast } from "./ui.js";
+import { $, busy, html, icon, mount, onAction, toast, copyText } from "./ui.js";
 
 export const networkStatus = () => get("/api/system/network", undefined, { fresh: true });
 
@@ -100,9 +100,6 @@ export function renderNetworkPanel(el, net, { onChange, askPassword = askToSwitc
   el._netOff?.();
   el._netOff = onAction(el, {
     "no-pass": () => apply(true, true),
-    "copy-addr": async ({ url }) => {
-      try { await navigator.clipboard.writeText(url); toast("Copied", "good"); }
-      catch { toast(url); }
-    },
+    "copy-addr": ({ url }) => copyText(url),
   });
 }

@@ -1,13 +1,12 @@
 // Add lab results: typed in, or read from a report (a PDF, or a photo of each page) on the server or with the person's AI provider
 // key, then checked row by row beside the pages they came from, and saved with the originals kept.
 import { api, get, post } from "../api.js";
-import { $, $$, fieldsChanged, fmtDate, html, icon, modal, mount, toast } from "../ui.js";
+import { $, $$, fieldsChanged, fmtDate, html, icon, modal, mount, toast, isoDay, prefersStill } from "../ui.js";
 import { confirmAiProvider } from "../consent.js";
 
 const nativeNav = document.documentElement.hasAttribute("data-native-nav");
 
 const NUMBER = /^-?\d+(\.\d+)?$/;
-const today = () => new Date().toLocaleDateString("en-CA");   // YYYY-MM-DD in local time
 const MAX_BYTES = 15 * 1024 * 1024;
 const MAX_FILES = 30;
 const FIELD_WORDS = { test: "the test's name", value: "the result", unit: "the unit", range: "the range" };
@@ -109,7 +108,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
   const blank = () => (nativeNav ? [{}] : [{}, {}, {}]);
   let rows = blank();
   let mode = chosenFirst.length || report ? "report" : "type";
-  let collected = today();
+  let collected = isoDay();
   let monthOnly = "";       // "2026-10" when the report names the month and not the day
   let lab = "";
   let reading = null;       // { how: "local" | "ai", done, total, name } while a report is being read
@@ -127,9 +126,10 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
   let readWith = "local";   // who read the rows that are here: this computer, or the person's AI
   let reader = { ocr: true };
 
+  const closed = new AbortController();
   const m = modal({ title: "Add lab results", wide: true, body: "",
     dirty: () => fieldsChanged(m.el) || rows.some((r) => r.test || r.value),
-    onClose: () => closePicker(),
+    onClose: () => { closePicker(); closed.abort(); },
     footer: html`<span class="small muted grow" id="lab-foot-note"></span><button class="btn" data-cancel>Cancel</button><button class="btn btn-primary" data-save>Save results</button>` });
   m.el.classList.add("lab-modal");
   m.el.querySelector("[data-cancel]").addEventListener("click", m.close);
@@ -187,7 +187,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
       ${notes.map((n) => html`<div class="banner info small"><div class="grow">${n}</div></div>`)}
       <div class="grid grid-2 lab-when">
         <div class="field"><label class="label" for="lab-date">Date collected</label>
-          <input class="input ${fromReport && !collected ? "lab-unsure" : ""}" type="date" id="lab-date" value="${collected}" max="${today()}" required>
+          <input class="input ${fromReport && !collected ? "lab-unsure" : ""}" type="date" id="lab-date" value="${collected}" max="${isoDay()}" required>
           ${fromReport && !collected ? html`<div class="small lab-hard" data-date-note>${icon("alert")} ${monthOnly ? `The report says ${fmtDate(monthOnly)}, and not the day.` : "Not found on the report."}</div>` : ""}</div>
         <div class="field"><label class="label" for="lab-name">Lab or clinic (optional)</label><input class="input" id="lab-name" value="${lab}" placeholder="${fromReport ? "" : "e.g. Quest"}"></div>
       </div>
@@ -325,7 +325,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     if (!asked.length) return;
     let out;
     try {
-      out = await api("/api/labs/on-file", { method: "POST", keepCache: true, body: { profile_id: profile.id, collected: collected || today(), results: asked.map(({ r }) => ({
+      out = await api("/api/labs/on-file", { method: "POST", keepCache: true, body: { profile_id: profile.id, collected: collected || isoDay(), results: asked.map(({ r }) => ({
         test: r.test, loinc: r.loinc || null, value: String(r.value ?? ""), date: r.date || null })) } });
     } catch { return; }    // a convenience: being unable to check doesn't stop a save
     asked.forEach(({ r }, n) => {
@@ -548,7 +548,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     choosePick(picker.chosen + by < -1 ? n - 1 : picker.chosen + by >= n ? -1 : picker.chosen + by);
   });
   review.addEventListener("scroll", () => { if (picker) placePicker(); }, { passive: true });
-  window.addEventListener("resize", () => { if (picker) placePicker(); });
+  window.addEventListener("resize", () => { if (picker) placePicker(); }, { signal: closed.signal });
 
   // ---- What the person does
 
@@ -565,7 +565,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     page.append(mark);
     const box = $(".lab-pages", source);
     const top = page.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop + page.offsetHeight * where.top - box.clientHeight * 0.35;
-    box.scrollTo({ top: Math.max(0, top), behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    box.scrollTo({ top: Math.max(0, top), behavior: prefersStill() ? "auto" : "smooth" });
   };
 
   m.el.addEventListener("focusin", (e) => {

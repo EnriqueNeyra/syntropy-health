@@ -5,7 +5,7 @@
 
 import { del, get, post, put } from "../api.js";
 import { setToolbar } from "../app.js";
-import { $, confirmDialog, debounce, emptyState, facts, fmtNum, html, icon, loadInto, loading, modal, mount, onAction, plural, raw, sourceName, toast } from "../ui.js";
+import { $, confirmDialog, debounce, emptyState, facts, fmtNum, html, icon, loadInto, loading, modal, mount, onAction, plural, raw, sourceName, toast, isoDay } from "../ui.js";
 import { rangeHash, rangePhrase, rangePicker, rangeQuery, readRange, saveRange, wireRange } from "../range.js";
 
 const RANGE_KEY = "syntropy-journal-range";
@@ -70,9 +70,9 @@ const pad = (n) => String(n).padStart(2, "0");
 /** An ISO time as the value of a datetime-local field (local time). */
 function localInput(iso) {
   const d = iso ? new Date(iso) : new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${isoDay(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
-const dayKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const dayKey = (iso) => isoDay(new Date(iso));
 function dayLabel(iso) {
   const d = new Date(iso), today = new Date();
   const yesterday = new Date(); yesterday.setDate(today.getDate() - 1);

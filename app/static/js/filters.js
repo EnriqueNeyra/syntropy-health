@@ -2,7 +2,7 @@
 // show, comes from the server (/api/record-filters) and is made of what's on record, so a provider that names no clinicians gets no
 // clinician filter. What's chosen is kept in the page's address: Back, a reload and a link all bring it back.
 import { get } from "./api.js";
-import { $, $$, capitalize, CATEGORY_ICON, closeAnimated, debounce, fmtDate, html, icon, modal, mount } from "./ui.js";
+import { $, $$, capitalize, CATEGORY_ICON, closeAnimated, debounce, fmtDate, html, icon, modal, mount, isoDay } from "./ui.js";
 
 const FACETS = ["type", "date", "source", "clinician", "place", "kind", "status", "result", "has"];
 const LABELS = { type: "Type", date: "Date", source: "Source", clinician: "Clinician", place: "Place", kind: "Kind", status: "Status", result: "Result", has: "Has" };
@@ -16,7 +16,6 @@ const LIFE_ICON = { journal: "book", checkins: "sparkles", signals: "bell", work
 const SEARCH_FROM = 9;           // a list this long gets a box to find something in it
 const SORTS = [["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "By name"]];
 
-const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 function daysAgo({ days = 0, months = 0 }) {
   const d = new Date();
   d.setMonth(d.getMonth() - months);

@@ -3,7 +3,7 @@
 // its series, the viewer, the radiologist's report and the person's own bookmarks.
 
 import { api, del, get, patch, post, put, signedOut, unreachableMessage } from "../api.js";
-import { busy, confirmDialog, dialogOpen, dropdown, EASE_OUT, emptyState, facts, fmtDate, html, icon, info, loadInto, markdown, modal, mount, onAction, plural, prefersStill, sourceName, toast } from "../ui.js";
+import { busy, confirmDialog, dialogOpen, dropdown, EASE_OUT, emptyState, facts, fmtDate, html, icon, info, loadInto, markdown, modal, mount, onAction, plural, prefersStill, sourceName, toast, isoDay } from "../ui.js";
 import { tellLeftOut } from "../backup.js";
 import { appBridge, haptic, nativeNav, setToolbar } from "../app.js";
 import { createViewer, pictureOf, PLANE_NAMES } from "../scan-viewer.js";
@@ -763,7 +763,7 @@ function send(path, form, onProgress) {
 /** Whose each study is, the part of the body and the side: suggested from the files, confirmed by the person. Files that
  * aren't DICOM don't say what kind of scan they are or when it was, so for those the person says. */
 function openCheck(studies, { areas, kinds }, state, { others = 0, after, asked = false, title = "Confirm the details", reports = [] } = {}) {
-  const today = new Date().toLocaleDateString("en-CA");   // YYYY-MM-DD in local time
+  const today = isoDay();
   const people = state.profiles.filter((p) => p.access === "manage");
   // The name in the files, when it isn't the person's these are filed under: said once if it's the same for all of them.
   const shared = studies.length > 1 && studies[0].other_name && studies.every((s) => s.other_name === studies[0].other_name) ? studies[0].other_name : "";

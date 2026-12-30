@@ -8,7 +8,7 @@ import { printLetter } from "./records-request.js";
 import { lineChart, rangeStrip, responsive } from "../charts.js";
 import { flagWord, isFlagged, orderedParts, pressureName, resultFormat, splitUnit } from "./trend-tools.js";
 import {
-  capitalize, confirmDialog, fmtDate, fmtDateTime, html, icon, loading, modal, mount, rangeSaid, recordDate, recordKind, resultStatus, signed, sourceName, toast,
+  capitalize, confirmDialog, fmtDate, fmtDateTime, html, icon, loading, modal, mount, rangeSaid, recordDate, recordKind, resultStatus, signed, sourceName, toast, copyText,
 } from "../ui.js";
 
 const some = (v) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.filter(Boolean).length);
@@ -341,12 +341,7 @@ function wire(el, r, text, { leave, done }) {
   el.querySelector("[data-print]")?.addEventListener("click", () => {
     printLetter(`${r.title}\n${[fmtDate(r.effective_at), sourceName(r.source_name)].filter(Boolean).join(", ")}\n\n${plainNote(text)}`);
   });
-  // The clipboard needs a secure page: opened by its home-network address over plain http, it isn't there.
-  const copy = el.querySelector("[data-copy]");
-  if (copy) copy.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(plainNote(text)); toast("Copied"); }
-    catch { toast("Copy isn't available here; select the text instead.", "bad"); }
-  });
+  el.querySelector("[data-copy]")?.addEventListener("click", () => copyText(plainNote(text)));
 }
 
 export async function openRecord(id, onChange) {

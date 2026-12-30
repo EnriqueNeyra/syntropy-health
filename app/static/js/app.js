@@ -4,7 +4,7 @@ import { api, clearCache, codeArrives, fromBefore, get, onDataChanged, onUnautho
 import { alertsFollow, markAllSeen, onAlertsChange, refreshAlerts, renderPanel, dismiss, unreadCount } from "./alerts.js";
 import {
   $, $$, appMenuChosen, busy, closeAnimated, closeDialogs, dialogOpen, dropdown, focusKey, holdDialogs, html, icon, initials, loading, modal, mount, onAction,
-  pageScroller, scrollToTop, toast, esc, wordmark, SIGNED_OUT,
+  pageScroller, scrollToTop, toast, esc, wordmark, SIGNED_OUT, copyText, prefersStill,
 } from "./ui.js";
 import { renderOnboarding, renderPasswordGate, renderSetup, renderTermsGate } from "./onboarding.js";
 import { termsCheckbox } from "./consent.js";
@@ -254,11 +254,10 @@ export function setTheme(pref) {
   });
 }
 
-const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Changes colors (theme, accent) with a short cross-fade rather than a snap. */
 export function themeTransition(apply) {
-  if (reducedMotion()) return apply();
+  if (prefersStill()) return apply();
   // Not with a View Transition in the Mac app: it snapshots the whole window, and over the see-through sidebar the
   // snapshot dims and flickers while the window's own sidebar material changes at once. The colors ease instead.
   if (document.startViewTransition && shell !== "mac") {
@@ -853,11 +852,13 @@ async function route(opts) {
   // Another section's content rises in; a tab or filter within the same page, and fresh data, swap in place. Only the
   // content moves: the sidebar and top bar stay put. (A View Transition cross-faded the whole window, which
   // double-exposed both pages, dimmed the Mac app's see-through sidebar and made the top bar jump.)
-  const motion = !keepScroll && !nativeNav && !reducedMotion() && name !== shownRoute;
+  const motion = !keepScroll && !nativeNav && !prefersStill() && name !== shownRoute;
   // Fresh data drawn in place (keepScroll) doesn't replay the charts' intro.
   document.documentElement.classList.toggle("no-intro", keepScroll);
   shownRoute = name;
   let shown = false, reached = 0, kept = false, failed = false;
+  // `leaving`: what a page listens to outside itself ends with this, whether the page is left, replaced or never came to be.
+  const over = new AbortController();
   typed = false;
   for (const type of ["input", "change"]) next.addEventListener(type, () => { typed = true; });
   const show = () => {
@@ -883,7 +884,8 @@ async function route(opts) {
   try {
     const mod = await codeArrives(def.load());
     if (seq !== renderSeq) return;
-    const done = (await mod.render({ el: next, parts, params, state, navigate })) || null;
+    const off = await mod.render({ el: next, parts, params, state, navigate, leaving: over.signal });
+    const done = Object.assign(() => { over.abort(); off?.(); }, { first: off?.first });
     // Another section was opened meanwhile: this page is never shown, so release what it set up.
     if (seq !== renderSeq) { try { done?.(); } catch {} return; }
     // The line above the page comes with it: later, it would push the page down.
@@ -903,6 +905,7 @@ async function route(opts) {
   } catch (err) {
     console.error(err);
     failed = true;
+    over.abort();
     if (seq === renderSeq) {
       const gone = err?.status === 403 || err?.status === 404;
       kept = standing && !gone;
@@ -1207,10 +1210,7 @@ async function openPasswordHelp(name) {
     <div class="row" style="margin-bottom:10px"><code class="grow" style="overflow-wrap:anywhere">${command}</code>
       <button class="btn btn-sm" data-copy>${icon("copy")} Copy</button></div>
     ${run_there ? html`<p class="small muted">If the command isn't found there, open this page on that computer for the full command.</p>` : ""}`);
-  m.body.addEventListener("click", async (e) => {
-    if (!e.target.closest("[data-copy]")) return;
-    try { await navigator.clipboard.writeText(command); toast("Copied", "good"); } catch { toast(command); }
-  });
+  m.body.addEventListener("click", (e) => { if (e.target.closest("[data-copy]")) copyText(command); });
 }
 
 /** What someone who just joined should look over: it was set up by whoever looked after them. */

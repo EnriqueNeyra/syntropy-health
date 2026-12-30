@@ -2,7 +2,7 @@
 // in to here), which one is the default, connecting more, and access for other AI apps (MCP). Any number can be
 // connected; Ask's model menu switches between all of them.
 import { del, get, post, put } from "../api.js";
-import { $, confirmDialog, fmtDate, fmtSince, html, icon, modal, mount, onAction, plural, toast, withInfo } from "../ui.js";
+import { $, confirmDialog, fmtDate, fmtSince, html, icon, modal, mount, onAction, plural, toast, withInfo, copyText } from "../ui.js";
 import { askAiProvider, sentTo, saveAi, vendorKey, whoGets } from "../consent.js";
 import { logo, logoId } from "../ai-logos.js";
 import { openModelPicker } from "../model-picker.js";
@@ -643,10 +643,6 @@ function connectApp({ url, local, profiles, state, onToken }) {
   // can see, people added later included, so that's never the default, and says so.
   const tokenWho = profiles.some((p) => p.id === state.profile?.id) ? state.profile.id : profiles[0]?.id || "";
   const m = modal({ title: "Connect an app", wide: true, body: "" });
-  const copy = async (text) => {
-    try { await navigator.clipboard.writeText(text); toast("Copied"); }
-    catch { toast("Copy isn't available here; select the text instead.", "bad"); }
-  };
   const draw = () => {
     const list = snippets(url, token?.token, localNow);
     if (app == null) {
@@ -691,8 +687,8 @@ function connectApp({ url, local, profiles, state, onToken }) {
     const pick = e.target.closest("[data-i]");
     if (pick) { app = Number(pick.dataset.i); draw(); return; }
     if (e.target.closest("[data-back]")) { app = null; token = null; draw(); return; }
-    if (e.target.closest("[data-copy]")) { copy(snippets(url, token?.token, localNow)[app][2]); return; }
-    if (e.target.closest("[data-copy-url]")) { copy(url); return; }
+    if (e.target.closest("[data-copy]")) { copyText(snippets(url, token?.token, localNow)[app][2]); return; }
+    if (e.target.closest("[data-copy-url]")) { copyText(url); return; }
     if (e.target.closest("[data-step=create]")) {
       const password = await askPassword("Connect an app", PHONE_ASKS);
       if (password === null) return;

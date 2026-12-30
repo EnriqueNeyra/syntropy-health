@@ -2,7 +2,7 @@
 // computer (read-only tools, one person at a time).
 import { del, get, patch as change, put, signedOut, unreachableMessage } from "../api.js";
 import { appCan, appScroll, followAddress, setComposer, setToolbar, shell } from "../app.js";
-import { $, confirmDialog, dropdown, emptyState, fmtAgo, html, icon, loading, markdown, modal, mount, plural, toast } from "../ui.js";
+import { $, confirmDialog, dropdown, emptyState, fmtAgo, html, icon, loading, markdown, modal, mount, plural, toast, copyText, prefersStill } from "../ui.js";
 import { confirmAiProvider, confirmAiSummary } from "../consent.js";
 import { logo, logoId } from "../ai-logos.js";
 import { openModelPicker, sameChoice } from "../model-picker.js";
@@ -15,7 +15,6 @@ const SUGGESTIONS = [
   "What's my resting heart rate and HRV trend lately?",
   "Prepare questions for my next doctor's visit.",
 ];
-const REDUCED_MOTION = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 // Where a keyboard's Command key is the one for shortcuts; elsewhere Control. (Control on a Mac moves the cursor in text.)
 const MAC_KEYS = /Mac|iP(hone|ad|od)/.test(navigator.platform);
 const keyName = (key, shifted) => (MAC_KEYS ? `⌘${shifted ? "⇧" : ""}${key}` : `Ctrl+${shifted ? "Shift+" : ""}${key}`);
@@ -43,25 +42,6 @@ const historyFor = (messages, question) => [...messages.filter((m) => !m.error &
   .map(({ role, content, stopped }) => ({ role, content: stopped ? `${content}\n\n[This answer was stopped before it finished.]` : content }))
   .filter((m) => m.content.length <= MAX_QUESTION_CHARS).slice(-(MAX_HISTORY - 1)), { role: "user", content: question }];
 const errorDetail = (body, status) => (Array.isArray(body.detail) ? body.detail.map((d) => d.msg).join("; ") : body.detail) || `Request failed (${status})`;
-
-/** Copies from a click. Without https a browser has no clipboard to ask, and the apps' windows can refuse: the old way still works. */
-async function copyText(value) {
-  try {
-    await navigator.clipboard.writeText(value);
-    return true;
-  } catch {
-    const back = document.activeElement;
-    const box = Object.assign(document.createElement("textarea"), { value });
-    box.style.cssText = "position:fixed;top:0;left:0;opacity:0";
-    document.body.appendChild(box);
-    box.select();
-    let done = false;
-    try { done = document.execCommand("copy"); } catch { /* said below */ }
-    box.remove();
-    back?.focus?.({ preventScroll: true });
-    return done;
-  }
-}
 
 /** A table as tab-separated text, which pastes into a spreadsheet as a table and reads fine anywhere else. */
 const tableText = (table) => [...table.rows].map((r) => [...r.cells].map((c) => c.textContent.trim()).join("\t")).join("\n");
@@ -239,8 +219,8 @@ export async function render({ el, state, params, navigate }) {
   // Follow the answer as it grows, unless the person has scrolled up to read something. In the app the screen itself
   // scrolls, and the app knows whether it's near the bottom.
   const nearBottom = () => native || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-  const toBottom = (smooth, follow = false) => (native ? appScroll("bottom", { animated: smooth && !REDUCED_MOTION(), follow })
-    : log.scrollTo({ top: log.scrollHeight, behavior: smooth && !REDUCED_MOTION() ? "smooth" : "auto" }));
+  const toBottom = (smooth, follow = false) => (native ? appScroll("bottom", { animated: smooth && !prefersStill(), follow })
+    : log.scrollTo({ top: log.scrollHeight, behavior: smooth && !prefersStill() ? "smooth" : "auto" }));
   const drawLatest = () => { latest?.classList.toggle("on", messages.length > 0 && log.scrollHeight - log.scrollTop - log.clientHeight > 120); };
 
   const toolButton = (tool, label, name) => html`<button class="btn btn-ghost btn-icon btn-sm" type="button" data-tool="${tool}" aria-label="${label}" title="${label}">${icon(name)}</button>`;
@@ -390,7 +370,7 @@ export async function render({ el, state, params, navigate }) {
         r.text = r.target.slice(0, same);
       }
       const backlog = r.target.length - r.text.length;
-      let end = r.text.length + (REDUCED_MOTION() ? backlog : Math.max(3, Math.ceil(backlog / 14)));
+      let end = r.text.length + (prefersStill() ? backlog : Math.max(3, Math.ceil(backlog / 14)));
       const space = r.target.slice(end).search(/\s/);
       end = space < 0 ? r.target.length : Math.min(r.target.length, end + Math.min(space, 16));
       // Written out of sight when another conversation is open: it's all there on coming back.
@@ -578,7 +558,7 @@ export async function render({ el, state, params, navigate }) {
 
   /** The Copy button says it worked, in place. */
   const copied = async (button, value) => {
-    if (!(await copyText(value))) return toast("Couldn't copy that. Select the text and copy it instead.", "bad");
+    if (!(await copyText(value, ""))) return;
     const label = button.getAttribute("aria-label");
     mount(button, icon("check"));
     button.setAttribute("aria-label", "Copied");
@@ -678,7 +658,7 @@ export async function render({ el, state, params, navigate }) {
     // One that never got an answer goes, unless it's the one still being answered.
     for (const key of unsaved.keys()) if (key !== id && key !== live?.id) unsaved.delete(key);
     drawAll();
-    if (!native && !REDUCED_MOTION()) thread.animate([{ opacity: .55 }, { opacity: 1 }], { duration: 140, easing: "ease-out" });
+    if (!native && !prefersStill()) thread.animate([{ opacity: .55 }, { opacity: 1 }], { duration: 140, easing: "ease-out" });
     panel?.draw({ glide: false });
     panel?.reveal();
     drawBar();
@@ -917,7 +897,7 @@ export async function render({ el, state, params, navigate }) {
       return;
     }
     if (remember) { try { localStorage.setItem(SIDE_CLOSED_KEY, open ? "0" : "1"); } catch { /* it just won't be remembered */ } }
-    const glide = !REDUCED_MOTION() && el.isConnected;
+    const glide = !prefersStill() && el.isConnected;
     const parts = glide ? slideParts() : [];
     const before = parts.map(([part]) => part.getBoundingClientRect());
     const place = readingPlace();

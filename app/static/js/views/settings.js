@@ -15,7 +15,7 @@ import { startAgain } from "../incoming.js";
 import { isSample, removeSample } from "../sample.js";
 import { sortable } from "../sortable.js";
 import {
-  $, busy, capitalize, confirmDialog, debounce, dropdown, fmtDate, fmtDateTime, fmtSince, html, icon, info, initials, loading, modal, mount, onAction, plural, raw, toast, whyNot, withInfo,
+  $, busy, capitalize, confirmDialog, debounce, dropdown, fmtDate, fmtDateTime, fmtSince, html, icon, info, initials, loading, modal, mount, onAction, plural, raw, toast, whyNot, withInfo, copyText,
 } from "../ui.js";
 
 // Settings' pages, as the side navigation (or, on a phone, the list Settings opens as) groups them. Those marked owner
@@ -60,10 +60,6 @@ const moreButton = (action, id, name) => html`<button class="btn btn-sm btn-ghos
 const options = (values, chosen, label = (v) => v) => values.map((v) => html`<option value="${v}" ${v === chosen ? "selected" : ""}>${label(v)}</option>`);
 const zoneName = (tz) => tz.replaceAll("_", " ");
 
-async function copy(text) {
-  try { await navigator.clipboard.writeText(text); toast("Copied", "good"); } catch { toast(text); }
-}
-
 /** Whether what's stored is encrypted, with what and where the key is: rows of Security's first group. */
 function encryptionRows(state) {
   const recovery = state.password_recovery;
@@ -92,7 +88,7 @@ function reveal(node, frames = 120) {
 
 let opening = false;        // a page is being opened from Settings' list: its way back is then Back
 
-export async function render({ el, parts, state, navigate }) {
+export async function render({ el, parts, state, navigate, leaving }) {
   if (RENAMED[parts[0]]) return navigate(`#/settings/${RENAMED[parts[0]]}`);
   const SECTIONS = sectionsFor();
   const TABS = SECTIONS.flat();
@@ -142,13 +138,11 @@ export async function render({ el, parts, state, navigate }) {
     $(".settings", el).classList.toggle("compact", compact());
     $(".settings-title", el).setAttribute("aria-level", compact() ? 1 : 2);
   };
-  narrow.addEventListener("change", fit);
-  const stop = () => narrow.removeEventListener("change", fit);
-  if (alone) { mount(body, ""); return stop; }
+  narrow.addEventListener("change", fit, { signal: leaving });
+  if (alone) { mount(body, ""); return; }
   const settings = await get("/api/settings");
   const draw = { general: renderGeneral, people: renderPeople, wearables: renderWearables, ai: renderAiTab, security: renderSecurity, data: renderData, log: renderLog, developer: renderDeveloper }[tab];
-  const off = await draw(body, { settings, state, redraw, at: parts[1] });
-  return () => { stop(); off?.(); };
+  return draw(body, { settings, state, redraw, at: parts[1] });
 }
 
 // ------------------------------------------------------------------ General
@@ -233,7 +227,7 @@ async function renderGeneral(body, { settings, redraw, at }) {
       mark(accent);
       try { await setAccent(accent); } catch (err) { toast(err.message, "bad"); applyAccent(before); mark(before); }
     },
-    "copy-folder": () => copy(folder),
+    "copy-folder": () => copyText(folder),
     sections: (_, btn) => customizeSections(btn),
     feedback: (_, button) => openFeedback(button),
     onboarding: async () => { await post("/api/onboarding/restart"); location.hash = "#/"; location.reload(); },
@@ -995,10 +989,7 @@ async function openInvite(p, redraw) {
   m.body.addEventListener("click", async (e) => {
     if (e.target.closest("[data-new]")) return make();
     const copy = e.target.closest("[data-copy]");
-    if (copy) {
-      try { await navigator.clipboard.writeText(copy.dataset.copy); toast("Copied", "good"); } catch { toast(copy.dataset.copy); }
-      return;
-    }
+    if (copy) return copyText(copy.dataset.copy);
     if (e.target.closest("[data-cancel-invite]")) {
       try { await del(`/api/profiles/${p.id}/invite`); } catch (err) { toast(err.message, "bad"); return; }
       toast("Invitation cancelled"); m.close(); redraw();

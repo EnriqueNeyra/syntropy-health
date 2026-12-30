@@ -10,7 +10,7 @@ import { flagWord, isFlagged, splitUnit } from "./trend-tools.js";
 import { duration, openWorkout } from "./workouts.js";
 import {
   $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, facts, fmtDate, fmtDateTime, fmtNum, fmtSince, html, icon, loading, modal, mount, onAction,
-  plural, prefersStill, rangeSaid, raw, recordDate, resultStatus, sourceName, toast,
+  plural, prefersStill, rangeSaid, raw, recordDate, resultStatus, sourceName, toast, isoDay,
 } from "../ui.js";
 import { displayUnit, fmtMeasure, recordValue, unitSystem } from "../units.js";
 
@@ -43,7 +43,7 @@ export function metricUnit(m) {
 /** One number: what it is, the latest value, and how the last month went. */
 export function tile(m, extra = "", goal = null) {
   // The date is only worth the space when the latest value isn't from today.
-  const today = new Date().toLocaleDateString("en-CA");
+  const today = isoDay();
   return html`<div class="card tile" ${extra}>
     <div class="k"><span class="truncate">${m.label}</span>${m.latest.day !== today ? html`<span class="faint">${fmtDate(m.latest.day).replace(/,? \d{4}$/, "")}</span>`
       : m.latest.partial ? html`<span class="faint">So far</span>` : ""}</div>
@@ -144,7 +144,7 @@ const lineFor = (code, title) => html`<span class="row-line" data-line="${code |
 /** The same line for a wearable number, whose last month is already here. */
 function metricLine(m) {
   if (!m?.spark) return "";
-  const day = (back) => new Date(Date.now() - back * 86400000).toLocaleDateString("en-CA");
+  const day = (back) => isoDay(new Date(Date.now() - back * 86400000));
   return html`<span class="row-line">${raw(listLine(m.spark.map((v, i) => [day(m.spark.length - 1 - i), v])))}</span>`;
 }
 
@@ -398,7 +398,7 @@ export async function render({ el, state, navigate }) {
   const hasRecords = Object.values(summary.counts || {}).some((n) => n > 0);
   // Without medical records, last night and the two weeks before it lead, with the other numbers beside them.
   const lastSleep = defaults.headline.find((h) => h.metric === "sleep_duration")?.latest?.day;
-  const sleepFirst = !hasRecords && Boolean(lastSleep) && lastSleep >= new Date(Date.now() - 12 * 86400000).toLocaleDateString("en-CA");
+  const sleepFirst = !hasRecords && Boolean(lastSleep) && lastSleep >= isoDay(new Date(Date.now() - 12 * 86400000));
   const startLayout = () => resolveLayout(null, firstTiles(defaults.headline, sleepFirst ? ["sleep_duration"] : []),
     { sleepFirst, alertFirst: (data.insights?.insights || []).some((i) => i.kind === "critical") });
   let layout = saved.widgets ? resolveLayout(saved.widgets, firstTiles(defaults.headline)) : startLayout();

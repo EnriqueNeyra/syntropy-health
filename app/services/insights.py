@@ -460,11 +460,6 @@ STALE_DAYS, SPARSE_STALE_DAYS = 3, 14
 # days behind it. Together these keep pure noise below 5% of runs across all ten measures (tests/test_insight_noise.py).
 CHANGE_ALPHA, CHANGE_FDR = 0.01, 0.05
 MOST_DAYS = 0.7
-# Health-record measurements worth checking before and after a medication's first order.
-MED_EFFECT_METRICS = ["resting_heart_rate", "blood_pressure_systolic", "blood_glucose", "body_mass", "hrv_rmssd",
-                      "sleep_duration"]
-MED_ALPHA, MED_FDR = 0.01, 0.05
-MED_MIN_DAYS = 14
 
 
 def _fmt(metric: str, v: float) -> str:

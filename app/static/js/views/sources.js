@@ -591,7 +591,7 @@ const group = (title, rows, cls = "") => (rows.length ? html`<section class="src
 let lastProblem = null;
 const PROBLEM_STAYS_MS = 60000;
 
-export async function render({ el, params, state, navigate }) {
+export async function render({ el, params, state, navigate, leaving }) {
   const profile = state.profile;
   mount(el, loading(4));
   let pollTimer = null;
@@ -791,7 +791,7 @@ export async function render({ el, params, state, navigate }) {
     dragleave: (e) => { if (!e.relatedTarget) over(false); },
     drop: (e) => { if (!strayFiles(e)) return; e.preventDefault(); over(false); if (takesDrops()) take([...e.dataTransfer.files]); },
   };
-  for (const [name, run] of Object.entries(drops)) document.addEventListener(name, run);
+  for (const [name, run] of Object.entries(drops)) document.addEventListener(name, run, { signal: leaving });
 
   // What Add offers: in a menu under the button, or the app's + menu.
   function addMenu() {
@@ -957,6 +957,5 @@ export async function render({ el, params, state, navigate }) {
     letGo();
     off();
     clearTimeout(pollTimer);
-    for (const [name, run] of Object.entries(drops)) document.removeEventListener(name, run);
   };
 }

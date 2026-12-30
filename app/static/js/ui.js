@@ -171,6 +171,9 @@ export function parseDate(value) {
     : /^\d{4}$/.test(s) ? new Date(s + "-07-01T12:00:00") : new Date(s);
   return isNaN(d) ? null : d;
 }
+const twoDigits = (n) => String(n).padStart(2, "0");
+/** A date as YYYY-MM-DD where the person is. (toISOString() says it in UTC, which on an American evening is tomorrow.) */
+export const isoDay = (d = new Date()) => `${d.getFullYear()}-${twoDigits(d.getMonth() + 1)}-${twoDigits(d.getDate())}`;
 /** A date at the precision it was given: "Mar 1, 2024", "Jun 2015", "2015". Free text is shown as it was written. */
 export function fmtDate(value) {
   if (typeof value === "string" && /^\d{4}$/.test(value)) return value;
@@ -251,30 +254,11 @@ export function initials(name) {
 export function capitalize(s) { s = String(s || ""); return s.charAt(0).toUpperCase() + s.slice(1); }
 export function plural(n, word, pluralWord) { return `${fmtNum(n, 0)} ${n === 1 ? word : (pluralWord || word + "s")}`; }
 
-export function flagBadge(interp) {
-  if (!interp || interp === "normal") return "";
-  const map = { high: ["High", "bad"], critical_high: ["Critical high", "bad"], low: ["Low", "info"],
-                critical_low: ["Critical low", "bad"], abnormal: ["Abnormal", "warn"] };
-  const [label, cls] = map[interp] || [capitalize(interp), "warn"];
-  return html`<span class="badge ${cls}">${label}</span>`;
-}
-export function statusBadge(status) {
-  if (!status) return "";
-  const s = String(status).toLowerCase();
-  const cls = ["active", "final", "completed", "current", "finished", "in-progress"].includes(s) ? "good"
-    : ["resolved", "inactive", "stopped", "completed", "cancelled", "entered-in-error", "superseded"].includes(s) ? "" : "info";
-  return html`<span class="badge ${cls}">${capitalize(s.replace(/-/g, " "))}</span>`;
-}
 /** A result that may still change, or that did: anything but a plain final result says so wherever its value is shown. */
 export function resultStatus(status) {
   const s = String(status || "").toLowerCase();
   const label = { preliminary: "Preliminary", registered: "Preliminary", partial: "Partial", amended: "Amended", corrected: "Corrected", appended: "Amended" }[s];
   return label ? html`<span class="badge warn">${label}</span>` : "";
-}
-export function modeBadge(mode) {
-  if (mode === "simulated") return html`<span class="badge warn" title="Signs in through Syntropy's built-in EHR simulator">Simulated</span>`;
-  if (mode === "sandbox") return html`<span class="badge info">Vendor sandbox</span>`;
-  return "";
 }
 
 // ---------------------------------------------------------------- icons
@@ -508,7 +492,29 @@ export function toast(message, kind = "") {
   setTimeout(leave, kind === "bad" ? 7000 : 4000);
 }
 
-/** Removes an element after its closing animation (`.closing` in app.css), or straight away without one. */
+/** Copies from a click, and says so. Without https a browser has no clipboard to ask, and the apps' windows can refuse: the old way
+ * still works there. False when nothing would: `refused` is what's said then, or done instead. */
+export async function copyText(text, said = "Copied", refused = "Couldn't copy that. Select the text and copy it instead.") {
+  let done = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    done = true;
+  } catch {
+    const back = document.activeElement;
+    const box = Object.assign(document.createElement("textarea"), { value: text });
+    box.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+    document.body.appendChild(box);
+    box.select();
+    try { done = document.execCommand("copy"); } catch { /* said below */ }
+    box.remove();
+    back?.focus?.({ preventScroll: true });
+  }
+  if (done) { if (said) toast(said, "good"); }
+  else if (typeof refused === "function") refused();
+  else toast(refused, "bad");
+  return done;
+}
+
 export const prefersStill = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const EASE_OUT = "cubic-bezier(.2, .8, .2, 1)";
 // A touch past the mark and back, the way things settle on a phone's home screen.
@@ -542,6 +548,7 @@ export function easeHeight(el, change) {
   return out;
 }
 
+/** Removes an element after its closing animation (`.closing` in app.css), or straight away without one. */
 export function closeAnimated(el, done) {
   if (!el?.isConnected) { done?.(); return; }
   el.classList.add("closing");
