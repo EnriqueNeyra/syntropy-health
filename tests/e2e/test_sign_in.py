@@ -13,7 +13,7 @@ from typing import Any, Iterator
 
 import pytest
 
-from tests.e2e.conftest import CSRF, PASSWORD, WIDTHS, Server
+from tests.e2e.conftest import APP_MODULE, CSRF, PASSWORD, WIDTHS, Server
 from tests.e2e.test_bridge import STAND_IN
 from tests.e2e.test_bridge import UA as PHONE_UA
 
@@ -108,6 +108,7 @@ def opened(browser: Any, server: Server) -> Iterator[Any]:
         w, h = WIDTHS[width]
         ctx = browser.new_context(viewport={"width": w, "height": h}, service_workers="block", **({"user_agent": user_agent} if user_agent else {}))
         contexts.append(ctx)
+        ctx.add_init_script(APP_MODULE)
         if init:
             ctx.add_init_script(init)
         assert ctx.request.post(f"{server.url}/api/auth/login", data={"password": PASSWORD}, headers=CSRF).ok
@@ -226,7 +227,7 @@ def test_the_mac_app_leaves_it_to_the_sheet(opened, portal, server):
 
 def test_the_mac_window_gives_the_page_its_button_back_once(opened):
     page = opened(MAC_UA)
-    page.evaluate("""import('/static/js/sign-in.js').then((m) => {
+    page.evaluate("""appModule('sign-in.js').then((m) => {
       window.restored = 0;
       m.leaveForSignIn('#/sources', () => { window.restored++; });
     })""")

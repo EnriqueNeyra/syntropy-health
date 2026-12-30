@@ -26,7 +26,7 @@ from app import cli
 from app.core import config, db, maintenance, security, settings
 from app.services import backup_file, backups
 from app.store import accounts, connections
-from tests.conftest import BASE, CSRF, LOCAL_CLIENT, PASSPHRASE, connect_institution
+from tests.conftest import BASE, CSRF, LOCAL_CLIENT, PASSPHRASE, _background_finished, connect_institution
 
 SECRET = "a passphrase for this backup"
 
@@ -56,7 +56,9 @@ def _owner_data(client) -> dict:
 
 def _make(tmp_path, **kwargs) -> Path:
     kwargs = kwargs or {"passphrase": SECRET}
-    return Path(backups.create(tmp_path / "out", **kwargs)["path"])
+    made = Path(backups.create(tmp_path / "out", **kwargs)["path"])
+    _background_finished(but="db-maintenance")     # the start's own counting, still going when the test closes its connections, would stop a restore
+    return made
 
 
 def accounts_can_sign_in() -> bool:

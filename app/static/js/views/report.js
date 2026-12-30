@@ -211,7 +211,7 @@ export async function render({ el, state }) {
     catch (err) { toast(`Couldn't remember that: ${err.message}`, "bad"); }
   }));
   // Each printed page carries the patient's name and a page number, where the browser can do it.
-  const page = document.getElementById("report-page-style") || document.head.appendChild(Object.assign(document.createElement("style"), { id: "report-page-style" }));
+  const page = document.head.appendChild(document.createElement("style"));
   page.textContent = `@media print { @page { margin: 14mm 12mm; @bottom-left { content: ${JSON.stringify(name)}; font-size: 9pt; } @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 9pt; } } }`;
   return () => page.remove();
 }

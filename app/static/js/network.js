@@ -2,7 +2,7 @@
 // Used by Settings → Security, onboarding and the iPhone pairing dialog.
 import { get, post, put } from "./api.js";
 import { askToSwitchNetwork } from "./phone-password.js";
-import { $, busy, html, icon, mount, onAction, toast } from "./ui.js";
+import { $, busy, html, icon, mount, onAction, toast, copyText } from "./ui.js";
 
 export const networkStatus = () => get("/api/system/network", undefined, { fresh: true });
 
@@ -12,11 +12,14 @@ export async function switchNetwork(enabled, { withoutPassword = false, password
   return networkStatus();
 }
 
+/** Where a long address may go onto another line: before the computer's name and before the port, not in the middle of a number. */
+const inParts = (url) => { const [, scheme, host, port] = url.match(/^(.*?\/\/)?(.*?)(:\d+.*)?$/); return html`${scheme || ""}<wbr>${host}<wbr>${port || ""}`; };
+
 /** The addresses other devices can use, each with a copy button. */
 export function addressList(net) {
   if (!net.on_network) return "";
   return html`<div class="addr-list">${net.addresses.map((a) => html`
-    <div class="addr-row"><span class="addr-kind">${a.label}</span><code class="grow">${a.url}</code>
+    <div class="addr-row"><span class="addr-kind">${a.label}</span><code class="grow">${inParts(a.url)}</code>
       <button class="btn btn-ghost btn-sm btn-icon" type="button" data-action="copy-addr" data-url="${a.url}" aria-label="Copy ${a.url}" title="Copy">${icon("copy")}</button></div>`)}
     ${net.addresses.length ? "" : html`<div class="addr-none">No network connection found. Connect this computer to Wi-Fi or Ethernet.</div>`}
   </div>`;
@@ -100,9 +103,6 @@ export function renderNetworkPanel(el, net, { onChange, askPassword = askToSwitc
   el._netOff?.();
   el._netOff = onAction(el, {
     "no-pass": () => apply(true, true),
-    "copy-addr": async ({ url }) => {
-      try { await navigator.clipboard.writeText(url); toast("Copied", "good"); }
-      catch { toast(url); }
-    },
+    "copy-addr": ({ url }) => copyText(url),
   });
 }

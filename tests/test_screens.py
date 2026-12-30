@@ -38,6 +38,13 @@ def _window(client, app, token) -> TestClient:
     return window
 
 
+def test_the_log_says_which_computer_was_paired(raw_client):
+    client = _signed_in_owner(raw_client)
+    _pair_a_computer(client)
+    paired = next(e for e in client.get("/api/audit").json()["events"] if e["action"] == "screen.paired")
+    assert paired["who"] == "Kitchen iMac"
+
+
 def test_a_paired_computer_gets_through_and_still_signs_in(raw_client):
     client = _signed_in_owner(raw_client)
     app, token = _pair_a_computer(client)

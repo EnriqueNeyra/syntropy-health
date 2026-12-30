@@ -1,5 +1,5 @@
 import { get } from "../api.js";
-import { html, icon, mount, toast } from "../ui.js";
+import { html, icon, mount, toast, copyText } from "../ui.js";
 import { appBridge } from "../app.js";
 
 // A letter asking a clinic for someone's records, for the clinics Syntropy Health can't connect to. It's made here on the
@@ -78,19 +78,15 @@ export function printLetter(text) {
   appBridge({ type: "print" }) || window.print();
 }
 
-async function copyLetter(text, area) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast("Letter copied");
-  } catch {
-    // Reached over the home network, a browser doesn't offer the clipboard to the page.
+function copyLetter(text, area) {
+  copyText(text, "Letter copied", () => {
     const range = document.createRange();
     range.selectNodeContents(area);
     const selection = getSelection();
     selection.removeAllRanges();
     selection.addRange(range);
     toast("The letter is selected: copy it from here");
-  }
+  });
 }
 
 export async function openRecordsRequest(m, { facility = "", profileId } = {}) {

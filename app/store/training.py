@@ -34,8 +34,6 @@ MIN_BEST_DISTANCE_M = 1000
 # which is 10-12 bpm (Robergs & Landwehr, Journal of Exercise Physiology, 2002).
 MAX_HR_ABOVE_ESTIMATE = 20
 MAX_HR_SET_RANGE = (100, 240)
-# A reading stands for the time until the next, up to this: a sensor that dropped out says nothing about the gap.
-HR_POINT_MAX_MINUTES = 5.0
 # What the acute:chronic comparison needs. Below these the ratio is mostly arithmetic on a tiny number (Impellizzeri et
 # al., Sports Medicine, 2021), so there's no "usual" to compare with yet.
 LOAD_HISTORY_DAYS = 28

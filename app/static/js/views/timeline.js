@@ -1,6 +1,7 @@
 // Timeline: one health history in order. Visits, results and diagnoses from every institution, with what was logged
 // and measured along the way: symptoms and doses from the Journal, ECGs and alerts from devices, and (by filter)
 // workouts and daily check-ins.
+import { sayAddress } from "../app.js";
 import { get } from "../api.js";
 import { filterBar } from "../filters.js";
 import { foundIn } from "../note-text.js";
@@ -54,11 +55,11 @@ function told(r) {
     r.category === "encounters" ? (r.details?.clinicians || [])[0] : "", r.category === "immunizations" ? r.details?.status_reason : ""] };
 }
 
-export async function render({ el, params, state, navigate }) {
+export async function render({ el, params, state, navigate, was }) {
   const profile = state.profile;
   let items = [];
   let nextBefore = null;
-  const expanded = new Set();
+  const expanded = new Set(was?.expanded);
 
   mount(el, html`
     <div class="page-head"><div><h1>Timeline</h1></div></div>
@@ -68,7 +69,7 @@ export async function render({ el, params, state, navigate }) {
     noun: ["entry", "entries"], onChange: () => {
       const query = bar.address();
       for (const t of chosen.type) query.append("type", t);
-      history.replaceState(history.state, "", `#/timeline${query.size ? `?${query}` : ""}`);
+      sayAddress(`#/timeline${query.size ? `?${query}` : ""}`, history.state);
       expanded.clear();
       load();
     } });
@@ -143,8 +144,6 @@ export async function render({ el, params, state, navigate }) {
     draw();
   };
 
-  await Promise.all([load(), bar.ready]);
-
   const done = onAction(el, {
     "clear-all": () => { if (chosen.q) { chosen.q = ""; $("#tl-q", el).value = ""; } bar.clearAll(); },
     open: ({ id, kind, type }) => (kind === "workout" ? openWorkout(profile, id) : kind === "journal" ? navigate("#/journal")
@@ -152,5 +151,8 @@ export async function render({ el, params, state, navigate }) {
     labs: ({ day }) => { expanded.add(day); draw(); },
     more: () => load(true),
   });
-  return () => { bar.close(); done(); };
+  await Promise.all([load(), bar.ready]);
+  // Drawn again in place: as far back as it had been asked for.
+  while (was && nextBefore && items.length < was.shown) await fetchInto(++loadSeq, true);
+  return Object.assign(() => { bar.close(); done(); }, { place: () => ({ expanded, shown: items.length }) });
 }

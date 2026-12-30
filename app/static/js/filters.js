@@ -2,7 +2,7 @@
 // show, comes from the server (/api/record-filters) and is made of what's on record, so a provider that names no clinicians gets no
 // clinician filter. What's chosen is kept in the page's address: Back, a reload and a link all bring it back.
 import { get } from "./api.js";
-import { $, $$, capitalize, CATEGORY_ICON, closeAnimated, debounce, fmtDate, html, icon, modal, mount } from "./ui.js";
+import { $, $$, capitalize, CATEGORY_ICON, closeAnimated, debounce, fmtDate, html, icon, modal, mount, isoDay } from "./ui.js";
 
 const FACETS = ["type", "date", "source", "clinician", "place", "kind", "status", "result", "has"];
 const LABELS = { type: "Type", date: "Date", source: "Source", clinician: "Clinician", place: "Place", kind: "Kind", status: "Status", result: "Result", has: "Has" };
@@ -16,7 +16,6 @@ const LIFE_ICON = { journal: "book", checkins: "sparkles", signals: "bell", work
 const SEARCH_FROM = 9;           // a list this long gets a box to find something in it
 const SORTS = [["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "By name"]];
 
-const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 function daysAgo({ days = 0, months = 0 }) {
   const d = new Date();
   d.setMonth(d.getMonth() - months);
@@ -58,7 +57,7 @@ export function filterBar({ el, profile, view, params, types = [], searchId, pla
     return chosen[f].map((v) => known.get(v) || WORDS[f]?.[v] || capitalize(v)).join(", ");
   }
 
-  mount(el, html`<div class="filters" role="search">
+  mount(el, html`<div class="filters" role="search" data-carries-over>
     <div class="filters-top"><div class="search">${icon("search")}<input class="input" id="${searchId}" type="search" enterkeyhint="search" autocomplete="off" placeholder="${placeholder}" aria-label="${placeholder}" value="${chosen.q}">
         <button class="filter-x" type="button" data-clear-search aria-label="Clear the search" hidden>${icon("x")}</button></div>
       <button class="btn filters-all" type="button" aria-haspopup="dialog">${icon("sliders")} Filters<span class="filter-n" hidden></span></button></div>
@@ -292,7 +291,9 @@ export function filterBar({ el, profile, view, params, types = [], searchId, pla
   $(".filters-all", el).addEventListener("click", openSheet);
   $(".filters-clear", el).addEventListener("click", () => { open?.close(); clearAll(); $(".filter:not([hidden]) button", el)?.focus({ preventScroll: true }); });
   $("[data-sort]", el)?.addEventListener("change", (e) => { chosen.sort = e.target.value; onChange(); });
-  const typed = debounce(() => { if (chosen.q !== search.value.trim()) { chosen.q = search.value.trim(); changed(); } }, 220);
+  const searched = () => { if (chosen.q !== search.value.trim()) { chosen.q = search.value.trim(); changed(); } };
+  const typed = debounce(searched, 220);
+  search.addEventListener("change", searched);        // left just after the last letter
   search.addEventListener("input", () => { clearSearch.hidden = !search.value; typed(); });
   search.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && search.value) { e.stopPropagation(); clearSearch.click(); }
@@ -301,6 +302,9 @@ export function filterBar({ el, profile, view, params, types = [], searchId, pla
   clearSearch.addEventListener("click", () => { search.value = ""; typed(); drawButtons(); search.focus(); });
   drawButtons();
 
-  // `ready` is the first answer, for the page to wait for and fail with.
-  return { ready: refresh(), chosen, query, refresh: recountAll, clearAll, address: search_, active: () => Boolean(howMany() || chosen.q), close: () => { left = true; open?.close(); sheet?.close(); } };
+  // `ready` is the first answer, for the page to wait for. Without it the page still has its list and its search, and the choices
+  // come with the next change. Unless this person's records are no longer theirs to see, or the server can't be reached: the page fails
+  // with that, and says so.
+  const ready = refresh().catch((err) => { if ([0, 403, 404].includes(err.status)) throw err; });
+  return { ready, chosen, query, refresh: recountAll, clearAll, address: search_, active: () => Boolean(howMany() || chosen.q), close: () => { left = true; open?.close(); sheet?.close(); } };
 }

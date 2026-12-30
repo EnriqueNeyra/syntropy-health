@@ -211,7 +211,7 @@ def facets(profile_id: str, n: Narrowing, timeline: bool = False, default_types:
             labels.setdefault(item["value"], Counter())[item["label"]] += item["count"]
         for value in getattr(n, facet):
             counts.setdefault(value, 0)         # what's chosen stays there to take away
-        options = [{"value": v, "label": _spelled(labels[v]) if labels.get(v) else v, "count": c} for v, c in counts.items()]
+        options = [{"value": v, "label": _spelled(labels[v]) if labels.get(v) else records.CATEGORY_LABELS.get(v, v) if facet == "type" else v, "count": c} for v, c in counts.items()]
         if facet == "type":
             order = {c: i for i, c in enumerate(records.CATEGORIES)}
             options.sort(key=lambda o: order.get(o["value"], len(order)))

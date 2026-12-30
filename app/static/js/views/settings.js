@@ -1,7 +1,7 @@
 import { api, del, get, patch, post, put } from "../api.js";
 import {
   ACCENTS, appBridge, applyAccent, currentAccent, customizeSections, embedded, nativeNav, noSidebar, refreshProfiles, sendPreferences,
-  setAccent, setProfile, setTheme, state as appState, themePreference,
+  setAccent, setProfile, setTheme, state as appState, themePreference, redrawPage,
 } from "../app.js";
 import { regionSystem, setUnitPreference, unitPreference } from "../units.js";
 import { renderAiTab } from "./settings-ai.js";
@@ -11,11 +11,11 @@ import { PHONE_ASKS, askPassword, confirmRemoval, confirmsWithPassword, phonePas
 import { importArchive, openBackupDialog, openRestoreDialog, openScheduleDialog, scheduleText, tellLeftOut } from "../backup.js";
 import { PRIVACY_URL, SOURCE_URL, TERMS_URL } from "../consent.js";
 import { browserName, openFeedback } from "../feedback.js";
-import { startAgain } from "../incoming.js";
+import { reload, startAgain } from "../incoming.js";
 import { isSample, removeSample } from "../sample.js";
 import { sortable } from "../sortable.js";
 import {
-  $, busy, capitalize, confirmDialog, debounce, dropdown, fmtDate, fmtDateTime, fmtSince, html, icon, info, initials, loading, modal, mount, onAction, plural, raw, toast, whyNot, withInfo,
+  $, busy, capitalize, confirmDialog, debounce, dropdown, fmtDate, fmtDateTime, fmtSince, html, icon, info, initials, loading, modal, mount, onAction, plural, raw, toast, whyNot, withInfo, copyText, askAgain, atOnce,
 } from "../ui.js";
 
 // Settings' pages, as the side navigation (or, on a phone, the list Settings opens as) groups them. Those marked owner
@@ -60,10 +60,6 @@ const moreButton = (action, id, name) => html`<button class="btn btn-sm btn-ghos
 const options = (values, chosen, label = (v) => v) => values.map((v) => html`<option value="${v}" ${v === chosen ? "selected" : ""}>${label(v)}</option>`);
 const zoneName = (tz) => tz.replaceAll("_", " ");
 
-async function copy(text) {
-  try { await navigator.clipboard.writeText(text); toast("Copied", "good"); } catch { toast(text); }
-}
-
 /** Whether what's stored is encrypted, with what and where the key is: rows of Security's first group. */
 function encryptionRows(state) {
   const recovery = state.password_recovery;
@@ -92,7 +88,7 @@ function reveal(node, frames = 120) {
 
 let opening = false;        // a page is being opened from Settings' list: its way back is then Back
 
-export async function render({ el, parts, state, navigate }) {
+export async function render({ el, parts, state, navigate, leaving }) {
   if (RENAMED[parts[0]]) return navigate(`#/settings/${RENAMED[parts[0]]}`);
   const SECTIONS = sectionsFor();
   const TABS = SECTIONS.flat();
@@ -130,7 +126,10 @@ export async function render({ el, parts, state, navigate }) {
     opening = compact() && !chosen;
   });
   const body = $("#set-body", el);
-  const redraw = () => navigate(`#/settings/${tab}`);
+  const redraw = () => {
+    if (parts[1]) history.replaceState(history.state, "", `#/settings/${tab}`);      // what the address pointed out has been seen
+    redrawPage();
+  };
   // A window made narrower or wider goes between the two layouts, keeping the page (and what's typed in it) as it is. The
   // list by itself has no page behind it: that's fetched once there's room.
   const alone = compact() && !chosen;
@@ -139,16 +138,21 @@ export async function render({ el, parts, state, navigate }) {
     $(".settings", el).classList.toggle("compact", compact());
     $(".settings-title", el).setAttribute("aria-level", compact() ? 1 : 2);
   };
-  narrow.addEventListener("change", fit);
-  const stop = () => narrow.removeEventListener("change", fit);
-  if (alone) { mount(body, ""); return stop; }
+  narrow.addEventListener("change", fit, { signal: leaving });
+  if (alone) { mount(body, ""); return; }
   const settings = await get("/api/settings");
   const draw = { general: renderGeneral, people: renderPeople, wearables: renderWearables, ai: renderAiTab, security: renderSecurity, data: renderData, log: renderLog, developer: renderDeveloper }[tab];
-  const off = await draw(body, { settings, state, redraw, at: parts[1] });
-  return () => { stop(); off?.(); };
+  return draw(body, { settings, state, redraw, at: parts[1] });
 }
 
 // ------------------------------------------------------------------ General
+/** A panel that's asked for by itself, still saying what it did while the page is drawn again around it. */
+function asBefore(id, body) {
+  const now = $(`#${id}`, body), was = $(`#view #${id}`);
+  if (now && was && was !== now && was.childElementCount) now.replaceChildren(...was.cloneNode(true).childNodes);
+  return now;
+}
+
 async function renderGeneral(body, { settings, redraw, at }) {
   const { timezones } = await get("/api/settings/timezones");
   const pref = themePreference();
@@ -192,9 +196,10 @@ async function renderGeneral(body, { settings, redraw, at }) {
         ? "Your records stay on this computer and in your backups. Keeping them secure and backed up is up to you. Syntropy Health doesn't give medical advice."
         : "Your records stay on the computer that runs Syntropy Health, kept by whoever runs it. Syntropy Health doesn't give medical advice."}
         <a href="${TERMS_URL}" target="_blank" rel="noopener">Terms</a> <a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a>` })}`);
-  const updPanel = $("#upd-panel", body);
+  const updPanel = asBefore("upd-panel", body);
+  let updates = null;
   if (updPanel) {
-    renderUpdates(updPanel, { askPassword: () => askPassword("Install the update?", "Syntropy Health restarts to install it.", { confirmLabel: "Install and restart" }) }).then(() => { if (at === "updates") reveal(updPanel.closest("section")); });
+    updates = renderUpdates(updPanel, { askPassword: () => askPassword("Install the update?", "Syntropy Health restarts to install it.", { confirmLabel: "Install and restart" }) }).then(() => { if (at === "updates") reveal(updPanel.closest("section")); });
   }
   const save = async (e) => {
     const input = e.target.closest("[data-save]");
@@ -223,10 +228,10 @@ async function renderGeneral(body, { settings, redraw, at }) {
       mark(accent);
       try { await setAccent(accent); } catch (err) { toast(err.message, "bad"); applyAccent(before); mark(before); }
     },
-    "copy-folder": () => copy(folder),
+    "copy-folder": () => copyText(folder),
     sections: (_, btn) => customizeSections(btn),
     feedback: (_, button) => openFeedback(button),
-    onboarding: async () => { await post("/api/onboarding/restart"); location.hash = "#/"; location.reload(); },
+    onboarding: async () => { await post("/api/onboarding/restart"); location.hash = "#/"; reload(); },
     units: async ({ units }) => {
       await put("/api/preferences", { units });
       setUnitPreference(units);
@@ -236,6 +241,7 @@ async function renderGeneral(body, { settings, redraw, at }) {
       redraw();
     },
   });
+  await atOnce(updates);
   return () => { off(); body.removeEventListener("change", save); };
 }
 
@@ -278,11 +284,12 @@ function renderWearables(body, { settings, redraw }) {
     if (!change) return;
     try { await put("/api/settings/source-order", change); toast("Saved"); }
     catch (err) { toast(gone ? `Your device priority wasn't saved. ${err.message}` : err.message, "bad"); if (!gone) redraw(); }
+    if (!unsaved) body.closest("main")?.removeAttribute("data-in-use");      // until then a page drawn afresh would have the old order
   };
   const soon = debounce(save, 500);
   const wire = () => sortable($(".order-list", body), {
     say: (text) => { $("#order-said", body).textContent = text; },
-    onChange: (keys) => { so.orders[shownGroup] = keys; unsaved = { ...unsaved, [shownGroup]: keys }; soon(); },
+    onChange: (keys) => { so.orders[shownGroup] = keys; unsaved = { ...unsaved, [shownGroup]: keys }; body.closest("main")?.setAttribute("data-in-use", ""); soon(); },
   });
   wire();
   const off = onAction(body, {
@@ -336,7 +343,7 @@ const SESSIONS_SHOWN = 4;
 
 async function renderSecurity(body, { settings, redraw }) {
   const [{ sessions }, encryption, paired] = await Promise.all([get("/api/auth/sessions"), get("/api/settings/encryption"),
-    get("/api/screens").catch(() => ({ screens: [], browsers: false }))]);
+    get("/api/screens").catch((err) => ({ screens: [], err }))]);
   const on = settings.auth_required;
   const others = sessions.filter((s) => !s.device_name && !s.current);
   const ordered = [...sessions].sort((a, b) => Number(b.current || 0) - Number(a.current || 0));
@@ -352,8 +359,8 @@ async function renderSecurity(body, { settings, redraw }) {
     ${section("Computers and browsers", html`
       ${paired.screens.map((sc) => row(sc.name, `Paired ${fmtDate(sc.created_at)}${sc.last_seen_at ? `, last seen ${fmtSince(sc.last_seen_at)}` : ""}`,
         html`<button class="btn btn-sm btn-ghost" data-action="unpair-screen" data-id="${sc.id}" data-name="${sc.name}">Remove</button>`))}
-      ${paired.screens.length ? "" : html`<p class="set-none">None yet.</p>`}
-      ${isOwner() ? switchRow("browsers-on", "Let browsers on other devices pair", "Less secure than the apps: a browser can't verify this server.", paired.browsers) : ""}`,
+      ${paired.err ? html`<div id="paired-screens"></div>` : paired.screens.length ? "" : html`<p class="set-none">None yet.</p>`}
+      ${isOwner() && !paired.err ? switchRow("browsers-on", "Let browsers on other devices pair", "Less secure than the apps: a browser can't verify this server.", paired.browsers) : ""}`,
       { action: html`<button class="btn btn-sm" data-action="pair-screen">Pair a computer</button>`,
         tip: "Another computer opens Syntropy Health with the Mac or Windows app, paired once with a code. Whoever uses it still signs in." })}
     ${section(household() ? "Where you're signed in" : "Signed-in browsers", html`${ordered.slice(0, SESSIONS_SHOWN).map(session)}
@@ -368,18 +375,19 @@ async function renderSecurity(body, { settings, redraw }) {
         <li>Saved sign-ins are encrypted a second time inside the database.</li>
         <li>Each phone and AI app has its own access, which you can revoke.</li>
         <li>Every sign-in, update and export is in the <a href="#/settings/log">access log</a>.</li></ul></section>`);
-  networkStatus().then((net) => {
-    const panel = $("#net-panel", body);
-    if (!panel) return;
-    if (isOwner()) renderNetworkPanel(panel, net, { onChange: () => redraw() });
-    else mount(panel, net.on_network ? addressList(net)
+  if (paired.err) askAgain($("#paired-screens", body), paired.err, () => redraw());
+  const netPanel = asBefore("net-panel", body);
+  const askNet = () => networkStatus().then((net) => {
+    if (isOwner()) renderNetworkPanel(netPanel, net, { onChange: () => redraw() });
+    else mount(netPanel, net.on_network ? addressList(net)
       : html`<p class="set-none">Only the server's own computer can open it for now. ${ownerName()} can change that.</p>`);
-  }).catch((err) => mount($("#net-panel", body), html`<p class="set-none">${err.message}</p>`));
+  }).catch((err) => askAgain(netPanel, err, askNet));
+  const network = askNet();
   $("#browsers-on", body)?.addEventListener("change", async (e) => {
     try { await put("/api/screens/browsers", { enabled: e.target.checked }); toast(e.target.checked ? "Browsers can pair now" : "Browsers can't pair now", "good"); }
     catch (err) { e.target.checked = !e.target.checked; toast(err.message, "bad"); }
   });
-  return onAction(body, {
+  const off = onAction(body, {
     "encrypt-choice": async ({ on }) => { await put("/api/settings/encryption/at-next-start", { on: Boolean(on) }); redraw(); },
     password: () => openPassword(on, redraw),
     "all-sessions": (_, button) => {
@@ -402,6 +410,8 @@ async function renderSecurity(body, { settings, redraw }) {
       try { await post("/api/auth/sessions/end-others"); toast("Signed out everywhere else"); redraw(); } catch (err) { toast(err.message, "bad"); }
     },
   });
+  await atOnce(network);
+  return off;
 }
 
 /** Changes the password, or sets the first one. `on` is whether there is one now. */
@@ -547,7 +557,7 @@ async function renderLog(body) {
   mount(body, html`${[...days].map(([day, list]) => section(names.get(day) || day, list.map((e) => html`<div class="log-row">
       <span class="log-what" title="${e.action}">${auditAction(e.action, e.actor)}</span>
       <span class="log-detail" title="${e.detail || ""}">${auditDetail(e.detail, e.action)}</span>
-      <span class="log-who">${e.who || e.actor}</span>
+      <span class="log-who">${whoDid(e)}</span>
       <time>${when(e).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</time></div>`)))}
     ${events.length ? "" : html`<div class="set-list"><p class="set-none">Nothing yet. Sign-ins, updates and exports show here.</p></div>`}
     ${events.length === LOG_LENGTH ? html`<p class="set-foot">These are the latest ${LOG_LENGTH}.</p>` : ""}`);
@@ -557,7 +567,7 @@ async function renderLog(body) {
 // ------------------------------------------------------------------ Developer
 const openPlatforms = new Set();        // stay open when the page is drawn again with what was saved
 
-function renderDeveloper(body, { settings, redraw }) {
+async function renderDeveloper(body, { settings, redraw }) {
   const dev = settings.developer_mode;
   const cidField = (p, slot) => {
     const c = p.client_ids[slot];
@@ -587,9 +597,9 @@ function renderDeveloper(body, { settings, redraw }) {
       <div class="cid-line"><input class="input" id="g-redirect" value="${settings.relay.redirect_uri}" inputmode="url" autocomplete="off" spellcheck="false">
         <button class="btn" data-action="save-relay">Save</button></div></div>`)}
     <div id="dev-upkeep"></div>`);
-  get("/api/health", undefined, { fresh: true }).then((health) => {
+  const upkeep = get("/api/health", undefined, { fresh: true }).then((health) => {
     const box = $("#dev-upkeep", body);
-    if (!box?.isConnected) return;
+    if (!box) return;
     const fixes = health.data_fixes || [];
     const failed = fixes.filter((f) => f.state === "failed");
     const waiting = fixes.filter((f) => f.state === "pending" || f.state === "running").length;
@@ -599,6 +609,7 @@ function renderDeveloper(body, { settings, redraw }) {
       ${row("Data corrections", failed.length ? html`Couldn't finish: ${failed.map((f) => f.name).join(", ")}. Tried again at the next restart.` : "", html`<span class="set-value">${counts || "None"}</span>`)}
       ${row("Copies from before upgrades", "", html`<span class="set-value">${copies.length}</span>`)}`));
   }, () => {});
+  await atOnce(upkeep);
   body.addEventListener("toggle", (e) => {
     const key = e.target.dataset?.fold;
     if (key) { if (e.target.open) openPlatforms.add(key); else if (e.target.isConnected) openPlatforms.delete(key); }
@@ -686,6 +697,15 @@ const AUDIT_ACTIONS = {
   "scan.exported": "Downloaded a scan", "scan.ai": "Changed whether AI may see scans",
   "agent.token_created": "AI app access created", "agent.token_revoked": "AI app access revoked",
 };
+// Who did it, for what has no name of its own here, or no longer has one.
+const BY = { user: "", ai: "AI", cli: "Command line", scheduler: "Automatic", system: "Automatic" };
+const GONE_BY = { user: "Removed account", device: "Removed device", screen: "Removed computer or browser", mcp: "Removed AI app", agent: "AI app" };
+function whoDid({ who, actor = "" }) {
+  const [kind, ref] = [actor?.split(":")[0] || "", actor?.slice(actor.indexOf(":") + 1) || ""];
+  if (who && who !== actor && !(who === ref && /^[0-9a-f-]{12,}$/.test(ref))) return who;
+  return BY[actor || ""] ?? GONE_BY[kind] ?? who ?? "";
+}
+
 function auditAction(action, actor) {
   if (AUDIT_ACTIONS[action]) return AUDIT_ACTIONS[action];
   if (action?.startsWith("export.csv.")) return "Exported a CSV file";
@@ -985,10 +1005,7 @@ async function openInvite(p, redraw) {
   m.body.addEventListener("click", async (e) => {
     if (e.target.closest("[data-new]")) return make();
     const copy = e.target.closest("[data-copy]");
-    if (copy) {
-      try { await navigator.clipboard.writeText(copy.dataset.copy); toast("Copied", "good"); } catch { toast(copy.dataset.copy); }
-      return;
-    }
+    if (copy) return copyText(copy.dataset.copy);
     if (e.target.closest("[data-cancel-invite]")) {
       try { await del(`/api/profiles/${p.id}/invite`); } catch (err) { toast(err.message, "bad"); return; }
       toast("Invitation cancelled"); m.close(); redraw();

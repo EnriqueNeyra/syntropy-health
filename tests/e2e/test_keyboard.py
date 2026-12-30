@@ -161,7 +161,7 @@ def test_double_clicking_save_adds_one_person(session):
 
 def test_a_date_with_no_time_shows_no_time(session):
     page = session.open("#/overview")
-    shown = page.evaluate("import('/static/js/ui.js').then((m) => [m.fmtDateTime('2024-03-05'), m.fmtDateTime('2024-03'), m.fmtDateTime('2024'), m.fmtDateTime('2024-03-05T15:30:00')])")
+    shown = page.evaluate("appModule('ui.js').then((m) => [m.fmtDateTime('2024-03-05'), m.fmtDateTime('2024-03'), m.fmtDateTime('2024'), m.fmtDateTime('2024-03-05T15:30:00')])")
     assert not re.search(r"\d:\d\d", shown[0])
     assert shown[1:3] == ["Mar 2024", "2024"]
     assert re.search(r"3:30|15:30", shown[3])

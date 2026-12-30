@@ -357,13 +357,6 @@ def reader() -> dict:
             "warming": lab_report.ocr.warming()}
 
 
-def _pages_or_none(data: bytes, content_type: str, filename: str) -> list[dict[str, Any]]:
-    try:
-        return lab_report.page_previews(data, content_type, filename)
-    except lab_report.ReportError:
-        return []
-
-
 @router.post("/extract")
 async def extract(file: UploadFile = File(...), method: str = Form("local"), profile_id: Optional[str] = Form(None)) -> dict:
     """Reads results from a lab report, on this machine ("local") or with the person's AI provider ("ai"). Nothing is

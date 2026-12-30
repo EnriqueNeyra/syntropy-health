@@ -4,7 +4,7 @@
 import { api, get } from "./api.js";
 import { state } from "./app.js";
 import { PRIVACY_URL, SOURCE_URL } from "./consent.js";
-import { $, busy, html, icon, modal, mount, toast } from "./ui.js";
+import { $, busy, html, icon, modal, mount, toast, copyText } from "./ui.js";
 
 const MOST = 4000;      // as in app/api/feedback.py
 const CONTACT = "contact@syntropylabs.io";
@@ -118,7 +118,7 @@ function writeHere(about) {
         mount(problem, html`<div class="banner bad"><div class="grow"><p><b>${maybe ? "It may not have been sent." : "It wasn't sent."}</b> ${err.message}</p>
           <p>${maybe ? "Trying again won't send it twice. " : ""}What you wrote stays here until you close Syntropy Health.</p></div>
           <button class="btn btn-sm" type="button" data-copy>${icon("copy")}<span>Copy it</span></button></div>`);
-        $("[data-copy]", problem).addEventListener("click", () => copy(kept.words));
+        $("[data-copy]", problem).addEventListener("click", () => copyText(kept.words));
         problem.scrollIntoView({ block: "nearest" });
       } finally {
         words.readOnly = email.readOnly = false;
@@ -149,17 +149,12 @@ function writeAnEmail(about) {
       <a class="btn btn-primary" href="${`mailto:${CONTACT}?subject=${encodeURIComponent("Syntropy Health feedback")}&body=${encodeURIComponent(body)}`}" data-mail>Write an email</a>`,
   });
   $("[data-cancel]", m.el).addEventListener("click", m.close);
-  $("[data-copy]", m.el).addEventListener("click", () => copy(CONTACT));
+  $("[data-copy]", m.el).addEventListener("click", () => copyText(CONTACT));
   $("[data-github]", m.el).addEventListener("click", () => { m.close(); reportOnGitHub(about); });
 }
 
 const toCopy = (text) => html`<div class="fb-copy"><code>${text}</code>
   <button class="btn btn-ghost btn-sm btn-icon" type="button" data-copy aria-label="Copy" title="Copy">${icon("copy")}</button></div>`;
-
-async function copy(text) {
-  try { await navigator.clipboard.writeText(text); toast("Copied", "good"); }
-  catch { toast("This browser didn't allow copying. Select the text instead.", "bad"); }
-}
 
 /** The address of a new issue on GitHub, with the bug form's own fields filled in (.github/ISSUE_TEMPLATE/bug_report.yml).
  * Issues are public, so it carries these three and nothing from the record, this server's address, its log or the draft. */
@@ -188,6 +183,6 @@ function reportOnGitHub(about) {
   });
   $("[data-cancel]", m.el).addEventListener("click", m.close);
   $("[data-go]", m.el).addEventListener("click", () => setTimeout(m.close));
-  $("[data-copy]", m.el)?.addEventListener("click", () => copy(place));
-  $("[data-copy-words]", m.el)?.addEventListener("click", () => copy(words));
+  $("[data-copy]", m.el)?.addEventListener("click", () => copyText(place));
+  $("[data-copy-words]", m.el)?.addEventListener("click", () => copyText(words));
 }

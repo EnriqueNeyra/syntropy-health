@@ -217,7 +217,7 @@ def test_on_a_server_nobody_has_set_up_they_are_one_write_that_leaves_what_runni
     assert len(APPS_OWN) > 10
     writes = []
     take = db._take_write_lock
-    monkeypatch.setattr(db, "_take_write_lock", lambda conn, path: (writes.append(1), take(conn, path))[1])
+    monkeypatch.setattr(db, "_take_write_lock", lambda conn, path, **how: (writes.append(1), take(conn, path, **how))[1])
     left = {}
     for how in ("together", "each"):
         monkeypatch.setenv("SYNTROPY_DATA_DIR", str(tmp_path / how))

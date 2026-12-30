@@ -1,7 +1,7 @@
 // First run: welcome and name, a password, then (once the record exists) other devices, bringing in data and AI.
 import { get, post } from "./api.js";
 import { networkStatus, renderNetworkPanel } from "./network.js";
-import { $, EASE_OUT, busy, html, icon, info, mount, onAction, prefersStill, toast, wordmark } from "./ui.js";
+import { $, EASE_OUT, busy, html, icon, info, mount, onAction, prefersStill, toast, wordmark, askAgain } from "./ui.js";
 import { termsCheckbox } from "./consent.js";
 import { restoreSteps } from "./backup.js";
 import { openSample } from "./sample.js";
@@ -293,10 +293,11 @@ export function renderOnboarding(status, onDone) {
       <div id="ob-net">${html`<div class="skeleton" style="height:72px"></div>`}</div>
       <div class="onboard-foot"><span class="grow"></span><button class="btn btn-primary" data-action="next">Continue</button></div>`);
     onAction($(".onboard-card"), { next: data });
-    try {
-      const net = await networkStatus();
-      renderNetworkPanel($("#ob-net"), net);
-    } catch (err) { mount($("#ob-net"), html`<p class="small muted">${err.message}</p>`); }
+    const ask = async () => {
+      try { renderNetworkPanel($("#ob-net"), await networkStatus()); }
+      catch (err) { if ($("#ob-net")) askAgain($("#ob-net"), err, ask, "small muted"); }
+    };
+    await ask();
   };
 
   const tile = (action, ic, title, text) => html`<button class="onboard-tile" type="button" data-action="${action}">

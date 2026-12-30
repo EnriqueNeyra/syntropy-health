@@ -97,7 +97,9 @@ def browser() -> Iterator[Any]:
         # E2E_ENGINE=firefox or webkit: the other engines people use this with, where they're installed.
         engine = os.environ.get("E2E_ENGINE")
         try:
-            chrome = getattr(p, engine).launch(headless=True) if engine else p.chromium.launch(channel="chrome", headless=True)
+            # On a Mac, Firefox's Tab goes only where the system's setting for keyboards says, which leaves out everything but fields.
+            more = {"firefox_user_prefs": {"accessibility.tabfocus": 7}} if engine == "firefox" else {}
+            chrome = getattr(p, engine).launch(headless=True, **more) if engine else p.chromium.launch(channel="chrome", headless=True)
         except sync_api.Error as exc:
             if engine:      # asked for by name, so skipping would pass with nothing tested
                 raise
@@ -121,10 +123,26 @@ def fresh_server(tmp_path) -> Iterator[Server]:
     s.stop()
 
 
+@pytest.fixture(scope="module")
+def full(tmp_path_factory):
+    """A server with the sample person, whose record is long enough to scroll."""
+    server = Server(tmp_path_factory.mktemp("full"))
+    with server.client() as c:
+        c.post("/api/setup", json={"password": PASSWORD, "profile_name": "Alex", "accept_terms": True}).raise_for_status()
+        c.post("/api/onboarding/done").raise_for_status()
+        c.post("/api/profiles/sample").raise_for_status()
+    yield server
+    server.stop()
+
+
 def left_behind(error: Any) -> bool:
     """Safari's engine calls a request the page left behind, by going elsewhere, an error of access control. The page's own
     server can't be the cause of one."""
     return re.search(r"/127\.0\.0\.1:\d+/\S* due to access control checks\.$", str(error)) is not None
+
+
+# `appModule('ui.js')` in a page: one of the app's own scripts, the very copy that's running. Its address has a version in it.
+APP_MODULE = "window.appModule = (name) => import(document.querySelector('script[type=module]').src.replace(/app\\.js$/, name));"
 
 
 class Session:
@@ -134,14 +152,19 @@ class Session:
         w, h = WIDTHS[width]
         self.server = server
         self.errors: list[str] = []
+        if os.environ.get("E2E_ENGINE") == "firefox":
+            context.pop("is_mobile", None)       # it has no phones to pretend to be
         self.ctx = browser.new_context(viewport={"width": w, "height": h}, color_scheme="dark" if dark else "light",
                                        service_workers="block", **{"reduced_motion": "reduce", **context})
         # Safari's engine asks about the page's own pictures too (blob:), which are in the browser already.
         self.ctx.route(lambda url: not url.startswith((server.url, f"blob:{server.url}/")),
                        lambda route: (self.errors.append(f"left the server: {route.request.url}"), route.abort()))
+        self.ctx.add_init_script(APP_MODULE)
         self.page = self.ctx.new_page()
         self.page.on("pageerror", lambda e: None if left_behind(e) else self.errors.append(f"page error: {e}"))
-        self.page.on("console", lambda m: self.errors.append(f"console: {m.text}") if m.type == "error" else None)
+        # Firefox writes down that what draws in 3D tried whether it may make code of its own (it may not, and does without).
+        self.page.on("console", lambda m: self.errors.append(f"console: {m.text}")
+                     if m.type == "error" and not ("a JavaScript eval" in m.text and "/vendor/niivue/" in m.text) else None)
         self.page.set_default_timeout(10000)
         self.signed_in = sign_in
         if sign_in:
