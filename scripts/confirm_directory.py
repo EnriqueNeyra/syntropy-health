@@ -4,8 +4,8 @@ scripts/refresh_directory.py --summarize --confirm asks this about each unusual 
 provider and never from what a pull request says or a listing calls itself:
 
 - the vendor's own published list, downloaded again, still has that listing at that address;
-- it's the same health system as before: the name, the network it belongs to and its states haven't changed, and when it moved to another
-  server, that's under the same domain, which is that health system's alone;
+- it's the same health system as before: the name, the network it belongs to and its states haven't changed, and when it moved, that's on
+  the same server or under the same domain, and everything listed there goes by its name;
 - the address itself, asked who it is, names that health system and itself, and its sign-in page came up in this week's check.
 
 Only Epic's health systems run servers of their own, and only an Epic server says whose it is, so that's what can be confirmed. On any other
@@ -151,9 +151,10 @@ class Confirmation:
 
         def by_that_name(e: Listing) -> bool:
             return says in (set(telling(e["name"])), set(telling(e.get("network") or e["name"])))
-        # A namesake that turns up in the week the first one leaves has a domain of its own.
-        if before and host != refresh._host(before) and (_domain(before) != _domain(after) or not all(by_that_name(e) for e in rows if _domain(e) == _domain(after))):
-            return "it moved to another organization's domain, or one that several share, and a namesake would look the same"
+        # A namesake that turns up in the week the first one leaves has a domain of its own, or shares a server with others.
+        part = refresh._host if before and refresh._host(before) == host else _domain
+        if before and (part(before) != part(after) or not all(by_that_name(e) for e in rows if part(e) == part(after))):
+            return "it moved to another domain, or within a server or domain that several share, where a namesake would look the same"
         # What the server it left was already listed as, by the same name, isn't a second one.
         known = {refresh.address_key(e["fhir_base_url"]) for e in old.values() if before and refresh._host(e) == refresh._host(before) != host
                  and set(telling(e["name"])) == set(telling(before["name"]))} - {there}

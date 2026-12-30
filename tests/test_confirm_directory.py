@@ -226,7 +226,20 @@ def test_a_move_under_one_domain_counts_only_when_its_all_one_health_systems(jud
     """A company that runs servers for many has them all under its own domain."""
     hosted = {**OTHER, "fhir_base_url": "https://prairie.lakeside.example/R4"}
     text, waits, _, _ = judged([LAKESIDE, hosted], [MOVED, hosted])
-    assert waits == 1 and "one that several share" in text
+    assert waits == 1 and "that several share" in text
+
+
+@pytest.mark.parametrize("after", ["taken", "unused"])
+def test_on_a_server_that_several_share_a_namesake_isnt_taken_for_one_that_closed(after):
+    """Clinics on one network's server: one closes, and another there goes by its name from then on."""
+    host = "https://fhir.network.example/"
+    mine = row("epic-mine", "Lakeside Clinic", host + "closed/R4", "OH", "Network, Inc.")
+    others = [row(f"epic-{n}", n, host + n + "/R4", "OH", "Network, Inc.") for n in ("Riverbend", "Hillside")]
+    moved = {**mine, "fhir_base_url": host + after + "/R4"}
+    it = confirm.Confirmation([{"fhir_base_url": moved["fhir_base_url"], "status": "ok"}], None, lambda address: ("Lakeside Clinic", "fhir.network.example"))
+    it.lists["epic.json"] = {refresh.address_key(r["fhir_base_url"]): [r] for r in [moved, *others]}
+    for kind in ("mixed", "many moved"):
+        assert "a namesake would look the same" in it.doubt({"kind": kind, "file": "epic.json", "pairs": [(mine, moved)], "old": {r["id"]: r for r in [mine, *others]}})
 
 
 def test_only_what_the_server_it_left_was_already_listed_as_isnt_a_second_one(judged):
