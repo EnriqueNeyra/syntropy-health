@@ -2,6 +2,7 @@
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -232,6 +233,7 @@ def test_the_command_asks_and_says_what_came_of_it(tmp_path, monkeypatch, answer
     assert (tmp_path / "out").read_text() == said
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the workflow's own scripts, which run on Linux")
 @pytest.mark.parametrize("mixed, code", [("yes", 1), ("no", 0)])
 def test_the_job_fails_on_a_mix_up_of_our_own(tmp_path, mixed, code):
     last = yaml.safe_load((ROOT / ".github/workflows/directory.yml").read_text())["jobs"]["refresh"]["steps"][-1]
@@ -285,6 +287,7 @@ def test_the_weekly_job_confirms_and_asks_again_only_while_something_waits_or_fa
     assert "MIXED_UP" in refresh_job["steps"][-1]["env"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the workflow's own scripts, which run on Linux")
 @pytest.mark.parametrize("again, waits, last, go", [("false", "false", "success", "yes"), ("true", "false", "success", "no"), ("true", "true", "success", "yes"), ("true", "false", "failure", "yes")])
 def test_which_days_it_runs(tmp_path, again, waits, last, go):
     gate = yaml.safe_load((ROOT / ".github/workflows/directory.yml").read_text())["jobs"]["needed"]["steps"][0]["run"]
