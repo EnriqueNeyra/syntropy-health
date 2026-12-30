@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 
 import pytest
+import yaml
 
 from scripts import refresh_directory as refresh
 from scripts.refresh_directory import clean_url, collapse_duplicates, is_listing, merge, readable_name, tidy, tidy_location
@@ -266,6 +267,21 @@ def test_a_closed_system_does_not_hand_its_id_to_another_with_the_same_name(clos
     out = merge(existing, [row("Memorial Health", "https://oh/R4", location="OH")], "epic-")
     assert [e["id"] for e in out] == ["epic-oh"] and not out[0].get("former_ids")
     assert "dropped (no longer published): Memorial Health" in capsys.readouterr().err
+
+
+def test_a_practice_that_was_renamed_does_not_get_a_namesakes_address():
+    """One day two had the same name, and the next one of them had a longer one: its id went to the other, in another state."""
+    fl, ma = {"id": "ecw-fl", **row("Allergy Specialists", "https://v/FL", location="Miami, FL")}, {"id": "ecw-ma", **row("Allergy Specialists of Boston", "https://v/MA", location="Boston, MA")}
+    out = {e["fhir_base_url"]: e["id"] for e in merge([fl, ma], [row("Allergy Specialists of Miami", "https://v/FL", location="Miami, FL"), row("Allergy Specialists", "https://v/MA", location="Boston, MA")], "ecw-")}
+    assert out == {"https://v/FL": "ecw-fl", "https://v/MA": "ecw-ma"}
+    # One that really moved, to an address nobody had, still keeps its id.
+    out = merge([fl], [row("Allergy Specialists", "https://v/NEW", location="Miami, FL")], "ecw-")
+    assert [e["id"] for e in out] == ["ecw-fl"]
+
+
+def test_an_eclinicalworks_id_and_its_address_are_one_practice():
+    for i in json.loads((ROOT / "app/data/institutions/ecw.json").read_text(encoding="utf-8")):
+        assert i["id"] == "ecw-" + i["fhir_base_url"].rsplit("/", 1)[1].lower(), i
 
 
 def test_tidy_applies_every_rule_and_says_what_it_dropped(capsys):
@@ -652,26 +668,44 @@ def test_practices_move_among_their_vendors_servers_and_close_without_anyone(tmp
         assert len(review("practicefusion.json", _moved(1, host, id="new-"))) == 1, "gone, and back somewhere else"
 
 
-def test_a_health_system_moves_only_to_epics_hosting_or_within_its_own_domain(tmp_path):
-    review = _reviews(tmp_path, {"epic.json": _listings("fhir.stelsewhere.org", 40) + [
-        {"id": "on-aws", "name": "Aws Place", "platform": "x", "fhir_base_url": "https://a1.execute-api.amazonaws.com/r4"},
-        {"id": "county", "name": "County Place", "platform": "x", "fhir_base_url": "https://fhir.bigcounty.ca.us/r4"}]})
-    for host in ("epicproxy.et1355.epichosted.com", "FHIR2.stelsewhere.org", "stelsewhere.org"):
+def test_a_health_system_moves_only_to_epics_hosting_without_anyone(tmp_path):
+    review = _reviews(tmp_path, {"epic.json": _listings("fhir.stelsewhere.org", 40)})
+    for host in ("epicproxy.et1355.epichosted.com", "FHIR.stelsewhere.org"):
         assert review("epic.json", _moved(1, host)) == [], host
-    for host in ("fhir.stelsewhere.com", "fhir.stelsewhere.org.example.net", "fhirstelsewhere.org", "epichosted.com.example.net", "x.epichosted.com",
-                 "epicproxy.et1355.epichosted.com.example.net", "fhir.stelsewhere.org:8443", "webprd.another-hospital.org"):
+    for host in ("fhir2.stelsewhere.org", "fhir.stelsewhere.org.example.net", "x.epichosted.com", "epicproxy.et1355.epichosted.com.example.net", "fhir.stelsewhere.org:8443"):
         assert len(review("epic.json", _moved(1, host))) == 1, host
-
-    def one(which, host):
-        return lambda rows: [{**r, "fhir_base_url": f"https://{host}/r4"} if r["id"] == which else r for r in rows]
-    assert len(review("epic.json", one("on-aws", "zz.execute-api.amazonaws.com"))) == 1, "anyone can have a name there"
-    assert len(review("epic.json", one("county", "fhir.other.ca.us"))) == 1, "ca.us is no one's own"
     # A new one on a server the list never had, whether or not another left: someone looks, unless Epic runs it.
     joined = {"id": "n", "name": "Riverside", "platform": "x", "fhir_base_url": "https://fhir.riverside.example.com/r4"}
-    assert len(review("epic.json", lambda rows: rows[1:] + [joined])) == 1 and len(review("epic.json", lambda rows: rows + [joined])) == 1
-    for host in ("fhir.stelsewhere.org", "epicproxy.et1355.epichosted.com", "a1.execute-api.amazonaws.com"):
-        for left in (0, 1):
+    for left in (0, 1):
+        assert len(review("epic.json", lambda rows, left=left: rows[left:] + [joined])) == 1
+        for host in ("fhir.stelsewhere.org", "epicproxy.et1355.epichosted.com"):
             assert review("epic.json", lambda rows, host=host, left=left: rows[left:] + [{**joined, "fhir_base_url": f"https://{host}/r4"}]) == [], host
+    assert review("epic.json", lambda rows: rows[10:]) == [] and len(review("epic.json", lambda rows: rows[11:])) == 1
+
+
+def test_mixed_up_listings_and_a_list_thats_gone_wait_for_a_person(tmp_path):
+    def at(id_, code):
+        return {"id": id_, "name": f"Practice {id_}", "platform": "healow", "fhir_base_url": f"https://fhir4.healow.com/fhir/r4/{code}"}
+    rows = [at("a", "AA"), at("b", "BB")]
+    folder = repo(tmp_path, {"ecw.json": rows, "medhost.json": []})
+    (folder / "ecw.json").write_text(json.dumps([at("a", "CC"), at("b", "BB")]))
+    assert refresh.summarize(tmp_path)["review"] == []      # one that moved, to an address nobody had
+    for mixed in ([at("a", "BB"), at("b", "AA")], [at("a", "BB"), at("a-2", "AA")]):
+        (folder / "ecw.json").write_text(json.dumps(mixed))
+        assert any("mixed up" in why for why in refresh.summarize(tmp_path)["review"])
+    (folder / "ecw.json").write_text(json.dumps(rows))
+    (folder / "medhost.json").unlink()
+    assert any("medhost.json is gone" in why for why in refresh.summarize(tmp_path)["review"])
+
+
+def test_the_weekly_pull_request_merges_by_itself_only_when_everything_was_looked_at():
+    """And never on last week's word: that's taken back before anything new is pushed."""
+    job = yaml.safe_load(WORKFLOW)["jobs"]
+    step = next(s for s in job["pull-request"]["steps"] if "push -f" in s.get("run", ""))
+    condition = re.search(r"if (.*); then\n\s*gh pr merge \"\$branch\" --auto", step["run"])[1]
+    assert {'"$REVIEW" = 0', '"$READ" = yes', '"$SIGN_INS" = success'} <= set(re.findall(r"\[ (.*?) \]", condition)) and "||" not in condition
+    assert job["refresh"]["outputs"]["sign_ins"] == "${{ steps.sign_ins.outcome }}" and step["env"]["SIGN_INS"] == "${{ needs.refresh.outputs.sign_ins }}"
+    assert 0 < step["run"].index("--disable-auto\n") < step["run"].index("push -f") < step["run"].index("--auto --rebase")
 
 
 def test_the_servers_that_are_vendors_own_are_the_ones_in_use():

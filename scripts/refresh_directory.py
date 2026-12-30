@@ -67,18 +67,12 @@ MIN_KEPT = 0.5          # a list that shrinks more than this is a broken feed, n
 MISSING_DAYS = 13       # a list that can't be downloaded fails the job at the third weekly try, not the first: see main()
 # Practices move among their vendor's servers and close every week: Practice Fusion moved up to 65 of its 3,600 a week that
 # autumn, and dropped up to 20. More than this share of one list, or than this many of the longest, and someone looks.
-MOVES_FOR_REVIEW, GONE_FOR_REVIEW, FEW, MANY = 0.05, 0.02, 25, 150
+MOVES_FOR_REVIEW, GONE_FOR_REVIEW, FEW_MOVED, FEW_GONE, MANY = 0.05, 0.02, 25, 10, 150
 # The servers a vendor runs, on names that only it can give out. For Epic that's its own hosting, where health systems move to
 # from servers of theirs; any other address in its list is a health system's own.
 OWN_SERVERS = {"epic.json": r"epicproxy\.et\d+\.epichosted\.com", "ecw.json": r"fhir4\.healow\.com", "greenway.json": r"fhir-api\.fhirprod\.aws\.greenwayhealth\.com", "medhost.json": r"fhir\.yourcareuniverse\.net",
                "modmed.json": r"[a-z0-9.-]+\.prod\.fhir\.ema-api\.com", "nextgen.json": r"fhir\.nextgen\.com", "oracle.json": r"fhir-myrecord\.cerner\.com",
                "practicefusion.json": r"api\.(?:practicefusion|patientfusion)\.com", "trubridge.json": r"thrive-gw\.cpsi-cloud\.com"}
-# Domains whose names anyone can have, so two of them aren't the same owner's.
-ANYONES = frozenset("""akamaized.net amazonaws.com appspot.com awsapprunner.com azure-api.net azurecontainerapps.io azurefd.net azurewebsites.net cloudapp.net cloudflare.com
-    cloudflareaccess.com cloudfront.net ddns.net duckdns.org dynalias.com dyndns.org elasticbeanstalk.com eu.org fastly.net firebaseapp.com githubusercontent.com
-    googleapis.com googleusercontent.com hopto.org herokuapp.com myftp.org myqnapcloud.com netlify.com ngrok.com no-ip.org onrender.com onmicrosoft.com oraclecloud.com
-    oraclegovcloud.com rackcdn.com servehttp.com sytes.net trafficmanager.net trycloudflare.com us.com us.org vultrusercontent.com windows.net wixsite.com
-    b-cdn.net blogspot.com force.com myshopify.com uk.com wordpress.com zapto.org""".split())
 SIGN_INS_LISTED = 40    # of each kind of failed sign-in: GitHub refuses a pull request's text over 65,536 characters
 # Seconds to wait before each further try at a download. One server in a dozen having a bad minute on a Monday shouldn't
 # cost a vendor its week: TruBridge's gateway answered one request with a 500, and another with a 404, between good ones.
@@ -734,9 +728,12 @@ def merge(existing: list[dict[str, Any]], entries: list[dict[str, Any]], prefix:
                 or tidy_location(old["location"]) == c["location"]]
 
     # The only one by that name, then and now, has moved; its towns may have changed along the way.
+    # Not onto an address that was another listing's while its own is still there: that's two practices, one of them renamed.
     def same_name(old: dict[str, Any]) -> list[dict[str, Any]]:
         found = by_name.get(name_key(old["name"]), [])
-        return found if len(found) == 1 and named[name_key(old["name"])] == 1 else same_name_there(old)
+        found = found if len(found) == 1 and named[name_key(old["name"])] == 1 else same_name_there(old)
+        stays = at_address(old)
+        return [c for c in found if c in stays or not stays or not was_at[address_key(c["fhir_base_url"])]]
 
     kept, pending = 0, list(existing)
     for lookup in (same_entry, same_name, addr_matches):
@@ -824,13 +821,6 @@ def _host(listing: dict[str, Any]) -> str:
     return (at.hostname or "").lower() + (f":{at.port}" if at.port not in (None, 443) else "")
 
 
-def same_owner(before: str, after: str) -> bool:
-    """Whether two servers' names are under one domain that a single owner registered (a.hospital.org and b.hospital.org). Only
-    where that's the last two parts of the name for certain."""
-    domain = ".".join(after.split(".")[-2:])
-    return before.split(".")[-2:] == after.split(".")[-2:] and domain.endswith((".org", ".com", ".net", ".edu", ".gov")) and domain not in ANYONES
-
-
 def summarize(root: Path) -> dict[str, Any]:
     """What the files under ``root`` changed since its last commit: a row per file, and why a person should look before
     this reaches anyone, if they should."""
@@ -846,21 +836,26 @@ def summarize(root: Path) -> dict[str, Any]:
         gone = set(old) - resolvable
         moved = [k for k in old if k in new and address_key(old[k]["fhir_base_url"]) != address_key(new[k]["fhir_base_url"])]
         rows.append((path.name, len(new), len(set(new) - set(old)), len(gone), len(moved)))
-        def genuine(before: dict[str, Any], after: dict[str, Any], servers: str = OWN_SERVERS.get(path.name, r"(?!)")) -> bool:
-            return bool(_host(before) == _host(after) or re.fullmatch(servers, _host(after)) or same_owner(_host(before), _host(after)))
+        servers = re.compile(OWN_SERVERS.get(path.name, r"(?!)"))
         for before, after in [(old[k], new[k]) for k in moved]:
-            if not genuine(before, after):
-                review.append(f"{after['name']} moved from {_host(before)} to {_host(after)}, which isn't known to be its vendor's or its own: new "
-                              "connections would sign in there.")
+            if _host(before) != _host(after) and not servers.fullmatch(_host(after)):
+                review.append(f"{after['name']} moved from {_host(before)} to {_host(after)}, which isn't its vendor's own server: new connections would "
+                              "sign in there.")
+        # On a server that thousands share, only the rest of the address says which practice it is.
+        were, are = {address_key(i["fhir_base_url"]) for i in old.values()}, {address_key(i["fhir_base_url"]) for i in new.values()}
+        for k in moved:
+            if address_key(new[k]["fhir_base_url"]) in were and address_key(old[k]["fhir_base_url"]) in are:
+                review.append(f"{new[k]['name']} ({k}) has the address that was another listing's, and its own is still there: they may be mixed up.")
         # One on a server that nothing in the list was on, unless the vendor runs it: new, or an old one under another name.
-        hosts, servers = {_host(i) for i in old.values()}, OWN_SERVERS.get(path.name, r"(?!)")
-        for after in (new[k] for k in new if k not in old and _host(new[k]) not in hosts):
-            if not re.fullmatch(servers, _host(after)) and not any(genuine(old[k], after) for k in gone):
-                review.append(f"{after['name']} is new, on {_host(after)}, which nothing in {path.name} was on: new connections would sign in there.")
-        for what, n, share in ((f"institutions in {path.name} are no longer published", len(gone), GONE_FOR_REVIEW),
-                                       (f"listings in {path.name} have a new address", len(moved), MOVES_FOR_REVIEW)):
-            if n > max(FEW, min(MANY, share * len(old))):
+        hosts = {_host(i) for i in old.values()}
+        for after in (new[k] for k in new if k not in old and _host(new[k]) not in hosts and not servers.fullmatch(_host(new[k]))):
+            review.append(f"{after['name']} is new, on {_host(after)}, which nothing in {path.name} was on: new connections would sign in there.")
+        for what, n, usual, share in ((f"institutions in {path.name} are no longer published", len(gone), FEW_GONE, GONE_FOR_REVIEW),
+                                      (f"listings in {path.name} have a new address", len(moved), FEW_MOVED, MOVES_FOR_REVIEW)):
+            if n > max(usual, min(MANY, share * len(old))):
                 review.append(f"{n} {what}, far more than in a usual week.")
+    listed = subprocess.run(["git", "ls-tree", "--name-only", "HEAD", "app/data/institutions/"], cwd=root, capture_output=True, text=True, check=True).stdout.split()
+    review += [f"{name} is gone, with everything in it." for name in listed if name.endswith(".json") and not (root / name).exists()]
     return {"rows": rows, "review": review}
 
 
