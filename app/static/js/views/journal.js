@@ -278,12 +278,12 @@ export async function render({ el, params, state, was }) {
       draw();
     });
   };
-  const reloadAll = async () => {
+  async function reloadAll() {      // the title bar's button has it before the page is drawn
     [res, recent, marks] = await Promise.all([loadList(), loadRecent(), loadMarks()]);
     draft = null;
     dropDraft();
     drawCheckin(); drawMonth(); draw();
-  };
+  }
   const onRange = wireRange(el, () => range, (r) => { range = r; limit = PAGE; saveRange(range, RANGE_KEY); drawControls(); return reload(); });
   $("#jr-q", el).addEventListener("input", debounce((e) => { q = e.target.value.trim(); limit = PAGE; reload(); }, 250));
   el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note" && draft) { draft.note = e.target.value; keepDraft(); drawSave(); } });

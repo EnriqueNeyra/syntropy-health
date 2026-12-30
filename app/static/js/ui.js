@@ -1,4 +1,5 @@
 // UI primitives: escaped templating, formatting, icons, toasts, modals, drawers.
+import { whenBack } from "./api.js";
 
 // ---------------------------------------------------------------- templating
 const RAW = Symbol("raw");
@@ -467,7 +468,7 @@ export function pageScroller() {
 }
 /**
  * Runs `change`, which draws what's in `within` again, and leaves the person where they were. What's at the top of the screen stays
- * there, even when something above it came or went. And the page keeps its height until it's laid out: for a moment it's shorter
+ * there (or what they're using, if that's in view), even when something above it came or went. And the page keeps its height until it's laid out: for a moment it's shorter
  * than it's going to be, which had the browser go to its top. `within` is what stays; `change` may replace everything inside it.
  */
 export function holdPlace(within, change) {
@@ -476,7 +477,8 @@ export function holdPlace(within, change) {
   const at = (el) => el.getBoundingClientRect().top;
   const marks = [];         // the first few with a name of their own: one of them may be gone afterwards
   const find = (key) => $("#view")?.querySelector(key);
-  for (const el of $$("#view :is([data-id], [data-day], [id])")) {
+  const used = document.activeElement !== document.body && within.contains(document.activeElement) ? [document.activeElement] : [];      // first of all
+  for (const el of [...used, ...$$("#view :is([data-id], [data-day], [id])")]) {
     const top = at(el), key = el.offsetHeight && top >= 0 && top < window.innerHeight ? focusKey(el) : null;     // not a hidden one
     if (key && find(key) === el) marks.push([key, top]);
     if (marks.length === 5) break;
@@ -930,13 +932,22 @@ export function loadInto(el, draw, { lines = 3 } = {}) {
   if (el.childElementCount && !el.querySelector(":scope > .stack > .skeleton, :scope > .page-error")) el.classList.add("refreshing");
   else mount(el, loading(lines));
   const settled = () => { if (el.dataset.loadSeq === seq) el.classList.remove("refreshing"); };
-  return Promise.resolve().then(draw).then(settled, (err) => {
+  const loaded = Promise.resolve().then(draw).then(settled, (err) => {
     settled();
     if (err?.name === "AbortError" || el.dataset.loadSeq !== seq) return;
+    const again = () => loadInto(el, draw, { lines });
+    const page = el.closest("main");
+    if (err?.status === 0) {
+      // Still part of a page being drawn: that's what can't be shown, or stays as it was.
+      if (page?.hasAttribute("aria-busy")) throw err;
+      whenBack(() => { if (el.isConnected && el.dataset.loadSeq === seq) again(); });
+    }
     mount(el, html`<div class="empty page-error" role="alert">${icon("alert")}<h3>This couldn't be loaded</h3>
       <p>${err?.message || String(err)}</p><button class="btn" type="button" data-retry>${icon("sync")}<span>Try again</span></button></div>`);
-    el.querySelector("[data-retry]").addEventListener("click", () => loadInto(el, draw, { lines }));
+    el.querySelector("[data-retry]").addEventListener("click", again);
   });
+  loaded.catch(() => {});      // for a page that doesn't wait for this part
+  return loaded;
 }
 
 /** Waits for what usually comes at once, so the page arrives whole and nothing moves down to make room. Not for long: when it's slow it

@@ -12,11 +12,15 @@ export function unreachableMessage() {
     : "Can't reach Syntropy Health. Check that the computer it runs on is on and connected, then try again.";
 }
 
-/** Whether the server answers at all. For what fails without saying why: a picture, or a script loaded when it's needed. */
+/** Whether the server answers at all. For what fails without saying why: a picture, or a script loaded when it's needed. Asked again
+ * each second until it does: a browser keeps up to six connections, and once a phone has changed networks they may all be dead. */
 export async function reachable(within = 5000) {
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), within);
-  try { await fetch("/health", { cache: "no-store", signal: stop.signal }); return true; } catch { return false; } finally { clearTimeout(timer); }
+  const ends = setTimeout(() => stop.abort(), within);
+  const ask = () => fetch("/health", { cache: "no-store", signal: stop.signal });
+  let more = null;
+  const others = new Promise((found) => { more = setInterval(() => ask().then(found, () => {}), 1000); });
+  try { await Promise.race([ask(), others]); return true; } catch { return false; } finally { clearTimeout(ends); clearInterval(more); stop.abort(); }
 }
 
 /** Calls `fn` once the server answers again. Asks now and then, only while the page is being looked at, and at once when it comes
@@ -64,13 +68,15 @@ function within(ms, ...tries) {
   return Promise.race([Promise.any(tries).catch((err) => { throw err.errors[0]; }), late]).finally(() => clearTimeout(timer));
 }
 
-/** `make(signal)` is one try at a read. Resolves with what it does, or throws what fetch would when there's no reaching the server. */
+/** `make(signal, begun)` is one try at a read, which says with `begun` that its answer is on its way. Resolves with what it does, or
+ * throws what fetch would when there's no reaching the server. */
 async function patient(make) {
   const stops = [];
+  let coming = false;
   const start = () => {
     const stop = new AbortController();
     stops.push(stop);
-    const done = make(stop.signal);
+    const done = make(stop.signal, () => { coming = true; });
     done.catch(() => {});       // one that's given up on has nobody waiting for it
     return done;
   };
@@ -84,7 +90,7 @@ async function patient(make) {
     }
     const there = await Promise.race([serverThere(), first.then((got) => [got], () => true)]);
     if (Array.isArray(there)) return there[0];
-    if (there) return await within(SLOW_MS, first, start());
+    if (there) return await (coming ? within(SLOW_MS, first) : within(SLOW_MS, first, start()));
     stops[0].abort();
     return await within(SECOND_TRY_MS, start());
   } finally {
@@ -94,9 +100,9 @@ async function patient(make) {
 
 /** A page's code, which the browser fetches by itself: it can't be asked for again while it waits, but the page can say so. */
 export async function codeArrives(loading) {
-  for (;;) {
+  for (const since = Date.now(); ;) {
     try { return await within(CHECK_AFTER_MS, loading); } catch (err) { if (err !== SILENT) throw err; }
-    if (!(await serverThere()) && !(await serverThere())) throw Object.assign(new ApiError(0, unreachableMessage(), null), { code: true });
+    if ((!(await serverThere()) && !(await serverThere())) || Date.now() - since > SLOW_MS) throw Object.assign(new ApiError(0, unreachableMessage(), null), { code: true });
   }
 }
 
@@ -131,7 +137,7 @@ export async function api(path, { method = "GET", body, query, form, raw = false
   try {
     // What changes something is asked once: it may have been done, and only its answer was lost.
     if (raw || method !== "GET") res = await ask();
-    else [res, text] = await patient(async (signal) => { const r = await ask(signal); return [r, await r.text()]; });
+    else [res, text] = await patient(async (signal, begun) => { const r = await ask(signal); begun(); return [r, await r.text()]; });
     if (raw) return res;
     text ??= await res.text();
   } catch (err) {

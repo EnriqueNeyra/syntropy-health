@@ -793,6 +793,7 @@ const scrollMemo = new Map();
 let shownHash = null;
 let drawn = null;           // the page on screen, once it has all it shows
 let drawnAt = 0;
+let landing = null;         // the address was opened and isn't on screen yet: { restoreTo }, how far down to show it
 let stopWaiting = null;     // asking whether the server is back, for a page it couldn't answer, or waiting for a moment to draw it again
 
 /** Draws the current address. `keepScroll` redraws in place (fresh data) without going back to the top: the page that's there stays, and
@@ -823,7 +824,11 @@ async function route(opts) {
   }
   const def = ROUTES[name];
   if (!def) return redirect("#/overview");
-  const standing = keepScroll && drawn !== null && drawn === $("#view") && !cleanup?.first;
+  const there = keepScroll && drawn !== null && drawn === $("#view");
+  if (there && cleanup?.first && await staysAsIs(def)) return;
+  const standing = there && !cleanup?.first;
+  // Another page is on its way: the one on screen is let go of below, so it can't stand in for that one if it doesn't come.
+  if (!standing) drawn = null;
   const before = { address: ownAddress, toolbar: toolbarItems, composer: composerHandlers };
   // What the page on screen has been opened to, for the one that takes its place: a page says so with `off.place`.
   const was = (standing && cleanup?.place?.()) || null;
@@ -840,7 +845,9 @@ async function route(opts) {
   const within = Boolean(shownHash) && shownHash !== location.hash;
   shownHash = location.hash;
   // A new entry in the browser's history has no state yet: one that does was reached with Back or Forward.
-  const restoreTo = history.state?.seen && !keepScroll ? scrollMemo.get(location.hash) : undefined;
+  // Fresh data asked for before it's there: it's still opened as it would have been.
+  const restoreTo = keepScroll ? landing?.restoreTo : history.state?.seen ? scrollMemo.get(location.hash) : undefined;
+  if (!keepScroll) landing = { restoreTo };
   // `within`: the page before this one is the app's too, so a page's own back button can go to it.
   if (!history.state?.seen) history.replaceState({ ...history.state, seen: true, within }, "");
   const newSection = name !== shownRoute && shownRoute !== null;
@@ -865,6 +872,7 @@ async function route(opts) {
   document.documentElement.classList.toggle("no-intro", keepScroll);
   shownRoute = name;
   let shown = false, reached = 0, kept = false, failed = false;
+  const began = performance.now();
   // `leaving`: what a page listens to outside itself ends with this, whether the page is left, replaced or never came to be.
   const over = new AbortController();
   for (const type of ["pointerdown", "beforeinput", "change"]) next.addEventListener(type, startedOn, true);
@@ -872,25 +880,26 @@ async function route(opts) {
     if (shown || seq !== renderSeq) return;
     shown = true;
     drawn = null;
-    const current = $("#view");
-    const focused = keepScroll && current.contains(document.activeElement) ? focusKey(document.activeElement) : null;
+    const current = $("#view"), arriving = Boolean(landing);
+    landing = null;
+    const focused = !arriving && current.contains(document.activeElement) ? focusIn(document.activeElement) : null;
     next.id = "view";
     if (motion && !document.hidden) {     // hidden, the animation may never run and leave it see-through
       next.classList.add("page-enter");
       next.addEventListener("animationend", () => next.classList.remove("page-enter"), { once: true });
     }
-    const reopen = keepScroll ? opened(current) : null;
+    const reopen = arriving ? null : opened(current);
     const swap = () => {
       current.replaceWith(next);
       // What needs a size to lay itself out (charts, the Overview's grid) does it now, before this page is ever painted half done.
       next.dispatchEvent(new Event("page-shown"));
       reopen?.(next);
     };
-    if (keepScroll) holdPlace(current.parentElement, swap); else swap();
+    if (arriving) swap(); else holdPlace(current.parentElement, swap);
     // Shown while it's still loading, the page has the line above it before its own content: after it, it would push that down.
-    simulated.then((has) => { if (seq === renderSeq) drawSimulatedNote(has); });
-    if (!keepScroll) scrollToTop();
-    if (focused) next.querySelector(focused)?.focus({ preventScroll: true });
+    simulated.then((has) => { if (seq === renderSeq) drawSimulatedNote(has, standing); });
+    if (arriving) scrollToTop();
+    focused?.(next);
     if (restoreTo) { pageScroller().scrollTop = restoreTo; reached = pageScroller().scrollTop; }
   };
   const timer = standing ? null : setTimeout(show, PLACEHOLDER_AFTER_MS);
@@ -908,7 +917,7 @@ async function route(opts) {
     if (standing) await letUp();
     if (seq !== renderSeq) { try { done?.(); } catch {} return; }
     // What's typed or chosen on the page meanwhile isn't thrown away for fresh data, and what's open over it is finished with first.
-    if (standing && inUse()) {
+    if (standing && (inUse() || usedAt > began)) {
       kept = true;
       putBack(before);
       try { done?.(); } catch {}
@@ -939,7 +948,7 @@ async function route(opts) {
     clearTimeout(progress);
     if (seq === renderSeq) {
       setLoading(false);
-      simulated.then((has) => { if (seq === renderSeq) drawSimulatedNote(has); });
+      simulated.then((has) => { if (seq === renderSeq) drawSimulatedNote(has, standing); });
     }
     if (!kept) show();
     // Shown before it was ready (a slow server), it was too short to go back to its place. Not if it's been scrolled since.
@@ -952,19 +961,50 @@ async function route(opts) {
     }
     // Unless the page put focus somewhere itself, or a dialog is open over it.
     if (newSection && !nativeNav && seq === renderSeq && !next.contains(document.activeElement) && !document.querySelector(".overlay")) focusPage();
-    // The app shows the page's heading as its title (the page hides its own; see [data-native-nav] in app.css).
-    if (nativeNav && seq === renderSeq) {
-      const head = page.querySelector(".page-head");
-      let title = page.dataset.appTitle || head?.querySelector("h1")?.textContent.trim() || def.label;
-      // A heading the app's title bar would cut short (a medication's full name) stays on the page, under the section's name.
-      if (!def.tab && !page.dataset.appTitle && head && title.length > LONG_APP_TITLE) {
-        head.dataset.longTitle = "";
-        title = def.label;
-      }
-      appBridge({ type: "page", route: name, hash: location.hash || "#/overview", title, label: def.label });
-    }
-    if (seq === renderSeq) catchUp(seq, news, failed);
+    if (seq === renderSeq) { sayPage(def, page); catchUp(seq, news, failed); }
   }
+}
+
+/** The app shows the page's heading as its title (the page hides its own; see [data-native-nav] in app.css). */
+function sayPage(def, page) {
+  if (!nativeNav) return;
+  const head = page.querySelector(".page-head");
+  let title = page.dataset.appTitle || head?.querySelector("h1")?.textContent.trim() || def.label;
+  // A heading the app's title bar would cut short (a medication's full name) stays on the page, under the section's name.
+  if (!def.tab && !page.dataset.appTitle && head && title.length > LONG_APP_TITLE) {
+    head.dataset.longTitle = "";
+    title = def.label;
+  }
+  appBridge({ type: "page", route: shownRoute, hash: location.hash || "#/overview", title, label: def.label });
+}
+
+/** Fresh data for a page there can only be one of (an open scan): it's drawn again only if there's something new to show, and stays when
+ * the server can't be reached. */
+async function staysAsIs(def) {
+  const seq = renderSeq;
+  let same = false, err = null;
+  try { same = await cleanup.first(); } catch (e) { err = e; }
+  if (seq !== renderSeq) return true;       // another page was opened meanwhile
+  if (!same && err?.status !== 0) return false;
+  stopWaiting?.();
+  stopWaiting = null;
+  if (err) { toast(err.message, "bad"); stopWaiting = whenBack(drawAgain); }
+  sayPage(def, $("#view"));
+  return true;
+}
+
+/** Where focus is, for giving it back in another drawing of the page: the same field, with the caret where it was. */
+function focusIn(el) {
+  const key = focusKey(el);
+  if (!key) return null;
+  let from = null, to = null;
+  try { from = el.selectionStart; to = el.selectionEnd; } catch {}      // a field that has none
+  return (page) => {
+    const again = page.querySelector(key);
+    if (!again) return;
+    again.focus({ preventScroll: true });
+    if (from !== null) try { again.setSelectionRange(from, to); } catch {}
+  };
 }
 
 /** A page opened with what it had before is drawn again, in place, if the server has something else to say now. */
@@ -1000,6 +1040,10 @@ const unfinished = () => [...fields].some(([f, was]) => f.isConnected && f.close
   && ((f === document.activeElement && !chosen(f)) || (said(f) !== was && !f.closest("[data-in-address]"))));
 // Saved: a box ticked or a choice made is on the server now.
 onDataChanged(() => { fields = new Map([...fields].filter(([f]) => !chosen(f))); });
+
+// When something was last pressed or chosen, on the page or over it: what that did isn't in a page asked for before it.
+let usedAt = 0;
+for (const type of ["click", "input", "change"]) document.addEventListener(type, (e) => { if (e.target.closest?.("#view, .overlay, .popover")) usedAt = performance.now(); }, true);
 
 /** Whether something is under way that drawing the page again would cut off: a dialog, a menu of the page's, the page being arranged,
  * something being written, or text being picked out to copy. */
@@ -1076,11 +1120,13 @@ const SIMULATED_ON = new Set(["overview", "trends", "ask", "workouts"]);
 async function hasSimulated(name) {
   const profile = state.profile;
   if (!SIMULATED_ON.has(name) || !profile || isSample(profile)) return false;     // sample data says so on every page
-  try { return (await get("/api/simulated-data", { profile: profile.id })).simulated; } catch { return false; }     // the page itself says what's wrong
+  try { return (await get("/api/simulated-data", { profile: profile.id })).simulated; } catch { return null; }     // can't be told, and the page itself says why
 }
 
-function drawSimulatedNote(has) {
+function drawSimulatedNote(has, standing) {
   const box = $("#sim-note");
+  if (has === null && standing) return;        // the same page: what it says of it stays
+  has = Boolean(has);
   if (box && has === Boolean(box.firstElementChild)) return;
   if (box) mount(box, has ? html`<div class="view-only-note sim-note" role="note">${icon("alert")}<span><b>Includes simulated data.</b> Remove it in <a class="sim-link" href="#/sources">Sources</a>.</span></div>` : "");
 }
@@ -1089,7 +1135,7 @@ function drawSimulatedNote(has) {
 function pageError(err) {
   // The page's code didn't load: the server was updated (a reload fetches the new version) or can't be reached.
   const code = err?.code === true || (err instanceof TypeError && /module|import/i.test(err.message || ""));
-  const message = code ? `${unreachableMessage().replace(/ then try again\.$/, "")} If Syntropy Health was just updated, reload the page.`
+  const message = code ? `${unreachableMessage().replace(/, then try again\.$/, ".")} If Syntropy Health was just updated, reload the page.`
     : (err?.message || String(err));
   // The iPhone app shows its own "can't reach your server" screen, like its other screens, over this one.
   if (nativeNav && (code || err?.status === 0)) appBridge({ type: "unreachable", message: unreachableMessage() });

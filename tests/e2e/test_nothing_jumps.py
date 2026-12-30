@@ -81,9 +81,9 @@ def test_a_file_chosen_after_the_page_was_drawn_again_is_taken_once(session):
 def test_saving_a_setting_leaves_the_page_where_it_is(phone):
     page = phone.open("#/settings/developer")
     page.evaluate("document.head.append(Object.assign(document.createElement('style'), { textContent: '#view { min-height: 3000px }' }))")
-    page.evaluate("window.scrollTo(0, 240)")
+    page.evaluate("window.scrollBy(0, document.querySelector('#dev-mode').getBoundingClientRect().top - 60)")      # near the top, in view
     at = page.evaluate(TOP)
-    assert at > 100
+    assert at > 40
     for on in (True, False):        # the last leaves the server as it was for the other tests
         page.evaluate("document.querySelector('#view').dataset.old = 'yes'")
         page.evaluate("document.querySelector('#dev-mode').click()")

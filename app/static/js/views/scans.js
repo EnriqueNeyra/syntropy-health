@@ -883,6 +883,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
     });
     return undefined;
   }
+  const came = JSON.stringify(study);
   const owner = state.profiles.find((p) => p.id === study.profile_id);
   const canChange = owner?.access === "manage";
   const shown = study.series_list.filter((s) => s.shown && (s.volume || s.pictures.length || s.model || s.video));
@@ -1695,7 +1696,9 @@ async function renderStudy({ el, state, params, navigate }, id) {
   else if (seriesAsked || first) open(seriesAsked || first, params?.get("view") === "3d" ? { mode: "3d" } : undefined);
   if (study.report && wide() && localStorage.getItem(PANEL_KEY) === "report") openPanel("report");
 
-  // `first`: there's one dark room, and a phone hasn't the memory for two sets of pictures. This one goes before it's drawn again.
+  // `first`: there's one dark room, and a phone hasn't the memory for two sets of pictures. This one goes before it's drawn again, which
+  // is only when this says that there's something else to show.
+  const unchanged = async () => JSON.stringify(await get(`/api/scans/${encodeURIComponent(id)}`, undefined, { fresh: true })) === came;
   return Object.assign(() => {
     left = true;
     stop();
@@ -1711,7 +1714,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
     PHONE.removeEventListener("change", relayout);
     TIGHT.removeEventListener("change", drawBar);
     if (filled && document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  }, { first: true });
+  }, { first: unchanged });
 }
 
 /** A report's text with the lines it was wrapped at joined up again, so it fits the panel. A blank line, a heading

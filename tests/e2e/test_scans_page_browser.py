@@ -505,3 +505,30 @@ def test_the_report_beside_a_scan_is_chosen_in_its_details(browser, fresh_server
     assert not page.locator("[data-action=report]").count()
     s.close()
     c.close()
+
+
+def test_an_open_scan_stays_unless_there_is_something_new_to_show(open_scan, scans):
+    """Coming back to the app asks for fresh data. The scan began again each time, and with no network it was gone."""
+    s = open_scan("head")
+    page = s.page
+    again = "async () => (await import(document.querySelector('script[type=module]').src)).redrawPage()"
+    same = lambda: page.locator("#view[data-same] .scan-canvas, #view[data-same] .scan-count").count() > 0  # noqa: E731
+    page.evaluate("document.querySelector('#view').dataset.same = 'yes'")
+    page.keyboard.press("ArrowDown")
+    at = _count(page)
+    page.evaluate(again)
+    page.wait_for_timeout(600)
+    assert same() and _count(page) == at
+    page.route("**/*", lambda route: route.abort() if "/api/" in route.request.url or "/health" in route.request.url else route.fallback())
+    page.evaluate(again)
+    page.locator(".toast").get_by_text("Can't reach Syntropy Health").wait_for()
+    assert same() and _count(page) == at
+    page.unroute("**/*")
+    said = page.evaluate("""async (id) => { const to = (path, body) => fetch(`/api/scans/${id}${path}`, { method: 'POST', body: JSON.stringify(body),
+      headers: { 'X-Requested-With': 'syntropy', 'Content-Type': 'application/json' } });
+      const { series_list: [first] } = await (await fetch(`/api/scans/${id}`)).json();
+      return (await to('/marks', { series_id: first.id, plane: 'axial', position: 3 })).status; }""", scans["head"])
+    assert said == 200
+    page.evaluate(again)
+    page.wait_for_selector("#view:not([data-same]):not([aria-busy]) .scan-count")
+    s.errors.clear()        # the requests that were turned away above

@@ -2,9 +2,12 @@
 writing. And nothing old stays without the page finding out."""
 from __future__ import annotations
 
+import re
+
 import pytest
 
-from tests.e2e.conftest import PASSWORD, Server, Session
+from tests.e2e.conftest import PASSWORD, Server, Session, sync_api
+from tests.e2e.test_bridge import STAND_IN, UA, _sent
 from tests.e2e.test_from_before import AGAIN, MARK, READY, Answers, go, later, more_labs
 
 REDRAW = "async () => (await import(document.querySelector('script[type=module]').src)).redrawPage()"
@@ -278,3 +281,148 @@ def test_after_trying_a_part_again_the_keyboard_goes_on_from_it(s):
     card.locator("[data-action=workout]").first.wait_for()
     page.wait_for_timeout(100)
     assert page.evaluate("document.activeElement.closest('.dash-item')?.dataset.id") == "workouts"
+
+
+# ---------------------------------------------------------------- with no server to ask, and while it's being asked
+AWAY = r"/api/|/health"
+
+
+class App(Session):
+    """The page as a phone app has it, with a network that can be taken away."""
+
+    def __init__(self, browser, server) -> None:
+        super().__init__(browser, server, width="phone", user_agent=UA)
+        self.ctx.add_init_script(STAND_IN)
+        self.gone = False
+        self.page.route(re.compile(AWAY), lambda route: route.abort() if self.gone else route.fallback())
+
+    def refresh(self) -> None:
+        self.page.evaluate("SyntropyShell.refresh()")
+
+    def done(self, pages: int) -> None:
+        """The app has been told of one more page than `pages`: whatever it asked for is over."""
+        self.page.wait_for_function("(n) => window.__sent.filter((m) => m.type === 'page').length > n", arg=pages)
+
+
+@pytest.fixture
+def app(browser, server):
+    a = App(browser, server)
+    yield a
+    a.close()
+
+
+def test_the_person_before_is_not_left_under_the_name_of_the_next(app):
+    """With no network the page of the person before stayed, under the new person's name."""
+    page = app.open("#/overview")
+    other = page.evaluate("""async () => (await (await fetch('/api/profiles', { method: 'POST', headers: { 'X-Requested-With': 'syntropy', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Sam' }) })).json())""")
+    assert other.get("id"), other
+    page.reload()
+    page.wait_for_selector(READY)
+    try:
+        assert page.locator("#dash").count()
+        app.gone = True
+        page.evaluate("(id) => { SyntropyShell.setProfile(id); SyntropyShell.refresh(); }", other["id"])
+        page.wait_for_selector(".page-error")
+        assert not page.locator("#dash").count()
+        app.gone = False
+        sync_api.expect(page.locator(".page-error")).to_have_count(0, timeout=15000)
+    finally:
+        app.gone = False
+        page.evaluate("(id) => fetch(`/api/profiles/${id}`, { method: 'DELETE', headers: { 'X-Requested-With': 'syntropy' } })", other["id"])
+
+
+def test_a_page_that_cannot_be_had_is_not_the_one_before_under_its_address(app):
+    page = app.open("#/records")
+    app.gone = True
+    page.evaluate("location.hash = '#/workouts'; setTimeout(() => SyntropyShell.refresh(), 60)")
+    page.wait_for_selector(".page-error")
+    assert not page.locator("#rec-list").count()
+
+
+def test_fresh_data_asked_for_before_a_page_is_there_still_opens_it_at_its_top(phone):
+    page = phone.open("#/timeline")
+    scroll(page, 500)
+    phone.answers.hold = r"/api/"
+    page.evaluate("location.hash = '#/workouts'")
+    page.wait_for_timeout(60)
+    page.evaluate(REDRAW)
+    phone.answers.let_go()
+    page.wait_for_selector("#view:not([aria-busy]) h1:has-text('Workouts')")
+    assert page.evaluate(SCROLLED) == 0
+
+
+@pytest.mark.parametrize("where, there", [("records", "#rec-list [data-action=open]"), ("timeline", "#tl-body [data-action=open]"),
+                                          ("journal", "#jr-body")])
+def test_a_list_stays_when_fresh_data_cannot_be_had_and_follows_when_it_can(app, where, there):
+    page = app.open(f"#/{where}")
+    page.locator(there).first.wait_for()
+    page.evaluate(MARK)
+    pages = len(_sent(page, "page"))
+    app.gone = True
+    app.refresh()
+    app.done(pages)
+    assert page.locator("#view[data-old]").locator(there).count() and not page.locator(".page-error").count()
+    assert not _sent(page, "unreachable")
+    app.gone = False
+    page.wait_for_selector(AGAIN, timeout=15000)
+    assert page.locator(there).count()
+
+
+@pytest.mark.parametrize("where", ["records", "timeline", "scans"])
+def test_a_list_opened_with_no_server_says_so_to_the_app_and_comes_by_itself(app, where):
+    page = app.open("#/prepare")
+    app.gone = True
+    page.evaluate("(h) => { location.hash = h; }", f"#/{where}")
+    page.wait_for_selector(".page-error")
+    page.wait_for_function("window.__sent.some((m) => m.type === 'unreachable')")
+    app.gone = False
+    sync_api.expect(page.locator(".page-error")).to_have_count(0, timeout=15000)
+
+
+def test_what_is_pressed_while_fresh_data_is_on_its_way_is_not_undone(s):
+    page = s.open("#/workouts")
+    page.locator("[data-action=range]").first.wait_for()
+    s.answers.hold = r"/api/biometrics/(workouts|training)"
+    page.evaluate(MARK)
+    later(page, 300)
+    page.evaluate(REDRAW)
+    page.wait_for_timeout(150)
+    s.answers.hold = None
+    other = page.locator("[data-action=range]:not(.active)").first
+    name = other.inner_text()
+    other.click()
+    page.wait_for_function("(name) => [...document.querySelectorAll('[data-action=range].active')].some((b) => b.innerText === name)", arg=name)
+    s.answers.let_go()
+    page.wait_for_selector(AGAIN)
+    assert page.locator("[data-action=range].active").first.inner_text() == name
+
+
+def test_the_caret_stays_where_it_was(s):
+    page = s.open("#/journal")
+    page.locator("#jr-quick-note").evaluate("(f) => { f.value = 'Slept badly'; f.dispatchEvent(new Event('input', { bubbles: true })); f.focus(); f.setSelectionRange(5, 5); }")
+    page.evaluate(MARK)
+    page.evaluate(REDRAW)
+    page.wait_for_selector(AGAIN)
+    assert page.evaluate("[document.activeElement.id, document.activeElement.value, document.activeElement.selectionStart]") == ["jr-quick-note", "Slept badly", 5]
+
+
+def test_simulated_data_is_still_said_to_be_when_fresh_data_cannot_be_had(app):
+    page = app.page
+    page.route("**/api/simulated-data*", lambda route: route.abort() if app.gone else route.fulfill(json={"simulated": True}))
+    app.open("#/overview")
+    page.wait_for_selector("#sim-note > *")
+    pages = len(_sent(page, "page"))
+    app.gone = True
+    app.refresh()
+    app.done(pages)
+    page.wait_for_timeout(300)
+    assert page.locator("#sim-note > *").count() == 1
+
+
+def test_settings_for_developers_arrive_whole(s):
+    page = s.page
+    page.add_init_script("""new MutationObserver(() => { const v = document.querySelector('#view:not([aria-busy]) #dev-mode');
+      if (v && window.__whole === undefined) window.__whole = Boolean(document.querySelector('#dev-upkeep > *')); }).observe(document, { childList: true, subtree: true, attributes: true });""")
+    s.open("#/settings/developer")
+    assert page.evaluate("window.__whole") is True

@@ -282,13 +282,14 @@ function renderWearables(body, { settings, redraw }) {
     const change = unsaved;
     unsaved = null;
     if (!change) return;
+    body.closest("main")?.removeAttribute("data-in-use");
     try { await put("/api/settings/source-order", change); toast("Saved"); }
     catch (err) { toast(gone ? `Your device priority wasn't saved. ${err.message}` : err.message, "bad"); if (!gone) redraw(); }
   };
   const soon = debounce(save, 500);
   const wire = () => sortable($(".order-list", body), {
     say: (text) => { $("#order-said", body).textContent = text; },
-    onChange: (keys) => { so.orders[shownGroup] = keys; unsaved = { ...unsaved, [shownGroup]: keys }; soon(); },
+    onChange: (keys) => { so.orders[shownGroup] = keys; unsaved = { ...unsaved, [shownGroup]: keys }; body.closest("main")?.setAttribute("data-in-use", ""); soon(); },
   });
   wire();
   const off = onAction(body, {
@@ -565,7 +566,7 @@ async function renderLog(body) {
 // ------------------------------------------------------------------ Developer
 const openPlatforms = new Set();        // stay open when the page is drawn again with what was saved
 
-function renderDeveloper(body, { settings, redraw }) {
+async function renderDeveloper(body, { settings, redraw }) {
   const dev = settings.developer_mode;
   const cidField = (p, slot) => {
     const c = p.client_ids[slot];
@@ -595,9 +596,9 @@ function renderDeveloper(body, { settings, redraw }) {
       <div class="cid-line"><input class="input" id="g-redirect" value="${settings.relay.redirect_uri}" inputmode="url" autocomplete="off" spellcheck="false">
         <button class="btn" data-action="save-relay">Save</button></div></div>`)}
     <div id="dev-upkeep"></div>`);
-  get("/api/health", undefined, { fresh: true }).then((health) => {
+  const upkeep = get("/api/health", undefined, { fresh: true }).then((health) => {
     const box = $("#dev-upkeep", body);
-    if (!box?.isConnected) return;
+    if (!box) return;
     const fixes = health.data_fixes || [];
     const failed = fixes.filter((f) => f.state === "failed");
     const waiting = fixes.filter((f) => f.state === "pending" || f.state === "running").length;
@@ -607,6 +608,7 @@ function renderDeveloper(body, { settings, redraw }) {
       ${row("Data corrections", failed.length ? html`Couldn't finish: ${failed.map((f) => f.name).join(", ")}. Tried again at the next restart.` : "", html`<span class="set-value">${counts || "None"}</span>`)}
       ${row("Copies from before upgrades", "", html`<span class="set-value">${copies.length}</span>`)}`));
   }, () => {});
+  await atOnce(upkeep);
   body.addEventListener("toggle", (e) => {
     const key = e.target.dataset?.fold;
     if (key) { if (e.target.open) openPlatforms.add(key); else if (e.target.isConnected) openPlatforms.delete(key); }

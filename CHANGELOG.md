@@ -5,6 +5,10 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **A page stays where you were when fresh data comes in.** It keeps its place, what you'd opened on it and where you were typing, and what
+  you tap meanwhile counts. An open scan isn't started over when you come back to the app, and stays when the server can't be reached.
+- Records, Timeline and Scans come back by themselves once the server can be reached again.
+- Overview no longer counts a lab result you've marked as wrong among those out of range.
 - **The Mac app opens in about two seconds instead of nearly five.** Its window waited, hidden, for a sign that never came.
 - Settings' General, Security and AI pages arrive whole, where a part that came a moment later moved the rest down. On a phone or tablet,
   small text buttons are easier to tap, and dates stay on one line in Prepare and in Ask's tables.

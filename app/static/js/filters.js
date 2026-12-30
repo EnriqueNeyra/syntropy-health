@@ -301,7 +301,8 @@ export function filterBar({ el, profile, view, params, types = [], searchId, pla
   drawButtons();
 
   // `ready` is the first answer, for the page to wait for. Without it the page still has its list and its search, and the choices
-  // come with the next change. Unless this person's records are no longer theirs to see: the page fails with that, and says so.
-  const ready = refresh().catch((err) => { if (err.status === 403 || err.status === 404) throw err; });
+  // come with the next change. Unless this person's records are no longer theirs to see, or the server can't be reached: the page fails
+  // with that, and says so.
+  const ready = refresh().catch((err) => { if ([0, 403, 404].includes(err.status)) throw err; });
   return { ready, chosen, query, refresh: recountAll, clearAll, address: search_, active: () => Boolean(howMany() || chosen.q), close: () => { left = true; open?.close(); sheet?.close(); } };
 }
