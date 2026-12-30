@@ -38,8 +38,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   certificate), where each start used to ask the server about more than fifty of them, and a first start downloads a third as much.
 - **Pages no longer wait for what's being saved.** After a few minutes away, every part of a page waited for whatever was being saved at
   that moment, such as a phone's upload, and the page failed when that took more than 15 seconds. Signing in still waits its turn.
-- **The server takes half the memory when it starts, and starts sooner.** What reads scans is loaded with the first scan rather than
-  every time. The readings from your phone aren't counted again at each start either, which the first page waited for.
+- **The server takes about 40% less memory when it starts, and starts sooner.** What reads scans is loaded with the first scan rather than
+  every time, and the first page no longer waits while the readings from your phone are counted.
 - **"What's changed" says what went up or down for people who weigh themselves now and then.** A weight or VO₂ max with few earlier values
   kept every measure's change from being shown.
 - **The Windows app opens faster.** Every start waited three seconds for answers from ports nobody was on.

@@ -1,5 +1,6 @@
 """The Journal (entries logged in the web app), time ranges for workouts and the journal, and shared alert state."""
 
+import time
 from datetime import datetime, timedelta, timezone
 
 from tests.conftest import BASE
@@ -165,6 +166,30 @@ def test_the_first_page_after_a_start_does_not_wait_for_a_count(client, monkeypa
     sample_counts.forget()
     sample_counts._recall()
     assert count() == 2 and counted == [1]
+
+
+def test_the_counts_kept_for_the_next_start_hold_up_neither_a_stop_nor_a_start(client):
+    from app.core import config, db, settings
+    from app.store import sample_counts
+    client.get("/api/connections")
+    writing = db.open_connection(config.db_path(), check_same_thread=False)
+    writing.execute("BEGIN IMMEDIATE")      # another program at work in the database
+    try:
+        began = time.monotonic()
+        sample_counts.keep()
+        assert time.monotonic() - began < 2       # it waited fifteen seconds
+    finally:
+        writing.rollback()
+        writing.close()
+    db.pause("a restore")
+    try:
+        sample_counts.keep()        # what stops after it still does
+    finally:
+        db.resume()
+    settings.set("counts.samples", ["from", "another version"])
+    sample_counts.forget()
+    sample_counts.warm()
+    assert client.get("/api/connections").status_code == 200
 
 
 def test_a_database_problem_while_counting_at_start_up_is_noted_not_a_crash(client, monkeypatch, caplog):

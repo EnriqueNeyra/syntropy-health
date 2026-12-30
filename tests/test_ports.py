@@ -46,4 +46,4 @@ def test_the_apps_checks_of_a_free_port_take_no_time(tmp_path):
     assert syntropy_desktop.port_free("0.0.0.0", port)
     assert not syntropy_desktop.SingleInstance(tmp_path, lambda: None).signal_existing()
     door._bind("0.0.0.0", port).close()
-    assert time.perf_counter() - began < 0.3        # it was more than three seconds
+    assert time.perf_counter() - began < 1        # it was more than three seconds

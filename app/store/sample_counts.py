@@ -66,9 +66,9 @@ def keep() -> None:
             if _by_connection is None or _recounting:
                 return
             counts = {"stand": stand, "by_connection": list(_by_connection.items()), "by_profile": dict(_by_profile)}
-        settings.set(_KEPT, counts)
-    except sqlite3.Error as exc:
-        log.info("Couldn't write the sample counts down: %s", exc)      # the next start counts, then
+        settings.note(_KEPT, counts)      # stopping doesn't wait for whatever else is writing
+    except Exception as exc:              # nor does the rest of it go undone, whatever this is: the next start counts, then
+        log.info("Couldn't write the sample counts down: %s", exc)
 
 
 def _recall() -> None:
@@ -88,7 +88,7 @@ def warm() -> None:
     """When the server starts: no request waits for a count."""
     try:
         _recall()
-    except sqlite3.DatabaseError as exc:
+    except Exception as exc:              # written by another version, say: a start never fails for it
         log.warning("Couldn't read the sample counts at start-up: %s", exc)
 
     def count() -> None:
