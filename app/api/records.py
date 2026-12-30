@@ -148,11 +148,7 @@ def _seen_key(profile_id: str) -> str:
 def new_records(profile: Optional[str] = None) -> dict:
     """What arrived since this account last marked this person's records as looked at. The first time, that starts now."""
     prof = resolve_profile(profile, "view")
-    mark = settings.get(_seen_key(prof["id"]))
-    if mark is None:
-        mark = time.time()
-        settings.note(_seen_key(prof["id"]), mark)       # a page is waiting for this: left for the next time while something else is written
-    return records.new_since(prof["id"], float(mark))
+    return records.new_since(prof["id"], float(settings.first(_seen_key(prof["id"]), time.time())))
 
 
 @router.post("/new-records/seen")

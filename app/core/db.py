@@ -327,13 +327,22 @@ class _Turns:
                 return False
             mine = threading.Event()
             self._waiting.append(mine)
-        if mine.wait(seconds):
-            return True
-        with self._lock:
-            if mine.is_set():       # it came just now
+        try:
+            if mine.wait(seconds):
                 return True
+        except BaseException:       # stopped by hand: its turn is never given to nobody
+            if not self._leave_line(mine):
+                self.give()
+            raise
+        return not self._leave_line(mine)
+
+    def _leave_line(self, mine: threading.Event) -> bool:
+        """False when its turn came just now."""
+        with self._lock:
+            if mine.is_set():
+                return False
             self._waiting.remove(mine)
-            return False
+            return True
 
     def give(self) -> None:
         with self._lock:
@@ -364,6 +373,8 @@ def _take_write_lock(conn: sqlite3.Connection, path: Path, wait_ms: Optional[int
     for a write that may be left out, it doesn't."""
     started = time.monotonic()
     before = _writing.get(str(path))
+    if before and before[0] is threading.current_thread():      # it would wait for itself, and everything else with it, until it gave up
+        raise RuntimeError("A write inside another one: give it the connection that's open instead.")
     most = BUSY_TIMEOUT_MS if wait_ms is None else wait_ms
     turns = _turns.setdefault(str(path), _Turns())
     turn = turns.take(most / 1000)
@@ -435,10 +446,12 @@ def db(*, wait_ms: Optional[int] = None) -> Iterator[sqlite3.Connection]:
             pass
         raise
     finally:
-        conn.close()
-        if note:
-            _let_go(path, note)
-        _leave()
+        try:
+            conn.close()
+        finally:        # whatever happens to the connection, the next write gets its turn
+            if note:
+                _let_go(path, note)
+            _leave()
     if big:
         # Right after letting go of the lock it has the best chance of a checkpoint: from another thread it kept losing
         # to the next batch and the log reached gigabytes. And what fills the log waits for it to empty; a small
@@ -941,7 +954,7 @@ def write_in_batches(step: Callable[[sqlite3.Connection, Any, int], Any], *, cur
         held = time.monotonic() - started
         if held > 2 * target:
             size = max(1, int(size * target / held))
-        elif held < target / 2:
+        elif held < target / 2 and cursor is not None:      # a last one with little in it says nothing about a full one
             size = min(BATCH_MAX, size * 2)
         if pace:
             _pace[pace] = size

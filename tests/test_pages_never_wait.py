@@ -120,6 +120,91 @@ def test_a_write_whose_turn_does_not_come_gives_the_others_theirs(writing, monke
     assert turns._taken and not turns._waiting           # the one that's writing, and nobody left behind in line
 
 
+def test_the_next_write_gets_its_turn_whatever_happens_to_this_one(monkeypatch):
+    """A turn that isn't given back leaves every later write waiting until it gives up, for as long as the server runs."""
+    from app.core import db
+    db.ensure_migrated()
+    monkeypatch.setattr(db, "BUSY_TIMEOUT_MS", 2000)
+    turns = db._turns.setdefault(str(db.config.db_path()), db._Turns())
+    open_one = db._writer
+
+    class ClosesBadly:
+        def __init__(self, conn): self._conn = conn
+        def __getattr__(self, name): return getattr(self._conn, name)
+        def close(self):
+            self._conn.close()
+            raise OSError("the disk went away")
+    monkeypatch.setattr(db, "_writer", lambda path: ClosesBadly(open_one(path)))
+    with pytest.raises(OSError), db.db():
+        pass
+    monkeypatch.setattr(db, "_writer", open_one)
+    assert not turns._taken and db.wait_until_idle(0)
+
+    class Stopped(threading.Event):      # Ctrl-C while it waits in line
+        def wait(self, timeout=None): raise KeyboardInterrupt
+    with db.db():
+        with monkeypatch.context() as m:
+            m.setattr(db.threading, "Event", Stopped)
+            with pytest.raises(KeyboardInterrupt):
+                turns.take(1)
+        assert not turns._waiting
+    assert not turns._taken
+
+    class ComesAsItStops(threading.Event):      # its turn had just come
+        def wait(self, timeout=None):
+            turns.give()
+            raise KeyboardInterrupt
+    turns._taken = True
+    with monkeypatch.context() as m:
+        m.setattr(db.threading, "Event", ComesAsItStops)
+        with pytest.raises(KeyboardInterrupt):
+            turns.take(1)
+    assert not turns._taken and not turns._waiting
+
+
+def test_a_write_inside_another_says_so_at_once():
+    """It would wait for itself, with everything else behind it, and then say the database is busy."""
+    from app.core import db
+    started = time.monotonic()
+    with pytest.raises(RuntimeError, match="inside another"), db.db(), db.db():
+        pass
+    assert time.monotonic() - started < 2
+    with db.db():           # and the turn is free again
+        pass
+
+
+def test_counting_what_is_new_starts_at_the_first_look_even_during_an_upload(raw_client):
+    """The first look wasn't kept while something was writing, so what came in during a first sync was never new."""
+    from app.core import settings
+    from app.core.db import db
+    from app.store import records
+    client = _signed_in_owner(raw_client)
+    pid = client.post("/api/profiles", json={"name": "Opened during an upload"}).json()["id"]
+    account = client.get("/api/status").json()["account"]["id"]
+    key = records.seen_key(pid, account)
+    assert settings.get(key) is None
+    taken, done = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        with db():
+            taken.set()
+            done.wait(30)
+    upload = threading.Thread(target=hold)
+    upload.start()
+    assert taken.wait(10)
+    try:
+        before = time.time()
+        assert client.get("/api/new-records", params={"profile": pid}).status_code == 200
+        after = time.time()
+        assert settings.get(key) is None
+        time.sleep(0.05)
+    finally:
+        done.set()
+        upload.join(10)
+    assert client.get("/api/new-records", params={"profile": pid}).status_code == 200
+    assert before <= settings.get(key) <= after
+
+
 def test_a_browser_signed_in_too_long_ago_is_told_so_at_once(raw_client, writing, monkeypatch):
     """Its session is over after half a year whatever else happens. Tidying it up waited, and the page said the database was busy."""
     from app.core import auth, db

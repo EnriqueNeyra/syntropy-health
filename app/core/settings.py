@@ -139,6 +139,20 @@ def note(key: str, value: Any) -> bool:
     return note_if_free(_PUT, (key, json.dumps(value), time.time()))
 
 
+_firsts: dict[str, Any] = {}
+
+
+def first(key: str, value: Any) -> Any:
+    """What ``key`` has, and the first time that's ``value`` from now on. Nobody waits for it to be written: while something else is
+    writing it's remembered here, and goes in the next time it's asked for."""
+    kept = get(key)
+    if kept is None:
+        kept = _firsts.setdefault(key, value)
+        if note(key, kept):
+            _firsts.pop(key, None)
+    return kept
+
+
 def delete_prefix_in(conn: Any, prefix: str) -> None:
     """Removes a key and every key under it (``prefix`` and ``prefix.*``), as part of a transaction."""
     conn.execute("DELETE FROM app_settings WHERE key = ? OR key LIKE ? ESCAPE '\\'",

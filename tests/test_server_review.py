@@ -139,6 +139,23 @@ def test_a_visit_marked_as_wrong_comes_back_marked_from_an_archive_made_before_i
     assert record_overrides.for_profile(pid)[now]["note"] == "Not me"
 
 
+@pytest.mark.parametrize("then", ["m[iu]/ml", "mu/ml"])
+def test_a_result_marked_as_wrong_comes_back_marked_from_an_archive_with_its_unit_s_old_key(client, pid, then):
+    result = fn.normalize_observation({"resourceType": "Observation", "id": "a", "status": "final", "effectiveDateTime": "2024-05-01T09:00:00Z",
+                                       "code": {"coding": [{"system": "http://loinc.org", "code": "15067-2"}], "text": "FSH"},
+                                       "valueQuantity": {"value": 6.1, "unit": "m[IU]/mL"}})
+    records.upsert_records(pid, _source(pid), "North Clinic", [result])
+    now = result["dedup_key"]
+    assert now.endswith("|6.1 u/l")
+    old = now.replace("u/l", then)
+    assert record_overrides.bring_in(pid, [{"dedup_key": old, "state": record_overrides.WRONG, "note": "Not me", "set_at": 1.0}]) == 1
+    assert record_overrides.for_profile(pid)[now]["note"] == "Not me"
+    # One that isn't here keeps the key it came with.
+    elsewhere = now.replace("6.1", "7.2").replace("u/l", then)
+    record_overrides.bring_in(pid, [{"dedup_key": elsewhere, "state": record_overrides.WRONG, "set_at": 1.0}])
+    assert elsewhere in record_overrides.for_profile(pid)
+
+
 # ------------------------------------------------------------------ the person's own day
 
 def test_today_is_the_person_s_day_and_not_the_computer_s(client, pid, monkeypatch):

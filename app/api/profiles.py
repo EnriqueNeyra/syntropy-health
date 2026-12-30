@@ -96,7 +96,7 @@ def _person_at_a_glance(prof: dict[str, Any]) -> dict[str, Any]:
     key = records.seen_key(pid, principal.account_id if principal else None)
     mark = settings.get(key)
     if mark is None:    # counting starts here, or someone never opened would go on looking as if nothing had arrived
-        settings.note(key, time.time())
+        settings.first(key, time.time())
     arrived = records.new_since(pid, float(mark)) if mark is not None else None
     flagged = [l for l in records.flagged_labs(pid) if not l.get("older")]
     now = time.time()

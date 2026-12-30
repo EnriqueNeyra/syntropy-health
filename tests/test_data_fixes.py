@@ -298,9 +298,14 @@ def test_work_that_comes_in_pieces_goes_on_at_the_pace_it_had(monkeypatch):
     piece(60, 0.005)
     assert sizes[1] <= 20 and len(sizes) >= 4
     sizes.clear()
-    for _ in range(8):          # and no more than it began with once it's quick again
-        piece(10, 0)
-    assert sizes[-1] == 60
+    for _ in range(4):          # a day at a time says nothing about how long a full batch takes
+        piece(1, 0.005)
+    assert max(sizes) <= 20
+    sizes.clear()
+    piece(2000, 0)              # and no more than it began with once it's quick again
+    sizes.clear()
+    piece(60, 0)
+    assert sizes == [60]
     db.write_in_batches(lambda conn, at, size: sizes.append(size), size=60)
     assert sizes[-1] == 60 and list(db._pace) == ["a-kind"]
 

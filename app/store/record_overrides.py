@@ -11,6 +11,7 @@ import time
 from datetime import date, datetime, timezone
 from typing import Any, Iterable, Optional
 
+from app.connectors import units
 from app.core.db import db, read
 
 NOT_TAKING, TAKING_DIFFERENTLY, WRONG = "not_taking", "taking_differently", "wrong"
@@ -81,6 +82,18 @@ def _visits_by_their_old_key(conn: Any, profile_id: str) -> dict[str, str]:
     return {was: now for was, now in old.items() if was not in keys}
 
 
+def _result_by_its_unit_now(conn: Any, profile_id: str, key: str) -> str:
+    """More spellings of a unit are one unit than when an archive was made ("m[IU]/mL" and "IU/L", after 1.11.2), and a result's key ends
+    in its unit. Only where that's a result that is here."""
+    name, bar, value = key.rpartition("|")
+    number, space, unit = value.partition(" ")
+    now = f"{name}{bar}{number}{space}{units.unit_key(unit)}"
+    if now == key or not unit:
+        return key
+    here = {r["dedup_key"] for r in conn.execute("SELECT dedup_key FROM clinical_records WHERE profile_id = ? AND dedup_key IN (?, ?)", (profile_id, key, now))}
+    return now if now in here and key not in here else key
+
+
 def bring_in(profile_id: str, rows: Iterable[dict[str, Any]]) -> int:
     """From an archive. What's here already stays."""
     added = 0
@@ -93,6 +106,8 @@ def bring_in(profile_id: str, rows: Iterable[dict[str, Any]]) -> int:
             if key.startswith("enc|"):
                 visits = _visits_by_their_old_key(conn, profile_id) if visits is None else visits
                 key = visits.get(key, key)
+            elif key.startswith("obs|"):
+                key = _result_by_its_unit_now(conn, profile_id, key)
             added += conn.execute("""INSERT OR IGNORE INTO record_overrides(profile_id, dedup_key, state, note, title, category, set_by, set_at)
                                      VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                                   (profile_id, key, r.get("state"), r.get("note"), r.get("title"), r.get("category"), r.get("set_by"),
