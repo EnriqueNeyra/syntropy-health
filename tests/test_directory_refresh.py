@@ -279,9 +279,11 @@ def test_a_practice_that_was_renamed_does_not_get_a_namesakes_address():
     assert [e["id"] for e in out] == ["ecw-fl"]
 
 
-def test_an_eclinicalworks_id_and_its_address_are_one_practice():
-    for i in json.loads((ROOT / "app/data/institutions/ecw.json").read_text(encoding="utf-8")):
-        assert i["id"] == "ecw-" + i["fhir_base_url"].rsplit("/", 1)[1].lower(), i
+def test_no_eclinicalworks_id_is_another_practices_code():
+    """Its own code gives a practice its id. One that moves keeps it, so they can differ, but never by naming someone else."""
+    rows = json.loads((ROOT / "app/data/institutions/ecw.json").read_text(encoding="utf-8"))
+    by_code = {i["fhir_base_url"].rsplit("/", 1)[1].lower(): i for i in rows}
+    assert not [i["id"] for i in rows if by_code.get(i["id"].removeprefix("ecw-"), i) is not i]
 
 
 def test_tidy_applies_every_rule_and_says_what_it_dropped(capsys):
@@ -652,7 +654,7 @@ def test_mixed_up_listings_and_a_list_thats_gone_wait_for_a_person(tmp_path):
     folder = repo(tmp_path, {"ecw.json": rows, "medhost.json": []})
     (folder / "ecw.json").write_text(json.dumps([at("a", "CC"), at("b", "BB")]))
     assert refresh.summarize(tmp_path)["review"] == []      # one that moved, to an address nobody had
-    for mixed in ([at("a", "BB"), at("b", "AA")], [at("a", "BB"), at("a-2", "AA")]):
+    for mixed in ([at("a", "BB"), at("b", "AA")], [at("a", "BB"), at("a-2", "AA")], [at("a", "BB"), at("b", "CC")]):
         (folder / "ecw.json").write_text(json.dumps(mixed))
         assert any("mixed up" in why for why in refresh.summarize(tmp_path)["review"])
     (folder / "ecw.json").write_text(json.dumps(rows))
@@ -667,6 +669,7 @@ def test_the_weekly_pull_request_merges_by_itself_only_when_everything_was_looke
     condition = re.search(r"if (.*); then\n\s*gh pr merge \"\$branch\" --auto", step["run"])[1]
     assert {'"$REVIEW" = 0', '"$READ" = yes', '"$SIGN_INS" = success'} <= set(re.findall(r"\[ (.*?) \]", condition)) and "||" not in condition
     assert job["refresh"]["outputs"]["sign_ins"] == "${{ steps.sign_ins.outcome }}" and step["env"]["SIGN_INS"] == "${{ needs.refresh.outputs.sign_ins }}"
+    assert not re.search(r"\bif .*\$\(gh ", step["run"].split("gh pr view")[0]), "a question that fails inside an if doesn't stop the step"
     assert 0 < step["run"].index("--disable-auto\n") < step["run"].index("push -f") < step["run"].index("--auto --rebase")
 
 
