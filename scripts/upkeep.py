@@ -138,7 +138,7 @@ def not_yet(hub: GitHub, pull: dict, now: datetime) -> tuple[str, str]:
             return "nobody", f"what it brings was first proposed on {since:%d %B}, and is merged once that's {YOUNG.days} days ago"
     if pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
         return "owner", "its workflow left it for a person, because of what changed in where people sign in"
-    if who(pull) == OWNER and held.ALONE.fullmatch(pull["head"]["ref"]):
+    if held.by_itself(hub, pull):
         if why := held.why(hub.repository, pull, hub.call("GET", f"pulls/{pull['number']}/files?per_page=100")):
             return "owner", why
     return "", ""
@@ -181,7 +181,8 @@ def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
             waited, name = now - pull["since"], name.removeprefix("(new) ")
             out.append(("nobody", f"{name}: a check failed, so it waits for the next version") if waited < GIVEN_UP else
                        ("owner", f"{'(new) ' if waited < GIVEN_UP + NEW else ''}{name}: this update hasn't passed since {pull['since']:%d %B}. Wait, or have the app changed for it"))
-        elif pull["not_yet"][0] == "owner":
+        elif pull["not_yet"][0] == "owner" and not (by == OWNER and pull["head"]["ref"] != "directory-refresh" and (how != "passed" or pull["draft"] or pull["mergeable_state"] == "dirty")):
+            # Our own work is finished first, and theirs to say yes to once it passed.
             out.append(("owner", f"{name}: {pull['not_yet'][1]}"))
         elif pull["mergeable_state"] == "dirty":
             out.append(("session", f"{name}: conflicts with main"))
@@ -205,11 +206,14 @@ def ran_out_of_time(hub: GitHub, run: dict) -> bool:
         "exceeded the maximum execution time" in (n["message"] or "") for n in hub.call("GET", f"check-runs/{j['id']}/annotations?per_page=50")) for j in jobs)
 
 
+OTHER_JOB = re.compile(r"(?:Rollout|Trial|Go back) ")      # what's started by hand under these names isn't the scheduled run done again
+
+
 def with_timeouts(hub: GitHub, runs: list[dict]) -> list[dict]:
     """One workflow's runs, newest first, where those since the last that finished and that ran out of time say so."""
     out = [dict(r) for r in runs]
     for run in out:
-        if run["status"] != "completed" or run["conclusion"] == "skipped":
+        if run["status"] != "completed" or run["conclusion"] == "skipped" or run["event"] == "workflow_dispatch" and OTHER_JOB.match(run.get("display_title") or ""):
             continue
         if run["conclusion"] != "cancelled":
             break
@@ -227,9 +231,8 @@ def workflows(listed: list[dict], runs: list[dict]) -> list[tuple[str, str]]:
     for run in runs:      # newest first
         if run["status"] != "completed" or run["conclusion"] in ("cancelled", "skipped"):
             continue
-        # A weekly run that failed and was done again by hand is over with, if the last one by hand passed. Not Rollout: what's
-        # started by hand there is another job.
-        again = run["event"] == "workflow_dispatch" and not re.match(r"(Rollout|Trial) ", run.get("display_title") or "")
+        # A weekly run that failed and was done again by hand is over with, if the last one by hand passed.
+        again = run["event"] == "workflow_dispatch" and not OTHER_JOB.match(run.get("display_title") or "")
         if run["event"] in ("push", "schedule") or again and by_hand_last.setdefault(run["workflow_id"], run["conclusion"]) == "success":
             last.setdefault(run["workflow_id"], run)
     # A release that someone stopped or hurried by hand, when that didn't work and wasn't done again.
@@ -293,7 +296,8 @@ def runs_out(today: date) -> list[tuple[str, str]]:
 
 
 def on_testflight(hub: GitHub, now: datetime) -> list[tuple[str, str]]:
-    """An iPhone version that's there for the owner to try, and that people don't have yet. As new when it's uploaded, and weekly."""
+    """An iPhone version that's there for the owner to try, and that people don't have yet. As new when it's uploaded, and weekly.
+    Only what GitHub uploaded (testflight.yml) is known here, and not a build that a Mac sent itself."""
     runs = hub.call("GET", "actions/workflows/testflight.yml/runs?branch=main&status=success&per_page=1")["workflow_runs"]
     if not runs:
         return []
@@ -307,6 +311,9 @@ def on_testflight(hub: GitHub, now: datetime) -> list[tuple[str, str]]:
     if phones.number(version := found.pop()) <= phones.number(out):
         return []
     since = when(runs[0]["updated_at"])
+    sent = hub.call("GET", "actions/workflows/appstore.yml/runs?branch=main&status=success&per_page=20")["workflow_runs"]
+    if any(r["display_title"] == "App Store submit" and when(r["created_at"]) > since for r in sent):
+        return []      # they said so, and it's with Apple
     return [("owner", f"{'(new) ' if (now - since) % timedelta(days=7) < NEW else ''}iPhone app {version} has been on TestFlight since {since:%d %B}, for you to try. "
                       f"It goes to the App Store once you say so; people have {out}")]
 

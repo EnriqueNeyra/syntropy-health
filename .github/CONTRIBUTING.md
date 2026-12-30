@@ -214,9 +214,10 @@ action, base image or Claude Code that was first proposed under five days ago, w
 without passing an update is the owner's. What someone outside the project wrote is there by its number and who wrote it.
 On the maintainer's own computer it also has an iPhone version that waits on TestFlight, and says when the daily checks have stopped.
 
-Work that nobody asked for by name goes on a branch `claude/...`, or `issue-NUMBER` for a fault someone reported. `scripts.land` merges
-it when it's small and in ordinary parts of the app, and leaves it to the owner when it touches the files `scripts/issues/policy.py` keeps for
-them, or what's named in `scripts/held.py`. After their yes, the label `owner approved` lets it through.
+Work that nobody asked for by name goes on a branch `claude/...`, or `issue-NUMBER` for a fault someone reported. For these, and for anything a
+Claude session in the cloud opened, `scripts.land` merges it when it's small and in ordinary parts of the app, and leaves it to the owner when it
+touches the files `scripts/issues/policy.py` keeps for them, or what's named in `scripts/held.py`. After their yes, the label `owner approved`
+lets it through.
 The daily check may fix a fault that it comes across like that too, one a day, when there was something on the list to do.
 
 CI fails on a change that alters what's in someone's records, or hides any of it. If that's the intention (a unit, a corrected
