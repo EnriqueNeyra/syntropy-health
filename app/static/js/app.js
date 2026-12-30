@@ -1133,8 +1133,9 @@ function drawSimulatedNote(has, standing) {
 
 /** A page that couldn't be drawn: what happened, in words, and a way to try again. */
 function pageError(err) {
-  // The page's code didn't load: the server was updated (a reload fetches the new version) or can't be reached.
-  const code = err?.code === true || (err instanceof TypeError && /module|import/i.test(err.message || ""));
+  // The page's code didn't load, or isn't of the same version as the rest (Chrome calls that a SyntaxError): the server was updated, and a
+  // reload fetches the new version, or it can't be reached.
+  const code = err?.code === true || ((err instanceof TypeError || err instanceof SyntaxError) && /module|import|export/i.test(err.message || ""));
   const message = code ? `${unreachableMessage().replace(/, then try again\.$/, ".")} If Syntropy Health was just updated, reload the page.`
     : (err?.message || String(err));
   // The iPhone app shows its own "can't reach your server" screen, like its other screens, over this one.

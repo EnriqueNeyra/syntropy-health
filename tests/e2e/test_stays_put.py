@@ -426,3 +426,13 @@ def test_settings_for_developers_arrive_whole(s):
       if (v && window.__whole === undefined) window.__whole = Boolean(document.querySelector('#dev-upkeep > *')); }).observe(document, { childList: true, subtree: true, attributes: true });""")
     s.open("#/settings/developer")
     assert page.evaluate("window.__whole") is True
+
+
+def test_a_page_whose_code_is_of_another_version_offers_a_reload(s):
+    """After an update a page can come with the new version of one file and the old one of another: asking for it again can't help."""
+    page = s.page
+    page.route("**/views/journal.js*", lambda route: route.fulfill(content_type="text/javascript", body="import { notThere } from './workouts.js'; export const render = notThere;"))
+    s.open("#/overview")
+    page.evaluate("location.hash = '#/journal'")
+    sync_api.expect(page.locator(".page-error button")).to_have_text("Reload")
+    s.errors.clear()
