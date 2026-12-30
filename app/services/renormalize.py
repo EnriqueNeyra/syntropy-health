@@ -25,7 +25,7 @@ from app.core.sqlite import sqlite3
 
 log = logging.getLogger("syntropy.records")
 
-NAME = "records-renormalize-6"       # 6: a visit's key has the moment it began, however its source writes the time
+NAME = "records-renormalize-6"       # 6: a visit's key has the moment it began, however its source writes the time, and mIU/mL is m[IU]/mL
 
 _DERIVED = ("category", "title", "code_system", "code", "code_display", "effective_at", "effective_end", "status", "value_num", "value_text",
             "unit", "value_norm", "unit_norm", "ref_low", "ref_high", "ref_text", "interpretation", "details_json", "narrative", "dedup_key")

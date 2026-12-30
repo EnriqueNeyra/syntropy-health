@@ -133,12 +133,13 @@ def test_a_unit_with_no_known_factor_is_never_converted():
     ("mg/dL", "mg/dl"), ("mg/dL", "mg/dL (calc)"), ("mg/dL", "mg/dL{calc}"), ("ng/mL", "ug/L"), ("ng/mL", "mcg/L"), ("pg/mL", "ng/L"),
     ("mIU/L", "uIU/mL"), ("mIU/L", "m[IU]/L"), ("10*3/uL", "10*9/L"), ("10*3/uL", "K/uL"), ("10*3/uL", "x10E3/uL"), ("10*3/uL", "×10³/µL"),
     ("µg/dL", "ug/dL"), ("U/L", "IU/L"), ("lb", "pounds"), ("°F", "degrees F"),
+    ("mIU/mL", "m[IU]/mL"), ("mIU/mL", "[IU]/L"), ("µIU/mL", "u[IU]/mL"), ("IU/mL", "[IU]/mL"), ("/HPF", "/[HPF]"), ("/LPF", "/[LPF]"),
 ])
 def test_the_same_unit_spelled_differently_is_one_unit(a, b):
     assert units.unit_key(a) == units.unit_key(b)
 
 
-@pytest.mark.parametrize("a, b", [("mg/dL", "mg/L"), ("ng/mL", "ng/dL"), ("mmol/L", "umol/L"), ("mg/dL", "mmol/L"), ("g/L", "10*9/L")])
+@pytest.mark.parametrize("a, b", [("mg/dL", "mg/L"), ("ng/mL", "ng/dL"), ("mmol/L", "umol/L"), ("mg/dL", "mmol/L"), ("g/L", "10*9/L"), ("mIU/mL", "mIU/L"), ("IU/mL", "IU/L"), ("/HPF", "/LPF")])
 def test_different_units_stay_different(a, b):
     assert units.unit_key(a) != units.unit_key(b)
 

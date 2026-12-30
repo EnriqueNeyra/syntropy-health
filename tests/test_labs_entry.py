@@ -270,3 +270,9 @@ def test_the_csv_keeps_its_columns_and_adds_what_the_lab_said(client):
                            "reference_low", "reference_high", "interpretation", "source", "narrative"]
     assert header[15:] == ["value_as_reported", "comparator", "reference_as_reported", "patient_reported_correction"]
     assert "<0.5 ng/mL,<," in lines[1]
+
+
+def test_no_test_to_choose_from_shows_the_code_for_its_unit(client):
+    """Insulin was offered in u[IU]/mL, and cells in urine in /[HPF]."""
+    codes = [(t["name"], t["unit"]) for t in client.get("/api/labs/catalog").json()["tests"] if t["unit"] and any(mark in t["unit"] for mark in "[]{}*")]
+    assert codes == []

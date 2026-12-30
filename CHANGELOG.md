@@ -100,6 +100,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   workouts or check-ins chosen, it ended after the second page.
 - A year in the filters is the one its records are listed under. Something from the evening of December 31 was counted in the next year, and choosing
   that showed nothing. A prescription renewed every year is offered under each of them, and Timeline's kinds include Workouts from the start.
+- Units are written the way people write them, such as mIU/mL, µIU/mL and /HPF, in the records and in the tests to choose from when adding a result.
+  One typed in that way joins the results your lab sent under the unit's code.
 - A visit that two sources write in different time zones is shown once. A workout done while away is on the same day in Compare as in Training.
 - **Phones and other computers can connect again by themselves** after a certificate that couldn't be renewed at first, and the name
   syntropyhealth.local comes back once the network is there. Both needed a restart.
