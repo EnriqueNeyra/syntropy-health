@@ -924,6 +924,34 @@ def test_a_workflow_is_judged_by_its_last_finished_run():
     assert len(upkeep.workflows([], [mistyped])) == 1, "that release still goes out"
 
 
+@pytest.mark.parametrize("notes, says", [("The job has exceeded the maximum execution time of 30m0s", ["ran out of time"]), ("The run was canceled by @EnriqueNeyra.", [])])
+def test_a_run_that_reached_its_time_limit_counts_as_failed(notes, says):
+    class Hub:
+        def call(self, method, path):
+            return {"jobs": [{"id": 5, "conclusion": "cancelled"}, {"id": 6, "conclusion": "success"}]} if path.startswith("actions/runs/2/") else [{"message": notes}]
+    run = {"workflow_id": 1, "name": "CI", "status": "completed", "event": "push", "html_url": "https://x"}
+    runs = upkeep.with_timeouts(Hub(), [run | {"id": 2, "conclusion": "cancelled"}, run | {"id": 1, "conclusion": "success"}])
+    found = upkeep.workflows([], runs)
+    assert len(found) == len(says) and all(word in found[0][1] for word in says)
+    passed_since = [run | {"id": 3, "conclusion": "success"}, run | {"id": 2, "conclusion": "cancelled"}]
+    assert upkeep.workflows([], upkeep.with_timeouts(Hub(), passed_since)) == []
+
+
+def test_the_wait_is_skipped_only_for_a_reason_on_the_list(monkeypatch, tmp_path):
+    asked = []
+    monkeypatch.setattr(rollout, "look", lambda hub: asked.append(1) or ([], [], ""))
+    monkeypatch.setattr(rollout, "decide", lambda *a, hurry="": (hurry, "fine", False))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "said"))
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    for given in ([], [""], ["it's ready"]):
+        with pytest.raises(Problem, match="only skipped for a reason"):
+            rollout.main(["now", "v1.2.3", *given])
+    assert not asked
+    assert rollout.main(["now", "v1.2.3", "security"]) == 0 and "Why: security" in (tmp_path / "said").read_text()
+    offered = _workflow("rollout.yml")
+    assert offered[True]["workflow_dispatch"]["inputs"]["reason"]["options"] == ["", *rollout.REASONS]
+
+
 def test_a_failed_reading_of_an_issue_is_said_whatever_ran_after_it():
     ago = lambda hours: {"created_at": (NOW - timedelta(hours=hours)).isoformat(), "html_url": f"u/{hours}"}      # noqa: E731
     assert upkeep.issues_unread([ago(40)], NOW) == []

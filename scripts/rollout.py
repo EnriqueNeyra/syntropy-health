@@ -10,7 +10,7 @@ pre-release or it isn't, and its title says when it was held back (nobody was of
 So every step can be run again, and ends where it should.
 
     python -m scripts.rollout decide            what's due, as promote=TAG
-    python -m scripts.rollout now TAG           the same without the wait: for a fix that people are waiting for
+    python -m scripts.rollout now TAG REASON    the same without the wait, for one of the REASONS below, which the run keeps
     python -m scripts.rollout promote TAG       after :latest has moved
     python -m scripts.rollout hold TAG          and what :latest has to be then, as image=TAG or image=
     python -m scripts.rollout stray             the same, if :latest is one that was stopped
@@ -30,6 +30,7 @@ from datetime import UTC, datetime, timedelta
 from scripts.issues.github import GitHub, Problem, when
 
 WAIT = timedelta(hours=24)
+REASONS = ("records at risk", "security", "broken for everyone", "the owner asked")      # to skip it. Nothing else is one
 TRIAL_LATE = timedelta(hours=3)      # it takes a quarter of an hour
 HELD, TAKEN = " (held back)", " (taken back)"
 IMAGE = "enriqueneyra/syntropy-health"
@@ -242,10 +243,15 @@ def main(args: list[str]) -> int:
     if what in ("decide", "now"):
         if what == "now" and not number(tag):
             raise Problem("Say which release, like v1.2.3.")
+        if what == "now" and (reason := args[2] if len(args) > 2 else "") not in REASONS:
+            raise Problem(f"The wait is only skipped for a reason: {', '.join(REASONS)}. Without one, it's offered a day after it came out.")
         due, why, look_at_it = decide(*look(hub), datetime.now(UTC), hurry=tag)
         if look_at_it and what == "now":
             raise Problem(why)
         print(f"::warning::{why}" if look_at_it else why)
+        if what == "now" and due and (path := os.environ.get("GITHUB_STEP_SUMMARY")):
+            with open(path, "a", encoding="utf-8") as file:
+                file.write(f"{due} goes out without the day's wait. Why: {reason}.\n")
         out = f"promote={due}"
     elif what == "promote":
         promote(hub, tag)

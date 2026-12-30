@@ -187,6 +187,27 @@ def pulls(found: list[dict], now: datetime) -> list[tuple[str, str]]:
     return out
 
 
+def ran_out_of_time(hub: GitHub, run: dict) -> bool:
+    """GitHub calls a run cancelled when a job of it reached its time limit, as when someone stopped it. Only its notes tell."""
+    jobs = hub.call("GET", f"actions/runs/{run['id']}/jobs?per_page=100")["jobs"]
+    return any(j["conclusion"] == "timed_out" or j["conclusion"] == "cancelled" and any(
+        "exceeded the maximum execution time" in (n["message"] or "") for n in hub.call("GET", f"check-runs/{j['id']}/annotations?per_page=50")) for j in jobs)
+
+
+def with_timeouts(hub: GitHub, runs: list[dict]) -> list[dict]:
+    """One workflow's runs, newest first, where those since the last that finished and that ran out of time say so."""
+    out = [dict(r) for r in runs]
+    for run in out:
+        if run["status"] != "completed" or run["conclusion"] == "skipped":
+            continue
+        if run["conclusion"] != "cancelled":
+            break
+        if ran_out_of_time(hub, run):
+            run["conclusion"] = "timed_out"
+            break
+    return out
+
+
 def workflows(listed: list[dict], runs: list[dict]) -> list[tuple[str, str]]:
     """Each workflow's last finished run on main, and any that GitHub has stopped, as it does after 60 quiet days."""
     out = [("session", f"the workflow {plain(w['name'])} is switched off ({w['state']})") for w in listed if w["state"] == "disabled_inactivity"]
@@ -207,7 +228,7 @@ def workflows(listed: list[dict], runs: list[dict]) -> list[tuple[str, str]]:
             by_hand.setdefault(run["display_title"], run)
     out += [("session", f"{plain(title)} was started by hand and didn't finish: {r['html_url']}. Run it again") for title, r in by_hand.items()
             if r["conclusion"] != "success" and not (r["conclusion"] == "cancelled" and title.startswith("Rollout now "))]
-    return out + [("session", f"{plain(r['name'])} fails on main: {r['html_url']}") for r in last.values() if r["conclusion"] != "success"]
+    return out + [("session", f"{plain(r['name'])} {'ran out of time' if r['conclusion'] == 'timed_out' else 'fails'} on main: {r['html_url']}") for r in last.values() if r["conclusion"] != "success"]
 
 
 def issues(found: list[dict], now: datetime) -> list[tuple[str, str]]:
@@ -273,7 +294,7 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
     listed = hub.call("GET", "actions/workflows?per_page=100")["workflows"]
     active = [f"actions/workflows/{w['id']}/runs?branch={quote(main)}&per_page=20" for w in listed if w["state"] == "active"]
     with ThreadPoolExecutor(6) as together:
-        out = workflows(listed, [r for page in together.map(lambda path: hub.call("GET", path), active) for r in page["workflow_runs"]])
+        out = workflows(listed, [r for page in together.map(lambda path: with_timeouts(hub, hub.call("GET", path)["workflow_runs"]), active) for r in page])
     found = []
     for number in [p["number"] for p in hub.call("GET", "pulls?state=open&per_page=50")]:
         pull = hub.call("GET", f"pulls/{number}")
