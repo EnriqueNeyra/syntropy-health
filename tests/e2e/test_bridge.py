@@ -203,8 +203,8 @@ def test_the_apps_bell_opens_the_alerts_and_not_overview(browser, server, asked)
 def test_alerts_says_theres_nothing_only_once_the_server_has_said_so(browser, server):
     s = Session(browser, server)
     page = s.open("#/settings")
-    held = []
-    page.route("**/api/profiles/*/alerts", lambda route: held.append(route))
+    held, refused = [], []
+    page.route("**/api/profiles/*/alerts", lambda route: refused.append(route.abort()) if refused else held.append(route))
     page.evaluate("location.reload()")
     page.wait_for_selector("#view:not([aria-busy])")
     page.wait_for_function("document.querySelector('.alerts-btn')")
@@ -216,6 +216,7 @@ def test_alerts_says_theres_nothing_only_once_the_server_has_said_so(browser, se
         if held:
             break
         page.wait_for_timeout(100)
+    refused.append("the second try is, too")
     for route in held:
         route.abort()
     panel.get_by_text("Your alerts couldn't be loaded.").wait_for()
