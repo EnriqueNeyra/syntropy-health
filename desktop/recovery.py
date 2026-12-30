@@ -12,10 +12,11 @@ import os
 import shutil
 import tempfile
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
-from typing import Optional
+from typing import Callable, Optional
 
-from app.core import db, security
+from app.core import config, db, security
 from app.core.sqlite import sqlite3
 from app.services import backups, restored_access
 from app.store import imaging_objects
@@ -34,18 +35,24 @@ def _database_files(path: Path) -> list[Path]:
     return [f for f in (path, Path(f"{path}-wal"), Path(f"{path}-shm")) if f.exists()]
 
 
+def _aside_folders(path: Path) -> tuple[Path, Path]:
+    """Where the database goes, and its scans and key: the same folder, unless a setting keeps the database somewhere else."""
+    folder = db.aside_folder(path.parent)
+    return folder, folder if config.data_dir().resolve() == path.parent.resolve() else db.aside_folder(config.data_dir())
+
+
 def set_aside(path: Path) -> Path:
     """Moves the database and its scans out of the way, so the next start makes a new empty one. Returns where they went."""
-    folder = db.aside_folder(path.parent)
-    moved: list[Path] = []
-    scans = path.with_name(imaging_objects.FOLDER)
+    folder, beside_scans = _aside_folders(path)
+    moved: list[tuple[Path, Path]] = []
+    scans = config.data_dir() / imaging_objects.FOLDER
     try:
-        for f in ([scans] if scans.is_dir() else []) + _database_files(path):
-            os.replace(f, folder / f.name)
-            moved.append(f)
+        for f, to in ([(scans, beside_scans)] if scans.is_dir() else []) + [(f, folder) for f in _database_files(path)]:
+            os.replace(f, to / f.name)
+            moved.append((f, to))
     except OSError:
-        for f in moved:
-            os.replace(folder / f.name, f)
+        for f, to in moved:
+            os.replace(to / f.name, f)
         raise
     backups.forget_everything_kept()
     log.warning("Moved the database to %s", folder)
@@ -60,6 +67,7 @@ def _check(candidate: Path) -> None:
             found = conn.execute("PRAGMA quick_check(1)").fetchone()[0]
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             is_ours = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'profiles'").fetchone()
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         finally:
             conn.close()
     except db.StartupProblem as exc:
@@ -112,17 +120,25 @@ def _take_from_zip(archive: zipfile.ZipFile, name: str, dest: Path) -> None:
         shutil.copyfileobj(src, out, 1 << 20)
 
 
-def _restore_uploads(archive: zipfile.ZipFile, folder: Path) -> None:
-    """Files a report was read from, say. Only ones that aren't here already, and never outside the folder."""
+def _restore_uploads(archive: zipfile.ZipFile, folder: Path) -> int:
+    """Files a report was read from, say. Only ones that aren't here already, and never outside the folder. Returns how many
+    couldn't be read."""
+    unread = 0
     for name in archive.namelist():
         parts = PurePosixPath(name).parts
         if len(parts) < 2 or parts[0] != "uploads" or ".." in parts or name.endswith("/") or ":" in name or "\\" in name:
             continue
         target = folder.joinpath(*parts)
         if not target.exists():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with archive.open(name) as src, open(target, "wb") as out:
-                shutil.copyfileobj(src, out, 1 << 20)
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(name) as src, open(target, "wb") as out:
+                    shutil.copyfileobj(src, out, 1 << 20)
+            except (OSError, zipfile.BadZipFile, zlib.error) as exc:
+                log.warning("A file in the backup couldn't be restored: %s", exc)
+                target.unlink(missing_ok=True)
+                unread += 1
+    return unread
 
 
 def _bring_in_scans(archive: zipfile.ZipFile, data: Path, its_key: Optional[bytes]) -> None:
@@ -148,9 +164,11 @@ def _bring_in_scans(archive: zipfile.ZipFile, data: Path, its_key: Optional[byte
         backups.add_scans(scans, data / imaging_objects.FOLDER, move=True)
 
 
-def restore(backup: Path, path: Path) -> Path:
+def restore(backup: Path, path: Path, say: Callable[[str], None] = log.warning) -> Path:
     """Puts a backup (a .db file, a copy from pre-upgrade/, or the .zip from `syntropy-health backup`) in the database's
-    place, and its key if it has one. Returns where the replaced files went; raises RestoreRefused with nothing changed."""
+    place, and its key if it has one. Returns where the replaced files went; raises RestoreRefused with nothing changed.
+    ``say`` is told what didn't come in, when the rest did."""
+    data = config.data_dir()
     incoming = path.with_name(f"{path.name}.restoring")
     key_in: Optional[Path] = None
     archive: Optional[zipfile.ZipFile] = None
@@ -166,36 +184,39 @@ def restore(backup: Path, path: Path) -> Path:
                 raise RestoreRefused("That zip file doesn't hold a Syntropy Health backup. Nothing has been changed.")
             _take_from_zip(archive, path.name, incoming)
             if KEY_FILE in archive.namelist():
-                key_in = path.with_name(f"{KEY_FILE}.restoring")
+                key_in = data / f"{KEY_FILE}.restoring"
                 _take_from_zip(archive, KEY_FILE, key_in)
         else:
             _copy_in(backup, incoming)
+            if (newest := Path(f"{backup}-wal")).exists():      # one set aside after the program was stopped: its last changes are still there
+                _copy_in(newest, Path(f"{incoming}-wal"))
         _check(incoming)
         restored_access.settle(incoming, _access_here(path))
         for leftover in (Path(f"{incoming}-wal"), Path(f"{incoming}-shm")):
             leftover.unlink(missing_ok=True)
 
-        folder = db.aside_folder(path.parent)
-        moved: list[Path] = []
-        key = path.with_name(KEY_FILE)
+        folder, beside_scans = _aside_folders(path)
+        moved: list[tuple[Path, Path]] = []
+        key = data / KEY_FILE
         try:
-            backups.add_scans(path.with_name(imaging_objects.FOLDER), folder / imaging_objects.FOLDER)
+            backups.add_scans(data / imaging_objects.FOLDER, beside_scans / imaging_objects.FOLDER)
             if archive:
-                _bring_in_scans(archive, path.parent, security.key_from_file(key_in.read_bytes()) if key_in else None)
-            for f in _database_files(path) + ([key] if key_in and key.exists() else []):
-                os.replace(f, folder / f.name)
-                moved.append(f)
+                _bring_in_scans(archive, data, security.key_from_file(key_in.read_bytes()) if key_in else None)
+            for f, to in [(f, folder) for f in _database_files(path)] + ([(key, beside_scans)] if key_in and key.exists() else []):
+                os.replace(f, to / f.name)
+                moved.append((f, to))
             os.replace(incoming, path)
             if key_in:
                 os.replace(key_in, key)
         except BaseException:
-            for f in moved:     # with no database here at all, the next start would make an empty one
-                os.replace(folder / f.name, f)
-            shutil.rmtree(folder, ignore_errors=True)
+            for f, to in moved:     # with no database here at all, the next start would make an empty one
+                os.replace(to / f.name, f)
+            for made in {folder, beside_scans}:
+                shutil.rmtree(made, ignore_errors=True)
             raise
         backups.forget_everything_kept()        # the key it had, say: the server starts again in this same program
-        if archive:
-            _restore_uploads(archive, path.parent)
+        if archive and (unread := _restore_uploads(archive, data)):
+            say(f"{unread} of the files you had added couldn't be read from that backup. What was read from them is here.")
         log.warning("Restored the database from %s; what it replaced is in %s", backup, folder)
         return folder
     except (OSError, zipfile.BadZipFile, sqlite3.Error) as exc:

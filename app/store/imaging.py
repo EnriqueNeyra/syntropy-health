@@ -320,7 +320,8 @@ def sweep(candidates: Optional[Iterable[str]] = None) -> int:
             from app.services import backups
             if backups.unfinished():
                 return 0
-        names = list(candidates) if candidates is not None else list(imaging_objects.names())
+        not_ours = _others()
+        names = [n for n in (candidates if candidates is not None else imaging_objects.names()) if n not in not_ours]
         if not names:
             return 0
         kept: set[str] = set()
@@ -439,6 +440,36 @@ def marks_of_profile(profile_id: str, since: Optional[float] = None, until: Opti
     return rows_to_dicts(rows, [*_MARK_JSON, "modalities_json"])
 
 
+_OTHERS = "imaging.others"          # files another database named that couldn't be moved out of the store: never deleted from here
+
+
+def _others() -> set[str]:
+    with read() as conn:
+        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_OTHERS,)).fetchone()
+        if row is None and conn.execute("SELECT 1 FROM profiles UNION ALL SELECT 1 FROM audit_log WHERE action = 'profile.removed' LIMIT 1").fetchone() is None:
+            return set(imaging_objects.names())     # nobody has been in this database, so none of these are its own
+    return set(json.loads(row[0])) if row else set()
+
+
+def _keep_others(move: bool) -> None:
+    """Someone moved the last database away, and its scans are still here: they go to a folder of their own. What can't be moved is
+    remembered, since this database will have scans too before long. Call with store_lock held."""
+    before = others = _others()
+    if not others:
+        return
+    with read() as conn:
+        others = others - {r[0] for r in conn.execute("SELECT DISTINCT object FROM imaging_objects")}
+    if move and others:
+        others = imaging_objects.set_aside(others)
+    if others != before or others:
+        with db() as conn:
+            if others:
+                conn.execute("INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, "
+                             "updated_at = excluded.updated_at", (_OTHERS, json.dumps(sorted(others)), time.time()))
+            else:
+                conn.execute("DELETE FROM app_settings WHERE key = ?", (_OTHERS,))
+
+
 def take_back_missing() -> None:
     """A database that was set aside and is here again has its scans again too."""
     here = set(imaging_objects.names())
@@ -451,17 +482,19 @@ def take_back_missing() -> None:
 def at_start_up() -> None:
     """Nothing is importing when the server starts, so any file no row names is left from an import or a delete that
     was cut off. Skipped while the store is empty, which is every start for someone with no scans."""
-    if not alone.only_server():
+    alone_here = alone.only_server()
+    try:
+        with store_lock:
+            _keep_others(alone_here)
+    except OSError as exc:
+        log.warning("Scans from another database couldn't be set aside: %s", exc)
+    if not alone_here:
         return
     with db() as conn:              # one with no images, from when a study was kept before its first series was read and an import was cut off there
         conn.execute("DELETE FROM imaging_studies WHERE record_id IS NULL AND id NOT IN (SELECT study_id FROM imaging_series)")
-        new = conn.execute("SELECT 1 FROM profiles").fetchone() is None
     try:
         with store_lock:
             imaging_objects.clear_unfinished(0)
-            if new:         # nobody's in it yet, so none of these are its own: someone moved the last one away
-                imaging_objects.set_aside()
-                return
             take_back_missing()
             sweep()
     except OSError:

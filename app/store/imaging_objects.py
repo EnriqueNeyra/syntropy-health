@@ -210,26 +210,52 @@ def reseal(objects: Path, master: bytes, others: list[bytes]) -> int:
     return done
 
 
-def set_aside() -> None:
-    """Moves the whole store beside the database that named it, which isn't here any more."""
-    if next(names(), None):
-        place = db.aside_folder(config.data_dir())
-        os.replace(config.data_dir() / FOLDER, place / FOLDER)
+def set_aside(names: Iterable[str]) -> set[str]:
+    """Moves files another database named out of this one's store. Returns those that couldn't be moved: held open, say."""
+    place, left = db.aside_folder(config.data_dir()), set()
+    for name in names:
+        target = place / FOLDER / "objects" / name[:2] / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            os.replace(_path(name), target)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            log.warning("A scan's file from another database couldn't be moved yet: %s", exc.strerror)
+            left.add(name)
+    _remove_empty(place)
+    if place.is_dir():
         log.warning("There were scans here from another database. They're kept in %s", place)
+    return left
+
+
+def _remove_empty(place: Path) -> None:
+    """The folders of a place that scans were moved to or from, where nothing is left in them."""
+    objects = place / FOLDER / "objects"
+    for folder in (*(objects.iterdir() if objects.is_dir() else ()), objects, objects.parent, place):
+        try:
+            folder.rmdir()
+        except OSError:         # something's in it
+            pass
 
 
 def take_back(names: Iterable[str]) -> int:
     """Files the database names that aren't here, from what was kept when another took its place: a set-aside folder, or the
     copy made before a restore. The database kept there may be the one that's here again. Returns how many were found."""
     data, found = config.data_dir(), 0
-    places = (*sorted(data.glob(f"{db.SET_ASIDE}*"), reverse=True), *sorted((data / db.PRE_RESTORE_DIR).glob("*"), reverse=True))
-    kept = [place / FOLDER / "objects" for place in places]
-    for name in names if any(place.is_dir() for place in kept) else ():
-        there = next((place / name[:2] / name for place in kept if (place / name[:2] / name).is_file()), None)
-        if there is None:
+    database = config.db_path()
+    places = [place for place in (*sorted(data.glob(f"{db.SET_ASIDE}*"), reverse=True),
+                                  *sorted((database.parent / db.PRE_RESTORE_DIR).glob("*"), reverse=True)) if (place / FOLDER / "objects").is_dir()]
+    for name in names if places else ():
+        place = next((p for p in places if (p / FOLDER / "objects" / name[:2] / name).is_file()), None)
+        if place is None:
             continue
-        target = _path(name)
+        there, target = place / FOLDER / "objects" / name[:2] / name, _path(name)
         target.parent.mkdir(parents=True, exist_ok=True)
+        if not (place / database.name).exists():    # its database is back too, so a scan deleted from now on is gone from there as well
+            os.replace(there, target)
+            found += 1
+            continue
         waiting = folder() / f".new-{secrets.token_hex(8)}"
         try:
             os.link(there, waiting)
@@ -237,6 +263,8 @@ def take_back(names: Iterable[str]) -> int:
             shutil.copyfile(there, waiting)
         os.replace(waiting, target)
         found += 1
+    for place in places:
+        _remove_empty(place)
     return found
 
 

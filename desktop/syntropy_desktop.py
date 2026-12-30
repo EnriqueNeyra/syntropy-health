@@ -1018,7 +1018,7 @@ class DesktopApp:
         self.show_own_page(own_pages.working_page("Restoring your backup…", "It's copied and checked first, which takes a "
                                                   "while with a lot of data. Your current database isn't changed until that's done."))
         try:
-            aside = recovery.restore(backup, config.db_path())
+            aside = recovery.restore(backup, config.db_path(), say=lambda text: self.message("Your backup was restored", text))
         except recovery.RestoreRefused as exc:
             self.message("That backup wasn't restored", str(exc))
             self.start_again()

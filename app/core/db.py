@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import calendar
 import errno
+import itertools
 import json
 import logging
 import os
@@ -58,8 +59,10 @@ CIPHER_PAGE = 4096
 
 
 def aside_folder(data: Path) -> Path:
-    folder = data / f"{SET_ASIDE}{time.strftime('%Y%m%d-%H%M%S')}"
-    folder.mkdir(parents=True, exist_ok=True)
+    """A new one each time: what an earlier one holds is never mixed with this, or removed with it."""
+    name = f"{SET_ASIDE}{time.strftime('%Y%m%d-%H%M%S')}"
+    folder = next(f for n in itertools.count(1) if not (f := data / (name if n == 1 else f"{name}-{n}")).exists())
+    folder.mkdir(parents=True)
     if os.name != "nt":
         folder.chmod(0o700)
     return folder

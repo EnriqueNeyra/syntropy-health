@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import shutil
 import time
 import zipfile
@@ -2136,3 +2137,133 @@ def test_a_zip_from_another_computer_restored_on_the_start_up_page_opens_at_once
         db.reset_migration_cache()
     db.reset_migration_cache()
     security.forget_key()
+
+
+def _scan_files(folder: Path) -> set[str]:
+    return {f.name for f in folder.glob("imaging/objects/*/*")}
+
+
+@pytest.mark.parametrize("why", ["held open", "another server"])
+def test_scans_of_a_database_that_s_gone_are_never_deleted_when_they_can_t_be_moved(client, disc, isolated_data, monkeypatch, why):
+    """Nor later, once the new database has people and scans of its own."""
+    from app.core import alone
+    from app.store import imaging_objects
+    _bring_in(client, disc)
+    before = _scan_files(isolated_data)
+    client.__exit__(None, None, None)
+    away = isolated_data / "set-aside-by-me"
+    away.mkdir()
+    for f in isolated_data.glob("syntropy.db*"):
+        shutil.move(f, away / f.name)
+    with monkeypatch.context() as m:
+        if why == "held open":
+            m.setattr(imaging_objects.os, "replace", lambda a, b, real=os.replace: (_ for _ in ()).throw(PermissionError(13, "held open"))
+                      if Path(a).name in before else real(a, b))
+        else:
+            m.setattr(alone, "only_server", lambda: False)
+        fresh = _start_again(sign_in=False)
+        assert fresh.post("/api/setup", json={"passphrase": "correct horse battery", "profile_name": "Alex"}).status_code == 200
+        _bring_in(fresh, phantom.disc(phantom.xray(phantom.study("Their own", "20260301", "OWN"), 1, "PA")))
+        study = fresh.get("/api/scans").json()["studies"][0]
+        fresh.delete(f"/api/scans/{study['id']}")               # which clears what no row names
+        assert _scan_files(isolated_data) == before
+        fresh.__exit__(None, None, None)
+    again = _start_again()
+    again.__exit__(None, None, None)
+    assert not _scan_files(isolated_data)
+    assert set().union(*(_scan_files(f) for f in isolated_data.glob("set-aside-*"))) == before
+
+
+def test_a_scan_deleted_once_its_database_is_back_is_gone_from_the_folder_it_was_kept_in(client, disc, isolated_data, recovery):
+    _bring_in(client, disc)
+    client.__exit__(None, None, None)
+    folder = recovery.set_aside(isolated_data / "syntropy.db")
+    _start_again(sign_in=False).__exit__(None, None, None)
+    _put_back(isolated_data)
+    again = _start_again()
+    for study in again.get("/api/scans").json()["studies"]:
+        again.delete(f"/api/scans/{study['id']}")
+    again.__exit__(None, None, None)
+    assert not _scan_files(isolated_data) and not folder.exists()
+
+
+def test_scans_stay_with_a_database_kept_in_a_folder_of_its_own(client, disc, isolated_data, recovery, tmp_path_factory, monkeypatch):
+    """SYNTROPY_DB_PATH and SYNTROPY_DATA_DIR both set."""
+    from app.core import db
+    _bring_in(client, disc)
+    before = _originals(client)
+    client.__exit__(None, None, None)
+    elsewhere = tmp_path_factory.mktemp("databases")
+    for f in isolated_data.glob("syntropy.db*"):
+        shutil.move(f, elsewhere / f.name)
+    monkeypatch.setenv("SYNTROPY_DB_PATH", str(elsewhere / "syntropy.db"))
+    db.reset_migration_cache()
+    here = _start_again()
+    older = tmp_path_factory.mktemp("copy") / "older.db"
+    db.snapshot(older)
+    named = _scan_files(isolated_data)
+    _bring_in(here, phantom.disc(phantom.xray(phantom.study("Added since", "20260301", "ADDED"), 1, "PA")))
+    added = _scan_files(isolated_data) - named
+    here.__exit__(None, None, None)
+    recovery.restore(older, elsewhere / "syntropy.db")
+    again = _start_again()
+    assert _originals(again) == before
+    again.__exit__(None, None, None)
+    assert added and added <= set().union(*(_scan_files(f) for f in isolated_data.glob("set-aside-*")))
+
+
+def test_what_was_set_aside_in_the_same_second_stays_when_a_restore_fails(client, disc, isolated_data, recovery, tmp_path, monkeypatch):
+    from app.core import db
+    from app.services import backups
+    older = tmp_path / "older.db"
+    db.snapshot(older)
+    _bring_in(client, disc)
+    client.__exit__(None, None, None)
+    monkeypatch.setattr(db.time, "strftime", lambda *a: "20260101-120000")
+    first = recovery.set_aside(isolated_data / "syntropy.db")
+    kept = _scan_files(first)
+    _start_again(sign_in=False).__exit__(None, None, None)
+    monkeypatch.setattr(backups, "add_scans", lambda *a, **k: (_ for _ in ()).throw(OSError("no room")))
+    with pytest.raises(recovery.RestoreRefused):
+        recovery.restore(older, isolated_data / "syntropy.db")
+    assert kept and _scan_files(first) == kept and (first / "syntropy.db").exists()
+
+
+def test_choosing_a_database_that_was_set_aside_brings_what_was_only_in_its_log(client, disc, isolated_data, recovery, tmp_path):
+    """After a program that was stopped, the last changes are still in the file beside it."""
+    _bring_in(client, disc)
+    before = _originals(client)
+    aside = tmp_path / "set-aside"
+    aside.mkdir()
+    for f in isolated_data.glob("syntropy.db*"):        # as it is while the server runs
+        shutil.copyfile(f, aside / f.name)
+    assert (aside / "syntropy.db-wal").stat().st_size
+    client.__exit__(None, None, None)
+    recovery.restore(aside / "syntropy.db", isolated_data / "syntropy.db")
+    again = _start_again()
+    assert _originals(again) == before
+    again.__exit__(None, None, None)
+
+
+def test_a_file_that_can_t_be_read_from_a_zip_is_said_and_the_rest_comes_in(client, isolated_data, recovery, tmp_path):
+    from tests.test_backups import _make
+    (isolated_data / "uploads").mkdir(exist_ok=True)
+    (isolated_data / "uploads" / "report.txt").write_bytes(b"MADE-UP-REPORT-WORDS")
+    backup = _make(tmp_path, unencrypted=True)
+    with zipfile.ZipFile(backup) as z:
+        kept = [(i, z.read(i)) for i in z.infolist()]
+    with zipfile.ZipFile(backup, "w", zipfile.ZIP_STORED) as z:
+        for info, data in kept:
+            z.writestr(info.filename, data)
+        if "uploads/report.txt" not in z.namelist():
+            z.writestr("uploads/report.txt", b"MADE-UP-REPORT-WORDS")
+    raw = backup.read_bytes()
+    assert b"MADE-UP-REPORT-WORDS" in raw
+    backup.write_bytes(raw.replace(b"MADE-UP-REPORT-WORDS", b"MADE-UP-REPORT-WORDZ", 1))
+    (isolated_data / "uploads" / "report.txt").unlink()
+    client.__exit__(None, None, None)
+    said: list[str] = []
+    recovery.restore(backup, isolated_data / "syntropy.db", say=said.append)
+    assert len(said) == 1 and "1 of the files" in said[0]
+    assert not (isolated_data / "uploads" / "report.txt").exists()
+    _start_again().__exit__(None, None, None)

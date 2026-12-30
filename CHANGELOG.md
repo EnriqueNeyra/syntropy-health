@@ -49,7 +49,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **Scans stay when a damaged database is set aside or replaced.** From the page the Mac or Windows app shows when it can't start, "Set It
   Aside and Start Fresh" moved the database and then deleted every scan's pictures at the next start; restoring an older copy there deleted
   those added since. They're now kept in the same folder as the database, and come back with it. So are those of a database someone moves
-  away by hand. A zip restored there brings its scans too, and one from another computer can be signed in to at once.
+  away by hand, and what can't be moved at that moment is never deleted. A zip restored there brings its scans too, and one from another
+  computer can be signed in to at once.
+- Choosing a database that was set aside brings its last changes too, which were left out if the app had been stopped while it was in use.
 
 ## 1.11.2
 

@@ -655,9 +655,10 @@ def test_restoring_from_the_start_up_page_leaves_out_what_was_removed_since(reco
     assert not [f for f in data.iterdir() if f.name.startswith(".")]
 
 
-def test_restoring_a_zip_brings_its_key_and_uploads(recovery, tmp_path):
+def test_restoring_a_zip_brings_its_key_and_uploads(recovery, tmp_path, monkeypatch):
     data = tmp_path / "data"
     data.mkdir()
+    monkeypatch.setenv("SYNTROPY_DATA_DIR", str(data))
     (data / "syntropy.db").write_bytes(os.urandom(5000))
     (data / "secret.key").write_bytes(b"old" * 10)
     (data / "uploads").mkdir()
@@ -889,7 +890,7 @@ def test_restoring_a_backup_says_what_its_doing(desktop, monkeypatch, tmp_path):
     monkeypatch.setattr(desktop.server, "stop", lambda: True)
     monkeypatch.setattr(desktop, "start_again", lambda: None)
     seen = []
-    monkeypatch.setattr(recovery, "restore", lambda backup, path: seen.append(desktop.window.pages[-1]) or tmp_path)
+    monkeypatch.setattr(recovery, "restore", lambda backup, path, say: seen.append(desktop.window.pages[-1]) or tmp_path)
     desktop.restore_backup()
     assert "Restoring your backup" in seen[0]
 
