@@ -561,6 +561,7 @@ def test_every_reply_says_its_automatic_and_promises_nothing(verdict):
         assert "This is an automatic reply, written with AI" in reply and "If a picture here shows your own records, please remove it" in reply
         assert labels and len(reply) < 1100
         assert not re.search(r"\b(?:soon|will be fixed|guarantee|love)\b|—", reply)
+    assert replies.OLD_TEXT in replies.security() and replies.OLD_TEXT in replies.private("issue", [])
     for reply in (replies.security(), replies.private("issue", []), replies.private("comment", ["an access token"]), replies.repeat(96),
                   replies.fix_ready(1, merges_itself=False), replies.fix_not_made(), replies.merged(), replies.released("1.9.4")):
         assert "This is an automatic reply, written with AI" in reply
