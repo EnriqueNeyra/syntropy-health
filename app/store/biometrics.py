@@ -1757,8 +1757,9 @@ def overview(profile_id: str) -> dict[str, Any]:
                 (profile_id,),
             ).fetchall())
             # A reading dated 2105 is kept but doesn't get to say how far the history runs. Few readings are flagged, and only
-            # the sources that have one are looked at again.
-            flagged = {r[0] for r in conn.execute("SELECT DISTINCT source_name FROM biometric_samples WHERE profile_id = ? AND flag IS NOT NULL",
+            # the sources that have one are looked at again. (The + keeps SQLite from going by source, which reads every reading
+            # there is, rather than the index of just these.)
+            flagged = {r[0] for r in conn.execute("SELECT DISTINCT +source_name FROM biometric_samples WHERE profile_id = ? AND flag IS NOT NULL",
                                                   (profile_id,))}
             for r in rows:
                 if r["source_name"] in flagged:

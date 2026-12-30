@@ -141,6 +141,32 @@ def test_journal_keeps_feelings_and_trends_gets_device_signals(client):
     assert client.put(f"/api/journal/{checkin['id']}", json={**body, "details": {"energy": 9}}).status_code == 422
 
 
+def test_the_first_page_after_a_start_does_not_wait_for_a_count(client, monkeypatch):
+    from app.store import sample_counts
+    phone, device = _pair(client)
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+
+    def upload(minutes: int) -> None:
+        at = (now - timedelta(minutes=minutes)).isoformat()
+        phone.post("/api/ingest/wearables", headers=device, json={"device_id": "ios", "device_name": "iPhone", "samples": [
+            {"id": f"s-{minutes}", "metric_type": "step_count", "value": 10, "unit": "count", "start_date": at, "end_date": at, "source_name": "Apple Watch"}]})
+    count = lambda: next(c for c in client.get("/api/connections").json()["connections"] if c["kind"] == "device")["sample_count"]
+    upload(1)
+    assert count() == 1
+    sample_counts.keep()        # the server stops
+    real, counted = sample_counts._count, []
+    monkeypatch.setattr(sample_counts, "_count", lambda: counted.append(1) or real())
+    monkeypatch.setattr(sample_counts, "_recount_in_background", lambda: None)
+    sample_counts.forget()
+    sample_counts._recall()     # and starts again
+    assert count() == 1 and counted == []
+    # Something stored since they were written down (a crash, not a stop): they say nothing any more.
+    upload(2)
+    sample_counts.forget()
+    sample_counts._recall()
+    assert count() == 2 and counted == [1]
+
+
 def test_a_database_problem_while_counting_at_start_up_is_noted_not_a_crash(client, monkeypatch, caplog):
     import sqlite3
     import threading

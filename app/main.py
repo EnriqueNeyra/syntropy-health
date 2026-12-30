@@ -240,6 +240,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await scheduler.stop()
     await updates.stop()
     await asyncio.to_thread(data_fixes.stop)
+    await asyncio.to_thread(sample_counts.keep)
     await asyncio.to_thread(maintenance.stop)
 
 

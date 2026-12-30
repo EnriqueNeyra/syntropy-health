@@ -38,6 +38,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   certificate), where each start used to ask the server about more than fifty of them, and a first start downloads a third as much.
 - **Pages no longer wait for what's being saved.** After a few minutes away, every part of a page waited for whatever was being saved at
   that moment, such as a phone's upload, and the page failed when that took more than 15 seconds. Signing in still waits its turn.
+- **The server takes half the memory when it starts, and starts sooner.** What reads scans is loaded with the first scan rather than
+  every time. The readings from your phone aren't counted again at each start either, which the first page waited for.
 - **A health system that won't let the app stay connected no longer turns the sign-in away.** The app asks again without that, and
   brings your records in once. This is what kept eClinicalWorks from connecting before 1.11.2, wherever else it may come up.
 - **A long upload finishes on a slow server.** Thousands of readings at once, such as an import or another app's export, could take
