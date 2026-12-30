@@ -52,6 +52,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   away by hand, and what can't be moved at that moment is never deleted. A zip restored there brings its scans too, and one from another
   computer can be signed in to at once.
 - Choosing a database that was set aside brings its last changes too, which were left out if the app had been stopped while it was in use.
+- A zip backup restored from that page can be one that holds its own key. It said the key wasn't on this computer.
 
 ## 1.11.2
 

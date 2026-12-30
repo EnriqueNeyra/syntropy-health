@@ -59,10 +59,10 @@ def set_aside(path: Path) -> Path:
     return folder
 
 
-def _check(candidate: Path) -> None:
+def _check(candidate: Path, keys: Optional[list[str]] = None) -> None:
     """Opens the copy the way the app will, since a backup that looks fine and isn't is worse than the damage."""
     try:
-        conn = db.open_copy(candidate)
+        conn = db.open_copy(candidate, keys)
         try:
             found = conn.execute("PRAGMA quick_check(1)").fetchone()[0]
             version = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -171,6 +171,8 @@ def restore(backup: Path, path: Path, say: Callable[[str], None] = log.warning) 
     data = config.data_dir()
     incoming = path.with_name(f"{path.name}.restoring")
     key_in: Optional[Path] = None
+    its_key: Optional[bytes] = None
+    keys: Optional[list[str]] = None
     archive: Optional[zipfile.ZipFile] = None
     try:
         with open(backup, "rb") as file:
@@ -186,12 +188,19 @@ def restore(backup: Path, path: Path, say: Callable[[str], None] = log.warning) 
             if KEY_FILE in archive.namelist():
                 key_in = data / f"{KEY_FILE}.restoring"
                 _take_from_zip(archive, KEY_FILE, key_in)
+                its_key = security.key_from_file(key_in.read_bytes())
+                if its_key and not security.explicit_source():      # that setting's key is the one it's opened with from then on
+                    keys = [security.database_key(its_key), *security.known_database_keys()]
         else:
             _copy_in(backup, incoming)
             if (newest := Path(f"{backup}-wal")).exists():      # one set aside after the program was stopped: its last changes are still there
                 _copy_in(newest, Path(f"{incoming}-wal"))
-        _check(incoming)
-        restored_access.settle(incoming, _access_here(path))
+        _check(incoming, keys)
+        restored_access.settle(incoming, _access_here(path), keys)
+        if key_in and (its_key is None or db.is_encrypted(incoming) and not security.opens(incoming, its_key)):
+            log.warning("The key in %s isn't the one its database needs, so the key here stays", backup)
+            key_in.unlink(missing_ok=True)
+            key_in = None
         for leftover in (Path(f"{incoming}-wal"), Path(f"{incoming}-shm")):
             leftover.unlink(missing_ok=True)
 
@@ -201,7 +210,7 @@ def restore(backup: Path, path: Path, say: Callable[[str], None] = log.warning) 
         try:
             backups.add_scans(data / imaging_objects.FOLDER, beside_scans / imaging_objects.FOLDER)
             if archive:
-                _bring_in_scans(archive, data, security.key_from_file(key_in.read_bytes()) if key_in else None)
+                _bring_in_scans(archive, data, its_key)
             for f, to in [(f, folder) for f in _database_files(path)] + ([(key, beside_scans)] if key_in and key.exists() else []):
                 os.replace(f, to / f.name)
                 moved.append((f, to))
