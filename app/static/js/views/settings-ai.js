@@ -2,7 +2,7 @@
 // in to here), which one is the default, connecting more, and access for other AI apps (MCP). Any number can be
 // connected; Ask's model menu switches between all of them.
 import { del, get, post, put } from "../api.js";
-import { $, confirmDialog, fmtDate, fmtSince, html, icon, modal, mount, onAction, plural, toast, withInfo, copyText } from "../ui.js";
+import { $, confirmDialog, fmtDate, fmtSince, html, icon, modal, mount, onAction, plural, toast, withInfo, copyText, atOnce } from "../ui.js";
 import { askAiProvider, sentTo, saveAi, vendorKey, whoGets } from "../consent.js";
 import { logo, logoId } from "../ai-logos.js";
 import { openModelPicker } from "../model-picker.js";
@@ -225,7 +225,7 @@ export async function renderAiTab(body, { state, redraw }) {
   };
   scansKnown = Promise.all(profiles.filter((p) => p.access === "manage").map((p) => get("/api/scans/ai", { profile: p.id }, { fresh: true })
     .then((r) => ({ id: p.id, name: p.name, ...r }), () => null)))
-    .then((found) => { scanChoices = found.filter(Boolean); if (body.isConnected && scanChoices.some((c) => c.scans || c.on)) draw(); });
+    .then((found) => { scanChoices = found.filter(Boolean); if (scanChoices.some((c) => c.scans || c.on)) draw(); });
   body.addEventListener("change", async (e) => {
     const box = e.target.closest("[data-scan-ai]");
     if (!box) return;
@@ -251,6 +251,7 @@ export async function renderAiTab(body, { state, redraw }) {
       ${appsList()}`);
     if (chooser) mount(chooser.el.querySelector(".ai-kinds"), kinds());
   };
+  await atOnce(scansKnown);
   draw();
 
   const scan = async () => {

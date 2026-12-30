@@ -141,6 +141,18 @@ def test_a_settings_panel_stays_while_the_page_is_drawn_again_around_it(session,
     assert page.locator(panel).inner_text() == said
 
 
+@pytest.mark.parametrize("tab, part", [("general", "#upd-panel"), ("security", "#net-panel")])
+def test_a_page_arrives_with_the_parts_that_come_at_once(session, tab, part):
+    """They came a moment after the page, and what's below moved down to make room."""
+    page = session.open("#/journal")
+    page.evaluate("""(part) => { window.__seen = []; new MutationObserver(() => { const el = document.querySelector('#view ' + part);
+      if (el) window.__seen.push(Boolean(el.querySelector('.skeleton'))); }).observe(document.body, { childList: true, subtree: true }); }""", part)
+    session.open(f"#/settings/{tab}")
+    session.settle()
+    seen = page.evaluate("window.__seen")
+    assert seen and not any(seen), "shown before it was whole"
+
+
 def test_alerts_that_could_not_be_had_can_be_asked_for_again(session):
     page = session.page
     page.route("**/api/profiles/*/alerts", lambda route: route.fulfill(status=500, json={"detail": "No."}))

@@ -138,6 +138,8 @@ class Session:
         w, h = WIDTHS[width]
         self.server = server
         self.errors: list[str] = []
+        if os.environ.get("E2E_ENGINE") == "firefox":
+            context.pop("is_mobile", None)       # it has no phones to pretend to be
         self.ctx = browser.new_context(viewport={"width": w, "height": h}, color_scheme="dark" if dark else "light",
                                        service_workers="block", **{"reduced_motion": "reduce", **context})
         # Safari's engine asks about the page's own pictures too (blob:), which are in the browser already.

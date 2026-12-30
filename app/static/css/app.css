@@ -810,9 +810,10 @@ select.input.input-sm { padding-right: 28px; }
 /* An empty date field says so, as the menus beside it do: WebKit on a Mac draws today's date in grey, Chrome "mm/dd/yyyy".
    A label over it, in its own colours, until it's focused or has a date. (Hiding the field's own text doesn't work: WebKit
    keeps a date field's inner parts as they were styled when the field fills in.) */
-.date-field { position: relative; display: block; }
+/* An empty one is only as wide as its own few letters in Safari: room for the words. */
+.date-field { position: relative; display: block; min-width: 136px; }
 .date-unset { display: none; position: absolute; inset: 1px; align-items: center; padding: 0 10px; border-radius: calc(var(--radius-sm) - 1px);
-  background: var(--surface); color: var(--text); pointer-events: none; }
+  background: var(--surface); color: var(--text); white-space: nowrap; pointer-events: none; }
 .date-field input[data-empty]:not(:focus) + .date-unset { display: flex; }
 .input[type="file"] { padding: 5px; color: var(--text-3); }
 .input::file-selector-button { margin-right: 10px; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); font: 600 12.5px var(--font-body); cursor: pointer; }
@@ -1225,9 +1226,10 @@ label.set-row, summary.set-row { cursor: pointer; }
 .set-control .input { min-height: 32px; padding-block: 5px; }
 .set-control :is(.segmented, .seg) button { padding-block: 3px; }
 @media (pointer: coarse) {
-  :is(.swatch, .src-notes .link-btn) { position: relative; }
+  :is(.swatch, .link-btn, .msg-tools .btn) { position: relative; }
   .swatch::before { content: ""; position: absolute; inset: -11px -4px; }
-  .src-notes .link-btn::before { content: ""; position: absolute; inset: -12px -8px; }
+  .link-btn::before { content: ""; position: absolute; inset: -11px -7px; }
+  .msg-tools .btn::after { content: ""; position: absolute; inset: -10px -1px; }
   .set-control .input { min-height: 40px; }
   .set-control :is(.segmented, .seg) button { padding-block: 7px; }
   /* Small to look at, big enough for a finger. */

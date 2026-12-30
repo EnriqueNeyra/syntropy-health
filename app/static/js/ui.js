@@ -911,6 +911,10 @@ export function loadInto(el, draw, { lines = 3 } = {}) {
   });
 }
 
+/** Waits for what usually comes at once, so the page arrives whole and nothing moves down to make room. Not for long: when it's slow it
+ * comes into its own place later. */
+export const atOnce = (asked, ms = 400) => Promise.race([asked, new Promise((r) => { setTimeout(r, ms); })]);
+
 /** For a part too small for all that: what went wrong, and a button that asks once more. */
 export function askAgain(el, err, again, look = "set-none") {
   mount(el, html`<p class="${look}" role="alert">${err?.message || String(err)} <button class="btn btn-sm" type="button">Try again</button></p>`);

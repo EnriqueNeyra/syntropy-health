@@ -15,7 +15,7 @@ import { startAgain } from "../incoming.js";
 import { isSample, removeSample } from "../sample.js";
 import { sortable } from "../sortable.js";
 import {
-  $, busy, capitalize, confirmDialog, debounce, dropdown, fmtDate, fmtDateTime, fmtSince, html, icon, info, initials, loading, modal, mount, onAction, plural, raw, toast, whyNot, withInfo, copyText, askAgain,
+  $, busy, capitalize, confirmDialog, debounce, dropdown, fmtDate, fmtDateTime, fmtSince, html, icon, info, initials, loading, modal, mount, onAction, plural, raw, toast, whyNot, withInfo, copyText, askAgain, atOnce,
 } from "../ui.js";
 
 // Settings' pages, as the side navigation (or, on a phone, the list Settings opens as) groups them. Those marked owner
@@ -197,8 +197,9 @@ async function renderGeneral(body, { settings, redraw, at }) {
         : "Your records stay on the computer that runs Syntropy Health, kept by whoever runs it. Syntropy Health doesn't give medical advice."}
         <a href="${TERMS_URL}" target="_blank" rel="noopener">Terms</a> <a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a>` })}`);
   const updPanel = asBefore("upd-panel", body);
+  let updates = null;
   if (updPanel) {
-    renderUpdates(updPanel, { askPassword: () => askPassword("Install the update?", "Syntropy Health restarts to install it.", { confirmLabel: "Install and restart" }) }).then(() => { if (at === "updates") reveal(updPanel.closest("section")); });
+    updates = renderUpdates(updPanel, { askPassword: () => askPassword("Install the update?", "Syntropy Health restarts to install it.", { confirmLabel: "Install and restart" }) }).then(() => { if (at === "updates") reveal(updPanel.closest("section")); });
   }
   const save = async (e) => {
     const input = e.target.closest("[data-save]");
@@ -240,6 +241,7 @@ async function renderGeneral(body, { settings, redraw, at }) {
       redraw();
     },
   });
+  await atOnce(updates);
   return () => { off(); body.removeEventListener("change", save); };
 }
 
@@ -378,12 +380,12 @@ async function renderSecurity(body, { settings, redraw }) {
     else mount(netPanel, net.on_network ? addressList(net)
       : html`<p class="set-none">Only the server's own computer can open it for now. ${ownerName()} can change that.</p>`);
   }).catch((err) => askAgain(netPanel, err, askNet));
-  askNet();
+  const network = askNet();
   $("#browsers-on", body)?.addEventListener("change", async (e) => {
     try { await put("/api/screens/browsers", { enabled: e.target.checked }); toast(e.target.checked ? "Browsers can pair now" : "Browsers can't pair now", "good"); }
     catch (err) { e.target.checked = !e.target.checked; toast(err.message, "bad"); }
   });
-  return onAction(body, {
+  const off = onAction(body, {
     "encrypt-choice": async ({ on }) => { await put("/api/settings/encryption/at-next-start", { on: Boolean(on) }); redraw(); },
     password: () => openPassword(on, redraw),
     "all-sessions": (_, button) => {
@@ -406,6 +408,8 @@ async function renderSecurity(body, { settings, redraw }) {
       try { await post("/api/auth/sessions/end-others"); toast("Signed out everywhere else"); redraw(); } catch (err) { toast(err.message, "bad"); }
     },
   });
+  await atOnce(network);
+  return off;
 }
 
 /** Changes the password, or sets the first one. `on` is whether there is one now. */
