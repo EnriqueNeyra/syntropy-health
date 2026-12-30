@@ -5,6 +5,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **The Windows app opens faster.** Every start waited three seconds for answers from ports nobody was on.
 - **A health system that won't let the app stay connected no longer turns the sign-in away.** The app asks again without that, and
   brings your records in once. This is what kept eClinicalWorks from connecting before 1.11.2, wherever else it may come up.
 - **A long upload finishes on a slow server.** Thousands of readings at once, such as an import or another app's export, could take

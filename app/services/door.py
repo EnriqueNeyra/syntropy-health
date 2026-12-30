@@ -38,6 +38,7 @@ from starlette.requests import cookie_parser
 from starlette.responses import HTMLResponse, JSONResponse
 
 from app.core import config, settings
+from app.core.ports import nobody_on
 
 log = logging.getLogger("syntropy.door")
 
@@ -287,6 +288,8 @@ def _protocol_class() -> type:
 
 
 def _answering(port: int) -> bool:
+    if nobody_on(port):
+        return False
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             probe.settimeout(0.3)
