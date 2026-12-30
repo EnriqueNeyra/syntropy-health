@@ -158,6 +158,14 @@ def test_an_x_ray_s_pictures_are_gone_through_by_swiping(browser, open_scan):
     _until(page, lambda: _count(page) == "1 / 4")
 
 
+def connected_again(s):
+    """What was still being tried reaches the server, and the browser's own notes on what didn't aren't faults."""
+    s.page.unroute_all(behavior="ignoreErrors")
+    s.page.wait_for_load_state("networkidle")
+    assert all("ERR_FAILED" in e for e in s.errors)
+    s.errors.clear()
+
+
 def test_a_picture_or_3d_that_never_reached_the_server_says_so(open_scan):
     """Not that the picture is broken, or that the scan has no 3D: both open once the server is back."""
     lost = "Can't reach Syntropy Health."
@@ -165,15 +173,13 @@ def test_a_picture_or_3d_that_never_reached_the_server_says_so(open_scan):
     s.page.route("**/*", lambda route: route.abort())
     s.page.keyboard.press("End")
     s.page.get_by_text(lost).first.wait_for()
-    assert all("ERR_FAILED" in e for e in s.errors)
-    s.errors.clear()
+    connected_again(s)
 
     s = open_scan("head")
     s.page.route("**/*", lambda route: route.abort())
     s.page.get_by_role("button", name="3D", exact=True).first.click()
     s.page.get_by_text(lost).first.wait_for()
-    assert all("ERR_FAILED" in e for e in s.errors)
-    s.errors.clear()
+    connected_again(s)
 
 
 def test_two_taps_on_a_slice_zoom_in_and_two_more_zoom_out(open_scan):
