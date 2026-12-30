@@ -176,6 +176,8 @@ def test_a_test_on_the_persons_record_is_marked_and_one_of_their_own_is_offered(
 
 
 def test_typed_names_are_matched_with_their_units(client):
+    written = {r["name"]: r["unit"] for r in client.post("/api/labs/match", json={"tests": [{"test": "TSH"}, {"test": "eGFR"}]}).json()["tests"]}
+    assert list(written.values()) == ["mIU/L", "mL/min/1.73m²"]      # as people write them, and whole
     asked = [{"test": "Lymphs", "unit": "%"}, {"test": "Lymphs", "unit": "x10E3/uL"}, {"test": "Lymphs"}, {"test": "Something else", "unit": "mg/dL"},
              {"test": "Glucose", "value": "Negative"}, {"test": "Glucose", "value": "92", "unit": "mg/dL"}, {"test": "  "}]
     found = client.post("/api/labs/match", json={"tests": asked}).json()["tests"]

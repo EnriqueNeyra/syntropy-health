@@ -1,4 +1,4 @@
-import { api, del, get, put } from "../api.js";
+import { api, del, get, put, whenBack } from "../api.js";
 import { isStale, refreshAlerts } from "../alerts.js";
 import { haptic } from "../app.js";
 import { barChart, listLine, responsive, sparkline } from "../charts.js";
@@ -597,10 +597,23 @@ export async function render({ el, state, navigate, again, was, whenFree }) {
         if (left) return;
         if (!customized) layout = startLayout();
         redraw();
+        askWhenBack();
       }));
     }
   };
+  /** What couldn't be had because the server was away is asked for again once it's back, and drawn when it's all there. */
+  let stopAsking = null;
+  const askWhenBack = () => {
+    const lost = [...parts].filter(([, it]) => it.state === "failed" && it.err?.status === 0).map(([name]) => name);
+    if (left || stopAsking || !lost.length) return;
+    stopAsking = whenBack(async () => {
+      await Promise.all(lost.map((name) => { const it = part(name); it.followed = true; return it.done; }));
+      stopAsking = null;
+      whenFree(() => { if (!left) { redraw(); askWhenBack(); } });
+    });
+  };
   follow();
+  askWhenBack();
   // The bell's sources are this page's. Not when another person was chosen while it loaded: they'd be this person's, shown for the next.
   if (profile.id === state.profile?.id) refreshAlerts(profile, state.status, data.connections);
 
@@ -698,7 +711,7 @@ export async function render({ el, state, navigate, again, was, whenFree }) {
     saved: save,
   });
   // Leaving straight after a change still saves it.
-  const leave = () => { left = true; off(); stopArranging(); if (saveTimer) { clearTimeout(saveTimer); sendLayout(); } stopCharts.forEach((stop) => stop()); };
+  const leave = () => { left = true; off(); stopArranging(); stopAsking?.(); if (saveTimer) { clearTimeout(saveTimer); sendLayout(); } stopCharts.forEach((stop) => stop()); };
   const place = () => ({ allInsights: data.allInsights, parts: [...parts].filter(([, it]) => it.state === "here").map(([name]) => name) });
   return Object.assign(leave, { place });
 }

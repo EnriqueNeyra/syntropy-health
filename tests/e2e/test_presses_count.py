@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 from playwright.sync_api import expect
@@ -239,6 +239,17 @@ def test_only_an_address_that_was_checked_can_be_saved(browser, fresh_server):
     page.fill("#local-url", model.url)
     page.press("#local-url", "Enter")
     expect(save).to_be_enabled()
+    assert page.locator("#local-url").is_visible()          # and what was being filled in stays open
+    # Changed again while it's being checked: what comes back is about the address before.
+    held = []
+    page.route("**/api/ai/local/check", lambda r: held.append(r))
+    page.click("[data-check]")
+    page.fill("#local-url", "http://192.0.2.1:9/v1")
+    with page.expect_response("**/api/ai/local/check"):
+        held[0].continue_()
+    page.wait_for_timeout(200)
+    expect(save).to_be_disabled()
+    expect(page.locator("#local-status")).to_have_text("Check the address to see its models.")
     assert not s.errors
     s.close()
 
@@ -397,4 +408,125 @@ def test_one_look_without_an_answer_doesn_t_end_an_import(browser, server):
     page.locator("#ar-file").set_input_files({"name": "everything.zip", "mimeType": "application/zip", "buffer": b"PK"})
     expect(page.locator("#ar-status")).to_contain_text("Added 3 records", timeout=15_000)
     assert len(looks) == 2
+    s.close()
+
+
+def test_an_archive_that_is_in_says_so_wherever_you_are_and_is_followed_on_the_way_back(browser, server):
+    """Left while it came in, Your data never said how it went."""
+    s = Session(browser, server)
+    page, there = s.page, []
+    page.route("**/api/imports/archive", lambda r: r.fulfill(json={"job_id": "job1"}))
+    page.route("**/api/imports/job1", lambda r: r.fulfill(json={"status": "completed", "result": {"clinical": {"inserted": 3}, "samples": 0, "workouts": 0,
+                                                               "journal": 0, "goals": 0, "chats": 0}} if there else {"status": "running"}))
+    for back in (False, True):
+        there.clear()
+        s.open("#/settings/data")
+        page.locator("#ar-file").set_input_files({"name": "everything.zip", "mimeType": "application/zip", "buffer": b"PK"})
+        expect(page.locator("#ar-status")).to_contain_text("Importing everything.zip")
+        page.evaluate("() => { location.hash = '#/journal'; }")
+        page.locator("#jr-checkin .jr-mood").first.wait_for()
+        if back:
+            page.evaluate("() => { location.hash = '#/settings/data'; }")
+            expect(page.locator("#ar-status")).to_contain_text("Importing everything.zip")
+        there.append(1)
+        if back:
+            expect(page.locator("#ar-status")).to_contain_text("Added 3 records", timeout=15_000)
+        else:
+            expect(page.locator(".toast")).to_contain_text("everything.zip was imported", timeout=15_000)
+    s.close()
+
+
+def test_a_scan_being_deleted_says_so_and_stays_on_screen(open_scan):  # noqa: F811
+    """The window went black without a word until thousands of files were gone."""
+    s = open_scan("head")
+    page, held = s.page, []
+    page.route("**/api/scans/*", lambda r: held.append(r) if r.request.method == "DELETE" else r.continue_())
+    page.get_by_role("button", name="More").last.click()
+    page.get_by_role("menuitem", name="Delete this scan").click()
+    page.locator(".modal [data-yes]").click()
+    expect(page.locator("[role=status]:has-text('Deleting the scan…')")).to_be_visible()
+    assert float(page.evaluate("() => getComputedStyle(document.querySelector('#view')).opacity")) > .4
+    held[0].fulfill(status=500, json={"detail": "It couldn't be deleted."})
+    expect(page.locator(".toast")).to_contain_text("It couldn't be deleted.")
+    expect(page.locator(".scan-dark")).to_have_count(0)
+    assert page.evaluate("() => { const v = document.querySelector('#view'); return !v.inert && !v.classList.contains('refreshing'); }")
+    s.errors[:] = [e for e in s.errors if "500" not in e]
+
+
+@pytest.mark.parametrize("reading", ["slow", "fails"])
+def test_a_check_in_can_be_changed_again_right_after_its_saved(browser, fresh_server, reading):
+    """What was pressed or typed while the entries were read again was lost, and if that failed the button stayed held for good."""
+    c = seed(fresh_server, simulated=False)
+    s = Session(browser, fresh_server)
+    page, held = s.page, []
+    s.open("#/journal")
+    page.locator(".jr-mood").nth(3).click()
+    page.route("**/api/biometrics/events**", lambda r: held.append(r))
+    page.click("[data-action='save-checkin']")
+    expect(page.locator("#jr-checkin .card-head")).to_contain_text("Checked in at")
+    page.locator(".jr-mood").nth(1).click()
+    page.locator("#jr-quick-note").press_sequentially("A long walk")
+    for r in held:
+        r.continue_() if reading == "slow" else r.fulfill(status=500, json={"detail": "Not now."})
+    page.unroute("**/api/biometrics/events**")
+    page.wait_for_timeout(400)
+    assert page.locator(".jr-mood[aria-checked=true]").inner_text() == page.locator(".jr-mood").nth(1).inner_text()
+    assert page.locator("#jr-quick-note").input_value() == "A long walk"
+    page.click("[data-action='save-checkin']:has-text('Update check-in')")
+    expect(page.locator(".toast:has-text('Check-in updated')")).to_be_visible()
+    expect(page.locator("[data-action='save-checkin']")).to_be_disabled()
+    mine = [e for e in c.get("/api/biometrics/events", params={"view": "journal", "days": 1}).json()["events"] if e["event_type"] == "check_in"]
+    assert [e["note"] for e in mine] == ["A long walk"]        # one check-in, changed
+    c.close()
+    s.close()
+
+
+def test_a_check_in_can_be_begun_before_the_journal_is_here(browser, fresh_server):
+    """The card waited for the entries, and the list below moved down once it came."""
+    c = seed(fresh_server, simulated=False)
+    c.post("/api/journal", json={"event_type": "check_in", "category": "stateOfMind", "name": "Check-in", "start": datetime.now(timezone.utc).isoformat(),
+                                 "value": 1, "note": "Slept well", "details": {"energy": 3}}).raise_for_status()
+    s = Session(browser, fresh_server)
+    page, held = s.page, []
+    page.route("**/api/biometrics/events**", lambda r: held.append(r))
+    page.goto(f"{fresh_server.url}/#/journal")
+    page.locator(".jr-mood").nth(1).click()
+    save = page.locator("[data-action='save-checkin']")
+    expect(page.locator(".jr-mood").nth(1)).to_have_attribute("aria-checked", "true")
+    expect(save).to_be_disabled()           # not before it's known whether there is one today
+    for r in held:
+        r.continue_()
+    page.unroute("**/api/biometrics/events**")
+    expect(save).to_have_text("Update check-in")
+    save.click()
+    expect(page.locator(".toast:has-text('Check-in updated')")).to_be_visible()
+    one, = [e for e in c.get("/api/biometrics/events", params={"view": "journal", "days": 1}).json()["events"] if e["event_type"] == "check_in"]
+    assert (one["note"], one["metadata"]) == ("Slept well", {"energy": 3}) and one["value"] != 1      # the rest is as it was
+    c.close()
+    s.close()
+
+
+def test_a_period_with_nothing_in_it_isnt_said_to_be_all_there_is(browser, fresh_server):
+    c = seed(fresh_server, simulated=False)
+    s = Session(browser, fresh_server)
+    long_ago = "range=custom&from=1999-01-01&to=1999-02-01"
+    s.open(f"#/journal?{long_ago}".replace("range=custom&", ""))
+    expect(s.page.locator("#jr-body")).to_contain_text("Nothing logged yet")
+    c.post("/api/journal", json={"event_type": "note", "category": "notes", "name": "Note", "start": "2024-03-01T08:00:00Z"}).raise_for_status()
+    s.page.reload()
+    expect(s.page.locator("#jr-body")).to_contain_text("Nothing in this range")
+    s.close()
+    c.close()
+
+
+def test_a_page_whose_code_is_still_coming_isnt_empty(browser, server):
+    s = Session(browser, server)
+    page, held = s.page, []
+    s.open("#/overview")
+    page.route("**/views/scans.js*", lambda r: held.append(r))
+    page.evaluate("() => { location.hash = '#/scans'; }")
+    expect(page.locator("#view .skeleton").first).to_be_visible()
+    held[0].continue_()
+    expect(page.locator("#view h1")).to_have_text("Scans")
+    expect(page.locator("#view .skeleton")).to_have_count(0)
     s.close()

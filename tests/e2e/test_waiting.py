@@ -218,6 +218,56 @@ def test_a_page_still_waiting_for_a_slow_server_says_so_until_it_comes(quiet):
     assert said.count() == 0
 
 
+AWAY = r"/(health|api/|js/views/)"
+
+
+def _gone(s) -> None:
+    """The server can't be reached at all, from now until the route is taken away again."""
+    s.page.route(re.compile(AWAY), lambda route: route.abort())
+
+
+@pytest.mark.parametrize("where", ["trends", "scans"])
+def test_a_page_opened_for_the_first_time_without_a_server_comes_by_itself_later(quiet, where):
+    """Its code is what didn't come, which a browser says less about than an answer that didn't."""
+    page = quiet.page
+    code = re.compile(rf"/js/views/{where}\.js")
+    page.route(code, lambda route: route.abort())       # not here before the server is gone either
+    quiet.open("#/overview")
+    _gone(quiet)
+    page.evaluate(f"() => {{ location.hash = '#/{where}'; }}")
+    page.wait_for_selector(ERROR)
+    page.unroute(code)
+    page.unroute(re.compile(AWAY))
+    pass_time(page, 7)
+    page.wait_for_selector(f"#view h1:text-is('{where.capitalize()}')")
+    assert not page.locator(ERROR).count()
+
+
+def test_a_card_that_could_not_be_had_comes_by_itself_later(quiet):
+    page = quiet.page
+    lost = re.compile(r"/(health|api/insights|api/new-records)")
+    page.route(lost, lambda route: route.abort())
+    page.goto(f"{quiet.server.url}/#/overview")
+    card = page.locator(".dash-item[data-id=insights]")
+    sync_api.expect(card).to_contain_text("This couldn't be loaded")
+    page.unroute(lost)
+    pass_time(page, 7)
+    sync_api.expect(page.get_by_text("This couldn't be loaded")).to_have_count(0)
+
+
+def test_an_update_asked_for_without_a_server_does_not_say_updating_for_good(quiet):
+    page = quiet.open("#/sources")
+    row = page.locator(".src-row:has([data-action=sync])").first
+    said = row.locator(".src-when").inner_text()
+    _gone(quiet)
+    row.locator("[data-action=sync]").click()
+    sync_api.expect(page.locator(".toast")).to_have_count(1)
+    sync_api.expect(row.locator(".src-when")).to_have_text(said)
+    sync_api.expect(row.locator("[data-action=sync]")).to_be_enabled()
+    page.wait_for_timeout(300)
+    assert page.locator(".toast").count() == 1           # said once
+
+
 def test_the_next_page_says_it_too_while_the_last_ones_still_waits(quiet):
     page = quiet.open("#/journal")
     quiet.silence.on(r"/api/(summary|timeline)")

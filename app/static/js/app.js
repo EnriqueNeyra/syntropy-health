@@ -812,8 +812,15 @@ function focusPage() {
   target.focus({ preventScroll: true });
 }
 
-// How far down each address was, for coming Back to it.
+// How far down each address was, for coming Back to it. Not left to the browser: it would go to the next page's place before saying that
+// it's on its way there, which was taken for where the last one had been. And on a reload it's there before the page is.
 const scrollMemo = new Map();
+const PLACE = "syntropy-place";
+try {
+  const [hash, y] = JSON.parse(sessionStorage.getItem(PLACE)) || [];
+  if (hash === location.hash) scrollMemo.set(hash, y);
+} catch { /* storage is off */ }
+window.addEventListener("pagehide", () => { try { sessionStorage.setItem(PLACE, JSON.stringify([shownHash, pageScroller().scrollTop])); } catch { /* storage is off */ } });
 let shownHash = null;
 let drawn = null;           // the page on screen, once it has all it shows
 let drawnAt = 0;
@@ -875,6 +882,7 @@ async function route(opts) {
   // Fresh data asked for before it's there: it's still opened as it would have been.
   const restoreTo = keepScroll ? landing?.restoreTo : history.state?.seen ? scrollMemo.get(location.hash) : undefined;
   if (!keepScroll) landing = { restoreTo };
+  history.scrollRestoration = "manual";      // for this address: Safari keeps it for each
   // `within`: the page before this one is the app's too, so a page's own back button can go to it.
   if (!history.state?.seen) history.replaceState({ ...history.state, seen: true, within }, "");
   const newSection = name !== shownRoute && shownRoute !== null;
@@ -891,7 +899,7 @@ async function route(opts) {
   // Being drawn: for screen readers, which wait until it's ready to read it out.
   next.setAttribute("aria-busy", "true");
   $("#view").setAttribute("aria-busy", "true");
-  if (opts?.person) $("#view").inert = true;       // and out of sight (main[inert] in app.css)
+  if (opts?.person) { $("#view").inert = true; $("#view").dataset.someoneElse = ""; }       // and out of sight (app.css)
   // Another section's content rises in; a tab or filter within the same page, and fresh data, swap in place. Only the
   // content moves: the sidebar and top bar stay put. (A View Transition cross-faded the whole window, which
   // double-exposed both pages, dimmed the Mac app's see-through sidebar and made the top bar jump.)
@@ -904,12 +912,16 @@ async function route(opts) {
   // `leaving`: what a page listens to outside itself ends with this, whether the page is left, replaced or never came to be.
   const over = new AbortController();
   for (const type of ["pointerdown", "beforeinput", "change"]) next.addEventListener(type, startedOn, true);
+  let line;
+  simulated.then((has) => { line = has; });
+  const drawLine = () => { if (seq === renderSeq) drawSimulatedNote(line, standing); };
   const show = () => {
     if (shown || seq !== renderSeq) return;
     shown = true;
     drawn = onScreen = null;
     const current = $("#view"), arriving = Boolean(landing);
     landing = null;
+    if (!next.firstChild) mount(next, loading(3));       // its code, or the first it asks for, is still on its way
     const focused = !arriving && current.contains(document.activeElement) ? focusIn(document.activeElement) : null;
     next.id = "view";
     if (motion && !document.hidden) {     // hidden, the animation may never run and leave it see-through
@@ -924,8 +936,9 @@ async function route(opts) {
       reopen?.(next);
     };
     if (arriving) swap(); else holdPlace(current.parentElement, swap);
-    // Shown while it's still loading, the page has the line above it before its own content: after it, it would push that down.
-    simulated.then((has) => { if (seq === renderSeq) drawSimulatedNote(has, standing); });
+    // Shown while it's still loading, the page has the line above it before its own content: after it, it would push that down. And before
+    // it goes to its place, which is counted from the top.
+    if (line === undefined) simulated.then(drawLine); else drawLine();
     if (arriving) scrollToTop();
     focused?.(next);
     if (restoreTo) { pageScroller().scrollTop = restoreTo; reached = pageScroller().scrollTop; }
@@ -969,6 +982,8 @@ async function route(opts) {
         next.replaceChildren(pageError(err));
       }
       if (err?.status === 0) stopWaiting = whenBack(() => (err.code && !kept ? reload() : drawAgain()));
+      // Its code didn't come, which a browser doesn't say more about. If that's because the server is away, it comes by itself too.
+      else if (isCode(err) && !(await reachable()) && seq === renderSeq) stopWaiting = whenBack(kept ? drawAgain : reload);
       if (gone) accessEnded();
     }
   } finally {
@@ -976,7 +991,7 @@ async function route(opts) {
     clearTimeout(progress);
     if (seq === renderSeq) {
       setLoading(false);
-      simulated.then((has) => { if (seq === renderSeq) drawSimulatedNote(has, standing); });
+      simulated.then(drawLine);
     }
     if (!kept) show();
     // Shown before it was ready (a slow server), it was too short to go back to its place. Not if it's been scrolled since.
@@ -1165,11 +1180,13 @@ function drawSimulatedNote(has, standing) {
   if (box) mount(box, has ? html`<div class="view-only-note sim-note" role="note">${icon("alert")}<span><b>Includes simulated data.</b> Remove it in <a class="sim-link" href="#/sources">Sources</a>.</span></div>` : "");
 }
 
+/** The page's code didn't load, or isn't of the same version as the rest (Chrome calls that a SyntaxError): the server was updated, and a
+ * reload fetches the new version, or it can't be reached. */
+const isCode = (err) => err?.code === true || ((err instanceof TypeError || err instanceof SyntaxError) && /module|import|export/i.test(err.message || ""));
+
 /** A page that couldn't be drawn: what happened, in words, and a way to try again. */
 function pageError(err) {
-  // The page's code didn't load, or isn't of the same version as the rest (Chrome calls that a SyntaxError): the server was updated, and a
-  // reload fetches the new version, or it can't be reached.
-  const code = err?.code === true || ((err instanceof TypeError || err instanceof SyntaxError) && /module|import|export/i.test(err.message || ""));
+  const code = isCode(err);
   const message = code ? `${unreachableMessage().replace(/, then try again\.$/, ".")} If Syntropy Health was just updated, reload the page.`
     : (err?.message || String(err));
   // The iPhone app shows its own "can't reach your server" screen, like its other screens, over this one.

@@ -221,10 +221,11 @@ svg.ic { width: 16px; height: 16px; flex: none; vertical-align: -3px; }
 .top-search .input { padding-top: 6px; padding-bottom: 6px; background: var(--surface); }
 .alerts-btn { position: relative; }
 .count-badge {
-  position: absolute; top: 0; right: 0; transform: translate(35%, -25%); min-width: 15px; height: 15px; padding: 0 3px; border-radius: 999px;
-  background: #c81e1e; color: #fff; font-size: 9.5px; font-weight: 700; line-height: 15px; text-align: center; border: 2px solid var(--bg);
+  position: absolute; top: 0; right: 0; transform: translate(35%, -25%); min-width: 15px; padding: 0 3px; border-radius: 999px;
+  background: #c81e1e; color: #fff; font-size: 9.5px; font-weight: 700; line-height: 1.58; text-align: center; border: 2px solid var(--bg);
   box-sizing: content-box; pointer-events: none;
 }
+[data-large-text] .count-badge { min-width: 21px; }
 
 /* ---------- Popovers (alerts, profile menu, mobile "More") ---------- */
 .popover {
@@ -499,6 +500,7 @@ label.btn:has(input[type="file"]):focus-within { outline: 2px solid var(--accent
 .jr-sum b { font-size: 14px; }
 .jr-icon.m1 { --c: var(--m1); } .jr-icon.m2 { --c: var(--m2); } .jr-icon.m3 { --c: var(--m3); } .jr-icon.m4 { --c: var(--m4); } .jr-icon.m5 { --c: var(--m5); }
 @media (max-width: 1000px) { .jr-top { grid-template-columns: minmax(0, 1fr); } }
+#jr-month:has(> .stack > .skeleton) { min-height: 268px; }       /* as it is with a month of entries: the list below stays where it is */
 @media (max-width: 560px) {
   /* As wide as its longest word needs, and the same width where there's room. */
   .jr-moods { grid-template-columns: repeat(5, minmax(min-content, 1fr)); gap: 4px; } .jr-mood span { letter-spacing: -.01em; }
@@ -810,10 +812,11 @@ button.widget-rest { display: block; width: 100%; border: 0; border-top: 1px sol
 }
 .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-2); }
 /* The last person's page, once someone else is chosen. As one piece and in one frame: visibility goes down through what's in it. */
-main[inert] { opacity: 0 !important; transition: none !important; }
+main[data-someone-else] { opacity: 0 !important; transition: none !important; }
 /* A hint longer than its field ends in an ellipsis, not in half a letter or half a second line. */
 :is(input, textarea):placeholder-shown { text-overflow: ellipsis; }
 textarea[rows="1"]:placeholder-shown { white-space: nowrap; overflow: hidden; }
+textarea[rows="1"]::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A menu looks the same in every browser and window, drawn with two small gradients so there's no image to load. */
 select.input { -webkit-appearance: none; appearance: none; padding-right: 30px; background-repeat: no-repeat; background-size: 6px 6px;
   background-position: right 16px center, right 11px center;
@@ -939,6 +942,7 @@ select.input.input-sm { padding-right: 28px; }
 @media (prefers-reduced-motion: reduce) { .topics-thumb { transition: none; } }
 /* As tall without its button as with it: choosing another topic moves nothing. */
 .trends-head { min-height: 38px; align-items: center; }
+[data-native-nav] .topics + #tr-add-report { margin-bottom: 14px; }
 
 /* ---------- Lists & tables ---------- */
 .list { display: flex; flex-direction: column; }
@@ -1879,6 +1883,7 @@ html.keyboard-up .modal.dir-modal { height: 100%; }
   .popover.sheet { top: auto; bottom: calc(66px + env(safe-area-inset-bottom)); padding: 6px; }
   .profile-btn { max-width: 200px; }
   .page-head { margin-bottom: 14px; }
+  .page-head > .row > .btn-ghost:first-child:has(> svg:first-child) { margin-left: -14px; }       /* the way back, in line with the title above it */
   h1 { font-size: 20px; }
   .hide-narrow { display: none; }
   .split-list .list-item { min-height: 52px; }
@@ -2968,6 +2973,7 @@ a.insight-title:focus-visible { outline: 0; } a.insight-title:focus-visible::aft
 
 /* Opening a study: the page goes dark around the picture that was pressed, which grows into the viewer; the rest fades in around it. */
 .scan-dark { position: fixed; inset: 0; z-index: 44; background: var(--scan-ink); pointer-events: none; }
+.scan-dark.clear { background: none; }
 /* The scrollbar's room is beside it, and stayed light. */
 :root:has(> body > .scan-dark), :root:has(.content.scan-room-page) { background: var(--scan-ink); scrollbar-color: var(--scan-ink) var(--scan-ink); }
 .scan-flight { position: fixed; z-index: 45; overflow: hidden; pointer-events: none; background: #000; }

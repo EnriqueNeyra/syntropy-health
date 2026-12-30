@@ -69,6 +69,7 @@ const DARK_MS = 160;
 const noMotion = () => prefersStill() || nativeNav || document.hidden;       // a phone app moves its own screens
 const curtain = () => document.body.appendChild(Object.assign(document.createElement("div"), { className: "scan-dark" }));
 const SLOW_TO_OPEN_MS = 700;
+const working = (words) => html`<div class="scan-wait"><div class="progress working"><div></div></div><span role="status">${words}</span></div>`;
 
 /** The page a scan is opened from goes dark, all but the picture that was pressed, and the scan comes up in that dark:
  * without it a light window turned black from one frame to the next. */
@@ -77,7 +78,7 @@ function goDark() {
   const el = curtain();
   const whole = el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DARK_MS, easing: "ease-out", fill: "forwards" }).finished.catch(() => {});
   // On a slow server, dark alone looks like nothing is coming.
-  const slow = setTimeout(() => mount(el, html`<div class="scan-wait"><div class="progress working"><div></div></div><span role="status">Opening the scan…</span></div>`), SLOW_TO_OPEN_MS);
+  const slow = setTimeout(() => mount(el, working("Opening the scan…")), SLOW_TO_OPEN_MS);
   const lift = () => {
     clearTimeout(slow);
     window.removeEventListener("hashchange", lift);
@@ -1518,7 +1519,10 @@ async function renderStudy({ el, state, params, navigate }, id) {
     if (!sure) return;
     el.inert = true;            // thousands of files take a while to go
     el.classList.add("refreshing");
-    try { await del(`/api/scans/${study.id}`); } catch (err) { el.inert = false; el.classList.remove("refreshing"); throw err; }
+    const wait = curtain();
+    wait.classList.add("clear");
+    const slow = setTimeout(() => mount(wait, working("Deleting the scan…")), SLOW_TO_OPEN_MS);
+    try { await del(`/api/scans/${study.id}`); } catch (err) { el.inert = false; el.classList.remove("refreshing"); throw err; } finally { clearTimeout(slow); wait.remove(); }
     // In the iPhone app this scan is a screen of its own, over the list: deleting it goes back to the list, read again.
     if (!(nativeNav && appBridge({ type: "changed" }) && appBridge({ type: "back" }))) location.replace("#/scans");       // Back isn't to a scan that's gone
   };

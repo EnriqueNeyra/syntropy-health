@@ -270,16 +270,28 @@ export function tellLeftOut(link) {
 }
 
 // ------------------------------------------------------------------ an archive coming in
+let comingIn = null;           // { profileId, name, status }: it goes on by itself while another page is open
+
+/** Your data was opened again while an archive for this person is coming in: it's followed there. */
+export function followArchive(profileId, status) {
+  if (comingIn?.profileId !== profileId) return;
+  comingIn.status = status;
+  mount(status, sayComing(comingIn.name));
+}
+const sayComing = (name) => html`<p class="small" style="margin-top:8px"><span class="spinner"></span> Importing ${name}…</p>`;
+
 export async function importArchive(file, profileId, status, onDone) {
+  const mine = comingIn = { profileId, name: file.name, status };
+  // Whoever left the page it was started on is told where they are.
+  const here = () => mine.status.isConnected;
   const form = new FormData();
   form.append("file", file);
   form.append("profile_id", profileId);
-  mount(status, html`<p class="small" style="margin-top:8px"><span class="spinner"></span> Importing ${file.name}…</p>`);
+  mount(status, sayComing(file.name));
   try {
     const { job_id: job } = await api("/api/imports/archive", { method: "POST", form });
     for (let missed = 0; ;) {
       await new Promise((r) => setTimeout(r, missed ? 3000 : 800));
-      if (!status.isConnected) return;            // it goes on by itself, and nobody's here to be told
       let state;
       // One look that got no answer says nothing about the import.
       try { state = await get(`/api/imports/${job}`, undefined, { fresh: true }); missed = 0; } catch (err) {
@@ -292,7 +304,8 @@ export async function importArchive(file, profileId, status, onDone) {
         const records = r.clinical?.inserted || 0;
         const kept = (r.clinical?.kept_both || 0);
         const missing = r.unread || r.warning;
-        mount(status, html`<div class="banner ${missing ? "warn" : "info"}" style="margin-top:8px">${icon(missing ? "alert" : "check")}<div class="grow"><p>Added ${plural(records, "record")}, ${plural(r.samples, "sample")},
+        if (!here()) toast(missing ? `${file.name} was imported. ${r.unread ? `Couldn't be read: ${r.unread}.` : ""} ${r.warning || ""}`.trim() : `${file.name} was imported`, missing ? "bad" : "good");
+        mount(mine.status, html`<div class="banner ${missing ? "warn" : "info"}" style="margin-top:8px">${icon(missing ? "alert" : "check")}<div class="grow"><p>Added ${plural(records, "record")}, ${plural(r.samples, "sample")},
           ${plural(r.workouts, "workout")}, ${plural(r.journal, "journal entry", "journal entries")}, ${plural(r.goals, "goal")} and ${plural(r.chats, "conversation")}.
           ${r.updated ? `Updated ${r.updated.toLocaleString()} with newer ones from the archive.` : ""}${r.newer_here ? ` Left out ${r.newer_here.toLocaleString()} older than what's here.` : ""}${kept ? ` ${plural(kept, "record")} differed from what's here, so both were kept.` : ""}${r.unread ? ` Couldn't be read: ${r.unread}.` : ""}${r.warning ? ` ${r.warning}` : ""}
           ${r.chats_skipped ? ` ${plural(r.chats_skipped, "older conversation")} didn't come in, because this person already has as many as can be kept. Delete some and import again to bring those in too.` : ""}</p></div></div>`);
@@ -300,5 +313,8 @@ export async function importArchive(file, profileId, status, onDone) {
         return;
       }
     }
-  } catch (err) { mount(status, html`<div class="banner bad" style="margin-top:8px"><div class="grow"><p>${err.message}</p></div></div>`); }
+  } catch (err) {
+    if (!here()) toast(`${file.name} wasn't imported. ${err.message}`, "bad");
+    mount(mine.status, html`<div class="banner bad" style="margin-top:8px"><div class="grow"><p>${err.message}</p></div></div>`);
+  } finally { if (comingIn === mine) comingIn = null; }
 }

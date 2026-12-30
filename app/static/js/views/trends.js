@@ -263,12 +263,14 @@ export async function render({ el, parts, params, state, navigate, was }) {
   const cmp = { b: params.get("compare") || null, lag: Number(params.get("lag")) || 0 };
   const complete = await atOnce(extras);
 
+  // The phone apps have the page's title themselves, so there it stands under the tabs: above them, they moved as it came and went.
+  const addButton = html`<button class="btn" data-action="add-report" id="tr-add-report" hidden>${icon("upload")} Upload a lab report</button>`;
   mount(el, html`
-    <div class="page-head trends-head"><div><h1>Trends</h1></div>
-      <button class="btn" data-action="add-report" id="tr-add-report" hidden>${icon("upload")} Upload a lab report</button></div>
+    <div class="page-head trends-head"><div><h1>Trends</h1></div>${nativeNav ? "" : addButton}</div>
     ${leftOutNote(leftOut)}
     <div class="topics" id="tr-tabs" role="tablist" aria-label="Topic"><span class="topics-thumb"></span>${topics.map(([k, label]) => html`
       <a class="topic" href="#/trends/${k}" data-action="topic" data-topic="${k}" role="tab">${label}</a>`)}</div>
+    ${nativeNav ? addButton : ""}
     <div class="split" id="tr-layout">
       <div class="card split-list">
         <div class="split-filter" id="tr-filter-wrap">${searchField({ id: "tr-filter", says: "Filter this list", value: filter, more: "data-carries-over" })}</div>

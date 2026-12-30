@@ -761,7 +761,8 @@ def test_the_panel_glides_with_transforms_and_the_card_and_text_hold_still(brows
     samples = page.evaluate("""async () => {
         const q = (s) => document.querySelector(s), split = q('#ask-split'), thread = q('#chat-thread'), log = q('#chat-log');
         const frames = [];
-        const watch = async () => { for (let t = performance.now(); performance.now() - t < 330;) {
+        const moves = () => document.getAnimations().some((a) => a.playState === 'running' && split.contains(a.effect.target));
+        const watch = async () => { for (let t = performance.now(); performance.now() - t < 330 || moves();) {      // a busy computer starts it late
             await new Promise(requestAnimationFrame);
             const card = split.getBoundingClientRect(), bg = q('#chat-input-bg').getBoundingClientRect();
             frames.push({ thread: thread.offsetWidth, card: [card.left, card.right], field: [bg.left, bg.right], gap: log.scrollHeight - log.scrollTop - log.clientHeight });

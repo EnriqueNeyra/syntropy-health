@@ -108,10 +108,13 @@ export async function render({ el, params, state, was }) {
   let progressBy = was?.progressBy || "";
   let stops = [];
 
-  const load = () => Promise.all([
-    get("/api/biometrics/workouts", { profile: profile.id, ...rangeQuery(range), type: type || undefined, limit }),
-    get("/api/biometrics/training", { profile: profile.id, weeks: 12, type: type || undefined }),
-  ]);
+  const list = async () => {
+    const r = await get("/api/biometrics/workouts", { profile: profile.id, ...rangeQuery(range), type: type || undefined, limit });
+    // Nothing in this range: whether that's all there is.
+    if (!r.types.length && range.preset !== "0") r.before = (await get("/api/biometrics/workouts", { profile: profile.id, days: 0, limit: 1 })).workouts.length > 0;
+    return r;
+  };
+  const load = () => Promise.all([list(), get("/api/biometrics/training", { profile: profile.id, weeks: 12, type: type || undefined })]);
 
   const syncAddress = () => {
     const q = [rangeHash(range), type ? `type=${encodeURIComponent(type)}` : ""].filter(Boolean).join("&");
@@ -211,7 +214,7 @@ export async function render({ el, params, state, was }) {
                 ${facts(duration(t.duration_s), t.distance_m && distance(t.distance_m))}</div>
             </button>`)}</div></div>` : ""}
       </div>`
-      : html`<div class="card">${anyInRange || type
+      : html`<div class="card">${anyInRange || type || res.before
         ? emptyState("No workouts in this range", type ? "Try a longer range, or all kinds of workouts." : "Try a longer range.",
           type ? html`<button class="btn" data-action="type" data-name="">All kinds</button>` : "")
         : emptyState("No workouts yet", "They come from the phone apps, Oura and WHOOP.",

@@ -72,19 +72,22 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   Workouts and lab results, and a question half typed in Ask is there when you come back. "Add lab results" no longer closes by itself when something
   it can do without couldn't be loaded, and what you type in the next row while the last one is looked up stays, with the cursor where it was.
 - **Back takes you where you were:** the same place in the list, with the search, the filters and the period you had chosen, in Records, Timeline,
-  Journal, Workouts, Trends and Scans.
+  Journal, Workouts, Trends and Scans. So does Forward, and loading the page again.
 - **What you press counts once, and shows that it's working.** On a slow server a lab result or a medicine could be saved twice, and many buttons
   looked as if nothing had happened. Enter presses the main button in every dialog.
 - **A record corrected or deleted from another page is up to date there too.** A deleted result stayed listed behind it, and opening it gave an error.
 - **A model on another computer is the one you typed.** Changing its address and saving without checking it kept the old one and said it was connected.
-- **A scan whose pictures can't be loaded has Try again,** says that it's opening on a slow server, and asks before deleting a bookmark. A download that
-  has stopped coming says so.
+- **A scan whose pictures can't be loaded has Try again,** says that it's opening or being deleted on a slow server, and asks before deleting a
+  bookmark. A download that has stopped coming says so, and an archive you import tells you how it went on any page.
 - Search works the same everywhere: every word counts, in any order, and an x clears it. Where nothing is found, one button clears the filters.
 - A page that was following an update, or a source being updated, goes on when the server is away for a moment.
 - Splits are in minutes and seconds, and counts read "1,200 of 14,000". With less motion chosen, a spinner fades instead of standing still.
 - Overview's numbers are one panel from the first moment. They used to come as separate boxes and slide together each time.
 - A button keeps its color while it saves instead of flashing, and can be read under the pointer. The keyboard stays on it.
 - A list of readings no longer opens with its date field selected, which brought up a phone's date picker.
+- **Typing in a unit that was filled in for you replaces it.** The two were put one after the other. It's filled in as people write it (mIU/L), and whole.
+- A check-in can be filled in before the rest of the Journal is there, and a period with nothing in it no longer says that nothing was ever logged.
+- **In the phone apps, Trends' topics stay where they are.** The button that uploads a lab report is under them now; above, it moved them as it came and went.
 
 ## 1.11.2
 

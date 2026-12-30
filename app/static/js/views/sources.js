@@ -852,7 +852,7 @@ export async function render({ el, params, state, navigate, leaving, again }) {
     sync: async ({ id }, btn) => {
       const row = shown.all.find((c) => c.id === id);
       const letGo = btn.dataset.action === "sync" ? hold(btn, btn.matches(".btn-icon") ? html`<span class="spinner"></span>` : "") : () => {};
-      const when = el.querySelector(`#conn-${CSS.escape(id)} .src-when`);
+      const when = el.querySelector(`#conn-${CSS.escape(id)} .src-when`), before = [...(when?.childNodes || [])];
       if (when) mount(when, html`<span class="spinner"></span>Updating`);
       try {
         const res = await post(`/api/connections/${id}/sync`);
@@ -864,7 +864,10 @@ export async function render({ el, params, state, navigate, leaving, again }) {
           else if (res.status === "partial") toast(`Updated ${shownName(row || { display_name: "it" })} in part: ${what}`);
           else toast(`Updated ${shownName(row || { display_name: "it" })}: ${what}`, "good");
         }
-      } catch (err) { toast(err.message, "bad"); }
+      } catch (err) {
+        toast(err.message, "bad");
+        if (err.status === 0) { when?.replaceChildren(...before); letGo(); lookAgain(5000); return; }        // out of reach: how it went is seen when it's back
+      }
       try { if (!gone) await refresh(true); } finally { letGo(); }     // the row shows how it went
     },
     reconnect: async ({ id }) => {

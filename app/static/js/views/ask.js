@@ -76,7 +76,7 @@ export async function render({ el, state, params, navigate }) {
   // Pick up the conversation in the address or the latest one, unless a new one was asked for (File → New Chat in the
   // desktop app). An address from before switching person names a conversation that isn't theirs.
   // A question half typed is there again on the way back, for as long as this window is open.
-  const typedKey = `syntropy-ask-${profile.id}`;
+  const typedKey = `syntropy-ask:${state.status?.account?.id}:${profile.id}`;
   let typed = {};
   try { typed = JSON.parse(sessionStorage.getItem(typedKey)) || {}; } catch { /* storage is off */ }
   if (params?.get("new")) history.replaceState(history.state, "", "#/ask");

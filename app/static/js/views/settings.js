@@ -8,7 +8,7 @@ import { renderAiTab } from "./settings-ai.js";
 import { addressList, networkStatus, renderNetworkPanel } from "../network.js";
 import { renderUpdates } from "../updates.js";
 import { PHONE_ASKS, askPassword, confirmRemoval, confirmsWithPassword, phonePasswordField } from "../phone-password.js";
-import { importArchive, openBackupDialog, openRestoreDialog, openScheduleDialog, scheduleText, tellLeftOut } from "../backup.js";
+import { followArchive, importArchive, openBackupDialog, openRestoreDialog, openScheduleDialog, scheduleText, tellLeftOut } from "../backup.js";
 import { PRIVACY_URL, SOURCE_URL, TERMS_URL } from "../consent.js";
 import { browserName, openFeedback } from "../feedback.js";
 import { reload, startAgain } from "../incoming.js";
@@ -508,6 +508,7 @@ async function renderData(body, { state, redraw, at }) {
   if (backup && at === "backup") reveal($("[data-action=backup]", body).closest("section"));
   $("#csv-kind", body).addEventListener("change", (e) => { e.target.parentElement.querySelector("a[download]").href = sheet(SHEETS[e.target.selectedIndex][0]); });
   if (manages) tellLeftOut($('a[href*="/export/archive"]', body));
+  if (manages) followArchive(p.id, $("#ar-status", body));
   $("#ar-file", body)?.addEventListener("change", (e) => {
     if (e.target.files[0]) importArchive(e.target.files[0], p.id, $("#ar-status", body), null);
   });

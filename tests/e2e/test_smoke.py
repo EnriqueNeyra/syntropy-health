@@ -193,6 +193,32 @@ def test_overview_layout_is_saved_when_leaving_straight_away(browser, server):
     s.close()
 
 
+def test_back_and_forward_and_back_are_each_where_the_page_was_left(browser, server):
+    """Only the first Back was: after it, each page had the place of the one before it. And a reload keeps the place."""
+    s = Session(browser, server, width="phone")
+    page = s.page
+    down = "() => Math.round(document.scrollingElement.scrollTop)"
+    left = {"sources": 260, "journal": 190, "workouts": 120}
+    page.set_viewport_size({"width": 390, "height": 420})
+    s.open("#/overview")
+    for where, y in left.items():
+        s.open(f"#/{where}")
+        page.evaluate(f"() => window.scrollTo(0, {y})")
+        page.wait_for_timeout(150)
+        assert page.evaluate(down) == y, f"{where} is too short"
+    for go in ("back", "back", "forward", "forward", "back", "back"):
+        page.evaluate(f"() => history.{go}()")
+        s.settle()
+        page.wait_for_timeout(250)
+        where = page.url.split("#/")[1].split("?")[0]
+        assert page.evaluate(down) == left[where], (go, where)
+    page.reload()
+    s.settle()
+    page.wait_for_timeout(400)
+    assert page.evaluate(down) == left["sources"]
+    s.close()
+
+
 def test_back_returns_to_where_the_page_was_scrolled(browser, server):
     s = Session(browser, server, width="phone")
     page = s.open("#/sources")

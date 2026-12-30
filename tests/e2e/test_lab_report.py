@@ -392,6 +392,40 @@ def test_a_test_is_chosen_from_a_list_that_knows_what_labs_call_it(browser, fres
     c.close()
 
 
+@pytest.mark.parametrize("already_there", [False, True])
+def test_typing_in_a_unit_that_was_filled_in_replaces_it(browser, fresh_server, already_there):
+    """The app fills in a test's usual unit: while the person is in that box, or before they get to it. Typed after it, it said "%mmol/mol"."""
+    c, s, page = open_report_dialog(browser, fresh_server)
+    page.locator("[data-mode=type]").click()
+    page.wait_for_selector(".lab-modal[data-loaded], [data-loaded] .lab-row", state="attached")
+    name, unit = (page.locator(f".lab-row [data-k={k}]").first for k in ("test", "unit"))
+    held = []
+    page.route("**/api/labs/match", lambda route: route.continue_() if already_there else held.append(route))
+    name.click()
+    name.press_sequentially("Hemoglobin A1c")
+    if already_there:
+        page.locator(".lab-row [data-k=value]").first.click()
+    else:
+        unit.click()
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(50)
+        held[0].continue_()
+    expect(unit).to_have_value("%")
+    if already_there:
+        unit.click()
+    page.keyboard.type("mmol/mol")
+    assert unit.input_value() == "mmol/mol"
+    # It's theirs now: another tap only puts the cursor there.
+    page.locator(".lab-row [data-k=value]").first.click()
+    unit.click()
+    assert unit.evaluate("(f) => f.selectionStart === f.selectionEnd")
+    assert s.errors == []
+    s.close()
+    c.close()
+
+
 def test_what_is_typed_and_pressed_while_a_result_is_checked_counts(browser, fresh_server):
     """Leaving a box asks the server about it, and the answer draws the rows again: over what's typed in the next one by then, and
     under the button being pressed."""
@@ -439,6 +473,27 @@ def test_what_is_typed_and_pressed_while_a_result_is_checked_counts(browser, fre
     expect(page.locator(".lab-row")).to_have_count(rows)
     assert names.nth(0).input_value() == "Zonulin" and values.nth(0).input_value() == "30"
     assert s.errors == []
+    s.close()
+    c.close()
+
+
+def test_a_row_is_looked_up_also_when_one_above_it_is_removed_meanwhile(browser, fresh_server):
+    """It stayed as typed, with no unit, and was saved as a test of its own."""
+    c, s, page = open_report_dialog(browser, fresh_server)
+    page.locator("[data-mode=type]").click()
+    page.wait_for_selector(".lab-modal[data-loaded], [data-loaded] .lab-row", state="attached")
+    names, values, units = (page.locator(f".lab-row [data-k={k}]") for k in ("test", "value", "unit"))
+    held = []
+    page.route("**/api/labs/match", lambda route: held.append(route))
+    names.nth(1).fill("tsh")
+    values.nth(1).fill("2")
+    values.nth(1).press("Tab")
+    page.locator("[data-remove='0']").click()
+    expect(names.nth(0)).to_have_value("tsh")
+    for route in held:
+        route.continue_()
+    expect(names.nth(0)).to_have_value("TSH")
+    expect(units.nth(0)).to_have_value("mIU/L")         # as people write it, not m[IU]/L
     s.close()
     c.close()
 

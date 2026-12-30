@@ -517,7 +517,7 @@ function connectLocal({ address, cfg, detected, consent, done }) {
           ${detected?.in_docker ? html`<br>Syntropy Health is in Docker, so it looks at host.docker.internal. On Linux, the compose file
             needs <code>extra_hosts: ["host.docker.internal:host-gateway"]</code>, and the AI server must listen on more than 127.0.0.1
             (Ollama: OLLAMA_HOST=0.0.0.0).` : ""}</div>`}
-      <details class="ai-more" ${servers.length && !(!st.checked && st.address) && !keep.typing ? "" : "open"}>
+      <details class="ai-more" ${servers.length && !(!st.checked && st.address) && !keep.typing && !st.typed ? "" : "open"}>
         <summary>Another computer, or a server that needs a key</summary>
         <div class="grid grid-2">
           <div class="field"><label class="label" for="local-url">Address</label>
@@ -546,17 +546,21 @@ function connectLocal({ address, cfg, detected, consent, done }) {
     $("#local-model", form)?.addEventListener("change", where);
     connectBtn.disabled = !st.models.length;
   };
+  const RECHECK = "Check the address to see its models.";
   const check = async (addr, name) => {
     const s = $("#local-status", form);
     if (s) s.textContent = "Connecting…";
+    // Another address was typed meanwhile: what comes back is about the one before it.
+    const other = () => { const now = $("#local-url", form); if (!now || now.value === addr) return false; $("#local-status", form).textContent = RECHECK; return true; };
     try {
       const r = await post("/api/ai/local/check", { base_url: addr, api_key: $("#local-key", form)?.value || null });
+      if (other()) return;
       Object.assign(st, { address: r.base_url, models: r.models, passedOn: r.passed_on, name: name || r.name || (r.private && Object.values(r.passed_on).includes(null) ? "Local model" : "Model server"),
         private: r.private, needsConfirm: r.needs_confirmation, checked: true });
       draw();
       const s2 = $("#local-status", form);
       if (s2) s2.textContent = r.models.length ? `${st.name}: ${plural(r.models.length, "model")}` : "Connected, but no models are downloaded.";
-    } catch (err) { if ($("#local-status", form)) $("#local-status", form).textContent = ""; toast(err.message, "bad"); }
+    } catch (err) { if (other()) return; if ($("#local-status", form)) $("#local-status", form).textContent = ""; toast(err.message, "bad"); }
   };
   draw();
   if (!start && st.address) check(st.address, saved.label);
@@ -564,6 +568,7 @@ function connectLocal({ address, cfg, detected, consent, done }) {
     const b = e.target.closest("[data-server]");
     if (b) { const s = servers.find((x) => x.base_url === b.dataset.server); Object.assign(st, { address: s.base_url, name: s.name, models: s.models, passedOn: s.passed_on, private: true, checked: true }); draw(); }
     const again = e.target.closest("[data-check]");
+    if (again) st.typed = true;       // what they're filling in stays open
     if (again) busy(again, () => check($("#local-url", form).value, ""));
   });
   // What's saved is the address that was checked: another one in the box has to be checked first.
@@ -573,7 +578,7 @@ function connectLocal({ address, cfg, detected, consent, done }) {
     st.checked = false;
     connectBtn.disabled = true;
     $("#local-model", form)?.closest(".field").remove();
-    $("#local-status", form).textContent = "Check the address to see its models.";
+    $("#local-status", form).textContent = RECHECK;
   });
   form.addEventListener("keydown", (e) => { if (e.key === "Enter" && ["local-url", "local-key"].includes(e.target.id)) { e.preventDefault(); $("[data-check]", form).click(); } });
   connectBtn.addEventListener("click", async () => {

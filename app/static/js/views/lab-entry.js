@@ -178,6 +178,13 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
       <div class="small lab-problem" data-row-problem role="alert"></div>`;
   };
 
+  /** A unit filled in for the person is selected once they're in its box, so what they type takes its place. */
+  const takeOver = (box, row) => {
+    if (!row.givenUnit || box !== document.activeElement) return;
+    if (box.value === row.givenUnit) box.setSelectionRange(0, box.value.length);
+    row.givenUnit = "";
+  };
+
   /** The rows as they are now. The boxes stay the same ones: this comes while the next is typed in, and while a button is pressed. */
   const drawRows = () => {
     const keep = review.scrollTop;
@@ -217,6 +224,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     put($("#lab-name", review), String(lab || "").trim());
     $$(".lab-row", review).forEach((tr, i) => {
       for (const k of FIELDS) put(tr.querySelector(`[data-k="${k}"]`), String(rows[i][k] ?? "").trim());
+      takeOver(tr.querySelector("[data-k=unit]"), rows[i]);
     });
     review.scrollTop = keep;
     // The list under the next test's name stays too, for as long as that box does.
@@ -366,7 +374,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
       r.matched = found?.name || "";
       if (found) {
         r.test = found.name;
-        if (!r.unit && found.unit) r.unit = found.unit;
+        if (!r.unit && found.unit) r.unit = r.givenUnit = found.unit;
       } else if (r.printed && sameText(r.test, r.wasMatched)) r.test = r.printed;     // no longer that test: back to what's printed
       r.wasMatched = r.matched;
     });
@@ -536,9 +544,11 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     // Into the boxes at once: Enter also counts as leaving the box, and what it holds then is what gets looked up.
     input.value = t.name;
     const unit = tr.querySelector("[data-k=unit]");
-    if (!unit.value.trim() && t.unit) unit.value = t.unit;
+    const given = !unit.value.trim() && t.unit;
+    if (given) unit.value = given;
     readRows();
     const row = rows[Number(tr.dataset.i)];
+    if (given) row.givenUnit = given;
     Object.assign(row, { loinc: t.loinc, matched: t.name, wasMatched: t.name, checked: true, printed: sameText(row.printed, t.name) ? "" : row.printed });
     if (row.unsure) row.unsure = row.unsure.filter((u) => u !== "test");
     // On to the result at once: what's typed while the record is asked about this test is kept.
@@ -650,10 +660,11 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     if (k !== "test" && k !== "unit" && k !== "value") return;
     const asked = `${row.test}|${row.unit}`;
     if (k !== "value" && !(k === "test" && row.matched && row.test === row.matched)) await matchRows([row]);
-    if (!m.el.isConnected || rows[Number(tr.dataset.i)] !== row) return;
+    // Where it is now: one above it may have been removed.
+    const at = rows.indexOf(row), box = (name) => $(`.lab-row[data-i="${at}"] [data-k=${name}]`, m.el);
+    if (!m.el.isConnected || at < 0) return;
     // Typed on while it was being looked up: what's in the boxes now is looked up when they're left.
-    const now = `${tr.querySelector("[data-k=test]")?.value.trim()}|${tr.querySelector("[data-k=unit]")?.value.trim()}`;
-    if (tr.isConnected && now !== asked) return;
+    if (box("test") && `${box("test").value.trim()}|${box("unit").value.trim()}` !== asked) return;
     const { test, unit } = row;
     readRows();
     Object.assign(row, { test, unit });        // as it was found to be called
@@ -661,6 +672,9 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     await checkOnFile();
     readRows();
     drawRows();
+  });
+  m.el.addEventListener("click", (e) => {
+    if (e.target.dataset?.k === "unit") takeOver(e.target, rows[Number(e.target.closest(".lab-row").dataset.i)]);
   });
   m.el.addEventListener("input", (e) => {
     const tr = e.target.closest?.(".lab-row");
