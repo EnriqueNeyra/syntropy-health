@@ -529,3 +529,6 @@ def test_a_vendor_that_fails_everywhere_isnt_opened_page_by_page_or_recorded(mon
     assert asyncio.run(check.browser_pass(results, RELAY)) is None
     assert opened == {"healow.example.com": check.MOST_IN_CHROME, "epic.example.org": 12}
     assert check.too_many_blocked(results) == ["healow: 0 of 5000 blocked, 0 ok"], "its practices would each be marked as broken in the app"
+    part = failed("healow.example.com", "healow", 40) + failed("healow.example.com", "healow", 60, "ok")
+    usual = failed("healow.example.com", "healow", 7) + failed("healow.example.com", "healow", 93, "ok")
+    assert check.too_many_blocked(part) and not check.too_many_blocked(usual)

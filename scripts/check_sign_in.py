@@ -92,6 +92,7 @@ RETRY_DELAYS = (2.0, 6.0)      # a busy name resolver or a moment's 503 isn't th
 RETRY_AFTER_MAX = 30.0         # the longest a 429's Retry-After is waited for
 MOST_BLOCKED = 0.02            # --write-status keeps the last file when more of one vendor's servers than this were blocked,
 BLOCKED_FLOOR = 20             # and more than this many
+USUALLY_OK = 0.8               # or when fewer of them than this got as far as a sign-in. healow has the fewest in a usual week, 93%
 TURNED_AWAY = ("rejected", "client_unknown")     # an answer about Syntropy Health, not about the health system
 
 # A real browser runs these; following them is how Kaiser's pages reach sign-in.
@@ -513,14 +514,14 @@ async def check_all(servers: dict[str, tuple[str, list[str]]], redirect_uri: str
 
 
 def too_many_blocked(results: list[Result]) -> list[str]:
-    """The vendors that turned the checker away too often for this run's warnings to replace the last ones, or where fewer than half of the
-    servers got as far as a sign-in: that's the vendor or this computer in trouble, and not thousands of practices each with a fault."""
+    """The vendors that turned the checker away too often for this run's warnings to replace the last ones, or where far fewer
+    servers than usual got as far as a sign-in: that's the vendor or this computer in trouble, and not thousands of practices each with a fault."""
     per_platform: dict[str, Counter] = defaultdict(Counter)
     for r in results:
         per_platform[r.platform][r.status] += 1
     return [f"{platform}: {counts['blocked']} of {n} blocked, {counts['ok']} ok"
             for platform, counts in sorted(per_platform.items())
-            if counts["blocked"] > max(BLOCKED_FLOOR, MOST_BLOCKED * (n := sum(counts.values()))) or (n > BLOCKED_FLOOR and counts["ok"] * 2 < n)]
+            if counts["blocked"] > max(BLOCKED_FLOOR, MOST_BLOCKED * (n := sum(counts.values()))) or (n > BLOCKED_FLOOR and counts["ok"] < USUALLY_OK * n)]
 
 
 def _no(result: Result) -> bool:
