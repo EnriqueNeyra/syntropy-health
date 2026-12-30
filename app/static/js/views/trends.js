@@ -15,7 +15,7 @@ import { convert, displayUnit, feet, recordValue } from "../units.js";
 import { openRecord } from "./record-detail.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import {
-  scrollToTop,
+  breakable, powers, scrollToTop,
   $, $$, confirmDialog, emptyState, facts, fmtDate, fmtNum, fromTo, html, icon, info, loading, modal, mount, onAction, plural, prefersStill, raw, resultStatus, signed, sourceName, toast,
 } from "../ui.js";
 
@@ -53,7 +53,7 @@ async function openReadings(profile, { metric, label, leftOut = false }, onChang
                                                                 limit: READINGS_SHOWN }, { fresh: true });
     if (samples.length >= READINGS_SHOWN) until.closest("label").hidden = false;
     mount(rows, samples.length ? html`
-      <div class="list">${samples.map((s) => html`<div class="list-item">
+      <div class="list flush">${samples.map((s) => html`<div class="list-item">
         <div class="grow" style="min-width:0"><div class="title">${metric ? "" : `${s.label}: `}${readingText(s)}</div>
           ${facts(new Date(s.start_date).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }), sourceName(s.source_name))}
           ${leftOut ? html`<div class="meta">${LEFT_OUT_REASON[s.flag] || ""}</div>` : ""}</div>
@@ -335,7 +335,7 @@ export async function render({ el, parts, params, state, navigate, was }) {
       <div class="list">${list.map((it) => html`
         <div class="list-item clickable ${it.key === selected?.key ? "selected" : ""}" data-action="pick" data-key="${it.key}" tabindex="0" role="button"
           aria-current="${it.key === selected?.key}">
-          <div class="grow" style="min-width:0"><div class="title">${it.title}</div>${small(it, date)}</div>
+          <div class="grow" style="min-width:0"><div class="title">${breakable(it.title)}</div>${small(it, date)}</div>
           ${raw(listLine(it.spark || []))}
           <div class="value">${splitUnit(it.value)}${isFlagged(it.interpretation) ? html`<span class="out-of-range">${flagWord(it.interpretation)}</span>` : ""}${
             TREND_WORDS[it.trend] ? html`<span class="sr-only">, ${TREND_WORDS[it.trend]}</span>` : ""}</div>
@@ -419,7 +419,7 @@ export async function render({ el, parts, params, state, navigate, was }) {
       <div class="card card-pad">
         ${trendHead(s.title, headed, pts.length > 1 || hasComponents ? rangeButtons(clinicalDays, CLINICAL_PERIODS, "clinical-period") : "")}
         ${unitSets.length > 1 ? html`<div class="trend-actions" style="margin:0 0 14px"><div class="seg" role="group" aria-label="Unit">${unitSets.map((u, i) => html`<button
-          class="${u === shownSet ? "active" : ""}" data-action="unit" data-index="${i}" aria-pressed="${u === shownSet}">${u.unit || "No unit"} (${u.points.length})</button>`)}</div>
+          class="${u === shownSet ? "active" : ""}" data-action="unit" data-index="${i}" aria-pressed="${u === shownSet}">${powers(u.unit) || "No unit"} (${u.points.length})</button>`)}</div>
           <span class="small muted">Units that can't be converted get their own chart.</span></div>` : ""}
         ${drawn ? html`<div id="tr-chart" class="${strip ? "strip" : ""}"></div>` : ""}
         ${facts.some(Boolean) && !wordsOnly ? html`<div class="stat-row">${facts}</div>` : ""}

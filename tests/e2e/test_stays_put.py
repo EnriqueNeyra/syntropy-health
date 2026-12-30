@@ -7,7 +7,7 @@ from datetime import date
 
 import pytest
 
-from tests.e2e.conftest import PASSWORD, Server, Session, seed, sync_api
+from tests.e2e.conftest import Session, seed, sync_api
 from tests.e2e.test_bridge import STAND_IN, UA, _sent
 from tests.e2e.test_from_before import AGAIN, MARK, READY, Answers, go, later, more_labs
 
@@ -16,18 +16,6 @@ SCROLLED = "() => Math.round(document.scrollingElement.scrollTop)"
 # Where the page is on every frame from here on.
 WATCH = """() => { window.__at = new Set(); const look = () => { window.__at.add(Math.round(document.scrollingElement.scrollTop)); requestAnimationFrame(look); };
   look(); }"""
-
-
-@pytest.fixture(scope="module")
-def full(tmp_path_factory):
-    """A server with the sample person, whose record is long enough to scroll."""
-    server = Server(tmp_path_factory.mktemp("full"))
-    with server.client() as c:
-        c.post("/api/setup", json={"password": PASSWORD, "profile_name": "Alex", "accept_terms": True}).raise_for_status()
-        c.post("/api/onboarding/done").raise_for_status()
-        c.post("/api/profiles/sample").raise_for_status()
-    yield server
-    server.stop()
 
 
 @pytest.fixture
@@ -595,6 +583,16 @@ def test_a_result_said_to_be_wrong_is_no_alert_on_any_page(browser, fresh_server
             page.wait_for_timeout(600)
             assert not page.evaluate(in_bell, wrong), where
         page.locator(".dash-item[data-id=labs]").get_by_text("You said: Wrong or not this person").first.wait_for()
+        # Taken back and said again from a page: the bell knows at once, wherever they are.
+        page = s.open("#/journal")
+        page.wait_for_timeout(1000)         # the alerts every page asks for when it opens
+        for call, there in (("m.del(url)", True), ("m.put(url, { state: 'wrong' })", False)):
+            page.evaluate(f"(url) => appModule('api.js').then((m) => {call})", f"/api/records/{wrong}/override")
+            for _ in range(20):
+                if page.evaluate(in_bell, wrong) is there:
+                    break
+                page.wait_for_timeout(200)
+            assert page.evaluate(in_bell, wrong) is there
     finally:
         s.close()
         c.close()
@@ -609,3 +607,21 @@ def test_the_last_letter_of_a_search_is_not_lost(desk, where, box):
     page.evaluate(REDRAW)
     page.wait_for_selector(AGAIN)
     assert page.locator(box).input_value() == "chol"
+
+
+def test_goals_a_little_late_come_with_their_numbers(session):
+    """A goal is a line on its number's tile. Coming after the page it made the tiles taller, and moved all below them."""
+    page = session.open("#/journal")
+    page.evaluate("""async () => { const { put } = await appModule('api.js'); await put('/api/goals', { metric: 'step_count', target: 5000 }); }""")
+
+    def slowly(route) -> None:
+        page.wait_for_timeout(1600)
+        route.continue_()
+    page.route("**/api/goals?*", slowly)
+    page.evaluate("""() => { window.__goals = []; const look = () => { if (document.querySelector('#dash .tile')) window.__goals.push(document.querySelectorAll('.tile-goal').length);
+      requestAnimationFrame(look); }; look(); }""")
+    page.evaluate("location.hash = '#/overview'")
+    page.wait_for_selector("#dash .tile")
+    page.wait_for_timeout(1000)
+    seen = page.evaluate("window.__goals")
+    assert seen[-1] > 0 and len(set(seen)) == 1

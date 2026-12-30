@@ -149,3 +149,39 @@ def test_drawing_the_frame_again_adds_nothing_to_the_page(phone):
         page.evaluate("async (theme) => (await import(document.querySelector('script[type=module]').src)).setTheme(theme)", theme)
         page.wait_for_function("(theme) => document.documentElement.dataset.theme === theme", arg=theme)
     assert page.evaluate(count) == before
+
+
+SAVE = """async () => { const { post } = await appModule('api.js'); window.__saved = 'waiting';
+  post('/api/onboarding/done').then(() => { window.__saved = 'saved'; }, (err) => { window.__saved = err.message; }); }"""
+
+
+def test_a_save_ends_when_the_server_is_gone_and_says_it_may_not_be_done(quiet):
+    page = quiet.open("#/journal")
+    quiet.silence.on(r"/api/onboarding/done|/health")
+    page.evaluate(SAVE)
+    pass_time(page, 20)
+    assert "may not have been saved" in page.evaluate("window.__saved")
+    assert quiet.silence.count("/api/onboarding/done") == 1       # never asked for twice: it may have been done
+
+
+def test_a_save_that_takes_its_time_is_waited_for(quiet):
+    page = quiet.open("#/journal")
+    quiet.silence.on(r"/api/onboarding/done")
+    page.evaluate(SAVE)
+    pass_time(page, 45)
+    assert page.evaluate("window.__saved") == "waiting"
+    quiet.silence.held.pop().fallback()
+    pass_time(page, 2)
+    assert page.evaluate("window.__saved") == "saved"
+
+
+def test_paired_computers_that_cannot_be_had_are_not_taken_for_none(session):
+    page = session.open("#/journal")
+    page.route("**/api/screens", lambda route: route.fulfill(status=500, json={"detail": "It broke"}))
+    page.evaluate("location.hash = '#/settings/security'")
+    part = page.locator("#paired-screens")
+    sync_api.expect(part).to_contain_text("It broke")
+    page.unroute("**/api/screens")
+    part.get_by_role("button", name="Try again").click()
+    sync_api.expect(page.get_by_text("None yet.")).to_be_visible()
+    session.errors.clear()

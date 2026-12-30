@@ -2,7 +2,7 @@
 // computer (read-only tools, one person at a time).
 import { del, get, patch as change, put, signedOut, unreachableMessage } from "../api.js";
 import { appCan, appScroll, followAddress, sayAddress, setComposer, setToolbar, shell } from "../app.js";
-import { $, confirmDialog, dropdown, emptyState, fmtAgo, html, icon, loading, markdown, modal, mount, plural, toast, copyText, prefersStill } from "../ui.js";
+import { $, askAgain, confirmDialog, dropdown, emptyState, fmtAgo, html, icon, loading, markdown, modal, mount, plural, toast, copyText, prefersStill } from "../ui.js";
 import { confirmAiProvider, confirmAiSummary } from "../consent.js";
 import { logo, logoId } from "../ai-logos.js";
 import { openModelPicker, sameChoice } from "../model-picker.js";
@@ -64,15 +64,20 @@ export async function render({ el, state, params, navigate }) {
   const native = appCan("composer") && appCan("toolbar");
   const q = { profile: profile.id };
   const chatPath = (id) => `/api/ai/chats/${encodeURIComponent(id)}?profile=${encodeURIComponent(profile.id)}`;
-  let chats = (await get("/api/ai/chats", q, { fresh: true }).catch(() => ({ chats: [] }))).chats;
+  // One that can't be had isn't passed over for a new one, as if there had never been any.
+  let chats = (await get("/api/ai/chats", q, { fresh: true })).chats;
   let chatId = newId();
   let messages = [];
+  let lost = null;
   // Pick up the conversation in the address or the latest one, unless a new one was asked for (File → New Chat in the
   // desktop app). An address from before switching person names a conversation that isn't theirs.
   if (params?.get("new")) history.replaceState(history.state, "", "#/ask");
   else {
-    const load = (id) => get(`/api/ai/chats/${encodeURIComponent(id)}`, q, { fresh: true }).catch(() => null);
-    const open = (params?.get("chat") && await load(params.get("chat"))) || (chats[0] && await load(chats[0].id));
+    const load = (id) => get(`/api/ai/chats/${encodeURIComponent(id)}`, q, { fresh: true }).catch((err) => { if (err.status === 404) return null; throw err; });
+    const open = (params?.get("chat") && await load(params.get("chat"))) || (chats[0] && await load(chats[0].id).catch((err) => {
+      if (!err.status || err.status === 401) throw err;
+      lost = { id: chats[0].id, err };      // the others, and a new one, still work
+    }));
     if (open) { chatId = open.id; messages = open.messages; }
   }
   let busy = false;
@@ -331,8 +336,9 @@ export async function render({ el, state, params, navigate }) {
     nodes.clear();
     if (!messages.length) {
       mount(thread, html`<div class="chat-empty enter">
-        <h3>What would you like to know?</h3>
+        <h3>What would you like to know?</h3>${lost ? html`<div data-lost></div>` : ""}
         <div class="ask-ideas">${SUGGESTIONS.map((s) => html`<button type="button" data-suggest="${s}">${s}</button>`)}</div></div>`);
+      if (lost) askAgain($("[data-lost]", thread), { message: `Your last conversation couldn't be opened: ${lost.err.message}` }, () => openChat(lost.id), "small muted");
       if (native) appScroll("top", { animated: false });
       drawLatest();
       return;
@@ -654,6 +660,7 @@ export async function render({ el, state, params, navigate }) {
     if (text) drafts.set(chatId, text.value);
     chatId = id;
     messages = held;
+    lost = null;
     openingId = null;
     // One that never got an answer goes, unless it's the one still being answered.
     for (const key of unsaved.keys()) if (key !== id && key !== live?.id) unsaved.delete(key);

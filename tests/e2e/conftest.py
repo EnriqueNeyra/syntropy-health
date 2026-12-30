@@ -123,6 +123,18 @@ def fresh_server(tmp_path) -> Iterator[Server]:
     s.stop()
 
 
+@pytest.fixture(scope="module")
+def full(tmp_path_factory):
+    """A server with the sample person, whose record is long enough to scroll."""
+    server = Server(tmp_path_factory.mktemp("full"))
+    with server.client() as c:
+        c.post("/api/setup", json={"password": PASSWORD, "profile_name": "Alex", "accept_terms": True}).raise_for_status()
+        c.post("/api/onboarding/done").raise_for_status()
+        c.post("/api/profiles/sample").raise_for_status()
+    yield server
+    server.stop()
+
+
 def left_behind(error: Any) -> bool:
     """Safari's engine calls a request the page left behind, by going elsewhere, an error of access control. The page's own
     server can't be the cause of one."""

@@ -416,8 +416,10 @@ export async function render({ el, state, navigate, again, was, whenFree }) {
     [data.summary, data.conns, data.bio] = await Promise.all([early.summary, early.conns, wanted.every((m) => have.has(m)) ? defaults
       : get("/api/biometrics/overview", { profile: profile.id, brief: true, tiles: wanted.join(",") })]);
     // Usually all are in by now, or nearly. Then the page comes whole. In the place of one that has them it always does.
-    const all = Promise.all([...coming, part("goals")].map((p) => p.done));
-    await (again ? all : Promise.race([all, new Promise((r) => { setTimeout(r, PART_MS); })]));
+    const goals = part("goals").done, all = Promise.all([...coming.map((p) => p.done), goals]), after = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    await (again ? all : Promise.race([all, after(PART_MS)]));
+    // A goal is a line on its number's tile, which makes every row taller: quick to answer, so it's worth a little longer.
+    if (!again) await Promise.race([goals, after(2 * PART_MS)]);
     const lost = again && was?.parts.find((n) => parts.get(n)?.state === "failed");
     if (lost) throw parts.get(lost).err;
     data.connections = data.conns.connections;

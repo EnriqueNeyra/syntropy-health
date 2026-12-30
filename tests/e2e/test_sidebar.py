@@ -281,6 +281,18 @@ def test_a_hidden_section_is_out_of_the_way_and_still_there(open_session):
     assert s.errors == []
 
 
+def test_a_hidden_section_is_in_the_menu_on_the_pages_under_it_too(open_session):
+    s = open_session()
+    page = s.open()
+    page.click("#nav a[data-key=records]", button="right")
+    saved(page, lambda: page.click(".dropdown >> text=Hide Records"))
+    for where in ("records", "report", "prepare"):
+        s.open(f"#/{where}")
+        assert page.locator("#nav a[aria-current=page]").get_attribute("href") == "#/records"
+    s.open("#/journal")
+    assert "records" not in shown(page)
+
+
 def test_hiding_the_section_that_is_open_hides_it(open_session):
     s = open_session()
     page = s.open("#/workouts")

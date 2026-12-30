@@ -1508,7 +1508,8 @@ async function renderStudy({ el, state, params, navigate }, id) {
   // ---------------------------------------------------------------- the menus
 
   const edit = async () => {
-    const { reports = [] } = await get(`/api/scans/${study.id}/reports`, undefined, { fresh: true }).catch(() => ({}));
+    let reports;
+    try { ({ reports = [] } = await get(`/api/scans/${study.id}/reports`, undefined, { fresh: true })); } catch (err) { toast(err.message, "bad"); return; }
     if (left) return;
     openCheck([study], study, state, { asked: true, title: "Edit details", reports, after: (saved) => navigate(`#/scans/${saved.id}`) });
   };

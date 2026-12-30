@@ -204,10 +204,9 @@ def test_a_sheet_pulled_down_by_its_top_closes(open_scan):
     page.click(".scan-room [data-action=ask]")
     sheet = page.locator(".scan-sheet")
     page.locator("#scan-ask > :not(.scan-ask-wait)").first.wait_for()          # it's taller, and its top higher, once this is in it
-    page.wait_for_function("""async () => {                  // and until all of it is
-      const top = () => document.querySelector('.scan-sheet').getBoundingClientRect().top, was = top();
-      await new Promise((r) => setTimeout(r, 300));
-      return top() === was;
+    page.evaluate("""async () => {                           // and until all of it is
+      const top = () => document.querySelector('.scan-sheet').getBoundingClientRect().top;
+      for (let was; was !== top();) { was = top(); await new Promise((r) => setTimeout(r, 300)); }
     }""")
 
     def pull(by: int) -> None:

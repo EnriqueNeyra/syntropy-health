@@ -339,7 +339,9 @@ def _life_counts(profile_id: str, narrow: record_facets.Narrowing) -> tuple[dict
                 totals[row[key]] = totals.get(row[key], 0) + row["count"]
         return [{"value": v, "label": LIFE.get(v, v) if key == "type" else v, "count": n} for v, n in totals.items()]
 
-    extra = {"type": summed(dated, "type", by_type=False), "source": summed(dated, "source", by_source=False), "year": summed(counted, "year")}
+    kinds = summed(dated, "type", by_type=False)
+    kinds += [{"value": t, "label": LIFE[t], "count": 0} for t in narrow.type if t in LIFE and all(t != k["value"] for k in kinds)]
+    extra = {"type": kinds, "source": summed(dated, "source", by_source=False), "year": summed(counted, "year")}
     return extra, sum(i["count"] for i in summed(dated, "type"))
 
 

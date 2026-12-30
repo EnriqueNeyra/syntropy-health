@@ -10,7 +10,6 @@ import unicodedata
 from collections import Counter, OrderedDict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
-from zoneinfo import ZoneInfo
 
 from app.connectors import fhir_normalize, units
 from app.connectors.fhir_normalize import partial_pressure
@@ -686,21 +685,14 @@ def _dedupe(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def _local_zone() -> ZoneInfo:
-    try:
-        return ZoneInfo(settings.timezone_name())
-    except Exception:  # noqa: BLE001
-        return ZoneInfo("UTC")
-
-
 def _local_midnight_utc(day: date) -> str:
-    return datetime(day.year, day.month, day.day, tzinfo=_local_zone()).astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return datetime(day.year, day.month, day.day, tzinfo=settings.zone()).astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def _on_the_clock(value: str) -> str:
     """A bound as the time on the person's clock, to compare with a time a source gave without an offset."""
     moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    return (moment.astimezone(_local_zone()).replace(tzinfo=None) if moment.tzinfo else moment).isoformat(timespec="seconds")
+    return (moment.astimezone(settings.zone()).replace(tzinfo=None) if moment.tzinfo else moment).isoformat(timespec="seconds")
 
 
 def _parse_bound(value: Optional[str]) -> tuple[Optional[date], bool]:

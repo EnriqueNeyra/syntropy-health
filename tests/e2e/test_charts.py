@@ -441,9 +441,16 @@ UNITS = {
     "1:80": (None, None), "2+": (None, None), "12-14": (None, None), "1E5": (None, None), "Negative": (None, None), "5 ft 11 in": (None, None), "7h 13m": (None, None),
     "1/80": (None, None), "120/80": (None, None), "1st trimester": (None, None),
     "6.1 %": (None, "%"), "14/min": (None, "/min"), "121/77 mmHg": (None, "mmHg"), "<5 mg/L": (None, "mg/L"), "97.9 °F": (None, "°F"),
-    "1.2 µIU/mL": (None, "µIU/mL"), "4 #/HPF": (None, "#/HPF"), "6.2 ×10³/µL": (None, "×10³/µL"), "6.2 x10E3/uL": (None, "x10E3/uL"),
+    "1.2 µIU/mL": (None, "µIU/mL"), "4 #/HPF": (None, "#/HPF"), "6.2 ×10³/µL": (None, "×10³/µL"), "6.2 x10E3/uL": ("6.2 ×10³/µL", "×10³/µL"), "6.2 x10(3)/uL": ("6.2 ×10³/µL", "×10³/µL"), "7 10E9/L": ("7 ×10⁹/L", "×10⁹/L"),
+    "4.87 10*6/uL": ("4.87 ×10⁶/µL", "×10⁶/µL"), "4.87 10*12/L": ("4.87 ×10¹²/L", "×10¹²/L"), "-1 x10^3/uL": ("−1 ×10³/µL", "×10³/µL"), "250x10*9/L": ("250 ×10⁹/L", "×10⁹/L"),
+    "110*6/uL": (None, None), "10*6": (None, None),
     "33ng/mL": ("33 ng/mL", "ng/mL"),
 }
+
+
+def test_a_range_says_its_unit_as_the_result_does(session):
+    said = session.open("#/trends").evaluate("async () => { const { rangeSaid } = await appModule('ui.js'); return ['150–450 10*3/uL', '-8–-4 mmol/L', '4.0-10.5 x10E3/uL', '<5 mg/L'].map(rangeSaid); }")
+    assert said == ["150–450 ×10³/µL", "−8 to −4 mmol/L", "4.0-10.5 ×10³/µL", "<5 mg/L"]
 
 
 # ------------------------------------------------------------------ on the Trends page

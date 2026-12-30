@@ -228,12 +228,15 @@ export function fmtNum(v, digits) {
 export const minus = (text, rounded) => text.replace("-", Number(rounded) === 0 ? "" : "−");
 /** "70–99", and "−8 to −4" where a dash would read as another minus. */
 export const fromTo = (low, high) => ([low, high].some((n) => /^\P{N}*−/u.test(n)) ? `${low} to ${high}` : `${low}–${high}`);     // some languages put a mark before the minus
-/** A number as a lab wrote it, with a real minus sign. */
-export const signed = (text) => String(text ?? "").replace(/^([<>≤≥]=?\s*)?-(?=[\d.])/, "$1−");
+/** A count's unit as people write it: "10*6/uL", the code for it, is ×10⁶/µL. */
+export const powers = (text) => String(text ?? "").replace(/(^|[^\w.]|\d(?=[xX×]))(?:[xX×]\s?)?10(?:[*^eE]|\()(\d{1,2})\)?\/(uL|L|mm3)\b/g,
+  (code, before, n, per) => `${before}${/\d/.test(before) ? " " : ""}×10${[...n].map((d) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]).join("")}/${{ uL: "µL", mm3: "mm³" }[per] || per}`);
+/** What a lab wrote, with a real minus sign and its unit as people write it. */
+export const signed = (text) => powers(text).replace(/^([<>≤≥]=?\s*)?-(?=[\d.])/, "$1−");
 /** A reference range as the server says it ("-8–-4 mmol/L"), written as the ranges on a chart are. */
 export function rangeSaid(text) {
   const m = String(text ?? "").match(/^(-?[\d.,]+)–(-?[\d.,]+)(?![\d–-])([^]*)$/);
-  return m ? `${fromTo(signed(m[1]), signed(m[2]))}${m[3]}` : signed(text);
+  return m ? `${fromTo(signed(m[1]), signed(m[2]))}${powers(m[3])}` : signed(text);
 }
 export function age(birthDate) {
   const d = parseDate(birthDate);
@@ -831,6 +834,9 @@ export function whyNot(title, err) {
 export function loading(lines = 3) {
   return html`<div class="stack">${Array.from({ length: lines }, () => html`<div class="skeleton" style="height:64px"></div>`)}</div>`;
 }
+
+/** A name that may go on to the next line after a slash ("Albumin/creatinine"), which browsers otherwise break inside a word. */
+export const breakable = (name) => String(name ?? "").replace(/(\p{L}\/)(?=\p{L})/gu, "$1\n").split("\n").map((part, i) => (i ? html`<wbr>${part}` : html`${part}`));
 
 export function emptyState(title, text, action = "") {
   return html`<div class="empty"><h3>${title}</h3><p>${text}</p>${action}</div>`;

@@ -343,7 +343,7 @@ const SESSIONS_SHOWN = 4;
 
 async function renderSecurity(body, { settings, redraw }) {
   const [{ sessions }, encryption, paired] = await Promise.all([get("/api/auth/sessions"), get("/api/settings/encryption"),
-    get("/api/screens").catch(() => ({ screens: [], browsers: false }))]);
+    get("/api/screens").catch((err) => ({ screens: [], err }))]);
   const on = settings.auth_required;
   const others = sessions.filter((s) => !s.device_name && !s.current);
   const ordered = [...sessions].sort((a, b) => Number(b.current || 0) - Number(a.current || 0));
@@ -359,8 +359,8 @@ async function renderSecurity(body, { settings, redraw }) {
     ${section("Computers and browsers", html`
       ${paired.screens.map((sc) => row(sc.name, `Paired ${fmtDate(sc.created_at)}${sc.last_seen_at ? `, last seen ${fmtSince(sc.last_seen_at)}` : ""}`,
         html`<button class="btn btn-sm btn-ghost" data-action="unpair-screen" data-id="${sc.id}" data-name="${sc.name}">Remove</button>`))}
-      ${paired.screens.length ? "" : html`<p class="set-none">None yet.</p>`}
-      ${isOwner() ? switchRow("browsers-on", "Let browsers on other devices pair", "Less secure than the apps: a browser can't verify this server.", paired.browsers) : ""}`,
+      ${paired.err ? html`<div id="paired-screens"></div>` : paired.screens.length ? "" : html`<p class="set-none">None yet.</p>`}
+      ${isOwner() && !paired.err ? switchRow("browsers-on", "Let browsers on other devices pair", "Less secure than the apps: a browser can't verify this server.", paired.browsers) : ""}`,
       { action: html`<button class="btn btn-sm" data-action="pair-screen">Pair a computer</button>`,
         tip: "Another computer opens Syntropy Health with the Mac or Windows app, paired once with a code. Whoever uses it still signs in." })}
     ${section(household() ? "Where you're signed in" : "Signed-in browsers", html`${ordered.slice(0, SESSIONS_SHOWN).map(session)}
@@ -375,6 +375,7 @@ async function renderSecurity(body, { settings, redraw }) {
         <li>Saved sign-ins are encrypted a second time inside the database.</li>
         <li>Each phone and AI app has its own access, which you can revoke.</li>
         <li>Every sign-in, update and export is in the <a href="#/settings/log">access log</a>.</li></ul></section>`);
+  if (paired.err) askAgain($("#paired-screens", body), paired.err, () => redraw());
   const netPanel = asBefore("net-panel", body);
   const askNet = () => networkStatus().then((net) => {
     if (isOwner()) renderNetworkPanel(netPanel, net, { onChange: () => redraw() });
@@ -556,7 +557,7 @@ async function renderLog(body) {
   mount(body, html`${[...days].map(([day, list]) => section(names.get(day) || day, list.map((e) => html`<div class="log-row">
       <span class="log-what" title="${e.action}">${auditAction(e.action, e.actor)}</span>
       <span class="log-detail" title="${e.detail || ""}">${auditDetail(e.detail, e.action)}</span>
-      <span class="log-who">${e.who || e.actor}</span>
+      <span class="log-who">${whoDid(e)}</span>
       <time>${when(e).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</time></div>`)))}
     ${events.length ? "" : html`<div class="set-list"><p class="set-none">Nothing yet. Sign-ins, updates and exports show here.</p></div>`}
     ${events.length === LOG_LENGTH ? html`<p class="set-foot">These are the latest ${LOG_LENGTH}.</p>` : ""}`);
@@ -696,6 +697,15 @@ const AUDIT_ACTIONS = {
   "scan.exported": "Downloaded a scan", "scan.ai": "Changed whether AI may see scans",
   "agent.token_created": "AI app access created", "agent.token_revoked": "AI app access revoked",
 };
+// Who did it, for what has no name of its own here, or no longer has one.
+const BY = { user: "", ai: "AI", cli: "Command line", scheduler: "Automatic", system: "Automatic" };
+const GONE_BY = { user: "Removed account", device: "Removed device", screen: "Removed computer or browser", mcp: "Removed AI app", agent: "AI app" };
+function whoDid({ who, actor = "" }) {
+  const [kind, ref] = [actor?.split(":")[0] || "", actor?.slice(actor.indexOf(":") + 1) || ""];
+  if (who && who !== actor && !(who === ref && /^[0-9a-f-]{12,}$/.test(ref))) return who;
+  return BY[actor || ""] ?? GONE_BY[kind] ?? who ?? "";
+}
+
 function auditAction(action, actor) {
   if (AUDIT_ACTIONS[action]) return AUDIT_ACTIONS[action];
   if (action?.startsWith("export.csv.")) return "Exported a CSV file";

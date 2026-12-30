@@ -38,6 +38,14 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   hours: once a step took too long, readings were stored one at a time, with the whole day worked out again after each.
 - **Connecting again at 16 eClinicalWorks practices goes to the right one.** Another practice with the same name had taken their
   place in the directory since the start of December.
+- Days are told by the server's time zone, not UTC, when a restored backup names a zone this computer doesn't know, and the log says so. A
+  count of readings that fails is said there too, and isn't started again with every page.
+- **Saving ends when the server is gone.** On a connection that had gone silent the button stayed busy for a minute or more. It now stops
+  after about 20 seconds and says that it may not have been saved. A slow server is still waited for.
+- What couldn't be loaded is no longer shown as if there were nothing: Ask's conversations, and the computers paired in Settings.
+- The number on the bell can be read in dark mode, a long test name isn't broken in the middle of a word, and a source's name has room on a
+  small phone. The access log says who did something in words, and a visit summary is under Records in the menu.
+- A blood count's unit is written as people write it (×10⁶/µL) wherever it's shown, and the bell follows at once when you mark a result as wrong.
 
 ## 1.11.2
 
