@@ -3,6 +3,11 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **In Firefox with less motion asked for, Back comes to exactly where you were.** Each return to Sources was a pixel off, and for an instant
+  a phone showed its list spaced as on a wide screen.
+
 ## 1.12.0
 
 The whole app was gone over for speed, for things that jump, and for things that fail without a word.

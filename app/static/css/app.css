@@ -2450,8 +2450,10 @@ html.keyboard-up[data-native-nav] .jr-form textarea { flex: none; height: 110px;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* No time at all for a transition: with any, however short, everything about every element that changes has a frame of what it was. A list
+     then had its wide layout first on a phone, and Back came to a place beside the one that was left. An animation's end is listened for. */
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important; scroll-behavior: auto !important; }
+    transition-duration: 0s !important; scroll-behavior: auto !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
   .typing span { animation: none !important; opacity: .6; }
   /* Standing still, it reads as stuck: it fades instead of turning. */
