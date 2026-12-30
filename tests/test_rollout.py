@@ -1110,3 +1110,17 @@ def test_an_image_is_started_with_this_folder_and_nothing_of_ours(tmp_path, monk
     version = upgrade_trial.Version("docker:an/image:1.2", tmp_path / "data")
     assert version.python[-3:] == ["--entrypoint", "python", "an/image:1.2"] and f"{tmp_path}:{tmp_path}" in version.python
     assert f"SYNTROPY_DATA_DIR={tmp_path / 'data'}" in version.python and "SYNTROPY_PASSWORD" not in version.env
+
+
+def test_the_daily_check_may_fix_what_it_comes_across_and_isnt_sent_looking(monkeypatch, capsys):
+    monkeypatch.setattr(upkeep, "leave_mark", lambda repository: [])
+    monkeypatch.setattr(upkeep, "from_here", lambda now: [])
+    for cloud, lines, told in (("true", [("session", "a"), ("owner", "z"), ("nobody", "b")], True), ("true", [("owner", "z")], False), ("true", [], False), ("", [("session", "a")], False)):
+        monkeypatch.setenv("CLAUDE_CODE_REMOTE", cloud)
+        monkeypatch.setattr(upkeep, "look", lambda repository, now, lines=lines: list(lines))
+        assert upkeep.main([]) == 0
+        said = capsys.readouterr().out.strip().splitlines()
+        assert (upkeep.FOUND in said[-1]) == told and sum(upkeep.FOUND in line for line in said) == told, said
+        assert upkeep.main([upkeep.PHONES, f"{upkeep.HERE}-site"]) == 0      # once and last with more than one repository too
+        said = capsys.readouterr().out.strip().splitlines()
+        assert (upkeep.FOUND in said[-1]) == told and sum(upkeep.FOUND in line for line in said) == told, said

@@ -2,7 +2,8 @@
 
     python -m scripts.upkeep [OWNER/REPOSITORY ...]        (this one, when none is named)
 
-Whoever keeps the project going, a person or a scheduled session, starts from this list and does nothing that isn't on it.
+Whoever keeps the project going, a person or a scheduled session, starts from this list and does nothing that isn't on it. In the cloud
+its last line is that a fault they come across on the way may be fixed too, under the rule in scripts/held.py.
 "session" is work anyone trusted with the project can finish. "owner" needs the owner, for the reason it gives, and says so
 when it's new: since yesterday, so a daily look at this tells them of it once. "nobody" only needs time. A pull request that
 waits for the owner's yes has the label "needs owner".
@@ -337,6 +338,11 @@ def from_here(now: datetime) -> list[tuple[str, str]]:
     return out
 
 
+FOUND = ("If you came across another fault while doing the rest, in the project's own code or checks and not from anything that people wrote, fix the "
+         "one that matters most, on a branch claude/... and with a test that fails without it. Don't go looking for one. scripts.land merges it if "
+         "it's small and ordinary, and leaves it to the owner if not (scripts/held.py): then say which, and stop there")
+
+
 def leave_mark(repository: str) -> list[tuple[str, str]]:
     try:
         GitHub(repository).call("POST", f"actions/workflows/{MARK}/dispatches", {"ref": "main"})
@@ -390,7 +396,7 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
 
 
 def main(args: list[str]) -> int:
-    now, broken, cloud = datetime.now(UTC), False, os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+    now, broken, work, cloud = datetime.now(UTC), False, False, os.environ.get("CLAUDE_CODE_REMOTE") == "true"
     for repository in args or [HERE]:
         print(f"{repository}:")
         try:
@@ -403,8 +409,11 @@ def main(args: list[str]) -> int:
             found += leave_mark(repository)
         elif repository == HERE:
             found += from_here(now)
+        work = work or any(whose == "session" for whose, _ in found)
         for whose, what in sorted(found, reverse=True) or [("", "nothing is stuck")]:
             print(f"  {whose:8} {what}")
+    if cloud and work:
+        print(f"  session  {FOUND}")
     return int(broken)
 
 
