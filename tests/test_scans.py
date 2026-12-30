@@ -2412,19 +2412,17 @@ def test_scans_that_came_back_stay_with_their_database_when_another_takes_its_pl
 def test_a_restored_backup_s_scans_are_its_own_before_the_next_start(client, disc, isolated_data, tmp_path_factory):
     """Restored with the command, and another database put in its place before the server was started."""
     from app import cli
-    from tests.test_backups import SECRET, _make
+    from tests.test_backups import _make
     client.__exit__(None, None, None)
     other = _move_away(isolated_data)
     second = _start_again(sign_in=False)
     _set_up(second)
     _bring_in(second, disc)
     shown = _originals(second)
-    backup = _make(tmp_path_factory.mktemp("backup"))
+    backup = _make(tmp_path_factory.mktemp("backup"), unencrypted=True)
     _delete_scans(second)               # or the copy made before the restore has them too
     second.__exit__(None, None, None)
-    secret = backup.parent / "secret"
-    secret.write_text(f"{SECRET}\n")
-    cli.main(["restore", str(backup), "--yes", "--passphrase-file", str(secret)])
+    cli.main(["restore", str(backup), "--yes"])
     restored = _move_away(isolated_data)
     _bring_home(isolated_data, other)
     _start_again().__exit__(None, None, None)
