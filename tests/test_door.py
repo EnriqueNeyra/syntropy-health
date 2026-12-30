@@ -442,6 +442,19 @@ def test_only_a_paired_devices_connection_waits_for_its_next_tap(real_door, clie
     assert _ask(phone, "/api/wearables/summary", token) == 200 and _closed_by_server(phone, 4)
 
 
+def test_the_servers_own_clock_leaves_a_paired_devices_connection_open(real_door, client, monkeypatch):
+    """uvicorn has one too, for what comes after an answer: five seconds unless told otherwise, whoever is asking."""
+    monkeypatch.setattr(door_module, "ANSWERED_IDLE_S", 0.4)
+    monkeypatch.setattr(door_module, "KNOWN_IDLE_S", 3)
+    monkeypatch.setattr(network, "home_addresses", lambda: ["192.168.1.10"])
+    made = client.post("/api/devices/pairing-code", json={}).json()
+    token = client.post("/api/devices/pair", json={"code": made["code"], "device_name": "iPhone"}).json()["device_token"]
+    phone, stranger = _tls(real_door.port), _tls(real_door.port)
+    assert _ask(phone, "/api/wearables/summary", token) == 200 and _ask(stranger) == 200
+    assert _closed_by_server(stranger, 1.2)
+    assert _ask(phone, "/api/wearables/summary", token) == 200 and _closed_by_server(phone, 5)
+
+
 def test_a_request_whose_body_stops_coming_is_closed(real_door, monkeypatch):
     monkeypatch.setattr(door_module, "BODY_STALL_S", 0.4)
     stalled = _tls(real_door.port)

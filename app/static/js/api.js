@@ -161,7 +161,7 @@ export async function api(path, { method = "GET", body, query, form, raw = false
 const CACHE_MS = 60000;
 // A page opened again after longer than that still starts with what it had, if that's no older than this (see `fromBefore`).
 const BEFORE_MS = 30 * 60000;
-const cache = new Map();        // what was asked: { at, promise, came: whether it has arrived, before: the answer it's replacing }
+const cache = new Map();        // what was asked: { at, promise, came: whether it has arrived, before: the one it's replacing, until then }
 
 const cacheKey = (path, query) => `${path}?${queryString(query)}`;
 
@@ -181,18 +181,23 @@ export function fromBefore(on = true) {
 
 export function get(path, query, { fresh = false } = {}) {
   const key = cacheKey(path, query);
-  const hit = cache.get(key), age = hit ? Date.now() - hit.at : Infinity;
   const own = (promise) => promise.then((d) => structuredClone(d));
-  if (!fresh && age < CACHE_MS) return own((opening && hit.before) || hit.promise);
-  const promise = api(path, { query });
-  const now = { at: Date.now(), promise, came: false, before: null };
-  cache.set(key, now);
-  promise.then(() => { now.came = true; }, () => { if (cache.get(key) === now) cache.delete(key); });
-  if (fresh || !opening || !hit?.came || age > BEFORE_MS) return own(promise);
-  now.before = hit.promise;
-  opening.asked.push(Promise.all([promise, hit.promise]).then(([a, b]) => JSON.stringify(a) !== JSON.stringify(b), (err) => err)
-    .finally(() => { now.before = null; }));
-  return own(hit.promise);
+  let now = cache.get(key);
+  if (!now || fresh || Date.now() - now.at >= CACHE_MS) {
+    const was = now?.came ? now : now?.before, promise = api(path, { query });
+    now = { at: Date.now(), promise, came: false, before: was && Date.now() - was.at < BEFORE_MS ? was : null };
+    cache.set(key, now);
+    const mine = now;
+    promise.then(() => { mine.came = true; mine.before = null; }, (err) => {
+      if (cache.get(key) !== mine) return;
+      // Not reached: what it said before is still what's known, and the next one to ask tries again.
+      if (err?.status === 0 && mine.before) cache.set(key, mine.before); else cache.delete(key);
+    });
+  }
+  // Whoever asked for it (the bell, a page left before it came), a page being opened doesn't wait, and hears if it's different.
+  if (fresh || !opening || !now.before) return own(now.promise);
+  opening.asked.push(Promise.all([now.promise, now.before.promise]).then(([a, b]) => JSON.stringify(a) !== JSON.stringify(b), (err) => err));
+  return own(now.before.promise);
 }
 
 export function clearCache() { cache.clear(); }

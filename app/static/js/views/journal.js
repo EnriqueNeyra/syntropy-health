@@ -88,12 +88,12 @@ function checkinDetail(e) {
   return [d.energy && `Energy: ${labelFor(ENERGY, d.energy)}`, d.stress && `Stress: ${labelFor(STRESS, d.stress)}`];
 }
 
-export async function render({ el, params, state }) {
+export async function render({ el, params, state, was }) {
   const profile = state.profile;
   let range = readRange(params, RANGE_KEY, "90");
   let category = CATEGORY_LABELS[params.get("category")] ? params.get("category") : "";
   let q = "";
-  let limit = PAGE;
+  let limit = was?.limit || PAGE;
   let res = null;
   let recent = null;       // the last 30 days of check-ins and moods, for today's card and the strips
 
@@ -289,7 +289,7 @@ export async function render({ el, params, state }) {
   el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note" && draft) { draft.note = e.target.value; keepDraft(); drawSave(); } });
   const byId = (id) => res.events.find((e) => e.id === id);
 
-  return onAction(el, {
+  const off = onAction(el, {
     range: onRange,
     cat: ({ cat }) => { category = cat; limit = PAGE; return reload(); },
     more: () => { limit += PAGE; return reload(); },
@@ -324,6 +324,7 @@ export async function render({ el, params, state }) {
       } catch (err) { toast(err.message, "bad"); btn.disabled = false; }
     },
   });
+  return Object.assign(() => off(), { place: () => ({ limit }) });
 }
 
 /** The entry saved for a check-in. */

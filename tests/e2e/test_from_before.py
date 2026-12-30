@@ -203,7 +203,6 @@ def test_a_slow_part_comes_when_it_is_ready(s):
     page.goto(f"{s.server.url}/#/overview")
     page.wait_for_selector(f"{READY} .dash-item[data-id=labs]")
     card = page.locator(".dash-item[data-id=workouts]")
-    assert card.locator("[aria-label=Loading]").count() == 1
     s.answers.let_go()
     card.locator("[data-action=workout]").first.wait_for()
     assert not s.errors

@@ -591,7 +591,7 @@ const group = (title, rows, cls = "") => (rows.length ? html`<section class="src
 let lastProblem = null;
 const PROBLEM_STAYS_MS = 60000;
 
-export async function render({ el, params, state, navigate, leaving }) {
+export async function render({ el, params, state, navigate, leaving, again }) {
   const profile = state.profile;
   mount(el, loading(4));
   let pollTimer = null;
@@ -820,10 +820,12 @@ export async function render({ el, params, state, navigate, leaving }) {
 
   await refresh();
   files.resume();
-  if (params.get("add") === "ehr") openAddHealthSystem(profile.id);
-  if (params.get("add") === "iphone" || params.get("add") === "phone") openPairing(profile).catch((err) => toast(err.message, "bad"));
-  if (params.get("add") === "import") whenShown(() => show("#import-card", "#imp-file"));
-  if (params.get("add") === "wearable") whenShown(() => show("#src-add", "#src-add h2"));
+  // What the link asked for, once: not again each time the page is drawn again in its place.
+  const add = again ? null : params.get("add");
+  if (add === "ehr") openAddHealthSystem(profile.id);
+  if (add === "iphone" || add === "phone") openPairing(profile).catch((err) => toast(err.message, "bad"));
+  if (add === "import") whenShown(() => show("#import-card", "#imp-file"));
+  if (add === "wearable") whenShown(() => show("#src-add", "#src-add h2"));
 
   const handlers = {
     "add-ehr": () => openAddHealthSystem(profile.id),

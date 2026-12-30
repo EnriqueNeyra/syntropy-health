@@ -4,7 +4,7 @@ import { api, clearCache, codeArrives, fromBefore, get, onDataChanged, onUnautho
 import { alertsFollow, markAllSeen, onAlertsChange, refreshAlerts, renderPanel, dismiss, unreadCount } from "./alerts.js";
 import {
   $, $$, appMenuChosen, busy, closeAnimated, closeDialogs, dialogOpen, dropdown, focusKey, holdDialogs, html, icon, initials, loading, modal, mount, onAction,
-  pageScroller, scrollToTop, toast, esc, wordmark, SIGNED_OUT, copyText, prefersStill,
+  holdPlace, pageScroller, scrollToTop, toast, esc, wordmark, SIGNED_OUT, copyText, prefersStill,
 } from "./ui.js";
 import { renderOnboarding, renderPasswordGate, renderSetup, renderTermsGate } from "./onboarding.js";
 import { termsCheckbox } from "./consent.js";
@@ -793,8 +793,7 @@ const scrollMemo = new Map();
 let shownHash = null;
 let drawn = null;           // the page on screen, once it has all it shows
 let drawnAt = 0;
-let typed = false;          // whether anything has been typed or chosen on it since, or since it began to be drawn again
-let stopWaiting = null;     // asking whether the server is back, for a page it couldn't answer
+let stopWaiting = null;     // asking whether the server is back, for a page it couldn't answer, or waiting for a moment to draw it again
 
 /** Draws the current address. `keepScroll` redraws in place (fresh data) without going back to the top: the page that's there stays, and
  * can be used, until the new one is ready, and stays for good if that can't be had. */
@@ -826,6 +825,8 @@ async function route(opts) {
   if (!def) return redirect("#/overview");
   const standing = keepScroll && drawn !== null && drawn === $("#view") && !cleanup?.first;
   const before = { address: ownAddress, toolbar: toolbarItems, composer: composerHandlers };
+  // What the page on screen has been opened to, for the one that takes its place: a page says so with `off.place`.
+  const was = (standing && cleanup?.place?.()) || null;
   ownAddress = null;
   stopWaiting?.();
   stopWaiting = null;
@@ -866,8 +867,7 @@ async function route(opts) {
   let shown = false, reached = 0, kept = false, failed = false;
   // `leaving`: what a page listens to outside itself ends with this, whether the page is left, replaced or never came to be.
   const over = new AbortController();
-  typed = false;
-  for (const type of ["input", "change"]) next.addEventListener(type, () => { typed = true; });
+  for (const type of ["pointerdown", "beforeinput", "change"]) next.addEventListener(type, startedOn, true);
   const show = () => {
     if (shown || seq !== renderSeq) return;
     shown = true;
@@ -879,11 +879,16 @@ async function route(opts) {
       next.classList.add("page-enter");
       next.addEventListener("animationend", () => next.classList.remove("page-enter"), { once: true });
     }
-    current.replaceWith(next);
+    const reopen = keepScroll ? opened(current) : null;
+    const swap = () => {
+      current.replaceWith(next);
+      // What needs a size to lay itself out (charts, the Overview's grid) does it now, before this page is ever painted half done.
+      next.dispatchEvent(new Event("page-shown"));
+      reopen?.(next);
+    };
+    if (keepScroll) holdPlace(current.parentElement, swap); else swap();
     // Shown while it's still loading, the page has the line above it before its own content: after it, it would push that down.
     simulated.then((has) => { if (seq === renderSeq) drawSimulatedNote(has); });
-    // What needs a size to lay itself out (charts, the Overview's grid) does it now, before this page is ever painted half done.
-    next.dispatchEvent(new Event("page-shown"));
     if (!keepScroll) scrollToTop();
     if (focused) next.querySelector(focused)?.focus({ preventScroll: true });
     if (restoreTo) { pageScroller().scrollTop = restoreTo; reached = pageScroller().scrollTop; }
@@ -893,8 +898,9 @@ async function route(opts) {
   try {
     const mod = await codeArrives(def.load());
     if (seq !== renderSeq) return;
-    const off = await mod.render({ el: next, parts, params, state, navigate, leaving: over.signal });
-    const done = Object.assign(() => { over.abort(); off?.(); }, { first: off?.first });
+    // `again`: drawn in the place of the same page, which stays until this one has all it shows. `was`: how far that one was opened.
+    const off = await mod.render({ el: next, parts, params, state, navigate, leaving: over.signal, again: standing, was, whenFree });
+    const done = Object.assign(() => { over.abort(); off?.(); }, { first: off?.first, place: off?.place });
     // Another section was opened meanwhile: this page is never shown, so release what it set up.
     if (seq !== renderSeq) { try { done?.(); } catch {} return; }
     // The line above the page comes with it: later, it would push the page down.
@@ -902,11 +908,11 @@ async function route(opts) {
     if (standing) await letUp();
     if (seq !== renderSeq) { try { done?.(); } catch {} return; }
     // What's typed or chosen on the page meanwhile isn't thrown away for fresh data, and what's open over it is finished with first.
-    if (standing && (typed || inUse())) {
+    if (standing && inUse()) {
       kept = true;
       putBack(before);
       try { done?.(); } catch {}
-      if (!typed) stopWaiting = whenFree(() => route({ keepScroll: true }));
+      drawAgain();
       return;
     }
     letGo();
@@ -925,7 +931,7 @@ async function route(opts) {
         letGo();
         next.replaceChildren(pageError(err));
       }
-      if (err?.status === 0) stopWaiting = whenBack(() => (err.code ? location.reload() : route({ keepScroll: true })));
+      if (err?.status === 0) stopWaiting = whenBack(() => (err.code && !kept ? location.reload() : drawAgain()));
       if (gone) accessEnded();
     }
   } finally {
@@ -964,28 +970,79 @@ async function route(opts) {
 /** A page opened with what it had before is drawn again, in place, if the server has something else to say now. */
 async function catchUp(seq, news, failed) {
   const [{ changed, err }] = await Promise.all([news(), new Promise((r) => { setTimeout(r, ENTERED_MS); })]);
-  if (failed || typed || seq !== renderSeq) return;
+  if (failed || seq !== renderSeq) return;
   if (err?.status === 0) {
     toast(err.message, "bad");
-    stopWaiting = whenBack(() => route({ keepScroll: true }));
-  } else if (changed || err) route({ keepScroll: true });
+    stopWaiting = whenBack(drawAgain);
+  } else if (changed || err) drawAgain();
 }
 
-/** Whether something is under way that drawing the page again would cut off: a dialog, a menu of the page's, or the page being arranged. */
-const inUse = () => dialogOpen() || Boolean($("#view")?.hasAttribute("data-in-use")) || $$(".popover").some((p) => p !== openPopover?.el);
+/** The page on screen, from what the server says now, as soon as nothing on it would be cut off by that. */
+function drawAgain() {
+  stopWaiting?.();
+  stopWaiting = whenFree(() => route({ keepScroll: true }));
+}
 
-/** Calls `fn` once it isn't. Returns what stops it. */
+// The fields of the page on screen that someone has started on, each with what it said before.
+let fields = new Map();
+const ticked = (f) => f.type === "checkbox" || f.type === "radio";
+const chosen = (f) => ticked(f) || f.type === "range" || f.localName === "select";
+const said = (f) => (ticked(f) ? f.checked : f.value ?? f.textContent);
+function startedOn(e) {
+  const f = e.target.closest?.("input, textarea, select, [contenteditable]");
+  if (!f || fields.has(f)) return;
+  fields = new Map([...fields].filter(([known]) => known.isConnected));
+  fields.set(f, e.type !== "change" ? said(f) : ticked(f) ? !f.checked : null);      // changed already
+}
+/** Whether one is being written in, or says something that isn't kept anywhere yet. `data-in-address`: it's in the page's address, so
+ * the page drawn again says the same. */
+const unfinished = () => [...fields].some(([f, was]) => f.isConnected && f.closest("#view")
+  && ((f === document.activeElement && !chosen(f)) || (said(f) !== was && !f.closest("[data-in-address]"))));
+// Saved: a box ticked or a choice made is on the server now.
+onDataChanged(() => { fields = new Map([...fields].filter(([f]) => !chosen(f))); });
+
+/** Whether something is under way that drawing the page again would cut off: a dialog, a menu of the page's, the page being arranged,
+ * something being written, or text being picked out to copy. */
+function inUse() {
+  const picked = getSelection();
+  return dialogOpen() || Boolean($("#view")?.hasAttribute("data-in-use")) || $$(".popover").some((p) => p !== openPopover?.el) || unfinished()
+    || Boolean(picked && !picked.isCollapsed && $("#view")?.contains(picked.anchorNode));
+}
+
+/** Calls `fn` once it isn't, and nothing is being pressed. Returns what stops it. */
 function whenFree(fn) {
-  const timer = setInterval(() => { if (!inUse()) { clearInterval(timer); fn(); } }, 250);
+  let timer = null;
+  const look = () => {
+    if (inUse() || pressed()) return false;
+    clearInterval(timer);
+    fn();
+    return true;
+  };
+  if (!look()) timer = setInterval(look, 250);
   return () => clearInterval(timer);
+}
+
+/** What's been opened and moved inside `page` without its address saying so: lists scrolled in their own box, and what's folded
+ * open. Returns what does the same to another drawing of it. */
+function opened(page) {
+  const name = (el) => (el.id ? `#${CSS.escape(el.id)}` : el.localName + [...el.classList].map((c) => `.${CSS.escape(c)}`).join(""));
+  const words = (el) => el.querySelector("summary")?.textContent;
+  const moved = $$("*", page).filter((el) => el.scrollTop || el.scrollLeft)
+    .map((el) => ({ key: name(el), i: $$(name(el), page).indexOf(el), top: el.scrollTop, left: el.scrollLeft }));
+  const folds = $$("details", page).map((el) => ({ key: name(el), says: words(el), open: el.open }));
+  return (next) => {
+    for (const { key, says, open } of folds) $$(key, next).filter((el) => words(el) === says).forEach((el) => { el.open = open; });
+    for (const { key, i, top, left } of moved) $$(key, next)[i]?.scrollTo({ top, left, behavior: "instant" });
+  };
 }
 
 // What's being pressed stays until it's let go of: replaced half way, it wouldn't answer.
 let pressedAt = 0;
 document.addEventListener("pointerdown", () => { pressedAt = Date.now(); }, true);
 for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, () => { setTimeout(() => { pressedAt = 0; }, 50); }, true);
+const pressed = () => Boolean(pressedAt) && Date.now() - pressedAt < 3000;
 async function letUp() {
-  while (pressedAt && Date.now() - pressedAt < 3000) await new Promise((r) => { setTimeout(r, 50); });
+  while (pressed()) await new Promise((r) => { setTimeout(r, 50); });
 }
 
 /** The page on screen stays after all: what the one meant to replace it had set is its own again. */
@@ -1401,11 +1458,11 @@ async function boot() {
 /** Overview, left open and come back to, is how things are now. (The phone apps ask for theirs by themselves.) */
 async function freshen() {
   const page = drawn;
-  const due = () => page && page === drawn && !typed && !inUse() && parseHash().route === "overview" && Date.now() - drawnAt > 60000;
+  const due = () => page && page === drawn && !inUse() && parseHash().route === "overview" && Date.now() - drawnAt > 60000;
   if (nativeNav || !due()) return;
   // A computer just woken isn't on its network yet, which is nothing to complain of.
-  if (await reachable()) { if (due()) route({ keepScroll: true }); }
-  else if (due()) { stopWaiting?.(); stopWaiting = whenBack(() => route({ keepScroll: true })); }
+  if (await reachable()) { if (due()) drawAgain(); }
+  else if (due()) { stopWaiting?.(); stopWaiting = whenBack(drawAgain); }
 }
 let started = false;
 let heldFor = null;       // whose dialogs are waiting behind the sign-in screen

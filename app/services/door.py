@@ -211,6 +211,7 @@ FIRST_REQUEST_S = 15        # to finish sending a request's headers, from connec
 # From the last answer to a paired device. Reading a page takes longer than 15 seconds, and the next tap would start with a new
 # secure connection: two more trips to the server, which away from home is a wait one can feel.
 KNOWN_IDLE_S = 90
+ANSWERED_IDLE_S = 5         # and to anyone else
 KNOWN = "syntropy.paired"
 BODY_STALL_S = 30           # between pieces of a request's body
 MAX_CONNECTIONS = 256
@@ -255,6 +256,8 @@ def _protocol_class() -> type:
             self._watch()
 
         def on_response_complete(self) -> None:
+            # uvicorn's own clock for what comes after an answer. Left at its five seconds, it closed every connection by then.
+            self.timeout_keep_alive = KNOWN_IDLE_S if (self.scope or {}).get(KNOWN) else ANSWERED_IDLE_S
             super().on_response_complete()
             self._watch()
 

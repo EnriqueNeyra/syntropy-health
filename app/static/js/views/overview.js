@@ -9,7 +9,7 @@ import { inWords } from "./records.js";
 import { flagWord, isFlagged, splitUnit } from "./trend-tools.js";
 import { duration, openWorkout } from "./workouts.js";
 import {
-  $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, facts, fmtDate, fmtDateTime, fmtNum, fmtSince, html, icon, loading, modal, mount, onAction,
+  $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, facts, fmtDate, fmtDateTime, fmtNum, fmtSince, holdPlace, html, icon, loading, modal, mount, onAction,
   plural, prefersStill, rangeSaid, raw, recordDate, resultStatus, sourceName, toast, isoDay,
 } from "../ui.js";
 import { displayUnit, fmtMeasure, recordValue, unitSystem } from "../units.js";
@@ -361,7 +361,7 @@ export function reordered(layout, ids, id) {
 }
 
 // ------------------------------------------------------------------ page
-export async function render({ el, state, navigate }) {
+export async function render({ el, state, navigate, again, was, whenFree }) {
   mount(el, loading(4));
   const profile = state.profile;
   // The summary, sources, goals and the default numbers are needed whatever the layout, so they load alongside it.
@@ -382,15 +382,16 @@ export async function render({ el, state, navigate }) {
   const part = (name) => {
     if (!parts.has(name) || parts.get(name).state === "failed") {
       const it = { state: "coming" };
-      it.done = PARTS[name]().then((got) => { data[name] = got; it.state = "here"; }, () => { it.state = "failed"; });
+      it.done = PARTS[name]().then((got) => { data[name] = got; it.state = "here"; }, (err) => { it.state = "failed"; it.err = err; });
       parts.set(name, it);
     }
     return parts.get(name);
   };
-  const data = {};
+  const data = { allInsights: was?.allInsights };
   part("goals");        // on the number tiles too
   part("insights");
-  const asked = get(`/api/profiles/${profile.id}/overview`).catch(() => ({ widgets: null }));
+  // Without it there's no page: how it starts out, in its place, would be saved over the person's own with the next change.
+  const asked = get(`/api/profiles/${profile.id}/overview`);
   // Which sections there are is known before what's in the numbers.
   asked.then(({ widgets }) => (widgets ? widgets.filter((w) => w.visible && BY_ID.has(w.id)) : WIDGETS.filter((w) => w.on))
     .flatMap((w) => BY_ID.get(w.id).needs).filter((n) => PARTS[n]).forEach(part)).catch(() => {});
@@ -414,8 +415,11 @@ export async function render({ el, state, navigate }) {
     // Always loaded: the empty state and the line on how current it is depend on them.
     [data.summary, data.conns, data.bio] = await Promise.all([early.summary, early.conns, wanted.every((m) => have.has(m)) ? defaults
       : get("/api/biometrics/overview", { profile: profile.id, brief: true, tiles: wanted.join(",") })]);
-    // Usually all are in by now, or nearly. Then the page comes whole.
-    await Promise.race([Promise.all([...coming, part("goals")].map((p) => p.done)), new Promise((r) => { setTimeout(r, PART_MS); })]);
+    // Usually all are in by now, or nearly. Then the page comes whole. In the place of one that has them it always does.
+    const all = Promise.all([...coming, part("goals")].map((p) => p.done));
+    await (again ? all : Promise.race([all, new Promise((r) => { setTimeout(r, PART_MS); })]));
+    const lost = again && was?.parts.find((n) => parts.get(n)?.state === "failed");
+    if (lost) throw parts.get(lost).err;
     data.connections = data.conns.connections;
     data.viewOnly = profile.access === "view";
     data.metrics = new Map([...defaults.headline, ...data.bio.headline].map((h) => [h.metric, h]));
@@ -432,7 +436,10 @@ export async function render({ el, state, navigate }) {
     if (def.records && !hasRecords) return null;
     const lacking = def.needs.filter((n) => PARTS[n] && !data[n]);
     if (lacking.length) {
-      return section(def.title, lacking.some((n) => parts.get(n)?.state === "failed")
+      const failed = lacking.some((n) => parts.get(n)?.state === "failed");
+      // Room is only kept for what's sure to fill it: a box that turns out empty is gone again, and all below it moves up.
+      if (!failed && !editing && !(w.id === "insights" || (w.id === "sleep" && data.metrics.has("sleep_duration")))) return null;
+      return section(def.title, failed
         ? html`<div class="widget-none" role="status">This couldn't be loaded. <button class="btn btn-sm" data-action="again" data-id="${w.id}">Try again</button></div>`
         : html`<div class="widget-none" role="status" aria-label="Loading"><div class="skeleton" style="height:64px"></div></div>`);
     }
@@ -566,7 +573,7 @@ export async function render({ el, state, navigate }) {
   // The same page drawn again in place: nothing moves that hasn't changed, and the charts don't draw themselves in again.
   const redraw = () => {
     document.documentElement.classList.add("no-intro");
-    glide(draw);
+    glide(() => holdPlace(el, draw));
   };
   /** `id` was moved: the page's sections are in the order `ids` now. */
   const reorder = (ids, id) => {
@@ -578,20 +585,18 @@ export async function render({ el, state, navigate }) {
   if (!saved.widgets) layout = startLayout();      // now that what's changed is known: a critical result comes before the numbers
   draw();
   let left = false;
-  /** Draws the page again as each part still on its way arrives. Not while it's being arranged: then once that's done. */
+  /** Draws the page again as each part still on its way arrives, when nothing on it is being used. */
   const follow = () => {
     for (const it of parts.values()) {
       if (it.state !== "coming" || it.followed) continue;
       it.followed = true;
-      it.done.then(() => {
+      it.done.then(() => whenFree(() => {
         if (left) return;
-        if (editing) { late = true; return; }
         if (!customized) layout = startLayout();
         redraw();
-      });
+      }));
     }
   };
-  let late = false;
   follow();
   // The bell's alerts come from the same summary and sources (other pages ask for them themselves). Not when another
   // person was chosen while this page loaded: they'd be this person's, shown for the next.
@@ -623,7 +628,11 @@ export async function render({ el, state, navigate }) {
     again: async ({ id }, button) => {
       button.disabled = true;
       await Promise.all(BY_ID.get(id).needs.filter((n) => PARTS[n]).map((n) => part(n).done));
-      if (!left) redraw();
+      if (left) return;
+      redraw();
+      // The keyboard goes on from what the button brought.
+      const item = $(`.dash-item[data-id="${CSS.escape(id)}"]`, el);
+      (item && $(".dash-inner > :first-child :is(a, button, [tabindex])", item))?.focus({ preventScroll: true });
     },
     edit: () => setEditing(true),
     done: async () => {
@@ -669,7 +678,6 @@ export async function render({ el, state, navigate }) {
     if (grid) quietCards(grid, on);
     const hint = $("#dash-hint", el);
     easeHeight(hint, () => mount(hint, on ? EDIT_HINT : ""));
-    if (!on && late) { late = false; redraw(); }
   };
   const stopArranging = arrange(el, {
     isEditing: () => editing, glide, haptic,
@@ -686,7 +694,9 @@ export async function render({ el, state, navigate }) {
     saved: save,
   });
   // Leaving straight after a change still saves it.
-  return () => { left = true; off(); stopArranging(); if (saveTimer) { clearTimeout(saveTimer); sendLayout(); } stopCharts.forEach((stop) => stop()); };
+  const leave = () => { left = true; off(); stopArranging(); if (saveTimer) { clearTimeout(saveTimer); sendLayout(); } stopCharts.forEach((stop) => stop()); };
+  const place = () => ({ allInsights: data.allInsights, parts: [...parts].filter(([, it]) => it.state === "here").map(([name]) => name) });
+  return Object.assign(leave, { place });
 }
 
 // ------------------------------------------------------------------ adding cards and numbers

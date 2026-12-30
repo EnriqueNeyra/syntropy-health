@@ -30,7 +30,7 @@ export function html(strings, ...values) {
 /** How to find the focused control again after its part of the page is drawn afresh. */
 export function focusKey(el) {
   if (el.id) return `#${CSS.escape(el.id)}`;
-  const attrs = ["data-action", "data-id", "data-field", "data-value", "data-i", "data-k", "data-mode", "name", "aria-label"]
+  const attrs = ["data-action", "data-id", "data-day", "data-field", "data-value", "data-i", "data-k", "data-mode", "name", "aria-label"]
     .filter((a) => el.hasAttribute(a)).map((a) => `[${a}="${CSS.escape(el.getAttribute(a))}"]`);
   return attrs.length ? el.localName + attrs.join("") : null;
 }
@@ -464,6 +464,30 @@ export function markdown(text) {
 /** What scrolls the page: the document, or in the Mac app the main column (so the sidebar stays put, as in Mac apps). */
 export function pageScroller() {
   return (document.documentElement.getAttribute("data-shell") === "mac" && document.querySelector(".main")) || document.scrollingElement;
+}
+/**
+ * Runs `change`, which draws what's in `within` again, and leaves the person where they were. What's at the top of the screen stays
+ * there, even when something above it came or went. And the page keeps its height until it's laid out: for a moment it's shorter
+ * than it's going to be, which had the browser go to its top. `within` is what stays; `change` may replace everything inside it.
+ */
+export function holdPlace(within, change) {
+  const scroller = pageScroller(), from = scroller.scrollTop;
+  if (!from || !within.isConnected) return change();
+  const at = (el) => el.getBoundingClientRect().top;
+  const marks = [];         // the first few with a name of their own: one of them may be gone afterwards
+  const find = (key) => $("#view")?.querySelector(key);
+  for (const el of $$("#view :is([data-id], [data-day], [id])")) {
+    const top = at(el), key = el.offsetHeight && top >= 0 && top < window.innerHeight ? focusKey(el) : null;     // not a hidden one
+    if (key && find(key) === el) marks.push([key, top]);
+    if (marks.length === 5) break;
+  }
+  within.style.minHeight = `${within.offsetHeight}px`;
+  let out;
+  try { out = change(); } finally { within.style.minHeight = ""; }
+  const [key, top] = marks.find(([k]) => find(k)) || [];
+  const to = key ? scroller.scrollTop + at(find(key)) - top : from;
+  if (Math.abs(scroller.scrollTop - to) >= 1) scroller.scrollTop = to;
+  return out;
 }
 export function scrollToTop() {
   // In the iPhone app's companion mode the page sits in the app's scroll view, below its title bar: the app scrolls it.
