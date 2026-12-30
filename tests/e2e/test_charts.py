@@ -194,6 +194,7 @@ def test_a_result_that_came_with_no_range_doesnt_look_in_or_out_of_one(board):
       const hit = document.querySelector('#chart .hit'), box = hit.getBoundingClientRect(), r = at('.open').getBoundingClientRect();
       hit.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: r.x + r.width / 2, clientY: box.y + 60 }));
       await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      await Promise.allSettled(document.querySelector('#chart').getAnimations({ subtree: true }).map((a) => a.finished));      // even a color that changes at once takes a frame
       return { fills: [fill(at('.open')), fill(at('.unsure')), fill(at('.flag'))], pointed: fill(document.querySelector('#chart .hover-dot')),
         keys: [...document.querySelectorAll('#chart .chart-keys span')].map((s) => s.textContent) };
     }""")
