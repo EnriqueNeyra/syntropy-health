@@ -521,6 +521,12 @@ def test_an_open_scan_stays_unless_there_is_something_new_to_show(open_scan, sca
     page.evaluate(again)
     page.wait_for_timeout(600)
     assert same() and _count(page) == at
+    page.click(".scan-room-bar [data-action=mark]")         # what was just done on it isn't news
+    page.click(".overlay [data-save]")
+    page.wait_for_selector(".scan-room-bar [data-action=mark][aria-pressed=true]")
+    page.evaluate(again)
+    page.wait_for_timeout(600)
+    assert same() and _count(page) == at
     page.route("**/*", lambda route: route.abort() if "/api/" in route.request.url or "/health" in route.request.url else route.fallback())
     page.evaluate(again)
     page.locator(".toast").get_by_text("Can't reach Syntropy Health").wait_for()

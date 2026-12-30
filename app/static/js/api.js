@@ -111,6 +111,7 @@ export function onUnauthorized(fn) { listeners.unauthorized.push(fn); }
 /** For a page that calls fetch itself (Ask's streaming): the session has ended. */
 export function signedOut() { listeners.unauthorized.forEach((fn) => fn()); }
 /** Called after any change is saved (not bookkeeping), e.g. so the iPhone app can refresh its other screens. */
+/** `fn(sent)` after anything was saved, with what was sent. */
 export function onDataChanged(fn) { listeners.changed.push(fn); }
 
 /** A query string. A list gives its name once for each value; nothing, or nothing in it, is left out. */
@@ -156,7 +157,7 @@ export async function api(path, { method = "GET", body, query, form, raw = false
   if (method !== "GET" && !keepCache) {
     // Emptied again now it's done: anything asked for while the change was under way may have the old answer.
     cache.clear();
-    listeners.changed.forEach((fn) => fn());
+    listeners.changed.forEach((fn) => fn(body));
   }
   return data;
 }

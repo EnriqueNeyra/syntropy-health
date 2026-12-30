@@ -15,7 +15,8 @@ def test_copying_works_where_the_browser_has_no_clipboard_to_ask(browser, server
     page = s.open("#/settings/general")
     page.evaluate("() => { window.__copied = []; document.addEventListener('copy', () => window.__copied.push(document.activeElement.value)); }")
     button = page.locator("[data-action=copy-folder]")
-    button.click()
+    button.focus()
+    page.keyboard.press("Enter")        # Safari gives no button the focus for a click
     page.wait_for_function(COPIED)
     assert page.evaluate("window.__copied") == [page.locator(".set-row:has([data-action=copy-folder]) code").inner_text()]
     assert button.evaluate("(b) => b === document.activeElement"), "the keyboard lost its place"

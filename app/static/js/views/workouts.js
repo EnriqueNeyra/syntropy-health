@@ -4,7 +4,7 @@
 // charts are in Trends.
 
 import { api, get } from "../api.js";
-import { appBridge, nativeNav } from "../app.js";
+import { appBridge, nativeNav, sayAddress } from "../app.js";
 import { barChart, lineChart, responsive } from "../charts.js";
 import { emptyState, esc, facts, fmtDate, fmtDateTime, fmtDayTime, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, raw, sourceName, toast } from "../ui.js";
 import { amount } from "./trend-tools.js";
@@ -115,7 +115,7 @@ export async function render({ el, params, state, was }) {
 
   const syncAddress = () => {
     const q = [rangeHash(range), type ? `type=${encodeURIComponent(type)}` : ""].filter(Boolean).join("&");
-    history.replaceState(null, "", `#/workouts${q ? `?${q}` : ""}`);
+    sayAddress(`#/workouts${q ? `?${q}` : ""}`);
   };
 
   const head = html`<div class="page-head"><div><h1>Workouts</h1></div></div>`;
@@ -264,19 +264,20 @@ export async function render({ el, params, state, was }) {
   let seq = 0, last = { range, type, limit };
   const reload = async () => {
     const n = ++seq;
+    syncAddress();       // at once: the page drawn again meanwhile, for fresh data, is drawn with this choice
     let next;
     try { next = await load(); } catch (err) {
       if (n !== seq) return;
       // What's listed is still what was chosen before, so the choice is too.
       ({ range, type, limit } = last);
       saveRange(range, RANGE_KEY);
+      syncAddress();
       draw();
       toast(err.message, "bad");
       return;
     }
     if (n !== seq) return;   // a newer choice is already loading
     last = { range, type, limit };
-    syncAddress();
     [res, tr] = next;
     document.documentElement.classList.add("no-intro");       // the same page with other numbers, not a new one
     draw();
@@ -297,7 +298,7 @@ export async function render({ el, params, state, was }) {
     progress: ({ by }) => { progressBy = by; document.documentElement.classList.add("no-intro"); draw(); },
     "max-hr": () => openMaxHeartRate(profile, tr.max_hr, reload),
   });
-  return Object.assign(() => { off(); stops.forEach((f) => f()); }, { place: () => ({ limit, progressBy }) });
+  return Object.assign(() => { seq += 1; off(); stops.forEach((f) => f()); }, { place: () => ({ limit, progressBy }) });
 }
 
 function workoutRow(w) {

@@ -282,9 +282,9 @@ function renderWearables(body, { settings, redraw }) {
     const change = unsaved;
     unsaved = null;
     if (!change) return;
-    body.closest("main")?.removeAttribute("data-in-use");
     try { await put("/api/settings/source-order", change); toast("Saved"); }
     catch (err) { toast(gone ? `Your device priority wasn't saved. ${err.message}` : err.message, "bad"); if (!gone) redraw(); }
+    if (!unsaved) body.closest("main")?.removeAttribute("data-in-use");      // until then a page drawn afresh would have the old order
   };
   const soon = debounce(save, 500);
   const wire = () => sortable($(".order-list", body), {

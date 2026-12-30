@@ -1634,7 +1634,7 @@ def conflicting_people(profile_id: str, people: list[dict[str, Any]]) -> list[di
 
 
 def alert_facts(profile_id: str) -> dict[str, Any]:
-    """Two parts of `summary`, the same as there."""
+    """Two parts of `summary` for the bell, without the results the person says are wrong."""
     return {"flagged_labs": flagged_labs(profile_id), "identity_conflict": conflicting_people(profile_id, distinct_people(identities(profile_id)))}
 
 
@@ -1652,11 +1652,9 @@ def summary(profile_id: str, lab_rows: int = 12) -> dict[str, Any]:
     allergy_note = (f"No active allergies. {len(inactive_allergies)} marked inactive." if inactive_allergies and not allergies
                     else _no_known_note(allergy_rows) if "no-known-allergies" in statements
                     else "The records say allergies haven't been asked about." if "not-asked" in statements else None)
-    labs = list_records(profile_id, "labs", limit=SUMMARY_LABS)["items"]
-    latest_by_code = _latest_labs(labs)
-    # What the person has said is wrong is still listed, saying so, but doesn't count: the result before it does (see `flagged_labs`).
-    counted = _latest_labs([lab for lab in labs if not _said_wrong(lab)])
-    flagged = _out_of_range(counted, today)
+    # What the person says is wrong is in here too, with their words: the summary for a visit shows both. Alerts leave it out (`flagged_labs`).
+    latest_by_code = _latest_labs(list_records(profile_id, "labs", limit=SUMMARY_LABS)["items"])
+    flagged = _out_of_range(latest_by_code, today)
     vitals_latest: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
     for v in list_records(profile_id, "vitals", limit=2000)["items"]:
         if _unnamed(v):
@@ -1690,7 +1688,7 @@ def summary(profile_id: str, lab_rows: int = 12) -> dict[str, Any]:
         "allergies": allergies,
         "allergy_note": allergy_note,
         "flagged_labs": flagged,
-        "lab_status": lab_status(counted),
+        "lab_status": lab_status(latest_by_code),
         "recent_labs": _first([r for r in latest_by_code.values() if not (r.get("details") or {}).get("document")], lab_rows),
         "labs_more": max(0, len(latest_by_code) - lab_rows),
         "latest_vitals": latest_vitals,

@@ -4,7 +4,7 @@
 // heart notifications) is in Trends; workouts have their own page.
 
 import { del, get, post, put } from "../api.js";
-import { setToolbar } from "../app.js";
+import { sayAddress, setToolbar } from "../app.js";
 import { $, confirmDialog, debounce, emptyState, facts, fmtNum, html, icon, loadInto, loading, modal, mount, onAction, plural, raw, sourceName, toast, isoDay } from "../ui.js";
 import { rangeHash, rangePhrase, rangePicker, rangeQuery, readRange, saveRange, wireRange } from "../range.js";
 
@@ -114,7 +114,7 @@ export async function render({ el, params, state, was }) {
 
   const syncAddress = () => {
     const parts = [rangeHash(range), category ? `category=${category}` : ""].filter(Boolean);
-    history.replaceState(null, "", `#/journal${parts.length ? `?${parts.join("&")}` : ""}`);
+    sayAddress(`#/journal${parts.length ? `?${parts.join("&")}` : ""}`);
   };
 
   // In the iPhone app, New entry is the title bar's +.

@@ -1,6 +1,7 @@
 // Timeline: one health history in order. Visits, results and diagnoses from every institution, with what was logged
 // and measured along the way: symptoms and doses from the Journal, ECGs and alerts from devices, and (by filter)
 // workouts and daily check-ins.
+import { sayAddress } from "../app.js";
 import { get } from "../api.js";
 import { filterBar } from "../filters.js";
 import { foundIn } from "../note-text.js";
@@ -68,7 +69,7 @@ export async function render({ el, params, state, navigate, was }) {
     noun: ["entry", "entries"], onChange: () => {
       const query = bar.address();
       for (const t of chosen.type) query.append("type", t);
-      history.replaceState(history.state, "", `#/timeline${query.size ? `?${query}` : ""}`);
+      sayAddress(`#/timeline${query.size ? `?${query}` : ""}`, history.state);
       expanded.clear();
       load();
     } });

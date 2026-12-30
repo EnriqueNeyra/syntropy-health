@@ -226,6 +226,12 @@ export function navigate(hash) {
 /** The section a "#/…" address belongs to. */
 function routeOf(hash) { return hash.replace(/^#\/?/, "").split(/[/?]/)[0] || "overview"; }
 
+/** What a page shows, said by its address: a link to it, a reload or Back opens the same. Not once another section has been asked for: this
+ * page is on screen until that one is there, and an answer or a pause in typing can come in between. */
+export function sayAddress(hash, state = null) {
+  if (routeOf(hash) === parseHash().route) history.replaceState(state, "", hash);
+}
+
 /** Shows another address in place of this one: redirects from old addresses, which must not open a new screen. */
 function redirect(hash) { history.replaceState(null, "", hash); route(); }
 
@@ -1038,8 +1044,13 @@ function startedOn(e) {
  * the page drawn again says the same. */
 const unfinished = () => [...fields].some(([f, was]) => f.isConnected && f.closest("#view")
   && ((f === document.activeElement && !chosen(f)) || (said(f) !== was && !f.closest("[data-in-address]"))));
-// Saved: a box ticked or a choice made is on the server now.
-onDataChanged(() => { fields = new Map([...fields].filter(([f]) => !chosen(f))); });
+// Saved: a box ticked or a choice made is on the server now, and so is what was typed if it's in what was sent.
+const written = (v) => (v && typeof v === "object" ? Object.values(v).flatMap(written) : [String(v ?? "").trim()]);
+onDataChanged((sent) => {
+  const saved = new Set(written(sent ?? {}));
+  const kept = (f) => saved.has(said(f).trim()) || (f.type === "number" && saved.has(String(Number(said(f)))));
+  fields = new Map([...fields].filter(([f]) => !chosen(f) && !kept(f)));
+});
 
 // When something was last pressed or chosen, on the page or over it: what that did isn't in a page asked for before it.
 let usedAt = 0;

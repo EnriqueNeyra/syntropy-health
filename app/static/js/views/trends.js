@@ -3,7 +3,7 @@
 // side by side instead of on two different pages.
 
 import { del, get } from "../api.js";
-import { appBridge, nativeNav, redrawPage } from "../app.js";
+import { appBridge, nativeNav, redrawPage, sayAddress } from "../app.js";
 import { barChart, lineChart, listLine, rangeStrip, responsive } from "../charts.js";
 import { metricUnit, metricValue } from "./overview.js";
 import { drawSleep } from "./sleep-view.js";
@@ -192,7 +192,7 @@ async function resultWithoutNumber(profileId, code, title, category) {
 }
 
 export async function render({ el, parts, params, state, navigate }) {
-  const profile = state.profile;
+  const profile = state.profile, asked = location.hash;
   mount(el, loading(3));
   const [labs, vitals, { metrics, left_out: leftOut }, signals] = await Promise.all([
     get("/api/observations", { profile: profile.id, category: "labs", spark: true }).then((r) => r.items),
@@ -278,7 +278,7 @@ export async function render({ el, parts, params, state, navigate }) {
   // (pull to refresh, a change on another screen, another person) would show that chart in the list's place, with no
   // way back to the list.
   let chartPushed = false;
-  const address = () => history.replaceState(null, "", nativeNav && !detailScreen ? `#/trends/${topic}` : hashFor(selected));
+  const address = () => sayAddress((nativeNav ? !detailScreen : narrow() && !showDetail) ? `#/trends/${topic}` : hashFor(selected));
   if (detailScreen) {
     $("#tr-tabs", el).hidden = true;
     el.dataset.appTitle = selected.title;     // the screen's title in the app, instead of "Trends"
@@ -679,7 +679,7 @@ export async function render({ el, parts, params, state, navigate }) {
     },
     back: () => {
       if (chartPushed) { chartPushed = false; history.back(); return; }
-      showDetail = false; layout(); scrollToTop();
+      showDetail = false; layout(); address(); scrollToTop();
     },
     range: ({ days: d }, btn) => { days = Number(d); saveDays(days); pressed(btn); return drawDetail(); },
     unit: ({ index }) => { unitChoice = Number(index) || 0; return drawDetail(); },
@@ -693,6 +693,6 @@ export async function render({ el, parts, params, state, navigate }) {
     },
     open: ({ id }) => id && openRecord(id),
   });
-  address();
+  if (location.hash === asked) address();        // not if a link asked for another chart while this one was being drawn
   return () => { off(); turns.removeEventListener("change", layout); if (stopResize) stopResize(); };
 }

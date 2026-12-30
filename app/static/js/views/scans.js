@@ -883,7 +883,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
     });
     return undefined;
   }
-  const came = JSON.stringify(study);
+  const without = (s) => JSON.stringify({ ...s, marks: null }), came = without(study);
   const owner = state.profiles.find((p) => p.id === study.profile_id);
   const canChange = owner?.access === "manage";
   const shown = study.series_list.filter((s) => s.shown && (s.volume || s.pictures.length || s.model || s.video));
@@ -1698,7 +1698,10 @@ async function renderStudy({ el, state, params, navigate }, id) {
 
   // `first`: there's one dark room, and a phone hasn't the memory for two sets of pictures. This one goes before it's drawn again, which
   // is only when this says that there's something else to show.
-  const unchanged = async () => JSON.stringify(await get(`/api/scans/${encodeURIComponent(id)}`, undefined, { fresh: true })) === came;
+  const unchanged = async () => {
+    const now = await get(`/api/scans/${encodeURIComponent(id)}`, undefined, { fresh: true });
+    return without(now) === came && JSON.stringify(now.marks || []) === JSON.stringify(marks);       // a bookmark just made here is no news
+  };
   return Object.assign(() => {
     left = true;
     stop();

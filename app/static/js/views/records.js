@@ -1,5 +1,5 @@
 import { get, post } from "../api.js";
-import { nativeNav, setToolbar } from "../app.js";
+import { nativeNav, sayAddress, setToolbar } from "../app.js";
 import { openDocumentEntry } from "./document-entry.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import { filterBar } from "../filters.js";
@@ -178,7 +178,7 @@ export async function render({ el, parts, params, state, navigate }) {
   const keepAddress = () => {
     const query = bar.address();
     if (chosen.type.length > 1) for (const t of chosen.type) query.append("type", t);
-    history.replaceState({ ...history.state, rows: wanted }, "", `#/records${chosen.type.length === 1 ? `/${chosen.type[0]}` : ""}${query.size ? `?${query}` : ""}`);
+    sayAddress(`#/records${chosen.type.length === 1 ? `/${chosen.type[0]}` : ""}${query.size ? `?${query}` : ""}`, { ...history.state, rows: wanted });
   };
 
   const drawList = () => {

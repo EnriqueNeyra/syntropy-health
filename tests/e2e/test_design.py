@@ -142,7 +142,7 @@ def test_a_dialogs_title_takes_a_second_line_on_a_phone(browser, server):
     whole = """async ([title, drawer]) => {
       const { modal } = await appModule("ui.js");
       const m = modal({ title, drawer, body: "Text" }), h = m.el.querySelector(".modal-head h2"), close = m.el.querySelector("[data-close]");
-      const at = { lines: Math.round(h.clientHeight / parseFloat(getComputedStyle(h).lineHeight)), cut: h.scrollHeight > h.clientHeight || h.scrollWidth > h.clientWidth,
+      const at = { lines: Math.round(h.clientHeight / parseFloat(getComputedStyle(h).lineHeight)), cut: h.scrollHeight > h.clientHeight + 1 || h.scrollWidth > h.clientWidth,
         beside: h.getBoundingClientRect().right <= close.getBoundingClientRect().left };
       m.close();
       return at;

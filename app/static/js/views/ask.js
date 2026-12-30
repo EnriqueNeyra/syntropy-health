@@ -1,7 +1,7 @@
 // Ask: chat about your health data with the AI chosen in Settings — a local model, your own key, or an agent on this
 // computer (read-only tools, one person at a time).
 import { del, get, patch as change, put, signedOut, unreachableMessage } from "../api.js";
-import { appCan, appScroll, followAddress, setComposer, setToolbar, shell } from "../app.js";
+import { appCan, appScroll, followAddress, sayAddress, setComposer, setToolbar, shell } from "../app.js";
 import { $, confirmDialog, dropdown, emptyState, fmtAgo, html, icon, loading, markdown, modal, mount, plural, toast, copyText, prefersStill } from "../ui.js";
 import { confirmAiProvider, confirmAiSummary } from "../consent.js";
 import { logo, logoId } from "../ai-logos.js";
@@ -645,7 +645,7 @@ export async function render({ el, state, params, navigate }) {
   const showAddress = () => {
     if (native || left) return;
     if (leavingPanelEntry) { addressWaiting = true; return; }
-    history.replaceState(history.state, "", chats.some((c) => c.id === chatId) ? `#/ask?chat=${chatId}` : "#/ask");
+    sayAddress(chats.some((c) => c.id === chatId) ? `#/ask?chat=${chatId}` : "#/ask", history.state);
   };
 
   /** Puts a conversation on screen: instantly, with what's there going straight to what's next. */

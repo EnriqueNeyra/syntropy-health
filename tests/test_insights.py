@@ -252,13 +252,13 @@ def test_the_alerts_are_made_from_the_summarys_own_facts(client, monkeypatch):
     assert len(whole["flagged_labs"]) == 3
     assert [[l.get(k) for k in SAID_IN_ALERTS] for l in facts["flagged_labs"]] == [[l.get(k) for k in SAID_IN_ALERTS] for l in whole["flagged_labs"]]
     assert facts["identity_conflict"] == whole["identity_conflict"]
-    # One the person says is wrong doesn't count, in either: the result before it does.
+    # One the person says is wrong isn't an alert: the result before it is. In the summary, which a doctor may see, it's there with their words.
     records.upsert_records(prof, first, "Lab", [lab("a", "2026-12-20", 90, "critical_high")])
     wrong = next(r for r in records.list_records(prof, "labs")["items"] if r["value_num"] == 90)
     assert client.put(f"/api/records/{wrong['id']}/override", json={"state": "wrong"}).status_code == 200
     whole, facts = client.get("/api/summary").json(), client.get("/api/summary/alerts").json()
-    assert [l["value_text"] for l in whole["flagged_labs"]] == [l["value_text"] for l in facts["flagged_labs"]] == ["40", "9", "7"]
-    assert whole["lab_status"]["flagged"] == 3 and "90" in [l["value_text"] for l in whole["recent_labs"]]      # still listed, saying so
+    assert [l["value_text"] for l in facts["flagged_labs"]] == ["40", "9", "7"]
+    assert [l["override"]["words"] for l in whole["flagged_labs"] if l["value_text"] == "90"] == ["Wrong or not this person"]
 
 
 @pytest.mark.parametrize("said, shown", [

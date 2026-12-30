@@ -17,7 +17,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **Pages no longer wait for what's being saved.** After a few minutes away, every part of a page waited for whatever was being saved at that
   moment, such as a phone's upload, and failed when that took more than 15 seconds. Signing in still waits its turn.
 - **Overview doesn't wait for its slowest part.** One that's slow comes into its own place when it's ready, and one that can't be loaded says so
-  there instead of taking the page with it. A lab result you've marked as wrong no longer counts among those out of range.
+  there instead of taking the page with it.
+- A lab result you've marked as wrong is no longer an alert, and says so on Overview.
 - **Less waiting between taps on a phone or another computer.** A paired device's connection is kept for a minute and a half instead of a few
   seconds.
 - **Locking always clears the screen in Firefox.** Once you'd been asked "Leave site?" while files were on their way and had stayed, it signed

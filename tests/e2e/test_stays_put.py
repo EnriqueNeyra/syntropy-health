@@ -436,3 +436,87 @@ def test_a_page_whose_code_is_of_another_version_offers_a_reload(s):
     page.evaluate("location.hash = '#/journal'")
     sync_api.expect(page.locator(".page-error button")).to_have_text("Reload")
     s.errors.clear()
+
+
+# ---------------------------------------------------------------- the page says what it is
+def test_a_typed_setting_that_is_saved_is_no_longer_being_written(desk):
+    """The page stayed as it was for good after a setting was typed: what it said of it, and what was chosen after it."""
+    page = desk.open("#/settings/developer")
+    epic = page.locator("details.set-fold").filter(has=page.locator("[data-action=save-cid]")).first
+    epic.locator("summary").click()
+    epic.locator("input.input").first.click()
+    page.keyboard.type("made-up-client-1234")
+    page.evaluate(MARK)
+    epic.locator("[data-action=save-cid]").first.click()
+    page.wait_for_selector(AGAIN)
+    desk.open("#/settings/general")
+    hours = page.locator("#g-ehr")
+    hours.fill("9")
+    page.keyboard.press("Tab")
+    page.locator(".toast").first.wait_for()
+    page.locator("[data-action=units]", has_text="Metric").click()
+    page.locator("[data-action=units].active", has_text="Metric").wait_for()
+
+
+def test_half_a_note_is_not_lost_to_something_else_being_saved(s):
+    page = s.open("#/journal")
+    page.locator("#jr-quick-note").fill("Slept badly")
+    page.evaluate(MARK)
+    page.evaluate("async () => { await (await appModule('api.js')).put('/api/preferences', { units: null }); }")
+    page.evaluate(REDRAW)
+    page.wait_for_timeout(500)
+    assert page.locator("#jr-quick-note").input_value() == "Slept badly"
+
+
+@pytest.mark.parametrize("where, what, asks", [
+    ("workouts", "[data-type-filter]", r"/api/biometrics/workouts"), ("trends", None, r"/api/(biometrics/metric|biometrics/daily|observations)")])
+def test_a_page_that_was_left_does_not_write_its_address_over_the_next(desk, where, what, asks):
+    page = desk.page
+    if what:
+        desk.open(f"#/{where}")
+    desk.answers.hold = asks
+    if what:
+        page.locator(what).select_option(index=2)
+    else:
+        go(page, f"#/{where}")
+        page.wait_for_timeout(400)
+    go(page, "#/journal")
+    page.wait_for_selector(f"{READY} #jr-body")
+    desk.answers.let_go()
+    page.wait_for_timeout(700)
+    assert page.evaluate("location.hash") == "#/journal"
+
+
+def test_a_choice_made_as_fresh_data_comes_is_not_undone_by_it(desk):
+    page = desk.open("#/workouts")
+    desk.open("#/journal")
+    later(page, 5 * 60)
+
+    def another(body):
+        body["summary"]["count"] = 987
+    desk.answers.edit = (r"/api/biometrics/workouts\?", another)
+    desk.answers.hold = r"/api/biometrics/(workouts|training)"
+    go(page, "#/workouts")
+    kinds = page.locator(f"{READY} [data-type-filter]")
+    kinds.wait_for()
+    kinds.select_option(index=2)
+    chosen = kinds.input_value()
+    page.wait_for_timeout(300)
+    desk.answers.let_go()
+    page.wait_for_timeout(1500)
+    page.wait_for_selector(READY)
+    assert page.locator("[data-type-filter]").input_value() == chosen
+    assert "type=" in page.evaluate("location.hash")
+
+
+def test_back_to_the_list_of_trends_is_the_list(phone):
+    page = phone.open("#/trends/labs")
+    assert "?" not in page.evaluate("location.hash")
+    page.locator("#tr-list [data-action=pick]").first.click()
+    page.locator(".split-back").wait_for()
+    phone.open("#/journal")
+    page.go_back()
+    page.locator(".split-back:visible").wait_for()
+    page.go_back()
+    page.locator("#tr-list [data-action=pick]:visible").first.wait_for()
+    assert not page.locator("#tr-detail").is_visible()
