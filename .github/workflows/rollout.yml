@@ -11,7 +11,7 @@ name: Rollout
 # By hand (Actions → Rollout → Run workflow, on main), also with a tag:
 #   hold     nobody is offered it any more. If everyone already was, the release before it is the latest again. Whoever
 #            has installed it keeps it: databases only go forward, so what's wrong is put right in a new release
-#   now      offers it to everyone without the wait, for a fix that people are waiting for. The trial still has to pass
+#   now      offers it to everyone without the wait, for a reason from the list, which the run keeps. The trial still has to pass
 #   trial    tries it again
 on:
   schedule:
@@ -24,6 +24,11 @@ on:
         required: true
       tag:
         description: Which release, like v1.2.3 (not for next)
+        required: false
+      reason:
+        description: Only for now, why it can't wait a day
+        type: choice
+        options: [not skipped, records at risk, security, broken for everyone, the owner asked]
         required: false
 
 run-name: ${{ inputs.action == 'trial' && format('Trial {0}', inputs.tag) || format('Rollout {0} {1}', inputs.action, inputs.tag) }}
@@ -180,7 +185,9 @@ jobs:
         with:
           persist-credentials: false
       - id: due
-        run: if [ "$GITHUB_EVENT_NAME" != schedule ]; then python3 -m scripts.rollout now "$TAG"; else python3 -m scripts.rollout decide; fi
+        env:
+          REASON: ${{ inputs.reason }}
+        run: if [ "$GITHUB_EVENT_NAME" != schedule ]; then python3 -m scripts.rollout now "$TAG" "$REASON"; else python3 -m scripts.rollout decide; fi
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io

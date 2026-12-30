@@ -66,6 +66,11 @@ MAX_PLACES = 8
 MIN_KEPT = 0.5          # a list that shrinks more than this is a broken feed, not a wave of closures
 MISSING_DAYS = 13       # a list that can't be downloaded fails the job at the third weekly try, not the first: see main()
 MOVES_FOR_REVIEW = 10   # same host, new path: routine in ones and twos, odd in bulk
+# The servers a vendor runs, on names that only it can give out. For Epic that's its own hosting, where health systems move to
+# from servers of theirs; any other address in its list is a health system's own.
+OWN_SERVERS = {"epic.json": r"epicproxy\.et\d+\.epichosted\.com", "ecw.json": r"fhir4\.healow\.com", "greenway.json": r"fhir-api\.fhirprod\.aws\.greenwayhealth\.com", "medhost.json": r"fhir\.yourcareuniverse\.net",
+               "modmed.json": r"[a-z0-9.-]+\.prod\.fhir\.ema-api\.com", "nextgen.json": r"fhir\.nextgen\.com", "oracle.json": r"fhir-myrecord\.cerner\.com",
+               "practicefusion.json": r"api\.(?:practicefusion|patientfusion)\.com", "trubridge.json": r"thrive-gw\.cpsi-cloud\.com"}
 SIGN_INS_LISTED = 40    # of each kind of failed sign-in: GitHub refuses a pull request's text over 65,536 characters
 # Seconds to wait before each further try at a download. One server in a dozen having a bad minute on a Monday shouldn't
 # cost a vendor its week: TruBridge's gateway answered one request with a 500, and another with a 404, between good ones.
@@ -721,9 +726,12 @@ def merge(existing: list[dict[str, Any]], entries: list[dict[str, Any]], prefix:
                 or tidy_location(old["location"]) == c["location"]]
 
     # The only one by that name, then and now, has moved; its towns may have changed along the way.
+    # Not onto an address that was another listing's while its own is still there: that's two practices, one of them renamed.
     def same_name(old: dict[str, Any]) -> list[dict[str, Any]]:
         found = by_name.get(name_key(old["name"]), [])
-        return found if len(found) == 1 and named[name_key(old["name"])] == 1 else same_name_there(old)
+        found = found if len(found) == 1 and named[name_key(old["name"])] == 1 else same_name_there(old)
+        stays = at_address(old)
+        return [c for c in found if c in stays or not stays or not was_at[address_key(c["fhir_base_url"])]]
 
     kept, pending = 0, list(existing)
     for lookup in (same_entry, same_name, addr_matches):
@@ -805,6 +813,12 @@ def _rows(text: str) -> dict[str, dict[str, Any]]:
     return {i["id"]: i for i in json.loads(text)}
 
 
+def _host(listing: dict[str, Any]) -> str:
+    """With its port, unless it's the usual one: another port can be another program's."""
+    at = urlsplit(listing["fhir_base_url"])
+    return (at.hostname or "").lower() + (f":{at.port}" if at.port not in (None, 443) else "")
+
+
 def summarize(root: Path) -> dict[str, Any]:
     """What the files under ``root`` changed since its last commit: a row per file, and why a person should look before
     this reaches anyone, if they should."""
@@ -830,6 +844,15 @@ def summarize(root: Path) -> dict[str, Any]:
                 review.append(f"{new[k]['name']} moved from {before} to {after}: new connections will sign in there.")
             else:
                 moved_same_host += 1
+        # On a server that thousands share, only the rest of the address says which practice it is.
+        were = {address_key(i["fhir_base_url"]) for i in old.values()}
+        review += [f"{new[k]['name']} ({k}) now has the address that another listing had: they may be mixed up." for k in moved if address_key(new[k]["fhir_base_url"]) in were]
+        # A new one on a server that nothing in the list was on, unless the vendor runs it.
+        hosts, servers = {_host(i) for i in old.values()}, OWN_SERVERS.get(path.name, r"(?!)")
+        for after in (new[k] for k in new if k not in old and _host(new[k]) not in hosts and not re.fullmatch(servers, _host(new[k]))):
+            review.append(f"{after['name']} is new, on {_host(after)}, which nothing in {path.name} was on: new connections would sign in there.")
+    listed = subprocess.run(["git", "ls-tree", "--name-only", "HEAD", "app/data/institutions/"], cwd=root, capture_output=True, text=True, check=True).stdout.split()
+    review += [f"{name} is gone, with everything in it." for name in listed if name.endswith(".json") and not (root / name).exists()]
     if moved_same_host > MOVES_FOR_REVIEW:
         review.append(f"{moved_same_host} listings have a new address on the same host, more than a usual week.")
     return {"rows": rows, "review": review}

@@ -36,6 +36,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   brings your records in once. This is what kept eClinicalWorks from connecting before 1.11.2, wherever else it may come up.
 - **A long upload finishes on a slow server.** Thousands of readings at once, such as an import or another app's export, could take
   hours: once a step took too long, readings were stored one at a time, with the whole day worked out again after each.
+- **Connecting again at 16 eClinicalWorks practices goes to the right one.** Another practice with the same name had taken their
+  place in the directory since the start of December.
 
 ## 1.11.2
 
