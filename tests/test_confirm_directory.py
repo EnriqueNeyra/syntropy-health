@@ -175,6 +175,11 @@ def test_a_listing_that_was_renamed_where_it_was_isnt_moved_to_its_namesake(judg
     assert waits == 1 and not ours and "listing with another name" in text
 
 
+def test_an_epic_server_thats_listed_again_by_another_name_waits_and_isnt_our_mix_up(judged):
+    again = row("epic-lakeside-hospital", "Lakeside Hospital", OLD)
+    assert judged([LAKESIDE, OTHER], [MOVED, again, OTHER])[1:3] == (1, False)
+
+
 def test_a_listing_folded_into_one_somewhere_else_waits(judged):
     """Whoever connected to it would connect to the other the next time."""
     second = row("epic-lakeside-2", "Lakeside", "https://fhir.second.example.org/R4", "AL", "Second, Inc.")
@@ -238,9 +243,9 @@ def test_the_job_fails_on_a_mix_up_of_our_own(tmp_path, mixed, code):
 
 @pytest.mark.parametrize("kind", ["many gone", "file gone", "something new"])
 def test_a_list_that_looks_wrong_cant_confirm_itself(kind):
-    def never(url):
-        raise AssertionError("nothing to ask")
-    assert confirm.Confirmation([], never, never).doubt({"kind": kind, "file": "epic.json", "pairs": [], "old": {}})
+    it = confirm.Confirmation([], None, None)
+    it.lists["epic.json"] = {refresh.address_key(OLD): [LAKESIDE]}      # it can be read, and still
+    assert "could be broken" in it.doubt({"kind": kind, "file": "epic.json", "pairs": [], "old": {}})
 
 
 def test_an_address_answers_for_itself(monkeypatch):
