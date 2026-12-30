@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 
 import pytest
+import yaml
 
 from scripts import refresh_directory as refresh
 from scripts.refresh_directory import clean_url, collapse_duplicates, is_listing, merge, readable_name, tidy, tidy_location
@@ -266,6 +267,23 @@ def test_a_closed_system_does_not_hand_its_id_to_another_with_the_same_name(clos
     out = merge(existing, [row("Memorial Health", "https://oh/R4", location="OH")], "epic-")
     assert [e["id"] for e in out] == ["epic-oh"] and not out[0].get("former_ids")
     assert "dropped (no longer published): Memorial Health" in capsys.readouterr().err
+
+
+def test_a_practice_that_was_renamed_does_not_get_a_namesakes_address():
+    """One day two had the same name, and the next one of them had a longer one: its id went to the other, in another state."""
+    fl, ma = {"id": "ecw-fl", **row("Allergy Specialists", "https://v/FL", location="Miami, FL")}, {"id": "ecw-ma", **row("Allergy Specialists of Boston", "https://v/MA", location="Boston, MA")}
+    out = {e["fhir_base_url"]: e["id"] for e in merge([fl, ma], [row("Allergy Specialists of Miami", "https://v/FL", location="Miami, FL"), row("Allergy Specialists", "https://v/MA", location="Boston, MA")], "ecw-")}
+    assert out == {"https://v/FL": "ecw-fl", "https://v/MA": "ecw-ma"}
+    # One that really moved, to an address nobody had, still keeps its id.
+    out = merge([fl], [row("Allergy Specialists", "https://v/NEW", location="Miami, FL")], "ecw-")
+    assert [e["id"] for e in out] == ["ecw-fl"]
+
+
+def test_no_eclinicalworks_id_is_another_practices_code():
+    """Its own code gives a practice its id. One that moves keeps it, so they can differ, but never by naming someone else."""
+    rows = json.loads((ROOT / "app/data/institutions/ecw.json").read_text(encoding="utf-8"))
+    by_code = {i["fhir_base_url"].rsplit("/", 1)[1].lower(): i for i in rows}
+    assert not [i["id"] for i in rows if by_code.get(i["id"].removeprefix("ecw-"), i) is not i]
 
 
 def test_tidy_applies_every_rule_and_says_what_it_dropped(capsys):
@@ -627,6 +645,32 @@ def test_a_new_listing_on_a_server_its_list_never_had_waits_for_a_person(tmp_pat
                        ("https://fhir.alpha.example.org/r4/two", False), ("https://epicproxy.et1355.epichosted.com/r4", False)):
         (folder / "epic.json").write_text(json.dumps([a, {**a, "id": "n", "name": "Riverside", "fhir_base_url": url}]))
         assert any("Riverside is new, on" in why for why in refresh.summarize(tmp_path)["review"]) == waits, url
+
+
+def test_mixed_up_listings_and_a_list_thats_gone_wait_for_a_person(tmp_path):
+    def at(id_, code):
+        return {"id": id_, "name": f"Practice {id_}", "platform": "healow", "fhir_base_url": f"https://fhir4.healow.com/fhir/r4/{code}"}
+    rows = [at("a", "AA"), at("b", "BB")]
+    folder = repo(tmp_path, {"ecw.json": rows, "medhost.json": []})
+    (folder / "ecw.json").write_text(json.dumps([at("a", "CC"), at("b", "BB")]))
+    assert refresh.summarize(tmp_path)["review"] == []      # one that moved, to an address nobody had
+    for mixed in ([at("a", "BB"), at("b", "AA")], [at("a", "BB"), at("a-2", "AA")], [at("a", "BB"), at("b", "CC")]):
+        (folder / "ecw.json").write_text(json.dumps(mixed))
+        assert any("mixed up" in why for why in refresh.summarize(tmp_path)["review"])
+    (folder / "ecw.json").write_text(json.dumps(rows))
+    (folder / "medhost.json").unlink()
+    assert any("medhost.json is gone" in why for why in refresh.summarize(tmp_path)["review"])
+
+
+def test_the_weekly_pull_request_merges_by_itself_only_when_everything_was_looked_at():
+    """And never on last week's word: that's taken back before anything new is pushed."""
+    job = yaml.safe_load(WORKFLOW)["jobs"]
+    step = next(s for s in job["pull-request"]["steps"] if "push -f" in s.get("run", ""))
+    condition = re.search(r"if (.*); then\n\s*gh pr merge \"\$branch\" --auto", step["run"])[1]
+    assert {'"$REVIEW" = 0', '"$READ" = yes', '"$SIGN_INS" = success'} <= set(re.findall(r"\[ (.*?) \]", condition)) and "||" not in condition
+    assert job["refresh"]["outputs"]["sign_ins"] == "${{ steps.sign_ins.outcome }}" and step["env"]["SIGN_INS"] == "${{ needs.refresh.outputs.sign_ins }}"
+    assert not re.search(r"\bif .*\$\(gh ", step["run"].split("gh pr view")[0]), "a question that fails inside an if doesn't stop the step"
+    assert 0 < step["run"].index("--disable-auto\n") < step["run"].index("push -f") < step["run"].index("--auto --rebase")
 
 
 def test_the_servers_that_are_vendors_own_are_the_ones_in_use():
