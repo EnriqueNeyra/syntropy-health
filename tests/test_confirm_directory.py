@@ -14,7 +14,7 @@ from scripts import upkeep
 from tests.test_directory_refresh import repo
 
 ROOT = Path(__file__).resolve().parents[1]
-OLD, NEW = "https://ssproxy.lakeside.example.org/fhir/R4", "https://ihproxy.lakeside.example.org/fhir/R4"
+OLD, NEW = "https://ssproxy.lakeside.example/fhir/R4", "https://ihproxy.lakeside.example/fhir/R4"
 
 
 def row(id_, name, url, location=None, network=None, platform="epic"):
@@ -45,7 +45,7 @@ def code(r):
 
 LAKESIDE = row("epic-lakeside", "Lakeside", OLD, "AL, MS", "Lakeside Health System, Inc.")
 MOVED = {**LAKESIDE, "fhir_base_url": NEW}
-OTHER = row("epic-other", "Prairie Clinic", "https://fhir.prairie.example.org/R4", "NE")
+OTHER = row("epic-other", "Prairie Clinic", "https://fhir.prairie.example/R4", "NE")
 
 
 @pytest.fixture()
@@ -93,9 +93,9 @@ def test_a_health_system_on_a_new_server_of_its_own_is_confirmed(judged):
     ({"down": ("address",)}, "didn't answer"),
     ({"sign_in": "portal_error"}, "its sign-in page didn't come up (portal_error)"),
     ({"sign_in": None}, "its sign-in wasn't checked"),
-    ({"says": ("Hillside Health", "ihproxy.lakeside.example.org")}, "calls itself something else"),
-    ({"says": ("Lakeside Methodist", "ihproxy.lakeside.example.org")}, "calls itself something else"),               # half a name is another's
-    ({"says": ("", "ihproxy.lakeside.example.org")}, "calls itself something else"),
+    ({"says": ("Hillside Health", "ihproxy.lakeside.example")}, "calls itself something else"),
+    ({"says": ("Lakeside Methodist", "ihproxy.lakeside.example")}, "calls itself something else"),               # half a name is another's
+    ({"says": ("", "ihproxy.lakeside.example")}, "calls itself something else"),
     ({"says": ("Lakeside Health Systems", "elsewhere.example.net")}, "belongs to another server"),
 ])
 def test_whatever_doesnt_agree_leaves_it_to_a_person(judged, case, why):
@@ -107,7 +107,7 @@ def test_whatever_doesnt_agree_leaves_it_to_a_person(judged, case, why):
     ({"name": "Lakeside Partners of Ohio"}, "its name changed"), ({"network": "Hillside Health, Inc."}, "organization it belongs to changed"), ({"location": "OR, WA"}, "other states"),
 ])
 def test_a_move_of_what_isnt_the_same_health_system_waits(judged, change, why):
-    text, waits, _, _ = judged([LAKESIDE, OTHER], [{**MOVED, **change}, OTHER], says=("Lakeside Partners of Ohio", "ihproxy.lakeside.example.org"))
+    text, waits, _, _ = judged([LAKESIDE, OTHER], [{**MOVED, **change}, OTHER], says=("Lakeside Partners of Ohio", "ihproxy.lakeside.example"))
     assert waits == 1 and why in text
 
 
@@ -116,20 +116,22 @@ def test_a_new_health_system_is_confirmed_by_its_list_and_its_address(judged):
 
 
 def test_one_that_leaves_an_address_it_shared_isnt_a_mix_up(judged):
-    assert judged([LAKESIDE, {**OTHER, "fhir_base_url": OLD}], [MOVED, {**OTHER, "fhir_base_url": OLD}])[1:3] == (0, False)
+    """Nor is it confirmed: whoever stays there may be the same one."""
+    stays = {**LAKESIDE, "id": "epic-lakeside-kids", "name": "Lakeside Kids", "fhir_base_url": OLD}
+    assert judged([LAKESIDE, stays], [MOVED, stays])[1:3] == (1, False)
 
 
 def test_a_new_health_system_that_calls_itself_another_waits(judged):
-    assert judged([OTHER], [OTHER, MOVED], says=("Somebody", "ihproxy.lakeside.example.org"))[1] == 1
+    assert judged([OTHER], [OTHER, MOVED], says=("Somebody", "ihproxy.lakeside.example"))[1] == 1
 
 
 def test_an_address_that_was_anothers_is_confirmed_only_when_its_own_is_gone_and_it_says_who_it_is(judged):
     """A health system whose several brands came together on the plain address of the server they all were on."""
-    plain, home = "https://fhir.lakeside.example.org/R4", "https://fhir.lakeside.example.org/HOME/R4"
+    plain, home = "https://fhir.lakeside.example/R4", "https://fhir.lakeside.example/HOME/R4"
     before = [row("epic-a", "OneChart", home, None, "The Lakeside Medical Center"), row("epic-b", "Lakeside Medicine", plain)]
     text, waits, ours, _ = judged(before, [{**before[0], "fhir_base_url": plain}])
     assert waits == 0 and not ours and "mixed up" in text.split("Unusual, and confirmed")[1]
-    assert judged(before, [{**before[0], "fhir_base_url": plain}], says=("Prairie", "fhir.lakeside.example.org"))[1] == 1
+    assert judged(before, [{**before[0], "fhir_base_url": plain}], says=("Prairie", "fhir.lakeside.example"))[1] == 1
 
 
 def test_a_mix_up_of_our_own_is_never_confirmed(judged):
@@ -150,7 +152,7 @@ def test_a_mix_up_of_our_own_is_never_confirmed(judged):
 
 def test_many_that_moved_at_once_are_each_asked(judged):
     def at(n, host):
-        return row(f"epic-{n}", f"Town{n}", f"https://{host}{n}.example.org/R4")
+        return row(f"epic-{n}", f"Town{n}", f"https://{host}.town{n}.example/R4")
     before = [at(n, "old") for n in range(40)]
     after = [at(n, "new") for n in range(40)]
     change = {"kind": "many moved", "file": "epic.json", "pairs": list(zip(before, after)), "old": {r["id"]: r for r in before}}
@@ -161,10 +163,10 @@ def test_many_that_moved_at_once_are_each_asked(judged):
         return it.doubt(change)
 
     def right(address):
-        n = re.search(r"new(\d+)", address)[1]
-        return f"Town{n}", f"new{n}.example.org"
+        n = re.search(r"new\.town(\d+)", address)[1]
+        return f"Town{n}", f"new.town{n}.example"
     assert doubt(change, right) == ""
-    assert "something else" in doubt(change, lambda a: right(a) if "new39." not in a else ("Hillside", "new39.example.org"))
+    assert "something else" in doubt(change, lambda a: right(a) if ".town39." not in a else ("Hillside", "new.town39.example"))
     assert "doesn't say whose" in doubt({**change, "file": "practicefusion.json"}, right)
 
 
@@ -183,7 +185,7 @@ def test_an_epic_server_thats_listed_again_by_another_name_waits_and_isnt_our_mi
 
 def test_a_listing_folded_into_one_somewhere_else_waits(judged):
     """Whoever connected to it would connect to the other the next time."""
-    second = row("epic-lakeside-2", "Lakeside", "https://fhir.second.example.org/R4", "AL", "Second, Inc.")
+    second = row("epic-lakeside-2", "Lakeside", "https://fhir.second.example/R4", "AL", "Second, Inc.")
     text, waits, _, _ = judged([LAKESIDE, second, OTHER], [{**MOVED, "former_ids": [second["id"]]}, OTHER])
     assert waits == 1 and "became part of it" in text
     was = {**LAKESIDE, "former_ids": ["epic-long-gone"]}
@@ -192,18 +194,52 @@ def test_a_listing_folded_into_one_somewhere_else_waits(judged):
 
 def test_a_name_that_several_addresses_go_by_doesnt_say_which(judged):
     """Clinics that share a network's servers, each with an address of its own, or two health systems with one name."""
-    twin = row("epic-twin", "Hillside Clinic", "https://ihproxy.lakeside.example.org/hillside/R4", None, "Lakeside Health System, Inc.")
+    twin = row("epic-twin", "Hillside Clinic", "https://ihproxy.lakeside.example/hillside/R4", None, "Lakeside Health System, Inc.")
     text, waits, _, _ = judged([LAKESIDE, twin], [MOVED, twin])
     assert waits == 1 and "more than one address" in text
-    namesake = row("epic-namesake", "The Lakeside Hospital", "https://fhir.namesake.example.org/R4", "OH")
+    namesake = row("epic-namesake", "The Lakeside Hospital", "https://fhir.namesake.example/R4", "OH")
     assert judged([namesake], [namesake, MOVED])[1] == 1
     # The server it left, which is still listed by another name that was there before, isn't a second one.
     left = row("epic-lakeside-health", "Lakeside Health", OLD + "/plain")
     assert judged([LAKESIDE, left], [MOVED, left])[1] == 0
 
 
+ELSEWHERE = "https://fhir.other-lakeside.example/R4"
+
+
+@pytest.mark.parametrize("stays, network, location", [
+    ({"fhir_base_url": OLD + "/MYCHART"}, "Lakeside Health System, Inc.", "AL"),                        # the first one's address changed too
+    ({"fhir_base_url": OLD + "/MYCHART", "name": "Lakeside Health"}, "Lakeside Health System, Inc.", "AL"),
+    ({"fhir_base_url": OLD + "/MYCHART", "name": "Riverbend"}, "Lakeside Health System, Inc.", "AL"),   # and its name with it
+    ({"name": "Lakeside Health"}, "Lakeside Health System, Inc.", "AL"),                                # it had two names there, and lost one
+    (None, None, None),                                                                                 # it isn't listed at all any more
+])
+def test_a_namesake_that_turns_up_as_one_leaves_isnt_taken_for_it(judged, stays, network, location):
+    mine = row("epic-lakeside", "Lakeside", OLD, location, network)
+    before = [mine] + ([{**mine, "id": "epic-lakeside-health", "name": "Lakeside Health"}] if stays == {"name": "Lakeside Health"} else [])
+    after = [{**mine, "fhir_base_url": ELSEWHERE}] + ([{**mine, "id": "epic-lakeside-health", **stays}] if stays else [])
+    text, waits, _, _ = judged([*before, OTHER], [*after, OTHER], says=("Lakeside", "fhir.other-lakeside.example"))
+    assert waits == 1 and "Unusual, and confirmed" not in text
+
+
+def test_a_move_under_one_domain_counts_only_when_its_all_one_health_systems(judged):
+    """A company that runs servers for many has them all under its own domain."""
+    hosted = {**OTHER, "fhir_base_url": "https://prairie.lakeside.example/R4"}
+    text, waits, _, _ = judged([LAKESIDE, hosted], [MOVED, hosted])
+    assert waits == 1 and "one that several share" in text
+
+
+def test_only_what_the_server_it_left_was_already_listed_as_isnt_a_second_one(judged):
+    new_there = row("epic-lakeside-health", "Lakeside Health", OLD + "/plain", None, "Lakeside Health System, Inc.")
+    text, waits, _, _ = judged([LAKESIDE], [MOVED, new_there])
+    assert waits == 1 and "more than one address" in text
+    # Nor is a clinic there one that only has the network in common.
+    clinic = {**new_there, "name": "Riverbend Clinic"}
+    assert judged([LAKESIDE, clinic], [MOVED, clinic])[1] == 1
+
+
 def test_the_words_of_a_name_in_another_order_are_another_name(judged):
-    assert judged([OTHER], [OTHER, {**MOVED, "name": "Texas Children's Hospital", "network": "Texas Children's Hospital"}], says=("Children's Health System of Texas", "ihproxy.lakeside.example.org"))[1] == 1
+    assert judged([OTHER], [OTHER, {**MOVED, "name": "Texas Children's Hospital", "network": "Texas Children's Hospital"}], says=("Children's Health System of Texas", "ihproxy.lakeside.example"))[1] == 1
 
 
 def test_a_listings_own_name_counts_as_much_as_its_networks(judged):
@@ -264,7 +300,7 @@ def test_an_address_answers_for_itself(monkeypatch):
         seen["stays"] = any(isinstance(h, type) and issubclass(h, confirm._StayThere) for h in handlers)
         return type("O", (), {"open": lambda self, req, timeout: seen.update(url=req.full_url) or Answer(body)})()
     monkeypatch.setattr(confirm, "build_opener", opener)
-    assert confirm.ask(NEW + "/") == ("Lakeside Health Systems", "ihproxy.lakeside.example.org") and seen == {"stays": True, "url": NEW + "/metadata"}
+    assert confirm.ask(NEW + "/") == ("Lakeside Health Systems", "ihproxy.lakeside.example") and seen == {"stays": True, "url": NEW + "/metadata"}
     assert confirm._StayThere().redirect_request(None, None, 302, "", {}, "https://elsewhere.example.net") is None
 
 
