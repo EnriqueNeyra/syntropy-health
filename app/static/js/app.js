@@ -8,7 +8,7 @@ import {
 } from "./ui.js";
 import { renderOnboarding, renderPasswordGate, renderSetup, renderTermsGate } from "./onboarding.js";
 import { termsCheckbox } from "./consent.js";
-import { startAgain, stopFiles, tellFiles } from "./incoming.js";
+import { reload, startAgain, stopFiles, tellFiles } from "./incoming.js";
 import { isSample, removeSample } from "./sample.js";
 import { searchBox } from "./search-box.js";
 import { arranged, canHide, editSections, glide, packed, phoneBar } from "./sidebar.js";
@@ -940,7 +940,7 @@ async function route(opts) {
         letGo();
         next.replaceChildren(pageError(err));
       }
-      if (err?.status === 0) stopWaiting = whenBack(() => (err.code && !kept ? location.reload() : drawAgain()));
+      if (err?.status === 0) stopWaiting = whenBack(() => (err.code && !kept ? reload() : drawAgain()));
       if (gone) accessEnded();
     }
   } finally {
@@ -1142,7 +1142,7 @@ function pageError(err) {
   if (nativeNav && (code || err?.status === 0)) appBridge({ type: "unreachable", message: unreachableMessage() });
   const box = mount(document.createElement("div"), html`<div class="empty page-error" role="alert">${icon("alert")}<h3>This page couldn't be shown</h3>
     <p>${message}</p><button class="btn" type="button">${icon("sync")}<span>${code ? "Reload" : "Try again"}</span></button></div>`);
-  box.querySelector("button").addEventListener("click", () => (code ? location.reload() : route({ keepScroll: true })));
+  box.querySelector("button").addEventListener("click", () => (code ? reload() : route({ keepScroll: true })));
   return box.firstElementChild;
 }
 

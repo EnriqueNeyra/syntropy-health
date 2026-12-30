@@ -11,7 +11,7 @@ import { PHONE_ASKS, askPassword, confirmRemoval, confirmsWithPassword, phonePas
 import { importArchive, openBackupDialog, openRestoreDialog, openScheduleDialog, scheduleText, tellLeftOut } from "../backup.js";
 import { PRIVACY_URL, SOURCE_URL, TERMS_URL } from "../consent.js";
 import { browserName, openFeedback } from "../feedback.js";
-import { startAgain } from "../incoming.js";
+import { reload, startAgain } from "../incoming.js";
 import { isSample, removeSample } from "../sample.js";
 import { sortable } from "../sortable.js";
 import {
@@ -231,7 +231,7 @@ async function renderGeneral(body, { settings, redraw, at }) {
     "copy-folder": () => copyText(folder),
     sections: (_, btn) => customizeSections(btn),
     feedback: (_, button) => openFeedback(button),
-    onboarding: async () => { await post("/api/onboarding/restart"); location.hash = "#/"; location.reload(); },
+    onboarding: async () => { await post("/api/onboarding/restart"); location.hash = "#/"; reload(); },
     units: async ({ units }) => {
       await put("/api/preferences", { units });
       setUnitPreference(units);
