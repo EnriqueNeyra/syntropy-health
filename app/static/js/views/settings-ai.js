@@ -2,7 +2,7 @@
 // in to here), which one is the default, connecting more, and access for other AI apps (MCP). Any number can be
 // connected; Ask's model menu switches between all of them.
 import { del, get, post, put } from "../api.js";
-import { $, confirmDialog, fmtDate, fmtSince, html, icon, modal, mount, onAction, plural, toast, withInfo, copyText, atOnce } from "../ui.js";
+import { $, confirmDialog, fmtDate, fmtSince, html, icon, modal, mount, onAction, plural, toast, withInfo, copyText, atOnce, busy, hold, onReturn } from "../ui.js";
 import { askAiProvider, sentTo, saveAi, vendorKey, whoGets } from "../consent.js";
 import { logo, logoId } from "../ai-logos.js";
 import { openModelPicker } from "../model-picker.js";
@@ -77,16 +77,18 @@ function snippets(url, token, local) {
 }
 
 export async function renderAiTab(body, { state, redraw }) {
+  const everyones = Promise.all([get("/api/agents/tokens"), get("/api/profiles")]);
+  everyones.catch(() => {});      // said where it's waited for
+  const owners = state.status?.account?.owner === false ? [] : [get("/api/agents/local-command"), get("/api/ai/agents", { last: true }, { fresh: true })].map((asked) => asked.catch(() => null));
   const cfg = await get("/api/ai/config", { chat: true }, { fresh: true });
   // Connecting an AI is the owner's (it serves everyone); anyone switches between them and agrees for themselves.
   const owner = cfg.can_configure !== false;
-  const [{ tokens }, { profiles }, local, last] = await Promise.all([get("/api/agents/tokens"), get("/api/profiles"),
-    owner ? get("/api/agents/local-command") : null, owner ? get("/api/ai/agents", { last: true }, { fresh: true }) : null]);
+  const [[{ tokens }, { profiles }], local = null, last = null] = await Promise.all([everyones, ...(owner ? owners : [])]);
   const url = `${location.origin}/mcp`;
   const providers = Object.fromEntries(cfg.providers.map((p) => [p.id, p]));
   // Finding AI apps means asking each one's own program, which can take seconds: the page starts with what was found last
   // time, and is corrected once they've answered.
-  let agents = { agents: [], available: false, ...last, looking: Boolean(last?.available) };
+  let agents = { agents: [], available: false, ...last, looking: Boolean(last?.available), failed: owner && !last };
   let detected = null;          // local AI servers found on this computer, once the scan finishes
   let scanning = true;
 
@@ -94,9 +96,10 @@ export async function renderAiTab(body, { state, redraw }) {
   const consent = async (name, vendor) => {
     if (cfg.cloud_acks.some((a) => a.vendor === vendor)) return {};
     await scansKnown;
-    return (await askAiProvider(name, vendor, scansOn() ? "later" : "")) ? { acknowledged: true, vendor } : null;
+    return (await askAiProvider(name, vendor, scansOn() || scansFailed ? "later" : "")) ? { acknowledged: true, vendor } : null;
   };
   let scanChoices = [];
+  let scansFailed = false;      // they couldn't be had: then nobody is told that scans aren't seen
   let scansKnown = null;        // resolves once they're here
   const scansOn = () => scanChoices.some((c) => c.on);
   const isDefault = (id, agent) => cfg.configured && (agent ? cfg.provider === "agent" && cfg.agent_id === agent : cfg.provider === id);
@@ -146,12 +149,13 @@ export async function renderAiTab(body, { state, redraw }) {
 
   const connectedList = () => {
     const rows = connectedRows();
-    if (!rows.length) return agents.looking ? html`<p class="set-foot set-looking">Looking for AI apps on this computer…</p>` : "";
-    return section("Connected", rows.map((r) => html`<div class="set-row ai-conn">${logo(r.logo, r.label, "", r.kind === "local" ? "monitor" : "globe")}
+    if (!rows.length && !agents.failed) return agents.looking ? html`<p class="set-foot set-looking">Looking for AI apps on this computer…</p>` : "";
+    const failed = agents.failed ? html`<p class="set-none" role="alert">The AI apps on this computer couldn't be checked. <button class="btn btn-sm" data-action="agents-again">Try again</button></p>` : "";
+    return section("Connected", [...rows.map((r) => html`<div class="set-row ai-conn">${logo(r.logo, r.label, "", r.kind === "local" ? "monitor" : "globe")}
         <div class="set-label"><div class="set-title"><span>${r.label}</span>${r.isDefault ? html`<span class="tag">Default</span>` : ""}${r.private ? html`<span class="tag">Private</span>` : ""}</div>
           <div class="set-hint facts">${r.facts.filter(Boolean).map((f) => html`<span>${f}</span>`)}</div></div>
         <div class="set-control">${r.isDefault ? "" : html`<button class="btn btn-sm btn-ghost hide-narrow" data-action="make-default" data-id="${r.id}">Make default</button>`}
-          <button class="btn btn-sm" data-action="manage" data-id="${r.id}" aria-label="Manage ${r.label}">Manage</button></div></div>`),
+          <button class="btn btn-sm" data-action="manage" data-id="${r.id}" aria-label="Manage ${r.label}">Manage</button></div></div>`), failed],
       { action: html`<button class="btn btn-sm" data-action="add-ai">Add an AI</button>`,
         tip: "Switch between these from Ask's model menu. A new chat starts with the default." });
   };
@@ -216,6 +220,7 @@ export async function renderAiTab(body, { state, redraw }) {
 
   // Whether AI may see each person's scans (`scanChoices`): off until someone who manages them turns it on. Only people with scans.
   const scansList = () => {
+    if (scansFailed) return section("Scans", html`<p class="set-none" role="alert">Whether AI can see scan images couldn't be loaded. <button class="btn btn-sm" data-action="scans-again">Try again</button></p>`);
     const shown = scanChoices.filter((c) => c.scans || c.on);
     if (!shown.length) return "";
     const whose = (c) => (profiles.length === 1 ? "" : `${c.name}'s `);
@@ -223,9 +228,11 @@ export async function renderAiTab(body, { state, redraw }) {
       <div class="set-control"><span class="switch"><input type="checkbox" data-scan-ai="${c.id}" aria-label="Let AI see ${c.name}'s scan images" ${c.on ? "checked" : ""}><span></span></span></div></label>`),
     { tip: "Ask sends the picture on screen with a question about it, and AI apps that read the records can see a few key images. Never the original files." });
   };
-  scansKnown = Promise.all(profiles.filter((p) => p.access === "manage").map((p) => get("/api/scans/ai", { profile: p.id }, { fresh: true })
-    .then((r) => ({ id: p.id, name: p.name, ...r }), () => null)))
-    .then((found) => { scanChoices = found.filter(Boolean); if (scanChoices.some((c) => c.scans || c.on)) draw(); });
+  const loadScanChoices = () => Promise.all(profiles.filter((p) => p.access === "manage").map((p) => get("/api/scans/ai", { profile: p.id }, { fresh: true })
+    .then((r) => ({ id: p.id, name: p.name, ...r }))))
+    .then((found) => { scanChoices = found; scansFailed = false; }, () => { scansFailed = true; })
+    .then(() => { if (scansFailed || scanChoices.some((c) => c.scans || c.on)) draw(); });
+  scansKnown = loadScanChoices();
   body.addEventListener("change", async (e) => {
     const box = e.target.closest("[data-scan-ai]");
     if (!box) return;
@@ -265,7 +272,7 @@ export async function renderAiTab(body, { state, redraw }) {
     agents = { ...agents, looking: true };
     draw();
     // Not being able to look leaves what was there.
-    try { agents = await get("/api/ai/agents", { refresh }, { fresh: true }); } catch { agents = { ...agents, looking: false }; }
+    try { agents = await get("/api/ai/agents", { refresh }, { fresh: true }); } catch { agents = { ...agents, looking: false, failed: !agents.agents.length }; }
     if (body.isConnected) draw();
   };
   const lookAgain = () => look(true);
@@ -302,12 +309,11 @@ export async function renderAiTab(body, { state, redraw }) {
 
   // Back from the app that was just asked something: what it looked up shows here.
   const seeLookups = async () => {
-    if (document.hidden || !tokens.length) return;
+    if (!tokens.length) return;
     try { tokens.splice(0, tokens.length, ...(await get("/api/agents/tokens", null, { fresh: true })).tokens); } catch { return; }
     if (body.isConnected) draw();
   };
-  document.addEventListener("visibilitychange", seeLookups);
-  window.addEventListener("focus", seeLookups);
+  const stopLooking = onReturn(seeLookups);
 
   const off = onAction(body, {
     "add-ai": addAi,
@@ -317,9 +323,9 @@ export async function renderAiTab(body, { state, redraw }) {
       const p = providers[id];
       return choose({ provider: id, model: p.saved_model || p.default_model }, id === "local" || id === "custom" ? p.label : NAME[id]);
     },
-    "test-ai": async (_, btn) => {
-      btn.disabled = true;
-      btn.textContent = "Testing…";
+    "agents-again": (_, btn) => busy(btn, () => look(false)),
+    "scans-again": (_, btn) => busy(btn, loadScanChoices),
+    "test-ai": (_, btn) => busy(btn, async () => {
       try {
         const r = await post("/api/ai/test");
         toast(cfg.kind === "agent" ? `Working: ${r.model} replied in ${r.seconds}s.`
@@ -328,9 +334,7 @@ export async function renderAiTab(body, { state, redraw }) {
               : `Working: ${r.model} replied in ${r.seconds}s. This test couldn't tell whether it can look things up.`, "good");
         if (cfg.kind !== "agent" && r.tools !== cfg.tools) return redraw();
       } catch (err) { toast(err.message, "bad"); }
-      btn.disabled = false;
-      btn.textContent = "Test";
-    },
+    }, "Testing…"),
     "withdraw-ai": async ({ id, name }) => {
       if (!(await confirmDialog(`Take back your agreement with ${name}?`, "Nothing more is sent to it for you. What it has already received stays under its own terms.", { confirmLabel: "Take back", danger: true }))) return;
       try { await del("/api/ai/acknowledge", { vendor: id }); redraw(); } catch (err) { toast(err.message, "bad"); }
@@ -345,8 +349,7 @@ export async function renderAiTab(body, { state, redraw }) {
   });
   return () => {
     off();
-    document.removeEventListener("visibilitychange", seeLookups);
-    window.removeEventListener("focus", seeLookups);
+    stopLooking();
   };
 }
 
@@ -365,10 +368,11 @@ function connectModal({ logoKey, title, lead, connected, onDisconnect, fallback 
   });
   m.el.classList.add("ai-connect-modal");
   m.el.querySelector("[data-cancel]").addEventListener("click", () => m.close());
-  m.el.querySelector("[data-disconnect]")?.addEventListener("click", async () => {
+  m.el.querySelector("[data-disconnect]")?.addEventListener("click", async (e) => {
+    const button = e.currentTarget;
     if (!(await confirmDialog(`Disconnect ${title}?`, "Its key or address is removed. Your chats stay.",
       { confirmLabel: "Disconnect", danger: true }))) return;
-    await onDisconnect();
+    try { await busy(button, onDisconnect); } catch (err) { toast(err.message, "bad"); return; }
     m.close();
   });
   const form = m.el.querySelector(".ai-connect-form");
@@ -456,13 +460,13 @@ function connectKey({ id, cfg, providers, consent, done }) {
     const makeDefault = !cfg.configured || isDefault || !!$("#make-default", form)?.checked;
     const body = { provider: id, model: $("#ai-model", form).value, make_default: makeDefault, password, ...agreed, ...(key ? { api_key: key } : {}),
       ...(custom ? { base_url: $("#custom-url", form).value, label: $("#custom-label", form).value, allow_public_http: !!$("#custom-http", form)?.checked } : {}) };
-    connectBtn.disabled = true;
+    const letGo = hold(connectBtn);
     try {
-      if (!(await saveAi(body))) { connectBtn.disabled = false; return; }
+      if (!(await saveAi(body))) { letGo(); return; }
     } catch (err) {
       if (/unencrypted/.test(err.message)) { allowHttp = true; draw(); }
       toast(err.message, "bad");
-      connectBtn.disabled = false;
+      letGo();
       return;
     }
     m.close();
@@ -499,7 +503,8 @@ function connectLocal({ address, cfg, detected, consent, done }) {
   // Where the chosen model's questions go on to: null when it runs on that server, and undefined until that's known.
   const goesTo = () => st.passedOn?.[$("#local-model", form)?.value];
   const draw = () => {
-    const keep = { url: $("#local-url", form)?.value, key: $("#local-key", form)?.value || "", def: $("#make-default", form)?.checked };
+    const keep = { url: $("#local-url", form)?.value, key: $("#local-key", form)?.value || "", def: $("#make-default", form)?.checked,
+      typing: Boolean($(".ai-more", form)?.contains(document.activeElement)) };         // what this computer has is still being found
     mount(form, html`
       ${servers.length ? html`<div class="label">Found on ${detected.in_docker ? "the computer running Docker" : "this computer"}</div>
         <div class="ai-options">${servers.map((s) => html`<button class="ai-option ${s.base_url === st.address ? "selected" : ""}" data-server="${s.base_url}"
@@ -512,7 +517,7 @@ function connectLocal({ address, cfg, detected, consent, done }) {
           ${detected?.in_docker ? html`<br>Syntropy Health is in Docker, so it looks at host.docker.internal. On Linux, the compose file
             needs <code>extra_hosts: ["host.docker.internal:host-gateway"]</code>, and the AI server must listen on more than 127.0.0.1
             (Ollama: OLLAMA_HOST=0.0.0.0).` : ""}</div>`}
-      <details class="ai-more" ${servers.length && !(!st.checked && st.address) ? "" : "open"}>
+      <details class="ai-more" ${servers.length && !(!st.checked && st.address) && !keep.typing ? "" : "open"}>
         <summary>Another computer, or a server that needs a key</summary>
         <div class="grid grid-2">
           <div class="field"><label class="label" for="local-url">Address</label>
@@ -558,8 +563,19 @@ function connectLocal({ address, cfg, detected, consent, done }) {
   form.addEventListener("click", (e) => {
     const b = e.target.closest("[data-server]");
     if (b) { const s = servers.find((x) => x.base_url === b.dataset.server); Object.assign(st, { address: s.base_url, name: s.name, models: s.models, passedOn: s.passed_on, private: true, checked: true }); draw(); }
-    if (e.target.closest("[data-check]")) check($("#local-url", form).value, "");
+    const again = e.target.closest("[data-check]");
+    if (again) busy(again, () => check($("#local-url", form).value, ""));
   });
+  // What's saved is what was checked: with another address or key in the boxes, that has to be checked first.
+  form.addEventListener("input", (e) => {
+    if (!["local-url", "local-key"].includes(e.target.id) || !st.models.length) return;
+    st.models = [];
+    st.checked = false;
+    connectBtn.disabled = true;
+    $("#local-model", form)?.closest(".field").remove();
+    $("#local-status", form).textContent = "Check the address to see its models.";
+  });
+  form.addEventListener("keydown", (e) => { if (e.key === "Enter" && ["local-url", "local-key"].includes(e.target.id)) { e.preventDefault(); $("[data-check]", form).click(); } });
   connectBtn.addEventListener("click", async () => {
     const to = goesTo();
     const who = whoGets(st.name || "That server", st.address, to);
@@ -569,15 +585,15 @@ function connectLocal({ address, cfg, detected, consent, done }) {
     const password = key || st.address !== (saved.base_url || "") ? await askPassword("A model on your computer", PHONE_ASKS) : undefined;
     if (password === null) return;
     const makeDefault = !cfg.configured || isDefault || !!$("#make-default", form)?.checked;
-    connectBtn.disabled = true;
+    const letGo = hold(connectBtn);
     try {
       const saved = await saveAi({ provider: "local", base_url: st.address, model: $("#local-model", form).value, label: st.name || "Local model",
         allow_public_http: !!$("#local-http", form)?.checked, make_default: makeDefault, password, ...agreed, ...(key ? { api_key: key } : {}) });
-      if (!saved) { connectBtn.disabled = false; return; }
+      if (!saved) { letGo(); return; }
     } catch (err) {
       if (/unencrypted/.test(err.message)) { st.needsConfirm = true; draw(); }
       toast(err.message, "bad");
-      connectBtn.disabled = false;
+      letGo();
       return;
     }
     m.close();

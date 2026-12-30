@@ -41,8 +41,22 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - Days are told by the server's time zone, not UTC, when a restored backup names a zone this computer doesn't know, and the log says so. A
   count of readings that fails is said there too, and isn't started again with every page.
 - **Saving ends when the server is gone.** On a connection that had gone silent the button stayed busy for a minute or more. It now stops
-  after about 20 seconds and says that it may not have been saved. A slow server is still waited for.
-- What couldn't be loaded is no longer shown as if there were nothing: Ask's conversations, and the computers paired in Settings.
+  after about 20 seconds and says that it may not have been saved. An upload and an answer in Ask end too. A slow server is still waited for.
+- **What couldn't be loaded says so in its own place, with Try again,** and the rest of the page is there: a measure's home readings and what it
+  can be compared with, goals, the parts of Settings → AI. It's no longer shown as if there were nothing, or left out without a word.
+- **A setting that couldn't be saved goes back to what it is.** The time zone, how often sources are checked and the age for signing in went
+  on showing what you had chosen.
+- **Sources opens without slowing the server down.** Each time, it had the whole list of health systems read, which took five seconds of a
+  small computer's time.
+- **Names have room in a window of any size.** Between a phone's width and a wide window, a source was called "La k…" and the access log ran
+  one letter to a line. Workouts, moods and Trends' names are whole on a small phone.
+- **Larger text on a phone cuts nothing short.** A number's name on Overview read "Resting …", Ask's title stood one letter to a line at the
+  largest sizes, and the names under the tabs ran into each other.
+- A page still waiting for a slow server says so after a few seconds, rather than only showing its gray boxes.
+- **Choosing someone else takes the last person's page away at once.** On a slow connection their records stayed on screen for up to 0.7 seconds
+  under the new name, in browsers and in the phone apps.
+- **Trends, Ask and Settings open sooner away from home.** Each asked for one thing after another, up to four trips to the server and back. What a
+  page needs is now asked for together, and a chart doesn't wait for goals or for what's marked on it.
 - The number on the bell can be read in dark mode, a long test name isn't broken in the middle of a word, and a source's name has room on a
   small phone. The access log says who did something in words, and a visit summary is under Records in the menu.
 - A blood count's unit is written as people write it (×10⁶/µL) wherever it's shown, and the bell follows at once when you mark a result as wrong.
@@ -54,6 +68,23 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - Choosing a database that was set aside brings its last changes too, which were left out if the app had been stopped while it was in use. It
   opens after a backup from another computer has been restored there as well: this computer's key is kept beside the one that came with it.
 - A zip backup restored from that page can be one that holds its own key. It said the key wasn't on this computer.
+- **Nothing you've typed or chosen is lost on the way.** A check-in half filled in stays when you log something else, a date can be typed in Journal,
+  Workouts and lab results, and a question half typed in Ask is there when you come back. "Add lab results" no longer closes by itself when something
+  it can do without couldn't be loaded.
+- **Back takes you where you were:** the same place in the list, with the search, the filters and the period you had chosen, in Records, Timeline,
+  Journal, Workouts, Trends and Scans.
+- **What you press counts once, and shows that it's working.** On a slow server a lab result or a medicine could be saved twice, and many buttons
+  looked as if nothing had happened. Enter presses the main button in every dialog.
+- **A record corrected or deleted from another page is up to date there too.** A deleted result stayed listed behind it, and opening it gave an error.
+- **A model on another computer is the one you typed.** Changing its address and saving without checking it kept the old one and said it was connected.
+- **A scan whose pictures can't be loaded has Try again,** says that it's opening on a slow server, and asks before deleting a bookmark. A download that
+  has stopped coming says so.
+- Search works the same everywhere: every word counts, in any order, and an x clears it. Where nothing is found, one button clears the filters.
+- A page that was following an update, or a source being updated, goes on when the server is away for a moment.
+- Splits are in minutes and seconds, and counts read "1,200 of 14,000". With less motion chosen, a spinner fades instead of standing still.
+- Overview's numbers are one panel from the first moment. They used to come as separate boxes and slide together each time.
+- A button keeps its color while it saves instead of flashing, and can be read under the pointer. The keyboard stays on it.
+- A list of readings no longer opens with its date field selected, which brought up a phone's date picker.
 
 ## 1.11.2
 

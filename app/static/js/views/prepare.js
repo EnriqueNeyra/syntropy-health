@@ -2,7 +2,7 @@
 import { get, put } from "../api.js";
 import { appBridge, nativeNav, setToolbar } from "../app.js";
 import { recordValue } from "../units.js";
-import { $, busy, capitalize, emptyState, facts, fmtDate, html, icon, loadInto, loading, mount, plural, rangeSaid, sourceName, toast, isoDay } from "../ui.js";
+import { $, busy, capitalize, emptyState, facts, fmtDate, html, icon, loadInto, loading, mount, plural, rangeSaid, sourceName, toast, isoDay, onDate } from "../ui.js";
 import { flagWord, splitUnit } from "./trend-tools.js";
 
 // Said on the row only when it changes how the row reads: a visit that was cancelled, an allergy that's resolved.
@@ -121,6 +121,6 @@ export async function render({ el, state }) {
   const markDate = () => $("#prep-date", el).toggleAttribute("data-empty", !$("#prep-date", el).value);
   $("#prep-date", el).addEventListener("input", markDate);
   $("#prep-visit", el).addEventListener("change", (e) => { $("#prep-date", el).value = ""; markDate(); show(e.target.value); });
-  $("#prep-date", el).addEventListener("change", (e) => { $("#prep-visit", el).value = ""; show(e.target.value); });
+  onDate(el, "#prep-date", (field) => { $("#prep-visit", el).value = ""; show(field.value); });
   $("#prep-print", el)?.addEventListener("click", () => appBridge({ type: "print" }) || window.print());
 }

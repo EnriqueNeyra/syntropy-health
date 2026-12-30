@@ -15,7 +15,7 @@ import { reload, startAgain } from "../incoming.js";
 import { isSample, removeSample } from "../sample.js";
 import { sortable } from "../sortable.js";
 import {
-  $, busy, capitalize, confirmDialog, debounce, dropdown, fmtDate, fmtDateTime, fmtSince, html, icon, info, initials, loading, modal, mount, onAction, plural, raw, toast, whyNot, withInfo, copyText, askAgain, atOnce,
+  $, busy, capitalize, confirmDialog, debounce, dropdown, fmtDate, fmtDateTime, fmtSince, html, icon, info, initials, loading, modal, mount, onAction, plural, raw, toast, whyNot, withInfo, copyText, askAgain, atOnce, hold,
 } from "../ui.js";
 
 // Settings' pages, as the side navigation (or, on a phone, the list Settings opens as) groups them. Those marked owner
@@ -86,6 +86,11 @@ function reveal(node, frames = 120) {
   else if (frames) requestAnimationFrame(() => reveal(node, frames - 1));
 }
 
+const LOG_LENGTH = 200;
+// What a section always needs, asked for along with the settings instead of after them. Each is asked for again where it's used, and
+// answered by this.
+const ALONG = { general: [["/api/settings/timezones"]], security: [["/api/auth/sessions"], ["/api/settings/encryption"], ["/api/screens"]], log: [["/api/audit", { limit: LOG_LENGTH }]] };
+
 let opening = false;        // a page is being opened from Settings' list: its way back is then Back
 
 export async function render({ el, parts, state, navigate, leaving }) {
@@ -127,6 +132,8 @@ export async function render({ el, parts, state, navigate, leaving }) {
   });
   const body = $("#set-body", el);
   const redraw = () => {
+    const now = location.hash.split(/[/?]/);
+    if (now[1] !== "settings" || (now[2] && now[2] !== tab)) return;       // gone from here since: a dialog that closes with the page, say
     if (parts[1]) history.replaceState(history.state, "", `#/settings/${tab}`);      // what the address pointed out has been seen
     redrawPage();
   };
@@ -140,12 +147,21 @@ export async function render({ el, parts, state, navigate, leaving }) {
   };
   narrow.addEventListener("change", fit, { signal: leaving });
   if (alone) { mount(body, ""); return; }
+  for (const asked of ALONG[tab] || []) get(...asked).catch(() => {});
   const settings = await get("/api/settings");
   const draw = { general: renderGeneral, people: renderPeople, wearables: renderWearables, ai: renderAiTab, security: renderSecurity, data: renderData, log: renderLog, developer: renderDeveloper }[tab];
   return draw(body, { settings, state, redraw, at: parts[1] });
 }
 
 // ------------------------------------------------------------------ General
+/** A field that saves as it's changed, and what's saved of it: what couldn't be saved isn't left standing there as if it were. */
+function keeping(field) {
+  const menu = field.localName === "select";
+  const was = field.dataset.kept ?? (menu ? [...field.options].find((o) => o.defaultSelected)?.value : field.defaultValue) ?? field.value;
+  const tried = field.value;
+  return { keep(value) { field.dataset.kept = value; }, restore() { if (field.value === tried) field.value = was; } };
+}
+
 /** A panel that's asked for by itself, still saying what it did while the page is drawn again around it. */
 function asBefore(id, body) {
   const now = $(`#${id}`, body), was = $(`#view #${id}`);
@@ -206,9 +222,10 @@ async function renderGeneral(body, { settings, redraw, at }) {
     if (!input) return;
     const key = input.dataset.save;
     const value = input.type === "number" ? Number(input.value) : input.value;
-    if (input.type === "number" && !(value >= Number(input.min))) { toast(`Use at least ${input.min} hours.`, "bad"); return; }
-    try { await put("/api/settings/general", { [key]: value }); toast("Saved"); }
-    catch (err) { toast(err.message, "bad"); }
+    const saved = keeping(input);
+    if (input.type === "number" && !(value >= Number(input.min))) { toast(`Use at least ${input.min} hours.`, "bad"); saved.restore(); return; }
+    try { await put("/api/settings/general", { [key]: value }); saved.keep(value); toast("Saved"); }
+    catch (err) { toast(err.message, "bad"); saved.restore(); }
   };
   body.addEventListener("change", save);
   const off = onAction(body, {
@@ -441,11 +458,11 @@ function openPassword(on, redraw) {
   };
   save.addEventListener("click", go);
   $("#pw-form", m.el).addEventListener("submit", (e) => { e.preventDefault(); go(); });
-  $("[data-remove]", m.el)?.addEventListener("click", async () => {
-    const current = $("#pw-cur", m.el).value;
+  $("[data-remove]", m.el)?.addEventListener("click", async (e) => {
+    const button = e.currentTarget, current = $("#pw-cur", m.el).value;
     if (!current) return toast("Enter your current password first.", "bad");
     if (!(await confirmDialog("Remove password?", "Anyone on this computer or a paired device will be able to open your records.", { confirmLabel: "Remove", danger: true }))) return;
-    try { await post("/api/auth/password", { current, new: null }); m.close(); toast("Password removed"); redraw(); }
+    try { await busy(button, () => post("/api/auth/password", { current, new: null })); m.close(); toast("Password removed"); redraw(); }
     catch (err) { toast(err.message, "bad"); }
   });
 }
@@ -500,10 +517,10 @@ async function renderData(body, { state, redraw, at }) {
     "run-backup": async (_, button) => {
       const password = await askPassword("Back up now?", "A backup holds everyone's records.", { confirmLabel: "Back up now" });
       if (password === null) return;
-      button.disabled = true;
+      const letGo = hold(button);
       let after;
       try { after = await post("/api/backups/schedule/run", password ? { password } : {}); }
-      catch (err) { button.disabled = false; return toast(err.message, "bad"); }
+      catch (err) { letGo(); return toast(err.message, "bad"); }
       const { last_error: failed, left_out: missing } = after.schedule.state;
       toast(failed ? `The backup failed: ${failed}` : missing ? `Backed up. ${missing}` : "Backed up", failed || missing ? "bad" : "good");
       redraw();
@@ -529,19 +546,17 @@ function openWipe(p, redraw) {
     const password = $("#wipe-pass", m.el)?.value;
     if (confirmsWithPassword() && !password) return toast("Enter your password.", "bad");
     const button = e.currentTarget;
-    button.disabled = true;
-    button.textContent = "Deleting…";
+    const letGo = hold(button, "Deleting…");
     try { await api(`/api/profiles/${p.id}/data`, { method: "DELETE", body: password ? { password } : undefined }); m.close(); toast("Deleted"); redraw(); }
     catch (err) {
       // A wrong password can be typed again; anything else closes the dialog.
-      if (password && err.status === 403) { button.disabled = false; button.textContent = "Delete permanently"; return toast(err.message, "bad"); }
+      if (password && err.status === 403) { letGo(); return toast(err.message, "bad"); }
       m.close(); whyNot("Not deleted", err);
     }
   });
 }
 
 // ------------------------------------------------------------------ Access log
-const LOG_LENGTH = 200;
 
 async function renderLog(body) {
   const { events } = await get("/api/audit", { limit: LOG_LENGTH });
@@ -634,7 +649,9 @@ async function renderDeveloper(body, { settings, redraw }) {
     verify: async ({ platform, slot }) => {
       const out = $(`#verify-${slot}-${platform}`, body);
       mount(out, html`<span class="spinner"></span>`);
-      const r = await post(`/api/settings/platforms/${platform}/verify?mode=${slot}`);
+      let r;
+      try { r = await post(`/api/settings/platforms/${platform}/verify?mode=${slot}`); }
+      catch (err) { mount(out, html`<span class="bad-text">${err.message}</span>`); return; }
       mount(out, html`<span class="${r.ok === false ? "bad-text" : ""}"><b>${capitalize(r.status.replace("_", " "))}.</b></span> <span class="muted">${r.detail}</span>`);
     },
     "save-relay": async () => {
@@ -699,7 +716,7 @@ const AUDIT_ACTIONS = {
 };
 // Who did it, for what has no name of its own here, or no longer has one.
 const BY = { user: "", ai: "AI", cli: "Command line", scheduler: "Automatic", system: "Automatic" };
-const GONE_BY = { user: "Removed account", device: "Removed device", screen: "Removed computer or browser", mcp: "Removed AI app", agent: "AI app" };
+const GONE_BY = { user: "Removed account", device: "Removed device", screen: "Removed device", mcp: "Removed AI app", agent: "AI app" };
 function whoDid({ who, actor = "" }) {
   const [kind, ref] = [actor?.split(":")[0] || "", actor?.slice(actor.indexOf(":") + 1) || ""];
   if (who && who !== actor && !(who === ref && /^[0-9a-f-]{12,}$/.test(ref))) return who;
@@ -784,11 +801,13 @@ async function renderPeople(body, { redraw }) {
       ${row("Delete your account and data", html`Permanent. <a href="#/settings/data">Download your data</a> first to keep it.`,
         html`<button class="btn btn-sm btn-danger" data-action="delete-me">Delete…</button>`)}`) : ""}`);
   $("#adult-age", body)?.addEventListener("change", async (e) => {
+    const age = Number(e.target.value), saved = keeping(e.target);
     try {
-      await put("/api/settings/general", { adult_age: Number(e.target.value) });
-      if (appState.status) appState.status.adult_age = Number(e.target.value);
+      await put("/api/settings/general", { adult_age: age });
+      saved.keep(age);
+      if (appState.status) appState.status.adult_age = age;
       toast("Saved");
-    } catch (err) { toast(err.message, "bad"); }
+    } catch (err) { toast(err.message, "bad"); saved.restore(); }
   });
 
   const profileForm = (p) => {
@@ -822,8 +841,11 @@ async function renderPeople(body, { redraw }) {
   const removePerson = async (profileId, name, text) => {
     const go = await confirmRemoval(`Remove ${name}?`, text, { confirmLabel: "Remove and delete their data", danger: true });
     if (!go) return;
+    // Years of records can take minutes to delete. Their row says so meanwhile.
+    const row = body.querySelector(`.person-row:has([data-id="${CSS.escape(profileId)}"])`), hint = row?.querySelector(".set-hint"), said = hint && [...hint.childNodes];
+    if (row) { row.inert = true; mount(hint, html`<span class="row" style="gap:7px"><span class="spinner"></span>Removing…</span>`); }
     try { await api(`/api/profiles/${profileId}`, { method: "DELETE", body: go.password ? go : undefined }); await refreshProfiles(); toast(`Removed ${name}`); redraw(); }
-    catch (err) { whyNot("Not removed", err); }
+    catch (err) { if (row) { row.inert = false; hint.replaceChildren(...said); } whyNot("Not removed", err); }
   };
 
   return onAction(body, {
@@ -872,7 +894,7 @@ function openRoleChange(a, role, redraw) {
     ${passwordField("role-pass")}`,
     footer: html`<button class="btn" data-cancel>Cancel</button><button class="btn btn-primary" data-save>${promoting ? "Make owner" : "Confirm"}</button>` });
   m.el.querySelector("[data-cancel]").addEventListener("click", m.close);
-  m.el.querySelector("[data-save]").addEventListener("click", async () => {
+  m.el.querySelector("[data-save]").addEventListener("click", (e) => busy(e.currentTarget, async () => {
     const stepDown = !!$("#role-step-down", m.el)?.checked;
     try {
       await put(`/api/accounts/${a.id}/role`, { role, step_down: stepDown, password: $("#role-pass", m.el)?.value });
@@ -880,7 +902,7 @@ function openRoleChange(a, role, redraw) {
       if (a.is_self || stepDown) startAgain();     // what this person may see and change has just changed
       else { toast("Saved"); redraw(); }
     } catch (err) { toast(err.message, "bad"); }
-  });
+  }));
 }
 
 /** Leaving: only with their own password, and not by accident. */
@@ -891,7 +913,7 @@ function openDeleteAccount(me) {
     ${passwordField("del-pass")}`,
     footer: html`<button class="btn" data-cancel>Cancel</button><button class="btn btn-danger" data-save>Delete ${me.name}'s account and data</button>` });
   m.el.querySelector("[data-cancel]").addEventListener("click", m.close);
-  m.el.querySelector("[data-save]").addEventListener("click", async () => {
+  m.el.querySelector("[data-save]").addEventListener("click", (e) => busy(e.currentTarget, async () => {
     try {
       await post("/api/accounts/me/delete", { password: $("#del-pass", m.el)?.value });
       try { localStorage.removeItem("syntropy-account"); localStorage.removeItem("syntropy-profile"); } catch {}
@@ -901,15 +923,15 @@ function openDeleteAccount(me) {
       if (err.status === 409) m.close();      // not for now, whatever's typed here
       whyNot("Not deleted", err);
     }
-  });
+  }, "Deleting…"));
 }
 
 /** Who else can see a person, and how much: none, view, or view and change. */
 async function openSharing(p, redraw) {
   const m = modal({ title: p.is_self ? "Share your data" : `Who can see ${p.name}`, body: loading(2),
-    footer: html`<button class="btn btn-primary" data-done>Done</button>` });
-  m.el.querySelector("[data-done]").addEventListener("click", () => { m.close(); redraw(); });
-  let sharing;
+    footer: html`<button class="btn btn-primary" data-done>Done</button>`, onClose: () => { if (changed) redraw(); } });
+  m.el.querySelector("[data-done]").addEventListener("click", m.close);
+  let sharing, changed = false;
   const draw = () => {
     const level = (id) => sharing.access.find((a) => a.account_id === id)?.level || "";
     const whose = p.is_self ? "your" : `${p.name}'s`;
@@ -930,12 +952,16 @@ async function openSharing(p, redraw) {
     const password = order.indexOf(b.dataset.level) > order.indexOf(had)
       ? await askPassword(p.is_self ? "Share your data" : `Who can see ${p.name}`, PHONE_ASKS) : undefined;
     if (password === null) return;
+    const row = b.closest(".person-row");
+    row.inert = true;
+    row.classList.add("refreshing");
     try {
       sharing = await put(`/api/profiles/${p.id}/access`, { account_id: b.dataset.account, level: b.dataset.level || null, password });
+      changed = true;
       draw();
       const who = sharing.accounts.find((a) => a.account_id === b.dataset.account)?.name;
       toast(b.dataset.level ? `${who}: ${LEVEL_TEXT[b.dataset.level].toLowerCase()}` : `${who} can no longer see ${p.is_self ? "your" : `${p.name}'s`} data`);
-    } catch (err) { toast(err.message, "bad"); }
+    } catch (err) { row.inert = false; row.classList.remove("refreshing"); toast(err.message, "bad"); }
   });
 }
 
@@ -960,8 +986,9 @@ async function openScreenPairing() {
 }
 
 async function openInvite(p, redraw) {
-  const m = modal({ title: `Invite ${p.name}`, body: "", footer: html`<button class="btn" data-close-invite>Close</button>` });
-  m.el.querySelector("[data-close-invite]").addEventListener("click", () => { m.close(); redraw(); });
+  const m = modal({ title: `Invite ${p.name}`, body: "", footer: html`<button class="btn" data-close-invite>Close</button>`, onClose: () => { if (changed) redraw(); } });
+  let changed = false;       // the person's row says they're invited, however this is closed
+  m.el.querySelector("[data-close-invite]").addEventListener("click", m.close);
   const intro = () => html`
     <p style="margin-bottom:10px">${p.name} chooses their own password and signs in as themselves.</p>
     <div class="banner info">${icon("users")}<div class="grow"><p><b>Once ${p.name} joins, their data is theirs.</b> You'll see it only if they
@@ -990,10 +1017,10 @@ async function openInvite(p, redraw) {
       <div class="row" style="margin-top:14px;gap:8px"><button class="btn btn-sm" data-new>New code</button>
         <button class="btn btn-sm btn-ghost btn-danger" data-cancel-invite>Cancel invitation</button></div>`);
   };
-  const make = async () => {
+  const make = async (button) => {
     const password = await askPassword(`Invite ${p.name}`, PHONE_ASKS);
     if (password === null) return;
-    try { show(await post(`/api/profiles/${p.id}/invite`, { password })); } catch (err) { toast(err.message, "bad"); }
+    try { show(await busy(button, () => post(`/api/profiles/${p.id}/invite`, { password }))); changed = true; } catch (err) { toast(err.message, "bad"); }
   };
   if (p.invited_until) {
     m.setBody(html`${intro()}<p class="muted" style="margin:14px 0">An invitation is waiting until ${fmtDateTime(p.invited_until)}. A new code replaces it.</p>
@@ -1003,12 +1030,14 @@ async function openInvite(p, redraw) {
     m.setBody(html`${intro()}<div class="row" style="margin-top:14px"><button class="btn btn-primary" data-new>Create invitation</button></div>`);
   }
   m.body.addEventListener("click", async (e) => {
-    if (e.target.closest("[data-new]")) return make();
+    const wanted = e.target.closest("[data-new]");
+    if (wanted) return make(wanted);
     const copy = e.target.closest("[data-copy]");
     if (copy) return copyText(copy.dataset.copy);
-    if (e.target.closest("[data-cancel-invite]")) {
-      try { await del(`/api/profiles/${p.id}/invite`); } catch (err) { toast(err.message, "bad"); return; }
-      toast("Invitation cancelled"); m.close(); redraw();
+    const cancel = e.target.closest("[data-cancel-invite]");
+    if (cancel) {
+      try { await busy(cancel, () => del(`/api/profiles/${p.id}/invite`)); } catch (err) { toast(err.message, "bad"); return; }
+      toast("Invitation cancelled"); changed = true; m.close();
     }
   });
 }

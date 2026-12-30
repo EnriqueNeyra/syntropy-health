@@ -5,7 +5,7 @@
 
 import { del, get, post, put } from "../api.js";
 import { sayAddress, setToolbar } from "../app.js";
-import { $, confirmDialog, debounce, emptyState, facts, fmtNum, html, icon, loadInto, loading, modal, mount, onAction, plural, raw, sourceName, toast, isoDay } from "../ui.js";
+import { $, confirmDialog, debounce, emptyState, facts, fmtNum, html, icon, loadInto, loading, modal, mount, onAction, plural, raw, sourceName, toast, isoDay, hold, busy, hasWords, markPressed, searchField } from "../ui.js";
 import { rangeHash, rangePhrase, rangePicker, rangeQuery, readRange, saveRange, wireRange } from "../range.js";
 
 const RANGE_KEY = "syntropy-journal-range";
@@ -111,6 +111,7 @@ export async function render({ el, params, state, was }) {
         start_date: new Date(m.created_at * 1000).toISOString() })), () => []);
   };
   let marks = [];
+  let seq = 0;
 
   const syncAddress = () => {
     const parts = [rangeHash(range), category ? `category=${category}` : ""].filter(Boolean);
@@ -124,7 +125,7 @@ export async function render({ el, params, state, was }) {
     <div class="jr-top"><div class="card" id="jr-checkin">${loading(3)}</div><div class="card" id="jr-month">${loading(3)}</div></div>
     <div class="toolbar">
       <div id="jr-range"></div>
-      <div class="search toolbar-search">${icon("search")}<input class="input" id="jr-q" value="${q}" placeholder="Search the journal" aria-label="Search the journal" data-carries-over></div>
+      ${searchField({ id: "jr-q", says: "Search the journal", value: q, look: "toolbar-search", more: "data-carries-over" })}
     </div>
     <div class="seg" id="jr-cats" role="group" aria-label="Show" style="margin-bottom:14px"></div>
     <div id="jr-body">${loading(3)}</div>`);
@@ -135,8 +136,9 @@ export async function render({ el, params, state, was }) {
   const draftKey = `syntropy-checkin:${state.status?.account?.id}:${profile.id}:${dayKey(new Date())}`;
   let draft = null;
   try { draft = JSON.parse(sessionStorage.getItem(draftKey)); } catch {}
-  const keepDraft = () => { try { sessionStorage.setItem(draftKey, JSON.stringify(draft)); } catch {} };
-  const dropDraft = () => { try { sessionStorage.removeItem(draftKey); } catch {} };
+  let started = Boolean(draft);         // it says something of theirs, not only what's saved
+  const keepDraft = () => { started = true; try { sessionStorage.setItem(draftKey, JSON.stringify(draft)); } catch {} };
+  const dropDraft = () => { started = false; draft = null; try { sessionStorage.removeItem(draftKey); } catch {} };
   const todays = () => recent.events.find((e) => e.event_type === "check_in" && e.manual && dayKey(e.start_date) === dayKey(new Date()));
 
   /** There's a mood, and something the saved check-in doesn't have. */
@@ -223,8 +225,7 @@ export async function render({ el, params, state, was }) {
   const draw = () => {
     const cats = {};
     for (const row of res.summary) cats[row.category] = (cats[row.category] || 0) + row.count;
-    const needle = q.toLowerCase();
-    const found = marks.filter((m) => !needle || `${m.name} ${m.note || ""}`.toLowerCase().includes(needle));
+    const found = marks.filter((m) => hasWords(`${m.name} ${m.note || ""}`, q));
     if (found.length) cats.scans = found.length;
     $("#jr-cats", el).hidden = !Object.keys(cats).length && !category;
     mount($("#jr-cats", el), html`
@@ -252,7 +253,7 @@ export async function render({ el, params, state, was }) {
           <button class="btn btn-sm" data-action="more">Show more</button></div>` : ""}
       </div>`
       : html`<div class="card">${filtered
-        ? emptyState("Nothing matches", `No entries ${rangePhrase(range) ? `${rangePhrase(range)} ` : ""}match these filters.`)
+        ? emptyState("Nothing matches", `No entries ${rangePhrase(range) ? `${rangePhrase(range)} ` : ""}match these filters.`, html`<button class="btn" data-action="clear-all">Clear filters</button>`)
         : emptyState("Nothing logged yet", html`<span data-to-change>Check in above, or add a symptom, a dose or a note.</span>`)}</div>`);
   };
 
@@ -266,8 +267,8 @@ export async function render({ el, params, state, was }) {
   drawMonth();
   draw();
 
-  let seq = 0;
-  const reload = async () => {
+  // The title bar's button can add something before the page is drawn.
+  async function reload() {
     syncAddress();
     const n = ++seq;
     return loadInto($("#jr-body", el), async () => {
@@ -277,14 +278,17 @@ export async function render({ el, params, state, was }) {
       marks = marked;
       draw();
     });
-  };
-  async function reloadAll() {      // the title bar's button has it before the page is drawn
-    [res, recent, marks] = await Promise.all([loadList(), loadRecent(), loadMarks()]);
-    draft = null;
-    dropDraft();
-    drawCheckin(); drawMonth(); draw();
   }
-  const onRange = wireRange(el, () => range, (r) => { range = r; limit = PAGE; saveRange(range, RANGE_KEY); drawControls(); return reload(); });
+  /** After something was saved. A check-in that's begun and not saved stays as it is. */
+  async function reloadAll() {
+    const cards = async () => {
+      recent = await loadRecent();
+      if (!started) draft = null;
+      drawCheckin(); drawMonth();
+    };
+    await Promise.all([reload(), cards().catch((err) => { if (recent) toast(err.message, "bad"); })]);
+  }
+  const onRange = wireRange(el, () => range, (r, dated) => { range = r; limit = PAGE; saveRange(range, RANGE_KEY); if (!dated) drawControls(); return reload(); });
   const box = $("#jr-q", el);
   const search = () => { if (q !== box.value.trim()) { q = box.value.trim(); limit = PAGE; reload(); } };
   box.addEventListener("input", debounce(search, 250));
@@ -294,7 +298,8 @@ export async function render({ el, params, state, was }) {
 
   const off = onAction(el, {
     range: onRange,
-    cat: ({ cat }) => { category = cat; limit = PAGE; return reload(); },
+    cat: ({ cat }, btn) => { category = cat; limit = PAGE; markPressed(btn); return reload(); },
+    "clear-all": () => { category = q = box.value = ""; limit = PAGE; box.dispatchEvent(new Event("input", { bubbles: true })); return reload(); },
     more: () => { limit += PAGE; return reload(); },
     new: ({ kind }) => openEntry(profile, null, reloadAll, [...recent.events, ...res.events], kind),
     entry: ({ id }) => { const e = byId(id); if (e) (e.manual ? openEntry(profile, e, reloadAll, res.events) : openDeviceEntry(e)); },
@@ -316,15 +321,14 @@ export async function render({ el, params, state, was }) {
         note: $("#jr-quick-note", el).value, start: saved ? saved.start_date : new Date().toISOString() });
       draft.note = body.note || "";
       keepDraft();
-      btn.disabled = true;
+      const letGo = hold(btn);
       try {
         if (saved) await put(`/api/journal/${saved.id}?profile=${encodeURIComponent(profile.id)}`, body);
         else await post("/api/journal", body, { profile: profile.id });
-        dropDraft();
-        draft = null;
-        await reloadAll();
-        toast(saved ? "Check-in updated" : "Checked in", "good");
-      } catch (err) { toast(err.message, "bad"); btn.disabled = false; }
+      } catch (err) { letGo(); toast(err.message, "bad"); return; }
+      dropDraft();
+      toast(saved ? "Check-in updated" : "Checked in", "good");
+      await reloadAll();
     },
   });
   return Object.assign(() => off(), { place: () => ({ limit, q }) });
@@ -562,22 +566,23 @@ function openEntry(profile, existing, onSaved, recent, startKind) {
     let body;
     try { body = entry(); } catch (err) { return toast(err.message, "bad"); }
     const btn = m.el.querySelector("[data-save]");
-    btn.disabled = true;
+    const letGo = hold(btn);
     try {
       if (existing) await put(`/api/journal/${existing.id}?profile=${encodeURIComponent(profile.id)}`, body);
       else await post("/api/journal", body, { profile: profile.id });
       m.close();
       toast(existing ? "Entry saved" : "Added to your journal", "good");
       onSaved();
-    } catch (err) { toast(err.message, "bad"); btn.disabled = false; }
+    } catch (err) { letGo(); toast(err.message, "bad"); }
   };
   form.addEventListener("submit", (e) => { e.preventDefault(); save(); });
   m.el.querySelector("[data-save]").addEventListener("click", save);
   m.el.querySelector("[data-cancel]").addEventListener("click", () => m.close());
-  m.el.querySelector("[data-delete]")?.addEventListener("click", async () => {
+  m.el.querySelector("[data-delete]")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
     if (!(await confirmDialog("Delete this entry?", "This can't be undone.", { confirmLabel: "Delete", danger: true }))) return;
     try {
-      await del(`/api/journal/${existing.id}`, { profile: profile.id });
+      await busy(btn, () => del(`/api/journal/${existing.id}`, { profile: profile.id }));
       m.close();
       toast("Entry deleted");
       onSaved();

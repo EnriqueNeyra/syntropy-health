@@ -2,7 +2,7 @@
 // show, comes from the server (/api/record-filters) and is made of what's on record, so a provider that names no clinicians gets no
 // clinician filter. What's chosen is kept in the page's address: Back, a reload and a link all bring it back.
 import { get } from "./api.js";
-import { $, $$, capitalize, CATEGORY_ICON, closeAnimated, debounce, fmtDate, html, icon, modal, mount, isoDay } from "./ui.js";
+import { $, $$, capitalize, CATEGORY_ICON, closeAnimated, debounce, fmtDate, fmtNum, hasWords, html, icon, modal, mount, isoDay, onDate, searchField } from "./ui.js";
 
 const FACETS = ["type", "date", "source", "clinician", "place", "kind", "status", "result", "has"];
 const LABELS = { type: "Type", date: "Date", source: "Source", clinician: "Clinician", place: "Place", kind: "Kind", status: "Status", result: "Result", has: "Has" };
@@ -58,8 +58,7 @@ export function filterBar({ el, profile, view, params, types = [], searchId, pla
   }
 
   mount(el, html`<div class="filters" role="search" data-carries-over>
-    <div class="filters-top"><div class="search">${icon("search")}<input class="input" id="${searchId}" type="search" enterkeyhint="search" autocomplete="off" placeholder="${placeholder}" aria-label="${placeholder}" value="${chosen.q}">
-        <button class="filter-x" type="button" data-clear-search aria-label="Clear the search" hidden>${icon("x")}</button></div>
+    <div class="filters-top">${searchField({ id: searchId, says: placeholder, value: chosen.q })}
       <button class="btn filters-all" type="button" aria-haspopup="dialog">${icon("sliders")} Filters<span class="filter-n" hidden></span></button></div>
     <div class="filters-row">${FACETS.map((f) => html`<div class="filter" data-facet="${f}" hidden><button class="filter-btn" type="button" aria-haspopup="dialog" aria-expanded="false"></button></div>`)}
       <button class="link-btn filters-clear" type="button" hidden>Clear</button>
@@ -95,7 +94,7 @@ export function filterBar({ el, profile, view, params, types = [], searchId, pla
     const find = rows.length >= SEARCH_FROM && f !== "type";
     mount(box, html`${find ? html`<div class="filter-find"><input class="input input-sm" type="search" autocomplete="off" placeholder="Find" aria-label="Find in ${facetLabel(f)}"></div>` : ""}
       <div class="filter-options" role="group" aria-label="${facetLabel(f)}">${rows.map((o) => html`<label class="filter-option"><input type="checkbox" value="${o.value}" ${chosen[f].includes(o.value) ? "checked" : ""}>
-        ${f === "type" ? icon(CATEGORY_ICON[o.value] || LIFE_ICON[o.value] || "records") : ""}<span class="grow">${optionLabel(f, o)}</span><span class="n">${o.count}</span></label>`)}
+        ${f === "type" ? icon(CATEGORY_ICON[o.value] || LIFE_ICON[o.value] || "records") : ""}<span class="grow">${optionLabel(f, o)}</span><span class="n">${fmtNum(o.count, 0)}</span></label>`)}
         <p class="small muted filter-none" hidden>Nothing matches.</p></div>`);
     box.onchange = (e) => {
       if (e.target.type !== "checkbox") return;
@@ -104,10 +103,9 @@ export function filterBar({ el, profile, view, params, types = [], searchId, pla
       changed();
     };
     $(".filter-find input", box)?.addEventListener("input", (e) => {
-      const words = e.target.value.trim().toLowerCase().split(/\s+/);
       let shown = 0;
       for (const row of $$(".filter-option", box)) {
-        row.hidden = !words.every((w) => row.textContent.toLowerCase().includes(w));
+        row.hidden = !hasWords(row.textContent, e.target.value.trim());
         shown += row.hidden ? 0 : 1;
       }
       $(".filter-none", box).hidden = shown > 0;
@@ -122,7 +120,7 @@ export function filterBar({ el, profile, view, params, types = [], searchId, pla
     if ([...counts.keys()].some((v) => !drawn.some((r) => r.querySelector("input").value === v))) { drawChoices(f, box); return; }
     for (const row of drawn) {
       const n = counts.get(row.querySelector("input").value) || 0;
-      row.querySelector(".n").textContent = n;
+      row.querySelector(".n").textContent = fmtNum(n, 0);
       row.classList.toggle("none", !n);
     }
   }
@@ -130,12 +128,12 @@ export function filterBar({ el, profile, view, params, types = [], searchId, pla
   function drawDates(box) {
     const pick = (since, until, label, count) => {
       const on = chosen.since === since && chosen.until === until;
-      return html`<button class="filter-option" type="button" aria-pressed="${on}" data-since="${since}" data-until="${until}"><span class="grow">${label}</span>${count != null ? html`<span class="n">${count}</span>` : ""}${on ? icon("check") : ""}</button>`;
+      return html`<button class="filter-option" type="button" aria-pressed="${on}" data-since="${since}" data-until="${until}"><span class="grow">${label}</span>${count != null ? html`<span class="n">${fmtNum(count, 0)}</span>` : ""}${on ? icon("check") : ""}</button>`;
     };
     mount(box, html`<div class="filter-options">${pick("", "", "Any time")}${PRESETS.map(([label, back]) => pick(daysAgo(back), "", label))}
         <div class="menu-sep"></div>${(options.year || []).map((y) => pick(`${y.value}-01-01`, `${y.value}-12-31`, y.value, y.count))}</div>
-      <div class="filter-dates"><label>From <input class="input input-sm" type="date" data-bound="since" value="${chosen.since}"></label>
-        <label>To <input class="input input-sm" type="date" data-bound="until" value="${chosen.until}"></label></div>`);
+      <div class="filter-dates"><label>From <input class="input input-sm" type="date" data-bound="since" value="${chosen.since}" max="${chosen.until}"></label>
+        <label>To <input class="input input-sm" type="date" data-bound="until" value="${chosen.until}" min="${chosen.since}"></label></div>`);
     box.onclick = (e) => {
       const b = e.target.closest("[data-since]");
       if (!b) return;
@@ -146,12 +144,18 @@ export function filterBar({ el, profile, view, params, types = [], searchId, pla
       changed();
       if (!sheet) open?.close();
     };
-    box.onchange = (e) => {
-      if (!e.target.dataset.bound) return;
-      chosen[e.target.dataset.bound] = e.target.value;
+    box.onchange = null;
+    if (dated.has(box)) return;
+    dated.add(box);
+    onDate(box, "[data-bound]", (field) => {
+      if (chosen[field.dataset.bound] === field.value) return;
+      chosen[field.dataset.bound] = field.value;
+      $("[data-bound=since]", box).max = chosen.until;
+      $("[data-bound=until]", box).min = chosen.since;
       changed();
-    };
+    });
   }
+  const dated = new WeakSet();        // drawn again and again, and listened to once
 
   function openFilter(f) {
     const same = open?.facet === f;
@@ -294,12 +298,8 @@ export function filterBar({ el, profile, view, params, types = [], searchId, pla
   const searched = () => { if (chosen.q !== search.value.trim()) { chosen.q = search.value.trim(); changed(); } };
   const typed = debounce(searched, 220);
   search.addEventListener("change", searched);        // left just after the last letter
-  search.addEventListener("input", () => { clearSearch.hidden = !search.value; typed(); });
-  search.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && search.value) { e.stopPropagation(); clearSearch.click(); }
-    if (e.key === "Enter") search.blur();       // puts a phone's keyboard away; the list is already there
-  });
-  clearSearch.addEventListener("click", () => { search.value = ""; typed(); drawButtons(); search.focus(); });
+  search.addEventListener("input", typed);
+  search.addEventListener("keydown", (e) => { if (e.key === "Enter") search.blur(); });       // puts a phone's keyboard away; the list is already there
   drawButtons();
 
   // `ready` is the first answer, for the page to wait for. Without it the page still has its list and its search, and the choices

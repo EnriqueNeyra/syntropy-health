@@ -540,3 +540,105 @@ def test_a_notification_goes_away_where_it_is(moving, kind):
     assert len(seen["after"]) > 2               # it faded, rather than vanishing
     assert all(size == seen["before"] for size in seen["after"])
     assert moving.errors == []
+
+
+# ------------------------------------------------------------------ nothing moves that nobody moved
+PLACES = ["overview", "ask", "trends/labs", "trends/sleep", "trends?metric=step_count", "timeline", "records", "journal", "workouts", "scans", "sources", "report", "settings/general",
+          "settings/ai", "settings/security"]
+# Every transition running in any frame that changes where something is or how big: the line at the top while a page loads is meant to move.
+SLIDES = """() => {
+  window.slid = [];
+  const placing = /^(top|right|bottom|left|width|height|transform|translate|scale|margin|padding|border-.*radius)/;
+  const look = () => {
+    for (const a of document.getAnimations()) {
+      const on = a.effect?.target;
+      if (a.transitionProperty && placing.test(a.transitionProperty) && on && on.id !== 'route-progress') window.slid.push(`${on.id || on.className}${a.effect.pseudoElement || ''} ${a.transitionProperty}`);
+    }
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+}"""
+
+
+def test_nothing_slides_into_place_as_a_page_opens(moving):
+    """Overview's numbers came as separate boxes and slid together, each time they were drawn."""
+    page = moving.open("#/overview")
+    page.evaluate(SLIDES)
+    slid = {}
+    for where in [*PLACES, "overview"]:
+        page.evaluate("(where) => { window.slid = []; location.hash = '#/' + where; }", where)
+        page.wait_for_timeout(450)
+        slid[where] = sorted(set(page.evaluate("window.slid")))
+    assert {where: what for where, what in slid.items() if what} == {}
+
+
+def test_the_numbers_part_when_editing_starts_and_join_when_it_ends(moving):
+    page = moving.open("#/overview")
+    side = "getComputedStyle(document.querySelector('.is-tile[data-join~=\"r\"] .dash-inner'), '::before').right"
+    assert page.evaluate(side) == "-8px"
+    page.evaluate(SLIDES)
+    page.get_by_role("button", name="Edit").click()
+    page.wait_for_function(f"() => {side} === '0px'")
+    assert any("right" in x for x in page.evaluate("window.slid"))
+    page.evaluate("window.slid = []")
+    page.get_by_role("button", name="Done").click()
+    page.wait_for_function(f"() => {side} === '-8px'")
+    assert any("right" in x for x in page.evaluate("window.slid"))
+
+
+# ------------------------------------------------------------------ a button at work
+def look_of(button):
+    """Once its color has stopped changing."""
+    button.evaluate("(b) => Promise.allSettled(b.getAnimations().filter((a) => a.transitionProperty !== 'opacity').map((a) => a.finished))")
+    return button.evaluate("(b) => { const s = getComputedStyle(b); return [s.backgroundColor, s.color, Number(s.opacity)]; }")
+
+
+def test_a_button_at_work_keeps_its_look_and_the_keyboard(moving):
+    """Under the pointer it was gray on red while it saved, a quick save made it flash, and afterwards the keyboard was nowhere."""
+    page = moving.open("#/journal")
+    answers = []
+    page.route("**/api/journal?**", lambda r: answers.append(r) if r.request.method == "POST" else r.continue_())
+    page.locator("#jr-quick-note").fill("Slept well")
+    page.locator(".jr-mood").first.click()
+    save = page.locator("[data-action=save-checkin]")
+    save.hover()
+    before = look_of(save)
+    save.click()
+    page.wait_for_function("() => document.querySelector('[data-action=save-checkin]').getAttribute('aria-busy') === 'true'")
+    assert look_of(save) == before and save.is_disabled()
+    page.wait_for_function("() => Number(getComputedStyle(document.querySelector('[data-action=save-checkin]')).opacity) < .6")      # it is taking a while
+    assert look_of(save)[:2] == before[:2]
+    answers[0].fulfill(status=500, json={"detail": "It couldn't be saved."})
+    page.wait_for_function("() => !document.querySelector('[data-action=save-checkin]').disabled")
+    assert look_of(save) == before
+    save.focus()
+    page.keyboard.press("Enter")
+    page.wait_for_function("() => document.querySelector('[data-action=save-checkin]').disabled")
+    page.wait_for_timeout(50)
+    answers[1].fulfill(status=500, json={"detail": "It couldn't be saved."})
+    page.wait_for_function("() => !document.querySelector('[data-action=save-checkin]').disabled")
+    assert page.evaluate("document.activeElement.dataset.action") == "save-checkin"
+
+
+def test_a_list_of_readings_opens_without_its_date_picker(session):
+    page = session.open("#/trends?metric=step_count")
+    page.get_by_role("button", name="Readings", exact=True).click()
+    page.wait_for_selector(".modal [data-until]")
+    page.wait_for_timeout(200)
+    assert page.evaluate("document.activeElement.className") == "modal"
+
+
+@pytest.mark.parametrize("meanwhile, then", [
+    ("(b) => b.replaceWith(b.cloneNode(true))", "Goal"),         # the page was drawn again under the dialog
+    ("(b) => b.remove()", "page"),
+])
+def test_the_keyboard_has_a_place_after_a_dialog_whose_button_is_gone(session, meanwhile, then):
+    page = session.open("#/trends?metric=step_count")
+    button = page.locator('#view [data-action="goal"]')
+    button.press("Enter")
+    page.wait_for_selector(".overlay")
+    button.evaluate(meanwhile)
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".overlay", state="detached")
+    at = page.evaluate("[document.activeElement.localName, document.activeElement.dataset.action ?? '']")
+    assert at == (["button", "goal"] if then == "Goal" else ["h1", ""])

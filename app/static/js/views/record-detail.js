@@ -1,14 +1,14 @@
 // One clinical record, in a drawer (or its own screen in the iPhone app): normalized fields, sources, note text and raw FHIR.
 
 import { del, get, put } from "../api.js";
-import { appBridge, nativeNav } from "../app.js";
+import { appBridge, nativeNav, redrawPage } from "../app.js";
 import { plainUnits, recordValue } from "../units.js";
 import { noteHtml, oneLine, plainNote } from "../note-text.js";
 import { printLetter } from "./records-request.js";
 import { lineChart, rangeStrip, responsive } from "../charts.js";
 import { flagWord, isFlagged, orderedParts, pressureName, resultFormat, splitUnit } from "./trend-tools.js";
 import {
-  capitalize, confirmDialog, fmtDate, fmtDateTime, html, icon, loading, modal, mount, rangeSaid, recordDate, recordKind, resultStatus, signed, sourceName, toast, copyText,
+  capitalize, confirmDialog, fmtDate, fmtDateTime, html, icon, loading, modal, mount, rangeSaid, recordDate, recordKind, resultStatus, signed, sourceName, toast, copyText, busy,
 } from "../ui.js";
 
 const some = (v) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.filter(Boolean).length);
@@ -309,32 +309,34 @@ async function viewFile(recordId, fileId, name) {
   } catch (err) { m.close(); toast(err.message, "bad"); }
 }
 
-/** The record's buttons: another result, delete (a result entered by hand), copy the note. `done` runs after a delete. */
-function wire(el, r, text, { leave, done }) {
+/** The record's buttons: another result, delete (a result entered by hand), copy the note. `done` runs after a change, and
+ * `onChange` is for the page behind a record opened from this one. */
+function wire(el, r, text, { leave, done, onChange }) {
   el.querySelectorAll("[data-view-file]").forEach((b) => b.addEventListener("click", () => viewFile(r.id, b.dataset.viewFile, b.dataset.name)));
   el.querySelectorAll("[data-open-result]").forEach((b) => b.addEventListener("click", () => {
-    leave(); openRecord(b.dataset.openResult);
+    leave(); openRecord(b.dataset.openResult, onChange);
   }));
-  el.querySelector("[data-delete]")?.addEventListener("click", async () => {
-    const asked = r.category === "reports"
+  el.querySelector("[data-delete]")?.addEventListener("click", async (e) => {
+    const button = e.currentTarget, asked = r.category === "reports"
       ? ["Delete report", `Delete ${r.title} and its original file? The results read from it stay.`]
       : r.category === "notes" ? ["Delete document", `Delete ${r.title} and its file?`]
       : [r.category === "labs" ? "Delete result" : "Delete record", `Delete ${r.title}${r.effective_at ? ` from ${fmtDate(r.effective_at)}` : ""}?`];
     if (!(await confirmDialog(asked[0], asked[1], { confirmLabel: "Delete", danger: true }))) return;
-    try { await del(`/api/labs/${encodeURIComponent(r.id)}`); } catch (err) { toast(err.message, "bad"); return; }
+    try { await busy(button, () => del(`/api/labs/${encodeURIComponent(r.id)}`)); } catch (err) { toast(err.message, "bad"); return; }
     toast("Deleted");
     done();
   });
-  el.querySelector("[data-correction-save]")?.addEventListener("click", async () => {
+  el.querySelector("[data-correction-save]")?.addEventListener("click", async (e) => {
+    const button = e.currentTarget;
     const state = el.querySelector("[data-correction-state]").value || null;
     const note = el.querySelector("[data-correction-note]").value.trim() || null;
-    try { await put(`/api/records/${encodeURIComponent(r.id)}/override`, { state, note }); }
+    try { await busy(button, () => put(`/api/records/${encodeURIComponent(r.id)}/override`, { state, note })); }
     catch (err) { toast(err.message, "bad"); return; }
     toast("Saved");
     done();
   });
-  el.querySelector("[data-correction-clear]")?.addEventListener("click", async () => {
-    try { await del(`/api/records/${encodeURIComponent(r.id)}/override`); } catch (err) { toast(err.message, "bad"); return; }
+  el.querySelector("[data-correction-clear]")?.addEventListener("click", async (e) => {
+    try { await busy(e.currentTarget, () => del(`/api/records/${encodeURIComponent(r.id)}/override`)); } catch (err) { toast(err.message, "bad"); return; }
     toast("Removed");
     done();
   });
@@ -344,7 +346,8 @@ function wire(el, r, text, { leave, done }) {
   el.querySelector("[data-copy]")?.addEventListener("click", () => copyText(plainNote(text)));
 }
 
-export async function openRecord(id, onChange) {
+/** `onChange` runs after a correction or a delete. Without one, the page behind is drawn again. */
+export async function openRecord(id, onChange = redrawPage) {
   // In the iPhone app a record opens as its own screen, with a back button.
   if (nativeNav && id && appBridge({ type: "visit", hash: `#/_record/${encodeURIComponent(id)}` })) return;
   let stop = null;
@@ -357,7 +360,7 @@ export async function openRecord(id, onChange) {
   m.el.querySelector(".modal-head h2").textContent = recordTitle(r);
   m.el.setAttribute("aria-label", recordTitle(r));
   m.setBody(recordBody(r, text, chart));
-  wire(m.el, r, text, { leave: () => m.close(), done: () => { m.close(); onChange && onChange(); } });
+  wire(m.el, r, text, { leave: () => m.close(), done: () => { m.close(); onChange?.(); }, onChange });
   stop = drawHistory(m.el, chart);
 }
 

@@ -1,6 +1,6 @@
 // Application shell: session bootstrap, hash router, navigation and profile switching.
 
-import { api, clearCache, codeArrives, fromBefore, get, onDataChanged, onUnauthorized, post, put, reachable, unreachableMessage, whenBack } from "./api.js";
+import { api, clearCache, codeArrives, fromBefore, get, onDataChanged, onSlow, onUnauthorized, post, put, reachable, unreachableMessage, whenBack } from "./api.js";
 import { alertsFollow, markAllSeen, onAlertsChange, refreshAlerts, renderPanel, dismiss, unreadCount } from "./alerts.js";
 import {
   $, $$, appMenuChosen, busy, closeAnimated, closeDialogs, dialogOpen, dropdown, focusKey, holdDialogs, html, icon, initials, loading, modal, mount, onAction,
@@ -60,7 +60,10 @@ const phoneWidth = window.matchMedia("(max-width: 820px)");
   probe.setAttribute("aria-hidden", "true");
   probe.textContent = "0";
   document.body.append(probe);
-  new ResizeObserver(() => document.documentElement.toggleAttribute("data-large-text", probe.offsetHeight >= 30)).observe(probe);
+  new ResizeObserver(() => {
+    document.documentElement.toggleAttribute("data-larger-text", probe.offsetHeight >= 24);
+    document.documentElement.toggleAttribute("data-large-text", probe.offsetHeight >= 30);
+  }).observe(probe);
 }
 /** No sidebar here: the sections are in a bar and a menu. */
 export const noSidebar = () => embedded || phoneWidth.matches;
@@ -229,10 +232,21 @@ export function navigate(hash) {
 /** The section a "#/…" address belongs to. */
 function routeOf(hash) { return hash.replace(/^#\/?/, "").split(/[/?]/)[0] || "overview"; }
 
-/** What a page shows, said by its address: a link to it, a reload or Back opens the same. Not once another section has been asked for: this
- * page is on screen until that one is there, and an answer or a pause in typing can come in between. */
-export function sayAddress(hash, state = null) {
-  if (routeOf(hash) === parseHash().route) history.replaceState(state, "", hash);
+/** What a page shows, said by its address: a link to it, a reload or Back opens the same, where it was. Not once another section has been
+ * asked for: this page is on screen until that one is there, and an answer or a pause in typing can come in between. */
+export function sayAddress(hash, more = null) {
+  if (routeOf(hash) !== parseHash().route) return;
+  const same = shownHash === location.hash;
+  history.replaceState(more ? { ...history.state, ...more } : history.state, "", hash);
+  if (same) shownHash = location.hash;       // how far down it is will be kept under this address
+}
+
+/** For something this page opens in its own place (a chart instead of the list, on a phone): Back comes to what it showed before, where
+ * it was. */
+export function openAddress(hash) {
+  scrollMemo.set(location.hash, pageScroller().scrollTop);
+  history.pushState({ seen: true, within: true }, "", hash);
+  shownHash = location.hash;
 }
 
 /** Shows another address in place of this one: redirects from old addresses, which must not open a new screen. */
@@ -244,7 +258,7 @@ export function setProfile(id) {
   // First, so the bell is already empty of the last person's alerts when the shell is drawn for this one.
   refreshAlerts(state.profile, state.status);
   renderShell();
-  route();
+  route({ person: true });
 }
 
 export async function refreshProfiles() {
@@ -807,7 +821,8 @@ let landing = null;         // the address was opened and isn't on screen yet: {
 let stopWaiting = null;     // asking whether the server is back, for a page it couldn't answer, or waiting for a moment to draw it again
 
 /** Draws the current address. `keepScroll` redraws in place (fresh data) without going back to the top: the page that's there stays, and
- * can be used, until the new one is ready, and stays for good if that can't be had. */
+ * can be used, until the new one is ready, and stays for good if that can't be had. `person`: it's someone else's now, and what's on
+ * screen goes at once, since the name above it is no longer theirs. */
 async function route(opts) {
   if (!$("#view")) return;      // setup, sign-in and first run have no pages yet: the address waits until they're done
   const keepScroll = opts?.keepScroll === true;
@@ -876,6 +891,7 @@ async function route(opts) {
   // Being drawn: for screen readers, which wait until it's ready to read it out.
   next.setAttribute("aria-busy", "true");
   $("#view").setAttribute("aria-busy", "true");
+  if (opts?.person) $("#view").inert = true;       // and out of sight (main[inert] in app.css)
   // Another section's content rises in; a tab or filter within the same page, and fresh data, swap in place. Only the
   // content moves: the sidebar and top bar stay put. (A View Transition cross-faded the whole window, which
   // double-exposed both pages, dimmed the Mac app's see-through sidebar and made the top bar jump.)
@@ -914,7 +930,7 @@ async function route(opts) {
     focused?.(next);
     if (restoreTo) { pageScroller().scrollTop = restoreTo; reached = pageScroller().scrollTop; }
   };
-  const timer = standing ? null : setTimeout(show, PLACEHOLDER_AFTER_MS);
+  const timer = standing ? null : setTimeout(show, opts?.person ? PROGRESS_AFTER_MS : PLACEHOLDER_AFTER_MS);
   const progress = setTimeout(() => { if (seq === renderSeq) setLoading(true); }, PROGRESS_AFTER_MS);
   try {
     const mod = await codeArrives(def.load());
@@ -1322,7 +1338,7 @@ function renderLogin({ signedOut = false } = {}) {
         try {
           await post("/api/auth/login", { password: $("#l-pass").value, account });
           try { if (who) localStorage.setItem("syntropy-account", who.id); } catch {}
-          boot();
+          await boot();
         } catch (err) { toast(err.message, "bad"); $("#l-pass").select(); }
       });
     });
@@ -1414,7 +1430,7 @@ function renderJoin(code = "") {
           const res = await post("/api/invites/accept", { code, password: pass, accept_terms: true, name: $("#j-name")?.value.trim() || undefined });
           try { localStorage.setItem("syntropy-account", res.account.id); localStorage.removeItem("syntropy-profile"); } catch {}
           history.replaceState(null, "", "#/");
-          boot();
+          await boot();
         } catch (err) { toast(err.message, "bad"); }
       });
     });
@@ -1433,11 +1449,11 @@ function renderJoinWhileSignedIn(code) {
     <div class="row" style="gap:10px"><button class="btn" type="button" data-cancel>Stay signed in</button>
       <button class="btn btn-primary grow" type="button" data-out>Sign out and join</button></div>`);
   document.querySelector("[data-cancel]").addEventListener("click", () => { history.replaceState(null, "", "#/"); boot(); });
-  document.querySelector("[data-out]").addEventListener("click", async () => {
-    await post("/api/auth/logout");
+  document.querySelector("[data-out]").addEventListener("click", (e) => busy(e.currentTarget, async () => {
+    try { await post("/api/auth/logout"); } catch (err) { toast(err.message, "bad"); return; }
     state.status = null;
     renderJoin(code);
-  });
+  }));
 }
 
 // ------------------------------------------------------------------ boot
@@ -1462,7 +1478,7 @@ async function boot() {
     }
     return;
   }
-  if (!state.status.setup_complete) return renderSetup(state.status, () => { history.replaceState(null, "", "#/"); boot(); });
+  if (!state.status.setup_complete) return renderSetup(state.status, () => { history.replaceState(null, "", "#/"); return boot(); });
   // An invitation link: #/join/ABCD-EFGH
   const { route: first, parts: joinParts } = parseHash();
   if (first === "join" && !embedded) {
@@ -1538,6 +1554,16 @@ let heldFor = null;       // whose dialogs are waiting behind the sign-in screen
 // The session ran out (or was signed out elsewhere) while the app was open: the sign-in screen, as it shows on opening
 // (who's signing in, with names to choose from nearby), drawn once however many requests were turned away.
 let signingIn = false;
+// A page with nothing to show yet isn't left without a word when the server takes its time.
+let saidSlow = null;
+window.addEventListener("hashchange", () => { saidSlow?.(); saidSlow = null; });
+onSlow((slow) => {
+  if (slow && saidSlow) return;
+  saidSlow?.();
+  const empty = [...document.querySelectorAll("#view .skeleton")].some((n) => n.offsetParent);
+  saidSlow = slow && empty ? toast("The server is taking a while. Still waiting…", "", { stays: true }) : null;
+});
+
 onUnauthorized(async () => {
   if (signingIn) return;
   signingIn = true;

@@ -72,12 +72,12 @@ export function renderSetup(status, onDone) {
       <div class="onboard-foot"><button class="btn" data-action="back">Back</button></div>`);
     onAction($(".onboard-card"), {
       back: choose,
-      pick: ({ i }) => connect(servers[Number(i)]),
+      pick: ({ i }, button) => connect(servers[Number(i)], button),
     });
     $("#ob-address").addEventListener("submit", (e) => {
       e.preventDefault();
       const url = $("#ob-url").value.trim();
-      if (url) connect({ url, name: null });
+      if (url) connect({ url, name: null }, e.submitter);
     });
     const found = await looking;
     const list = $("#ob-servers");
@@ -87,9 +87,10 @@ export function renderSetup(status, onDone) {
       : html`<p class="small muted">None found on this network. Enter its address below, or check Settings → Security on that computer.</p>`);
   };
 
-  const connect = async (server) => {
+  const connect = async (server, button) => {
     try {
-      const ok = await post("/api/desktop/probe", { url: server.url, address: server.address || null });
+      const ok = await busy(button, () => post("/api/desktop/probe", { url: server.url, address: server.address || null }));
+      if (!ok) return;
       pair({ ...server, url: ok.url, name: server.name || new URL(ok.url).hostname });
     } catch (err) { toast(err.message, "bad"); }
   };
@@ -198,10 +199,10 @@ export function renderSetup(status, onDone) {
         try {
           await post("/api/setup", { profile_name: draft.name, password: skip ? null : pass, timezone: tz, accept_terms: true,
                                      setup_code: $("#s-code")?.value.trim() || undefined });
-          onDone();
+          await onDone();
         } catch (err) {
           // A second submit that crossed the first: the record exists, so carry on.
-          if (err.status === 409 && (await get("/api/status", undefined, { fresh: true }).catch(() => null))?.setup_complete) return onDone();
+          if (err.status === 409 && (await get("/api/status", undefined, { fresh: true }).catch(() => null))?.setup_complete) return await onDone();
           toast(err.message, "bad");
         }
       });
@@ -250,7 +251,7 @@ export function renderPasswordGate(status, onDone) {
     await busy(e.submitter, async () => {
       try {
         await post("/api/auth/password", { current: null, new: pass, accept_terms: true, setup_code: $("#g-code")?.value.trim() || undefined });
-        onDone();
+        await onDone();
       } catch (err) { toast(err.message, "bad"); }
     });
   });
@@ -271,7 +272,7 @@ export function renderTermsGate(onDone) {
   $("#terms-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     await busy(e.submitter, async () => {
-      try { await post("/api/terms/accept"); onDone(); } catch (err) { toast(err.message, "bad"); }
+      try { await post("/api/terms/accept"); await onDone(); } catch (err) { toast(err.message, "bad"); }
     });
   });
 }
@@ -283,7 +284,7 @@ export function renderOnboarding(status, onDone) {
   const finish = async (hash) => {
     try { await post("/api/onboarding/done"); } catch {}
     history.replaceState(null, "", hash);     // no hashchange: the app isn't drawn yet
-    onDone();
+    await onDone();
   };
 
   const devices = async () => {

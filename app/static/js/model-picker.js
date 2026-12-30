@@ -50,7 +50,12 @@ export function openModelPicker(anchor, { onPick, manageHref = "#/settings/ai", 
     document.removeEventListener("mousedown", outside, true);
     document.removeEventListener("keydown", keys, true);
     window.removeEventListener("resize", place);
+    window.removeEventListener("hashchange", close);
+    document.removeEventListener("scroll", scrolled, true);
   };
+  // The page moved on under it, as with any menu.
+  const startY = anchor.getBoundingClientRect().top;
+  const scrolled = () => { if (Math.abs(anchor.getBoundingClientRect().top - startY) > 30) close(); };
   const outside = (e) => { if (!menu.contains(e.target) && !anchor.contains(e.target)) close(); };
 
   const matches = (o, g) => {
@@ -114,6 +119,8 @@ export function openModelPicker(anchor, { onPick, manageHref = "#/settings/ai", 
   setTimeout(() => document.addEventListener("mousedown", outside, true));
   document.addEventListener("keydown", keys, true);
   window.addEventListener("resize", place);
+  window.addEventListener("hashchange", close);
+  document.addEventListener("scroll", scrolled, true);
 
   Promise.resolve(choices).then((ready) => ready || get("/api/ai/choices", null, { fresh: true })).then((res) => {
     if (!menu.isConnected) return;
@@ -131,7 +138,15 @@ export function openModelPicker(anchor, { onPick, manageHref = "#/settings/ai", 
 
   menu.addEventListener("click", (e) => {
     const more = e.target.closest("[data-expand]");
-    if (more) { expanded.add(more.dataset.expand); drawList(); return; }
+    if (more) {
+      const had = [...more.closest(".model-group").querySelectorAll(".model-option")].map((b) => b.querySelector(".model-name").textContent);
+      const at = [...menu.querySelectorAll(".model-group")].indexOf(more.closest(".model-group"));
+      expanded.add(more.dataset.expand);
+      drawList();
+      // The keyboard goes on from the first one that brought.
+      [...menu.querySelectorAll(".model-group")[at].querySelectorAll(".model-option")].find((b) => !had.includes(b.querySelector(".model-name").textContent))?.focus({ preventScroll: true });
+      return;
+    }
     const b = e.target.closest("[data-i]");
     if (b) pick(Number(b.dataset.i));
     if (e.target.closest(".model-manage")) close();

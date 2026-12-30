@@ -1,7 +1,7 @@
 // Add a document: a PDF, photo or scan kept as it is (a dentist's records, a letter, an X-ray), named and dated by the person.
 // Nothing is taken out of it as results: a lab report goes through lab-entry.js, where each value is checked beside the page.
 import { api, get } from "../api.js";
-import { $, fieldsChanged, html, icon, modal, mount, toast, isoDay } from "../ui.js";
+import { $, fieldsChanged, html, icon, modal, mount, toast, isoDay, hold } from "../ui.js";
 import { cannotPickFiles, REPORT_FILES } from "./lab-entry.js";
 
 
@@ -106,14 +106,14 @@ export async function openDocumentEntry(profile, onSaved, { file: given = null, 
     body.append("file", file);
     body.append("entry", JSON.stringify({ profile_id: profile.id, title: String(f.get("title")).trim(), date: f.get("date"), kind: f.get("kind"),
       source: String(f.get("source") || "").trim() || null }));
-    button.disabled = true;
+    const letGo = hold(button);
     try {
       const res = await api("/api/documents", { method: "POST", form: body });
       // Kept either way. Where this computer can't read pictures, that's said: search won't find what the page says.
       toast(res.install ? "Saved. Its text couldn't be read here, so search finds it by name only." : "Saved", "good");
       m.close();
       if (onSaved) onSaved(res);
-    } catch (err) { toast(err.message, "bad"); button.disabled = false; }
+    } catch (err) { letGo(); toast(err.message, "bad"); }
   };
   m.el.querySelector("[data-save]").addEventListener("click", (e) => save(e.currentTarget));
   form.addEventListener("submit", (e) => { e.preventDefault(); save(m.el.querySelector("[data-save]")); });

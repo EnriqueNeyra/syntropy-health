@@ -1,7 +1,7 @@
 // Backups in Settings, and restoring one, in Settings and on the first-run screen.
 import { api, get } from "./api.js";
 import { startAgain } from "./incoming.js";
-import { $, fmtDateTime, html, icon, info as infoTip, modal, mount, plural, toast } from "./ui.js";
+import { $, fmtDateTime, html, icon, info as infoTip, modal, mount, plural, toast, hold, busy } from "./ui.js";
 
 const fmtSize = (bytes) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round((bytes || 0) / 1024 ** 2))} MB`);
 
@@ -25,13 +25,6 @@ function readPassphrase(root, min, { optional = false } = {}) {
 function passwordField(id) {
   return html`<div class="field"><label class="label" for="${id}">Your password</label>
     <input class="input" type="password" id="${id}" autocomplete="current-password" required></div>`;
-}
-
-function busyButton(button, text) {
-  button.disabled = true;
-  button.dataset.label = button.textContent;
-  button.textContent = text;
-  return () => { button.disabled = false; button.textContent = button.dataset.label; };
 }
 
 // ------------------------------------------------------------------ a backup to download
@@ -64,7 +57,7 @@ export function openBackupDialog(info, onDone) {
       const body = plain.checked ? { unencrypted: true } : { passphrase: readPassphrase(m.el, info.min_passphrase) };
       const password = $("#bk-password", m.el);
       if (password) body.password = password.value;
-      done = busyButton(e.currentTarget, "Making it…");
+      done = hold(e.currentTarget, "Making it…");
       const made = await api("/api/backups", { method: "POST", body, keepCache: true });
       m.setBody(html`<div class="bk-done">${icon("check")}<div class="grow"><p><b>Your backup is ready.</b> ${fmtSize(made.size_bytes)}, holding ${made.holds}.</p></div></div>
         ${made.left_out ? html`<div class="banner warn">${icon("alert")}<div class="grow"><p>${made.left_out}</p></div></div>` : ""}
@@ -118,12 +111,12 @@ export function openScheduleDialog(info, onDone) {
   keep.addEventListener("input", sayRoom);
   sayRoom();
   $("[data-cancel]", m.el).addEventListener("click", m.close);
-  $("[data-off]", m.el)?.addEventListener("click", async () => {
+  $("[data-off]", m.el)?.addEventListener("click", (e) => busy(e.currentTarget, async () => {
     try {
       await api("/api/backups/schedule", { method: "DELETE", keepCache: true });
       m.close(); toast("Scheduled backups are off"); onDone();
     } catch (err) { toast(err.message, "bad"); }
-  });
+  }));
   $("[data-save]", m.el).addEventListener("click", async (e) => {
     let done;
     try {
@@ -132,7 +125,7 @@ export function openScheduleDialog(info, onDone) {
       const password = $("#sc-password", m.el)?.value;
       if (info.needs_password && !password) throw new Error("Enter your password.");
       if (password) body.password = password;
-      done = busyButton(e.currentTarget, "Backing up…");
+      done = hold(e.currentTarget, "Backing up…");
       await api("/api/backups/schedule", { method: "PUT", body, keepCache: true });
       const after = await api("/api/backups/schedule/run", { method: "POST", body: password ? { password } : {}, keepCache: true });
       m.close();
@@ -226,7 +219,7 @@ export function restoreSteps(root, { onCancel, onRestored, needsPassword = false
       if (r.replaces && $("#rs-type", root).value.trim() !== "RESTORE") return toast("Type RESTORE to go ahead.", "bad");
       const password = $("#rs-password", root)?.value;
       if (needsPassword && !password) return toast("Enter your password.", "bad");
-      const done = busyButton(e.currentTarget, "Restoring…");
+      const done = hold(e.currentTarget, "Restoring…");
       try {
         const out = await api("/api/restore/apply", { method: "POST", body: { id: r.id, accept_key_problem: accept, ...(password ? { password } : {}) }, keepCache: true });
         mount(root, html`<div class="bk-done">${icon("check")}<div class="grow"><p><b>Restored: ${out.holds}.</b></p></div></div>
@@ -284,9 +277,15 @@ export async function importArchive(file, profileId, status, onDone) {
   mount(status, html`<p class="small" style="margin-top:8px"><span class="spinner"></span> Importing ${file.name}…</p>`);
   try {
     const { job_id: job } = await api("/api/imports/archive", { method: "POST", form });
-    for (;;) {
-      await new Promise((r) => setTimeout(r, 800));
-      const state = await get(`/api/imports/${job}`, undefined, { fresh: true });
+    for (let missed = 0; ;) {
+      await new Promise((r) => setTimeout(r, missed ? 3000 : 800));
+      if (!status.isConnected) return;            // it goes on by itself, and nobody's here to be told
+      let state;
+      // One look that got no answer says nothing about the import.
+      try { state = await get(`/api/imports/${job}`, undefined, { fresh: true }); missed = 0; } catch (err) {
+        if (err.status || (missed += 1) > 20) throw err;
+        continue;
+      }
       if (state.status === "error") throw new Error(state.error);
       if (state.status === "completed") {
         const r = state.result;

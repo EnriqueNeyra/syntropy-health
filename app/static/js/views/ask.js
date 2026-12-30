@@ -1,8 +1,8 @@
 // Ask: chat about your health data with the AI chosen in Settings — a local model, your own key, or an agent on this
 // computer (read-only tools, one person at a time).
-import { del, get, patch as change, put, signedOut, unreachableMessage } from "../api.js";
+import { del, get, patch as change, put, streamed, unreachableMessage } from "../api.js";
 import { appCan, appScroll, followAddress, sayAddress, setComposer, setToolbar, shell } from "../app.js";
-import { $, askAgain, confirmDialog, dropdown, emptyState, fmtAgo, html, icon, loading, markdown, modal, mount, plural, toast, copyText, prefersStill } from "../ui.js";
+import { $, askAgain, confirmDialog, dropdown, emptyState, fmtAgo, html, icon, loading, markdown, modal, mount, plural, toast, copyText, prefersStill, onReturn } from "../ui.js";
 import { confirmAiProvider, confirmAiSummary } from "../consent.js";
 import { logo, logoId } from "../ai-logos.js";
 import { openModelPicker, sameChoice } from "../model-picker.js";
@@ -41,7 +41,6 @@ const stored = (messages) => messages.filter((m) => !m.pending && !m.error && (m
 const historyFor = (messages, question) => [...messages.filter((m) => !m.error && m.content)
   .map(({ role, content, stopped }) => ({ role, content: stopped ? `${content}\n\n[This answer was stopped before it finished.]` : content }))
   .filter((m) => m.content.length <= MAX_QUESTION_CHARS).slice(-(MAX_HISTORY - 1)), { role: "user", content: question }];
-const errorDetail = (body, status) => (Array.isArray(body.detail) ? body.detail.map((d) => d.msg).join("; ") : body.detail) || `Request failed (${status})`;
 
 /** A table as tab-separated text, which pastes into a spreadsheet as a table and reads fine anywhere else. */
 const tableText = (table) => [...table.rows].map((r) => [...r.cells].map((c) => c.textContent.trim()).join("\t")).join("\n");
@@ -49,6 +48,12 @@ const tableText = (table) => [...table.rows].map((r) => [...r.cells].map((c) => 
 export async function render({ el, state, params, navigate }) {
   const profile = state.profile;
   mount(el, loading(2));
+  const q = { profile: profile.id };
+  const load = (id) => get(`/api/ai/chats/${encodeURIComponent(id)}`, q, { fresh: true }).catch((err) => { if (err.status === 404) return null; throw err; });
+  // Asked together: far from home, each time one waits for another is a wait to see.
+  const listed = get("/api/ai/chats", q, { fresh: true });
+  const named = params?.get("chat") && !params.get("new") ? load(params.get("chat")) : null;
+  for (const asked of [listed, named]) asked?.catch(() => {});       // what went wrong is said where it's waited for
   const cfg = await get("/api/ai/config", { chat: true }, { fresh: true });
   if (!cfg.configured) {
     mount(el, html`
@@ -62,19 +67,22 @@ export async function render({ el, state, params, navigate }) {
   // In the iPhone app the conversation is the screen itself, like Messages: it scrolls with the screen, the message
   // field is the app's own (above the keyboard), and the model, past conversations and New chat are in its title bar.
   const native = appCan("composer") && appCan("toolbar");
-  const q = { profile: profile.id };
   const chatPath = (id) => `/api/ai/chats/${encodeURIComponent(id)}?profile=${encodeURIComponent(profile.id)}`;
   // One that can't be had isn't passed over for a new one, as if there had never been any.
-  let chats = (await get("/api/ai/chats", q, { fresh: true })).chats;
+  let chats = (await listed).chats;
   let chatId = newId();
   let messages = [];
   let lost = null;
   // Pick up the conversation in the address or the latest one, unless a new one was asked for (File → New Chat in the
   // desktop app). An address from before switching person names a conversation that isn't theirs.
+  // A question half typed is there again on the way back, for as long as this window is open.
+  const typedKey = `syntropy-ask-${profile.id}`;
+  let typed = {};
+  try { typed = JSON.parse(sessionStorage.getItem(typedKey)) || {}; } catch { /* storage is off */ }
   if (params?.get("new")) history.replaceState(history.state, "", "#/ask");
+  else if (!named && typed.new && !native) { /* it was in a new conversation: that one, rather than the latest */ }
   else {
-    const load = (id) => get(`/api/ai/chats/${encodeURIComponent(id)}`, q, { fresh: true }).catch((err) => { if (err.status === 404) return null; throw err; });
-    const open = (params?.get("chat") && await load(params.get("chat"))) || (chats[0] && await load(chats[0].id).catch((err) => {
+    const open = await named || (chats[0] && await load(chats[0].id).catch((err) => {
       if (!err.status || err.status === 401) throw err;
       lost = { id: chats[0].id, err };      // the others, and a new one, still work
     }));
@@ -226,7 +234,8 @@ export async function render({ el, state, params, navigate }) {
   const nearBottom = () => native || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const toBottom = (smooth, follow = false) => (native ? appScroll("bottom", { animated: smooth && !prefersStill(), follow })
     : log.scrollTo({ top: log.scrollHeight, behavior: smooth && !prefersStill() ? "smooth" : "auto" }));
-  const drawLatest = () => { latest?.classList.toggle("on", messages.length > 0 && log.scrollHeight - log.scrollTop - log.clientHeight > 120); };
+  let placed = true;                // false until a conversation just opened is at its latest message
+  const drawLatest = () => { latest?.classList.toggle("on", placed && messages.length > 0 && log.scrollHeight - log.scrollTop - log.clientHeight > 120); };
 
   const toolButton = (tool, label, name) => html`<button class="btn btn-ghost btn-icon btn-sm" type="button" data-tool="${tool}" aria-label="${label}" title="${label}">${icon(name)}</button>`;
 
@@ -334,6 +343,7 @@ export async function render({ el, state, params, navigate }) {
 
   const drawAll = () => {
     nodes.clear();
+    placed = true;
     if (!messages.length) {
       mount(thread, html`<div class="chat-empty enter">
         <h3>What would you like to know?</h3>${lost ? html`<div data-lost></div>` : ""}
@@ -349,7 +359,8 @@ export async function render({ el, state, params, navigate }) {
     // The page is built before it's on screen: open at the latest message once it has a size.
     if (native) requestAnimationFrame(() => requestAnimationFrame(() => toBottom(false)));
     else if (!log.clientHeight) {
-      const ro = new ResizeObserver(() => { if (log.clientHeight) { ro.disconnect(); toBottom(false); } });
+      placed = false;
+      const ro = new ResizeObserver(() => { if (log.clientHeight) { ro.disconnect(); toBottom(false); placed = true; drawLatest(); } });
       ro.observe(log);
     }
     drawLatest();
@@ -398,6 +409,11 @@ export async function render({ el, state, params, navigate }) {
     r.kick();
   });
 
+  const keepTyped = () => {
+    const id = messages.length ? chatId : "new";
+    if (text.value.trim()) typed[id] = text.value; else delete typed[id];
+    try { sessionStorage.setItem(typedKey, JSON.stringify(typed)); } catch { /* storage is off */ }
+  };
   const autosize = () => {
     if (!text) return;
     // The field growing takes from the conversation: what was at the bottom stays there.
@@ -476,56 +492,37 @@ export async function render({ el, state, params, navigate }) {
     if (!entryOf(heldId)) unsaved.set(heldId, { id: heldId, title: chosenTitles.get(heldId) || titleOf(held), updated_at: Date.now() / 1000, pinned: false, draft: true });
     panel?.draw();
     drawBar();
-    if (text && (!again || text.value.trim() === asked)) { text.value = ""; autosize(); }
+    if (text && (!again || text.value.trim() === asked)) { text.value = ""; delete typed.new; keepTyped(); autosize(); }
     toBottom(true);
     controller = new AbortController();
     let answer = null;
     try {
-      const res = await fetch("/api/ai/chat", {
-        method: "POST", credentials: "same-origin", signal: controller.signal,
-        headers: { "Content-Type": "application/json", "X-Requested-With": "syntropy" },
-        body: JSON.stringify({ profile_id: profile.id, messages: history, expect: expected() }),
-      });
-      if (res.status === 401) signedOut();
-      if (!res.ok) throw new Error(errorDetail(await res.json().catch(() => ({})), res.status));
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = "", draft = "";
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        let nl;
-        while ((nl = buf.indexOf("\n")) >= 0) {
-          const line = buf.slice(0, nl).trim();
-          buf = buf.slice(nl + 1);
-          if (!line) continue;
-          const ev = JSON.parse(line);
-          if (reply.waiting && ev.type !== "retry") { reply.waiting = false; reply.note = ""; patch(reply); }
-          if (ev.type === "delta") { draft += ev.text; setTarget(reply, draft.trimStart()); }
-          else if (ev.type === "reset") { draft = ""; setTarget(reply, ""); }
-          else if (ev.type === "tool") { reply.steps.push(ev.label); patch(reply); }
-          else if (ev.type === "note") {
-            reply.note = reply.note ? `${reply.note} ${ev.text}` : ev.text;
-            patch(reply);
-            if (ev.tools === false) { current = { ...current, tools: false }; drawHeader(); }
-          }
-          else if (ev.type === "retry") { reply.note = ev.text; reply.waiting = true; patch(reply); }
-          else if (ev.type === "cut_short") { reply.note = ev.text; reply.cut = true; patch(reply); }
-          else if (ev.type === "answer") { answer = ev.text; setTarget(reply, answer); }
-          else if (ev.type === "error") {
-            reply.error = ev.message;
-            // Asked again when the person retries: the AI in use has changed, or they haven't agreed to it yet.
-            if (ev.config) { current = ev.config; drawHeader(); choicesReady = loadChoices().then(() => drawToolbar(), () => null); }
-            if (["cloud_ack", "summary_ack", "cloud_ack_other"].includes(ev.code)) {
-              // Only asked for what may leave the network, whatever was known when this page was drawn.
-              current = { ...current, sends_elsewhere: true, address: { ...current.address, private: false },
-                ...(ev.code === "cloud_ack" ? { cloud_ack: false } : ev.code === "summary_ack" ? { tools: false, summary_ack: false } : {}) };
-              drawHeader();
-            }
-          } else if (ev.type === "done") reply.by = ev.by || byline(current);
+      let draft = "";
+      await streamed("/api/ai/chat", { profile_id: profile.id, messages: history, expect: expected() }, (ev) => {
+        if (reply.waiting && ev.type !== "retry") { reply.waiting = false; reply.note = ""; patch(reply); }
+        if (ev.type === "delta") { draft += ev.text; setTarget(reply, draft.trimStart()); }
+        else if (ev.type === "reset") { draft = ""; setTarget(reply, ""); }
+        else if (ev.type === "tool") { reply.steps.push(ev.label); patch(reply); }
+        else if (ev.type === "note") {
+          reply.note = reply.note ? `${reply.note} ${ev.text}` : ev.text;
+          patch(reply);
+          if (ev.tools === false) { current = { ...current, tools: false }; drawHeader(); }
         }
-      }
+        else if (ev.type === "retry") { reply.note = ev.text; reply.waiting = true; patch(reply); }
+        else if (ev.type === "cut_short") { reply.note = ev.text; reply.cut = true; patch(reply); }
+        else if (ev.type === "answer") { answer = ev.text; setTarget(reply, answer); }
+        else if (ev.type === "error") {
+          reply.error = ev.message;
+          // Asked again when the person retries: the AI in use has changed, or they haven't agreed to it yet.
+          if (ev.config) { current = ev.config; drawHeader(); choicesReady = loadChoices().then(() => drawToolbar(), () => null); }
+          if (["cloud_ack", "summary_ack", "cloud_ack_other"].includes(ev.code)) {
+            // Only asked for what may leave the network, whatever was known when this page was drawn.
+            current = { ...current, sends_elsewhere: true, address: { ...current.address, private: false },
+              ...(ev.code === "cloud_ack" ? { cloud_ack: false } : ev.code === "summary_ack" ? { tools: false, summary_ack: false } : {}) };
+            drawHeader();
+          }
+        } else if (ev.type === "done") reply.by = ev.by || byline(current);
+      }, { signal: controller.signal });
     } catch (err) {
       if (err.name === "AbortError") reply.stopped = true;
       else reply.error = err instanceof TypeError ? unreachableMessage() : (err.message || String(err));
@@ -634,15 +631,13 @@ export async function render({ el, state, params, navigate }) {
 
   // The AI can change in another window or on the phone: show the current one on coming back here.
   const refreshAi = async () => {
-    if (left || document.hidden) return;
+    if (left) return;
     if (!native) reloadChats();      // and any conversation had there
     if (busy) return;
     try { current = await get("/api/ai/config", { chat: true }, { fresh: true }); } catch { return; }
     if (!left && current.configured) drawHeader();
   };
-  window.addEventListener("focus", refreshAi);
-  document.addEventListener("visibilitychange", refreshAi);
-  const stopRefreshing = () => { window.removeEventListener("focus", refreshAi); document.removeEventListener("visibilitychange", refreshAi); };
+  const stopRefreshing = onReturn(refreshAi);
 
   // The address says which conversation is open, so a reload or Back returns to it. Replaced, not added to: Back leaves
   // Ask rather than going through every conversation looked at.
@@ -651,7 +646,7 @@ export async function render({ el, state, params, navigate }) {
   const showAddress = () => {
     if (native || left) return;
     if (leavingPanelEntry) { addressWaiting = true; return; }
-    sayAddress(chats.some((c) => c.id === chatId) ? `#/ask?chat=${chatId}` : "#/ask", history.state);
+    sayAddress(chats.some((c) => c.id === chatId) ? `#/ask?chat=${chatId}` : "#/ask");
   };
 
   /** Puts a conversation on screen: instantly, with what's there going straight to what's next. */
@@ -670,7 +665,7 @@ export async function render({ el, state, params, navigate }) {
     panel?.reveal();
     drawBar();
     showAddress();
-    if (text) { text.value = drafts.get(id) || ""; autosize(); }
+    if (text) { text.value = drafts.get(id) ?? typed[id] ?? ""; autosize(); }
     drawSend();
     if (!native && narrow.matches) setSide(false);
     focusText();
@@ -990,6 +985,8 @@ export async function render({ el, state, params, navigate }) {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(text.value); }
   });
   text.addEventListener("input", autosize);
+  text.addEventListener("input", keepTyped);
+  text.value = typed[messages.length ? chatId : "new"] || "";
   $("#ask-new", el).addEventListener("click", newChat);
   $("#ask-bar-new", el).addEventListener("click", newChat);
   followAddress((route, where) => {
@@ -1008,7 +1005,7 @@ export async function render({ el, state, params, navigate }) {
   panel.draw({ glide: false });
   showAddress();
   // The page isn't on screen until this returns: then the list can bring the open conversation into view.
-  requestAnimationFrame(() => { panel.reveal(); if (!document.querySelector(".overlay")) focusText(); });
+  requestAnimationFrame(() => { autosize(); panel.reveal(); if (!document.querySelector(".overlay")) focusText(); });
   return () => {
     left = true; stopRefreshing(); closeMenu?.(); controller?.abort(); threadSize.disconnect();
     document.removeEventListener("keydown", onKeys);

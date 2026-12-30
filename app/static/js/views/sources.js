@@ -1,9 +1,9 @@
 import { del, get, post } from "../api.js";
 import {
   $, EASE_OUT, confirmDialog, debounce, dropdown, emptyState, fmtDate, fmtDateTime, fmtSince, html, icon, info, loading, modal, mount, remount,
-  onAction, plural, prefersStill, raw, toast, whyNot,
+  onAction, plural, prefersStill, raw, toast, whyNot, busy, hold,
 } from "../ui.js";
-import { embedded, setToolbar, state as appState } from "../app.js";
+import { embedded, setToolbar, state as appState, sayAddress } from "../app.js";
 import { sourceMark } from "../brands.js";
 import { filesFor, filesHeading, filesList } from "../incoming.js";
 import { networkStatus, renderNetworkPanel } from "../network.js";
@@ -369,17 +369,17 @@ async function openAddHealthSystem(profileId) {
     },
     "show-more": async ({ total }, btn) => {
       const seq = searchSeq;
-      btn.disabled = true;
+      const letGo = hold(btn);
       let res;
       try { res = await get("/api/directory", { q: query.q, limit: PAGE, offset: shown.length, ...(query.state ? { state: query.state } : {}) }); }
-      catch (err) { toast(err.message, "bad"); btn.disabled = false; return; }
+      catch (err) { letGo(); toast(err.message, "bad"); return; }
       if (seq !== searchSeq || !part("dir-grid")) return;
       res.results.forEach((i) => byId.set(i.id, i));
       shown = [...shown, ...res.results];
       found = { ...found, results: shown };
       part("dir-grid").insertAdjacentHTML("beforeend", res.results.map((i) => institutionButton(i).value).join(""));
       if (shown.length >= Number(total) || !res.results.length) btn.parentElement.remove();
-      else btn.disabled = false;
+      else letGo();
     },
     records: ({ name }) => (leaveList(), openRecordsRequest(m, { facility: name ?? facility(), profileId })),
     "print-letter": () => m.letter?.print(),
@@ -395,13 +395,11 @@ async function openAddHealthSystem(profileId) {
       part("dir-q").focus({ preventScroll: true });
     },
     go: async ({ id }, btn) => {
-      const label = btn.textContent;
-      btn.disabled = true;
-      btn.innerHTML = '<span class="spinner"></span> Preparing secure sign-in…';
+      const letGo = hold(btn, html`<span class="spinner"></span> Preparing secure sign-in…`);
       try {
         const res = await post("/api/connections/ehr", { institution_id: id, profile_id: profileId });
-        leaveForSignIn(res.auth_url, () => { btn.disabled = false; btn.textContent = label; });
-      } catch (err) { toast(err.message, "bad"); btn.disabled = false; btn.textContent = label; }
+        leaveForSignIn(res.auth_url, letGo);
+      } catch (err) { letGo(); toast(err.message, "bad"); }
     },
     discover: async () => {
       const url = m.body.querySelector("#c-url").value.trim();
@@ -414,11 +412,11 @@ async function openAddHealthSystem(profileId) {
     "custom-go": async (_, btn) => {
       const url = m.body.querySelector("#c-url").value.trim();
       const cid = m.body.querySelector("#c-client").value.trim();
-      btn.disabled = true;
+      const letGo = hold(btn);
       try {
         const res = await post("/api/connections/ehr", { fhir_base_url: url, client_id: cid, profile_id: profileId });
-        leaveForSignIn(res.auth_url, () => { btn.disabled = false; });
-      } catch (err) { toast(err.message, "bad"); btn.disabled = false; }
+        leaveForSignIn(res.auth_url, letGo);
+      } catch (err) { letGo(); toast(err.message, "bad"); }
     },
   });
 
@@ -479,7 +477,8 @@ function openGarminKey(profileId, done) {
   const send = async () => {
     const key = field.value.trim();
     if (!key) { field.focus(); return; }
-    go.disabled = true;
+    if (go.disabled) return;
+    const letGo = hold(go);
     error.hidden = true;
     try {
       await post("/api/connections/garmin", { profile_id: profileId, api_key: key });
@@ -489,7 +488,7 @@ function openGarminKey(profileId, done) {
     } catch (err) {
       error.textContent = err.message;
       error.hidden = false;
-      go.disabled = false;
+      letGo();
     }
   };
   field.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(); } });
@@ -599,6 +598,7 @@ export async function render({ el, params, state, navigate, leaving, again }) {
   let shown = { all: [], devices: [] };   // what the page is showing, for the "⋯" menus
   let drawnOnce = false;
   const removing = new Map();             // sources on their way out, and what's being done, kept when the page is drawn again
+  const lineWas = new Map();              // and what its row said before that, for when it couldn't be removed
   const showRemoving = () => {
     for (const [id, word] of removing) {
       const row = el.querySelector(`#conn-${CSS.escape(id)}`);
@@ -606,11 +606,18 @@ export async function render({ el, params, state, navigate, leaving, again }) {
       row.classList.add("is-going");
       row.inert = true;
       const line = row.querySelector(".src-line");
-      if (line) mount(line, html`<span class="spinner"></span><span>${word}…</span>`);
+      if (!line) continue;
+      if (!lineWas.has(id)) lineWas.set(id, [...line.childNodes]);
+      mount(line, html`<span class="spinner"></span><span>${word}…</span>`);
     }
   };
   const setRemoving = (id, word) => {
-    if (word) removing.set(id, word); else removing.delete(id);
+    if (word) removing.set(id, word);
+    else if (removing.delete(id)) {
+      const row = el.querySelector(`#conn-${CSS.escape(id)}`);
+      if (row) { row.classList.remove("is-going"); row.inert = false; row.querySelector(".src-line")?.replaceChildren(...(lineWas.get(id) || [])); }
+      lineWas.delete(id);
+    }
     showRemoving();
   };
   /** A source that's really gone folds away before the list is drawn without it. */
@@ -623,10 +630,9 @@ export async function render({ el, params, state, navigate, leaving, again }) {
   };
 
   const refresh = async (fresh = false) => {
-    const [conns, devs, dir] = await Promise.all([
+    const [conns, devs] = await Promise.all([
       get("/api/connections", { profile: profile.id, include_disconnected: true }, { fresh }),
       get("/api/devices", { profile: profile.id }, { fresh }),
-      get("/api/directory/featured").catch(() => null),   // only for the directory's size
     ]);
     if (gone) return;
     const all = conns.connections;
@@ -673,8 +679,9 @@ export async function render({ el, params, state, navigate, leaving, again }) {
     showArrived(all);
     clearTimeout(pollTimer);
     // While a source syncs, look again shortly (a failed look tries again rather than stopping).
-    if (all.some((c) => c.syncing)) pollTimer = setTimeout(() => refresh(true).catch(() => { if (!gone) pollTimer = setTimeout(() => refresh(true), 5000); }), 1500);
+    if (all.some((c) => c.syncing)) lookAgain(1500);
   };
+  const lookAgain = (ms) => { clearTimeout(pollTimer); pollTimer = setTimeout(() => refresh(true).catch(() => { if (!gone) lookAgain(5000); }), ms); };
 
   // Files on their way in. They're kept apart from the page, which is drawn again while they are and can be left meanwhile.
   const files = filesFor(profile);
@@ -822,6 +829,7 @@ export async function render({ el, params, state, navigate, leaving, again }) {
   files.resume();
   // What the link asked for, once: not again each time the page is drawn again in its place.
   const add = again ? null : params.get("add");
+  if (params.get("add")) sayAddress("#/sources");       // nor on the way back here, or after a reload
   if (add === "ehr") openAddHealthSystem(profile.id);
   if (add === "iphone" || add === "phone") openPairing(profile).catch((err) => toast(err.message, "bad"));
   if (add === "import") whenShown(() => show("#import-card", "#imp-file"));
@@ -836,16 +844,14 @@ export async function render({ el, params, state, navigate, leaving, again }) {
       const c = shown.all.find((x) => x.id === id);
       if (c) dropdown(btn, sourceMenu(c, shown.devices.filter((d) => d.connection_id === id), (name, data) => handlers[name](data, btn)));
     },
-    history: async ({ id }) => {
-      try {
-        await post(`/api/connections/${id}/fetch-history`);
-        toast("Bringing in older history");
-        await refresh(true);
-      } catch (err) { toast(err.message, "bad"); }
-    },
+    history: ({ id }, btn) => busy(btn, async () => {
+      await post(`/api/connections/${id}/fetch-history`);
+      toast("Bringing in older history");
+      await refresh(true);
+    }),
     sync: async ({ id }, btn) => {
       const row = shown.all.find((c) => c.id === id);
-      if (btn.dataset.action === "sync") { btn.disabled = true; if (btn.matches(".btn-icon")) mount(btn, html`<span class="spinner"></span>`); }
+      const letGo = btn.dataset.action === "sync" ? hold(btn, btn.matches(".btn-icon") ? html`<span class="spinner"></span>` : "") : () => {};
       const when = el.querySelector(`#conn-${CSS.escape(id)} .src-when`);
       if (when) mount(when, html`<span class="spinner"></span>Updating`);
       try {
@@ -859,7 +865,7 @@ export async function render({ el, params, state, navigate, leaving, again }) {
           else toast(`Updated ${shownName(row || { display_name: "it" })}: ${what}`, "good");
         }
       } catch (err) { toast(err.message, "bad"); }
-      if (!gone) await refresh(true);     // the row shows how it went (and the button comes back)
+      try { if (!gone) await refresh(true); } finally { letGo(); }     // the row shows how it went
     },
     reconnect: async ({ id }) => {
       if (shown.all.find((x) => x.id === id)?.provider === "garmin") return openGarminKey(profile.id, () => refresh(true));
@@ -895,13 +901,13 @@ export async function render({ el, params, state, navigate, leaving, again }) {
       m.el.addEventListener("click", async (e) => {
         const btn = e.target.closest("[data-put-back]");
         if (!btn) return;
-        btn.disabled = true;
+        const letGo = hold(btn);
         try {
           await post(`/api/connections/${id}/removed/${btn.dataset.putBack}/restore`);
           btn.closest("[data-row]").remove();
           toast("Put back in your record", "good");
           if (!gone) refresh(true);
-        } catch (err) { btn.disabled = false; toast(err.message, "bad"); }
+        } catch (err) { letGo(); toast(err.message, "bad"); }
       });
     },
     remove: async ({ id, name, kind, off }) => {

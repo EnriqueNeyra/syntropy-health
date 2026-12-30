@@ -1,0 +1,400 @@
+"""What someone presses, types or picks counts once, shows that it does, and is there again when they come back."""
+from __future__ import annotations
+
+import re
+from datetime import date
+
+import pytest
+from playwright.sync_api import expect
+
+from tests import dicom_phantom as phantom
+from tests.e2e.conftest import PASSWORD, Session, seed, sync_api
+from tests.e2e.test_ask_browser import Model
+from tests.e2e.test_scans_browser import BRIGHT
+from tests.e2e.test_scans_page_browser import _add, open_scan, scans  # noqa: F401 - fixtures
+from tests.e2e.test_stays_put import desk, of_sample, phone  # noqa: F401 - fixtures
+
+expect = sync_api.expect
+
+
+# ---------------------------------------------------------------- buttons
+
+@pytest.mark.parametrize("where, button", [("#/records", "more"), ("#/timeline", "more")])
+def test_a_button_is_held_while_what_it_started_is_on_its_way(desk, where, button):  # noqa: F811
+    page = desk.open(where)
+    press = page.locator(f"#view [data-action={button}]").first
+    page.evaluate("""() => { const real = window.fetch; window.__asked = 0;
+      window.fetch = async (u, o) => { if (/api\\/(records|timeline)/.test(String(u))) { window.__asked += 1; await new Promise((r) => setTimeout(r, 900)); } return real(u, o); }; }""")
+    press.scroll_into_view_if_needed()
+    press.evaluate("(b) => { b.click(); b.click(); }")
+    assert press.evaluate("(b) => b.disabled && b.getAttribute('aria-busy') === 'true'")
+    page.wait_for_timeout(1100)
+    desk.settle()
+    assert page.evaluate("window.__asked") == 1
+    assert not desk.errors
+
+
+def test_enter_is_the_dialogs_main_button_but_never_one_that_deletes(browser, fresh_server):
+    seed(fresh_server).close()
+    s = Session(browser, fresh_server)
+    page = s.open("#/settings/people")
+    page.get_by_role("button", name="Add a person").click()
+    page.fill("#p-name", "Robin")
+    page.press("#p-name", "Enter")
+    expect(page.locator(".toast", has_text="Added Robin")).to_be_visible()
+    s.open("#/settings/people")
+    page.locator("[data-action=delete-me]").click()
+    page.fill("#del-pass", PASSWORD)
+    page.press("#del-pass", "Enter")
+    page.wait_for_timeout(300)
+    expect(page.locator("#del-pass")).to_be_visible()
+    # The journal's own fields, which are in a form of their own.
+    page.keyboard.press("Escape")
+    s.open("#/journal")
+    page.locator("#view [data-action=new]").first.click()
+    page.get_by_text("Other", exact=True).last.click()
+    page.fill(".modal [name=name]", "Haircut")
+    page.press(".modal [name=name]", "Enter")
+    expect(page.locator("#view").get_by_text("Haircut").first).to_be_visible()
+    s.close()
+
+
+# ---------------------------------------------------------------- dates and searches
+
+def test_a_date_counts_once_it_is_whole(session):
+    """A browser says a date changed at each digit of its year, starting with the year 2."""
+    page = session.open("#/records")
+    page.locator("[data-facet=date] .filter-btn").click()
+    field = page.locator("[data-bound]").first
+    field.wait_for()
+    asked: list[str] = []
+    page.on("request", lambda r: asked.append(r.url) if "/api/records" in r.url else None)
+    for typed in ("0002-03-15", "0020-03-15", "0202-03-15", "2024-03-15"):
+        field.evaluate("(f, v) => { f.focus(); f.dispatchEvent(new KeyboardEvent('keydown', { key: v.slice(-1), bubbles: true })); f.value = v; for (const e of ['input', 'change']) f.dispatchEvent(new Event(e, { bubbles: true })); }", typed)
+    page.wait_for_timeout(300)
+    assert not asked
+    field.evaluate("(f) => f.blur()")
+    session.settle()
+    assert asked and all("2024-03-15" in u for u in asked if "00" in u and "03-15" in u)
+    assert not session.errors
+
+
+def test_every_search_finds_words_in_any_order_and_can_be_cleared(desk):  # noqa: F811
+    page = desk.open("#/trends/labs")
+    names = page.locator(".split-list .list-item")
+    everything = names.count()
+    page.fill("#tr-filter", "cholesterol ldl")
+    found = names.all_inner_texts()
+    assert found and all("LDL" in n for n in found), found
+    page.locator(".split-list [data-clear-search], #tr-filter-wrap [data-clear-search]").first.click()
+    assert names.count() == everything and page.input_value("#tr-filter") == ""
+    assert not desk.errors
+
+
+def test_a_search_that_finds_nothing_in_the_journal_offers_the_way_back(browser, fresh_server):
+    c = seed(fresh_server, simulated=False)
+    c.post("/api/journal", json={"start": f"{date.today()}T12:00:00-05:00", "event_type": "custom", "category": "other", "name": "Haircut"}).raise_for_status()
+    c.close()
+    session = Session(browser, fresh_server)
+    page = session.open("#/journal?range=0")
+    rows = page.locator("#view .jr-row")
+    expect(rows).to_have_count(1)
+    page.fill("#jr-q", "nothing like this")
+    page.get_by_role("button", name="Clear filters").click()
+    assert page.input_value("#jr-q") == ""
+    expect(rows).to_have_count(1)
+    assert not session.errors
+    session.close()
+
+
+# ---------------------------------------------------------------- the way back
+
+def test_back_on_a_phone_is_to_the_list_as_it_was(phone):  # noqa: F811
+    page = phone.open("#/trends/labs")
+    page.fill("#tr-filter", "cholesterol")
+    names = page.locator(".split-list .list-item").all_inner_texts()
+    page.locator(".split-list .list-item").last.click()
+    page.wait_for_timeout(300)
+    page.go_back()
+    page.wait_for_timeout(300)
+    assert page.input_value("#tr-filter") == "cholesterol"
+    assert page.locator(".split-list .list-item").all_inner_texts() == names
+
+
+def test_a_journal_entry_on_the_timeline_opens_its_day(browser, fresh_server):
+    c = seed(fresh_server, simulated=False)
+    for day, name in (("2026-03-04", "Haircut"), ("2026-03-09", "Dentist")):
+        c.post("/api/journal", json={"start": f"{day}T12:00:00-05:00", "event_type": "custom", "category": "other", "name": name}).raise_for_status()
+    c.close()
+    s = Session(browser, fresh_server)
+    page = s.open("#/timeline")
+    page.locator("#view").get_by_text("Haircut").first.click()
+    expect(page).to_have_url(re.compile("#/journal"))
+    expect(page.locator("#view .jr-row")).to_have_count(1)
+    assert "from=2026-03-04&to=2026-03-04" in page.url and "Haircut" in page.locator("#view .jr-row").inner_text()
+    assert not s.errors
+    s.close()
+
+
+def test_a_half_typed_question_is_there_on_the_way_back(browser, fresh_server):
+    model = Model()
+    c = seed(fresh_server, simulated=False)
+    assert c.put("/api/ai/config", json={"provider": "local", "base_url": model.url, "model": "m"}).status_code == 200
+    c.close()
+    model.script += [{"text": "Fine."}, {"text": "Fine."}]
+    s = Session(browser, fresh_server)
+    page = s.open("#/ask")
+    page.fill("#chat-text", "An earlier one")
+    page.press("#chat-text", "Enter")
+    page.locator("#chat-log").get_by_text("Fine.").first.wait_for()
+    s.settle()
+    page.click("#ask-new")
+    page.fill("#chat-text", "How has my sleep")
+    s.open("#/records")
+    s.open("#/ask")
+    assert page.input_value("#chat-text") == "How has my sleep" and page.locator("#chat-log").get_by_text("Fine.").count() == 0
+    page.press("#chat-text", "Enter")
+    page.locator("#chat-log").get_by_text("Fine.").first.wait_for()
+    s.settle()
+    s.open("#/records")
+    s.open("#/ask")
+    assert page.input_value("#chat-text") == ""
+    assert not s.errors
+    s.close()
+
+
+def test_a_dialog_asked_for_in_the_address_doesnt_open_again_on_the_way_back(session):
+    page = session.open("#/sources?add=ehr")
+    page.locator(".modal, .drawer").first.wait_for()
+    page.keyboard.press("Escape")
+    page.locator(".overlay").wait_for(state="detached")
+    session.open("#/records")
+    page.go_back()
+    expect(page).to_have_url(re.compile("#/sources"))
+    session.settle()
+    page.wait_for_timeout(300)
+    assert not page.locator(".overlay").count()
+
+
+# ---------------------------------------------------------------- dialogs over a page
+
+def test_a_record_deleted_from_another_page_is_gone_from_that_page(browser, fresh_server):
+    c = seed(fresh_server, simulated=False)
+    assert c.post("/api/labs", json={"collected": "2026-09-12", "results": [{"test": "Zinc", "value": 80, "unit": "ug/dL"}]}).status_code == 200
+    c.close()
+    s = Session(browser, fresh_server)
+    page = s.open("#/timeline")
+    page.locator("#view").get_by_text("Zinc").first.click()
+    page.locator(".drawer [data-delete]").click()
+    page.locator(".modal [data-yes]").click()
+    expect(page.locator("#view").get_by_text("Zinc")).to_have_count(0)
+    assert not s.errors
+    s.close()
+
+
+def test_an_invitation_shows_on_the_person_however_its_dialog_is_closed(browser, fresh_server):
+    c = seed(fresh_server, simulated=False)
+    c.post("/api/profiles", json={"name": "Sam", "relationship": "child"}).raise_for_status()
+    c.close()
+    s = Session(browser, fresh_server)
+    page = s.open("#/settings/people")
+    page.get_by_role("button", name=re.compile("Sam")).last.click()
+    page.get_by_role("menuitem", name="Invite").click()
+    page.get_by_role("button", name="Create invitation").click()
+    page.locator(".code-box").wait_for()
+    page.keyboard.press("Escape")
+    expect(page.locator(".person-row", has_text="Sam").get_by_text("Invited")).to_be_visible()
+    assert page.url.endswith("#/settings/people")
+    s.close()
+
+
+def test_lab_results_can_be_typed_while_what_helps_with_them_is_out_of_reach(session):
+    from tests.e2e.conftest import add_record
+    page = session.open("#/records/labs")
+    page.route("**/api/labs/catalog*", lambda r: r.abort())
+    add_record(page, "Lab results")
+    page.locator(".modal.lab-modal[data-loaded], .modal.lab-modal").first.wait_for()
+    page.wait_for_timeout(500)
+    assert page.locator(".modal.lab-modal").count() == 1
+    page.fill("#lab-test-0", "Ferritin")
+    assert page.input_value("#lab-test-0") == "Ferritin"
+    session.errors.clear()          # the browser's own line about the request that failed
+
+
+def test_only_an_address_that_was_checked_can_be_saved(browser, fresh_server):
+    model = Model()
+    c = seed(fresh_server, simulated=False)
+    assert c.put("/api/ai/config", json={"provider": "local", "base_url": model.url, "model": "m"}).status_code == 200
+    c.close()
+    s = Session(browser, fresh_server)
+    page = s.open("#/settings/ai")
+    page.locator("[data-action=manage][data-id=local]").first.click()
+    save = page.locator("[data-connect]")
+    s.settle()
+    if not page.locator("#local-url").is_visible():         # closed where this computer has an AI server of its own
+        page.locator(".ai-more summary").click()
+    expect(save).to_be_enabled()
+    page.fill("#local-url", "http://192.0.2.1:9/v1")
+    expect(save).to_be_disabled()
+    page.fill("#local-url", model.url)
+    page.press("#local-url", "Enter")
+    expect(save).to_be_enabled()
+    assert not s.errors
+    s.close()
+
+
+# ---------------------------------------------------------------- scans
+
+def test_the_scans_someone_was_looking_through_are_there_on_the_way_back(open_scan):  # noqa: F811
+    s = open_scan("head")
+    page = s.open("#/scans?q=ct+chest")
+    tiles = page.locator("#view a[href^='#/scans/']")
+    assert tiles.count() == 1
+    tiles.first.click()
+    page.wait_for_selector(".scan-room")
+    page.go_back()
+    tiles.first.wait_for()
+    s.settle()
+    assert tiles.count() == 1 and page.url.endswith("#/scans?q=ct+chest")
+    s.open("#/scans?q=nothing+like+it")
+    page.get_by_role("button", name="Clear filters").click()
+    assert tiles.count() == 5 and page.url.endswith("#/scans")
+
+
+@pytest.mark.parametrize("address, says", [("kind=CT", "CT"), ("year=2024", "2024")])
+def test_what_s_chosen_shows_however_few_scans_there_are(open_scan, address, says):  # noqa: F811
+    """The address keeps it, and scans can have been deleted since: a list of one with no word that there are more."""
+    def before(page):
+        def few(route):
+            answer = route.fetch()
+            body = answer.json()
+            route.fulfill(response=answer, json={**body, "studies": body["studies"][:3]})
+        page.route(re.compile(r"/api/scans(\?|$)"), few)
+    s = open_scan("head", before=before)
+    page = s.open("#/scans")
+    page.locator("#view a[href^='#/scans/']").first.wait_for()
+    assert page.locator(".filters-row .filter-btn").count() == 0
+    s.open(f"#/scans?{address}")
+    expect(page.locator(".filters-row .filter-btn.on")).to_have_text(says)
+
+
+def test_a_series_that_didn_t_come_can_be_asked_for_again(open_scan):  # noqa: F811
+    broken = {"on": True}
+
+    def before(page):
+        page.route("**/volume*", lambda r: r.fulfill(status=500, body="{}") if broken["on"] else r.continue_())
+        page.route("**/poster*", lambda r: r.abort() if broken["on"] else r.continue_())
+    s = open_scan("chest", wait=False, before=before)
+    again = s.page.locator(".scan-room").get_by_role("button", name="Try again")
+    again.wait_for()
+    broken["on"] = False
+    again.click()
+    expect(again).to_have_count(0)
+    for _ in range(100):
+        if s.page.evaluate(BRIGHT) > 1:
+            break
+        s.page.wait_for_timeout(100)
+    assert s.page.evaluate(BRIGHT) > 1
+    s.errors.clear()            # the browser's own lines about what failed at first
+
+
+STOPS_PARTWAY = """() => { const real = window.fetch; window.fetch = (what, how) => String(what).includes('/volume')
+  ? Promise.resolve(new Response(new ReadableStream({ start: (c) => c.enqueue(new Uint8Array(64)) }), { headers: { 'x-full-length': '100000' } }))
+  : real(what, how); }"""
+
+
+def test_a_download_that_stops_partway_says_so(open_scan):  # noqa: F811
+    """The server goes on answering others, so nothing ends the wait but how long it is since anything came."""
+    def before(page):
+        page.clock.install()
+        page.add_init_script(f"({STOPS_PARTWAY})()")
+    s = open_scan("chest", wait=False, before=before)
+    again = s.page.locator(".scan-room").get_by_role("button", name="Try again")
+    waited = 0
+    while not again.count() and waited < 60:
+        s.page.clock.run_for(1_000)
+        s.page.wait_for_timeout(40)         # for the rest of the page to be answered meanwhile
+        waited += 1
+    assert 25 <= waited <= 45
+    s.errors.clear()
+
+
+def test_a_deleted_scan_isn_t_what_back_leads_to(browser, fresh_server):
+    c = seed(fresh_server)
+    a, b = phantom.study("CT HEAD WO CONTRAST", "20240311", "A-1"), phantom.study("CT CHEST", "20240312", "A-2")
+    _add(c, phantom.disc(phantom.ct_series(a, 2, "AXIAL", slices=4), phantom.ct_series(b, 2, "AXIAL", slices=4)))
+    c.close()
+    s = Session(browser, fresh_server)
+    page = s.open("#/records")
+    s.open("#/scans")
+    page.locator("#view a[href^='#/scans/']").first.click()
+    page.locator(".scan-room").wait_for()
+    page.get_by_role("button", name="More").last.click()
+    page.get_by_role("menuitem", name="Delete this scan").click()
+    page.locator(".modal [data-yes]").click()
+    tiles = page.locator("#view a[href^='#/scans/']")
+    expect(tiles).to_have_count(1)
+    page.go_back()
+    s.settle()
+    assert "deleted" not in page.locator("#view").inner_text() and not re.search(r"#/scans/.", page.url)
+    s.close()
+
+
+def test_a_bookmark_is_only_deleted_when_that_s_meant(open_scan):  # noqa: F811
+    s = open_scan("chest")
+    page = s.page
+    page.locator("[data-action=mark]").first.click()
+    page.locator(".modal [data-save]").click()
+    mark = page.locator("[data-mark]")
+    mark.first.wait_for()
+    assert mark.count() == 1
+    for sure, left in (("[data-no]", 1), ("[data-yes]", 0)):
+        page.locator("[data-action=mark-more]").first.click()
+        page.get_by_role("menuitem", name="Delete this bookmark").click()
+        page.locator(f".modal {sure}").click()
+        expect(mark).to_have_count(left)
+    assert not s.errors
+
+
+# ---------------------------------------------------------------- where the keyboard is, and what goes on without being looked at
+
+def test_the_keyboard_stays_on_the_period_that_was_pressed(desk):  # noqa: F811
+    for where in ("journal", "workouts"):
+        page = desk.open(f"#/{where}")
+        year = page.locator("[data-range='365']").first
+        year.focus()
+        page.keyboard.press("Enter")
+        desk.settle()
+        expect(page.locator("[data-range='365']").first).to_be_focused()
+
+
+def test_the_test_that_was_open_is_in_view_on_the_way_back(desk):  # noqa: F811
+    page = desk.open("#/trends/labs")
+    rows = page.locator(".list-item[data-action=pick]")
+    rows.last.click()
+    desk.settle()
+    chosen = rows.last.get_attribute("data-key")
+    desk.open("#/records")
+    page.go_back()
+    desk.settle()
+    row = page.locator(f'.list-item.selected[data-key="{chosen}"]')
+    expect(row).to_be_in_viewport()
+
+
+def test_one_look_without_an_answer_doesn_t_end_an_import(browser, server):
+    s = Session(browser, server)
+    page, looks = s.page, []
+
+    def look(route):
+        looks.append(1)
+        if len(looks) == 1:
+            route.abort()
+        else:
+            route.fulfill(json={"status": "completed", "result": {"clinical": {"inserted": 3}, "samples": 0, "workouts": 0, "journal": 0, "goals": 0, "chats": 0}})
+    page.route("**/api/imports/archive", lambda r: r.fulfill(json={"job_id": "job1"}))
+    page.route("**/api/imports/job1", look)
+    s.open("#/settings/data")
+    page.locator("#ar-file").set_input_files({"name": "everything.zip", "mimeType": "application/zip", "buffer": b"PK"})
+    expect(page.locator("#ar-status")).to_contain_text("Added 3 records", timeout=15_000)
+    assert len(looks) == 2
+    s.close()

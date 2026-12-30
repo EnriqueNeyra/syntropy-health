@@ -26,8 +26,8 @@ def s(browser, server):
     s.close()
 
 
-def of_sample(browser, full, width):
-    s = Session(browser, full, width)
+def of_sample(browser, full, width, **how):
+    s = Session(browser, full, width, **how)
     page = s.open("#/overview")
     page.evaluate("""async () => { const { profiles } = await (await fetch('/api/profiles')).json();
       localStorage.setItem('syntropy-profile', profiles.find((p) => p.name !== 'Alex').id); }""")

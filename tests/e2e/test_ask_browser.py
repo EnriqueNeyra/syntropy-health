@@ -966,6 +966,24 @@ def test_the_button_back_to_the_latest_message_comes_and_goes(page, app):
     assert page.evaluate("() => { const l = document.querySelector('#chat-log'); return l.scrollHeight - l.scrollTop - l.clientHeight; }") < 2
 
 
+
+def test_opening_a_conversation_never_shows_the_button_to_its_end(page, app):
+    """It opens there, and the button came for a moment and went, each time."""
+    _, api, _ = app
+    chat_id = _chat(api, "Long read to come back to", answer="\n\n".join(f"Paragraph {i}." for i in range(80)))
+    _reopen(page, chat_id)
+    page.evaluate("() => { location.hash = '#/journal'; }")
+    page.wait_for_selector("#jr-checkin")
+    page.evaluate("""() => { window.shown = 0;
+      new MutationObserver((all) => { if (all.some((m) => m.target.id === 'chat-latest' && m.target.matches('.on'))) window.shown += 1; })
+        .observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] }); }""")
+    page.evaluate("(id) => { location.hash = `#/ask?chat=${id}`; }", chat_id)
+    page.wait_for_selector(".msg-ai")
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => { const l = document.querySelector('#chat-log'); return l.scrollHeight - l.scrollTop - l.clientHeight; }") < 2
+    assert page.evaluate("window.shown") == 0
+
+
 def test_reading_above_while_an_answer_streams_isnt_interrupted(page, app):
     _, api, model = app
     chat_id = _chat(api, "Read while it writes", answer="\n\n".join(f"Paragraph {i}." for i in range(80)))

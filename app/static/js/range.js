@@ -1,7 +1,7 @@
 // A time range picker shared by Workouts and the Journal: preset spans plus a custom from/to, kept in the page's
 // address (so a range can be bookmarked or shared) and remembered per page for next time.
 
-import { html, isoDay } from "./ui.js";
+import { $, html, isoDay, markPressed, onDate } from "./ui.js";
 
 export const PRESETS = [["30", "30 days"], ["90", "90 days"], ["365", "1 year"], ["0", "All"], ["custom", "Custom"]];
 
@@ -77,21 +77,23 @@ export function rangePicker(range) {
 }
 
 /**
- * Wires a picker inside `root`: calls `onChange(range)` when a chip is chosen or a date is changed. Returns a function
- * to handle the "range" action (for the page's onAction table).
+ * Wires a picker inside `root`: calls `onChange(range, dated)` when a chip is chosen or a date is changed (`dated`: the picker says
+ * it already, and drawing it again would take the field from under the person). Returns a function to handle the "range" action
+ * (for the page's onAction table).
  */
 export function wireRange(root, getRange, onChange) {
-  root.addEventListener("change", (e) => {
-    const from = e.target.closest("[data-range-from]"), to = e.target.closest("[data-range-to]");
-    if (!from && !to) return;
-    const r = { ...getRange(), preset: "custom" };
-    if (from) r.from = from.value;
-    if (to) r.to = to.value;
-    onChange(r);
+  onDate(root, "[data-range-from], [data-range-to]", () => {
+    const from = $("[data-range-from]", root), to = $("[data-range-to]", root);
+    const was = getRange();
+    if (from.value === was.from && to.value === was.to) return;
+    from.max = to.value || isoDay(new Date());
+    to.min = from.value;
+    onChange({ preset: "custom", from: from.value, to: to.value }, true);
   });
-  return ({ range: preset }) => {
+  return ({ range: preset }, btn) => {
     const current = getRange();
     if (preset === current.preset) return;
+    if (btn) markPressed(btn);
     if (preset === "custom") {
       // Start from the span that was showing, so Custom begins somewhere sensible.
       const days = Number(current.preset) || 90;

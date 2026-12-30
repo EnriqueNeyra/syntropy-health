@@ -1,7 +1,7 @@
 // Add lab results: typed in, or read from a report (a PDF, or a photo of each page) on the server or with the person's AI provider
 // key, then checked row by row beside the pages they came from, and saved with the originals kept.
-import { api, get, post } from "../api.js";
-import { $, $$, fieldsChanged, fmtDate, html, icon, modal, mount, toast, isoDay, prefersStill } from "../ui.js";
+import { api, get, post, whenBack } from "../api.js";
+import { $, $$, fieldsChanged, fmtDate, html, icon, modal, mount, toast, isoDay, prefersStill, busy, onDate } from "../ui.js";
 import { confirmAiProvider } from "../consent.js";
 
 const nativeNav = document.documentElement.hasAttribute("data-native-nav");
@@ -131,6 +131,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
   const m = modal({ title: "Add lab results", wide: true, body: "",
     dirty: () => fieldsChanged(m.el) || rows.some((r) => r.test || r.value),
     onClose: () => { closePicker(); closed.abort(); },
+    enter: false,
     footer: html`<span class="small muted grow" id="lab-foot-note"></span><button class="btn" data-cancel>Cancel</button><button class="btn btn-primary" data-save>Save results</button>` });
   m.el.classList.add("lab-modal");
   m.el.querySelector("[data-cancel]").addEventListener("click", m.close);
@@ -618,11 +619,17 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     // Onto a report that's already here, more pages of it. Onto the empty box, the report.
     useFiles(dropped, { add: files.length > 0 && pages.length > 0 && mode === "report" });
   });
+  onDate(m.el, "#lab-date", async (field, paused) => {
+    readRows();
+    await checkOnFile();
+    // Stopped for a moment in the middle of typing it: the rows say what's on file once the field is left.
+    if (paused && document.activeElement === field) field.addEventListener("blur", () => { readRows(); drawRows(); }, { once: true });
+    else { readRows(); drawRows(); }
+  });
   // A name or unit typed in is looked up, so the result joins its test's history under that test's usual name. What the page says
   // about a corrected value no longer applies.
   m.el.addEventListener("change", async (e) => {
     const k = e.target.dataset?.k;
-    if (e.target.id === "lab-date") { readRows(); await checkOnFile(); drawRows(); return; }
     if (!k) return;
     const tr = e.target.closest(".lab-row");
     readRows();
@@ -656,7 +663,8 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     const get_ = (k) => tr.querySelector(`[data-k="${k}"]`).value;
     tr.querySelector("[data-outside]").textContent = outsideRange({ value: get_("value"), ref_low: get_("ref_low"), ref_high: get_("ref_high") });
   });
-  m.el.querySelector("[data-save]").addEventListener("click", async (e) => {
+  const saveButton = m.el.querySelector("[data-save]");
+  const save = async () => {
     closePicker();
     readRows();
     await ready;
@@ -688,7 +696,6 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     if (!results.length) {
       return toast(rows.some((r) => r.skip) ? "Every result here is already on file, so there's nothing new to save." : "Enter at least one test and its result.", "bad");
     }
-    e.target.disabled = true;
     try {
       const entry = { profile_id: profile.id, collected, lab: lab || null, results };
       let res;
@@ -703,18 +710,25 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
       toast(`Saved ${res.records} result${res.records === 1 ? "" : "s"}`, "good");
       m.close();
       if (onSaved) onSaved(addressOfAdded(res, results, collected));
-    } catch (err) { toast(err.message, "bad"); e.target.disabled = false; }
-  });
+    } catch (err) { toast(err.message, "bad"); }
+  };
+  saveButton.addEventListener("click", () => busy(saveButton, save));      // held from the start: what comes before the save is asked for too
 
   draw();
   // What the dialog needs to know loads behind it, and fills in without moving anything.
-  const ready = Promise.all([get("/api/labs/catalog", { profile: profile.id }), get("/api/ai/config"), get("/api/labs/reader")]).then(([c, a, r]) => {
-    tests = c.tests; short = c.short || {}; ai = a; reader = r;
+  const learn = () => Promise.all([get("/api/labs/catalog", { profile: profile.id }), get("/api/ai/config"), get("/api/labs/reader")]
+    .map((asked) => asked.catch(() => null))).then(([c, a, r]) => {
+    if (c) { tests = c.tests; short = c.short || {}; }
+    if (a) ai = a;
+    if (r) reader = r;
     m.el.dataset.loaded = "";
     // Only the words change, not the box: a file picker opened from the box hands its choice to that box, and to a new
     // one in its place the choice would go nowhere.
     mount($("[data-drop-hint]", source), dropHint());
     mount($(".lab-drop-area > .banner.bad", source), failureSays());
-  }).catch((err) => { m.close(); toast(err.message, "bad"); });
+    return Boolean(c && a && r);
+  });
+  // Results can be typed in without any of it. What didn't come is asked for once more when the server answers again.
+  const ready = learn().then((all) => { if (!all && !closed.signal.aborted) closed.signal.addEventListener("abort", whenBack(learn)); });
   if (chosenFirst.length) { await ready; useFiles(chosenFirst); }
 }

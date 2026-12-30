@@ -135,6 +135,14 @@ def test_numbers_side_by_side_are_one_panel(browser, fresh_server):
     # What's under each number starts at the same height, whether or not the number has a unit.
     under = tiles.evaluate_all("(items) => items.map((i) => Math.round(i.querySelector('.v').nextElementSibling.getBoundingClientRect().top - i.getBoundingClientRect().top))")
     assert len(set(under)) == 1, under
+    # Also with names of any length and numbers from another day, whose day is under the number: here, all of them.
+    page.evaluate("""async () => { const { tile } = await appModule('views/overview.js'), { mount } = await appModule('ui.js');
+      const m = (label) => ({ label, metric: 'resting_heart_rate', unit: 'count/min', latest: { day: '2020-01-02', value: 52 }, avg_7d: 53, spark: [] });
+      const [a, b] = [...document.querySelectorAll('.dash-item.is-tile .dash-inner')].slice(0, 2); window.__was = [a.innerHTML, b.innerHTML];
+      mount(a, tile(m('Sleep'))); mount(b, tile(m('Resting heart rate'))); }""")
+    level = tiles.evaluate_all("(items) => items.slice(0, 2).map((i) => [Math.round(i.querySelector('.v').getBoundingClientRect().top), i.querySelector('.truncate').scrollWidth <= i.querySelector('.truncate').clientWidth, i.innerText.includes('Jan 2')])")
+    assert level[0] == level[1] and level[0][1:] == [True, True], level
+    page.evaluate("() => [...document.querySelectorAll('.dash-item.is-tile .dash-inner')].slice(0, 2).forEach((n, i) => { n.innerHTML = window.__was[i]; })")
     # A day of 10,000 steps or more: the unit stays beside the number, so the row stays even whatever the day was like.
     steps = page.locator(".dash-item.is-tile", has_text="Steps").locator(".v")
     for wide in (360, 375, 390):
