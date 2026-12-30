@@ -566,9 +566,9 @@ function connectLocal({ address, cfg, detected, consent, done }) {
     const again = e.target.closest("[data-check]");
     if (again) busy(again, () => check($("#local-url", form).value, ""));
   });
-  // What's saved is what was checked: with another address or key in the boxes, that has to be checked first.
+  // What's saved is the address that was checked: another one in the box has to be checked first.
   form.addEventListener("input", (e) => {
-    if (!["local-url", "local-key"].includes(e.target.id) || !st.models.length) return;
+    if (e.target.id !== "local-url" || !st.models.length) return;
     st.models = [];
     st.checked = false;
     connectBtn.disabled = true;
