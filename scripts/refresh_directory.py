@@ -5,7 +5,7 @@ Rebuilds the vendor directories in ``app/data/institutions/`` from each vendor's
     scripts/run.sh directory epic oracle        # just these
     python scripts/refresh_directory.py epic --source brands=brands.json --source r4=r4.json   # from saved copies
     python scripts/refresh_directory.py --tidy-only        # apply the rules below to the files as they are, downloading nothing
-    python scripts/refresh_directory.py --summarize        # what changed since the last commit, as Markdown (weekly job)
+    python scripts/refresh_directory.py --summarize        # what changed since the last commit, as Markdown (weekly job, with --confirm)
     python scripts/refresh_directory.py --check-fresh 21   # fail when the sign-in check is older than this many days
 
 | Vendor | File | Source (public, no sign-in) |
@@ -822,9 +822,14 @@ def _host(listing: dict[str, Any]) -> str:
 
 
 def summarize(root: Path) -> dict[str, Any]:
-    """What the files under ``root`` changed since its last commit: a row per file, and why a person should look before
-    this reaches anyone, if they should."""
-    review: list[str] = []
+    """What the files under ``root`` changed since its last commit: a row per file, and what's unusual enough that it's confirmed
+    with the provider, or looked at by a person, before it reaches anyone. Each of those has the listings before and after, and all that the file had."""
+    unusual: list[dict[str, Any]] = []
+    old: dict[str, dict[str, Any]] = {}
+
+    def look(kind: str, file: str, pairs: list[tuple[Optional[dict[str, Any]], dict[str, Any]]], text: str) -> None:
+        unusual.append({"kind": kind, "file": file, "pairs": pairs, "text": text, "old": old})
+
     rows = []
     for path in sorted((root / "app" / "data" / "institutions").glob("*.json")):
         if path.name == "curated.json":
@@ -836,30 +841,38 @@ def summarize(root: Path) -> dict[str, Any]:
         gone = set(old) - resolvable
         moved = [k for k in old if k in new and address_key(old[k]["fhir_base_url"]) != address_key(new[k]["fhir_base_url"])]
         rows.append((path.name, len(new), len(set(new) - set(old)), len(gone), len(moved)))
+        were = {address_key(i["fhir_base_url"]) for i in old.values()}
         servers = re.compile(OWN_SERVERS.get(path.name, r"(?!)"))
         for before, after in [(old[k], new[k]) for k in moved]:
             if _host(before) != _host(after) and not servers.fullmatch(_host(after)):
-                review.append(f"{after['name']} moved from {_host(before)} to {_host(after)}, which isn't its vendor's own server: new connections would "
-                              "sign in there.")
+                look("moved", path.name, [(before, after)], f"{after['name']} moved from {_host(before)} to {_host(after)}, which isn't its vendor's own server: new "
+                     "connections would sign in there.")
         # On a server that thousands share, only the rest of the address says which practice it is.
-        were = {address_key(i["fhir_base_url"]) for i in old.values()}
-        review += [f"{new[k]['name']} ({k}) now has the address that another listing had: they may be mixed up." for k in moved if address_key(new[k]["fhir_base_url"]) in were]
+        for k in moved:
+            if address_key(new[k]["fhir_base_url"]) in were:
+                look("mixed", path.name, [(old[k], new[k])], f"{new[k]['name']} ({k}) now has the address that another listing had: they may be mixed up.")
         # One on a server that nothing in the list was on, unless the vendor runs it: new, or an old one under another name.
         hosts = {_host(i) for i in old.values()}
         for after in (new[k] for k in new if k not in old and _host(new[k]) not in hosts and not servers.fullmatch(_host(new[k]))):
-            review.append(f"{after['name']} is new, on {_host(after)}, which nothing in {path.name} was on: new connections would sign in there.")
-        for what, n, usual, share in ((f"institutions in {path.name} are no longer published", len(gone), FEW_GONE, GONE_FOR_REVIEW),
-                                      (f"listings in {path.name} have a new address", len(moved), FEW_MOVED, MOVES_FOR_REVIEW)):
+            look("new", path.name, [(None, after)], f"{after['name']} is new, on {_host(after)}, which nothing in {path.name} was on: new connections would sign in there.")
+        for kind, what, n, usual, share in (("many gone", f"institutions in {path.name} are no longer published", len(gone), FEW_GONE, GONE_FOR_REVIEW),
+                                            ("many moved", f"listings in {path.name} have a new address", len(moved), FEW_MOVED, MOVES_FOR_REVIEW)):
             if n > max(usual, min(MANY, share * len(old))):
-                review.append(f"{n} {what}, far more than in a usual week.")
+                look(kind, path.name, [(old[k], new[k]) for k in moved] if kind == "many moved" else [], f"{n} {what}, far more than in a usual week.")
     listed = subprocess.run(["git", "ls-tree", "--name-only", "HEAD", "app/data/institutions/"], cwd=root, capture_output=True, text=True, check=True).stdout.split()
-    review += [f"{name} is gone, with everything in it." for name in listed if name.endswith(".json") and not (root / name).exists()]
-    return {"rows": rows, "review": review}
+    for name in listed:
+        if name.endswith(".json") and not (root / name).exists():
+            look("file gone", Path(name).name, [], f"{name} is gone, with everything in it.")
+    return {"rows": rows, "unusual": unusual, "review": [found["text"] for found in unusual]}
 
 
-def summary_markdown(root: Path, sign_in_report: Optional[Path] = None, failures: Optional[Path] = None) -> tuple[str, int]:
-    """The pull request's text, and how many things in it should wait for a person."""
+def summary_markdown(root: Path, sign_in_report: Optional[Path] = None, failures: Optional[Path] = None,
+                     doubt: Optional[Callable[[dict[str, Any]], str]] = None) -> tuple[str, int]:
+    """The pull request's text, and how many things in it should wait for a person: what's unusual, or only what ``doubt`` couldn't confirm."""
     info = summarize(root)
+    judged = [(found["text"], doubt(found) if doubt else "") for found in info["unusual"]]
+    waits = [f"{text} Not confirmed: {why}." if why else text for text, why in judged if why or not doubt]
+    confirmed = [text for text, why in judged if doubt and not why]
     lines = ["Rebuilt from each vendor's published endpoint list by the weekly Directory refresh workflow.", "",
              "| File | Institutions | Added | Dropped | New address |", "|---|---|---|---|---|"]
     lines += [f"| {name} | {total} | {added} | {gone} | {moved} |" for name, total, added, gone, moved in info["rows"]]
@@ -880,11 +893,12 @@ def summary_markdown(root: Path, sign_in_report: Optional[Path] = None, failures
             elif shown[r["status"]] == SIGN_INS_LISTED + 1:
                 rest = sum(1 for f in failing if f["status"] == r["status"]) - SIGN_INS_LISTED
                 lines.append(f"- and {rest} more `{r['status']}`, all in sign-in.json in this run's `directory` artifact")
-    if info["review"]:
-        lines += ["", "**This waits for review before merging:**", ""] + [f"- {why}" for why in info["review"][:50]]
-        if len(info["review"]) > 50:
-            lines.append(f"- and {len(info['review']) - 50} more")
-    return "\n".join(lines) + "\n", len(info["review"])
+    for heading, found in (("Unusual, and confirmed with the vendor's list and the address itself", confirmed), ("This waits for review before merging", waits)):
+        if found:
+            lines += ["", f"**{heading}:**", ""] + [f"- {why}" for why in found[:50]]
+            if len(found) > 50:
+                lines.append(f"- and {len(found) - 50} more")
+    return "\n".join(lines) + "\n", len(waits)
 
 
 def check_fresh(path: Path, days: int, today: Optional[str] = None, warn_only: bool = False) -> int:
@@ -981,6 +995,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--failures", type=Path, help="write the vendors that couldn't be refreshed to this file")
     parser.add_argument("--tidy-only", action="store_true", help="apply the rules to the files as they are, downloading nothing")
     parser.add_argument("--summarize", action="store_true", help="print what changed since the last commit, as Markdown")
+    parser.add_argument("--confirm", action="store_true", help="with --summarize: ask the vendor about what's unusual (scripts/confirm_directory.py)")
     parser.add_argument("--sign-in-report", type=Path, help="with --summarize: the sign-in check's --json file")
     parser.add_argument("--github-output", type=Path, help="write review=N to this file with --summarize, and without it read=yes "
                                                            "when each list was read or its vendor's server was down")
@@ -991,11 +1006,17 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.check_fresh is not None:
         return check_fresh(STATUS_FILE, args.check_fresh, warn_only=args.warn_only)
     if args.summarize:
-        body, review = summary_markdown(REPO_ROOT, args.sign_in_report, args.failures)
+        doubt = asked = None
+        if args.confirm:
+            sys.path.insert(0, str(REPO_ROOT))
+            from scripts import confirm_directory
+            asked = confirm_directory.Confirmation(confirm_directory.read_report(args.sign_in_report))
+            doubt = asked.doubt
+        body, review = summary_markdown(REPO_ROOT, args.sign_in_report, args.failures, doubt)
         print(body)
         if args.github_output:
             with open(args.github_output, "a", encoding="utf-8") as out:
-                out.write(f"review={review}\n")
+                out.write(f"review={review}\nmixed_up={'yes' if asked and asked.ours else 'no'}\n")
         return 0
     saved = dict(s.split("=", 1) for s in args.source)
     unknown = [v for v in args.vendors if v not in VENDORS]

@@ -3249,7 +3249,7 @@
 },
 {
 "id": "practicefusion-bliss-behavioral-health",
-"name": "Bliss Behavioral Health",
+"name": "Bliss Behavioral Health PLLC",
 "location": "Parker, CO",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/2b2f40d0-3b33-4f6c-9934-800a2bea8108"
@@ -4989,13 +4989,6 @@
 "location": "Myrtle Beach, SC",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/2d604783-b8eb-4a14-ab16-29ce48e0b2ea"
-},
-{
-"id": "practicefusion-cochise-sleep-center-llc",
-"name": "Cochise Sleep Center, LLC",
-"location": "Sierra Vista, AZ",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/4b68f54e-bc66-4536-b362-de4ecd32ae05"
 },
 {
 "id": "practicefusion-cognitive-works-pllc",
@@ -8844,6 +8837,13 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/687d5f6f-e92c-4355-b567-1f99ef7007c5"
 },
 {
+"id": "practicefusion-franklin-ave-medical-clinic",
+"name": "Franklin Ave Medical Clinic",
+"location": "Flint, MI",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/93650958-e3ef-4f44-ac5c-6321c5a7a0fe"
+},
+{
 "id": "practicefusion-franklin-park-express-care",
 "name": "Franklin Park Express Care",
 "location": "Spokane, WA",
@@ -9079,7 +9079,7 @@
 "name": "Gelbmann Podiatry Inc",
 "location": "Chicago, IL",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/3861e4b8-bf2d-4b72-a3a7-1c648a9e36da"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/3861e4b8-bf2d-4b72-a3a7-1c648a9e36da"
 },
 {
 "id": "practicefusion-gem-health-wellness",
@@ -10025,13 +10025,6 @@
 "location": "North Little Rock, AR",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/93c1a317-c0f1-4729-a07f-b128a1b1bd2c"
-},
-{
-"id": "practicefusion-hawley-psychiatric",
-"name": "Hawley Psychiatric",
-"location": "Benton City, WA",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/7173322e-c250-4a95-acad-15d4d2941b96"
 },
 {
 "id": "practicefusion-haz-health-wellness",
@@ -12523,7 +12516,7 @@
 "name": "Khawar Chaudhry Practice",
 "location": "Wayne, MI",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/c1834cab-7df6-4829-9d80-db1cba8ad28c"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/c1834cab-7df6-4829-9d80-db1cba8ad28c"
 },
 {
 "id": "practicefusion-khayznikov-md-inc",
@@ -12916,6 +12909,13 @@
 "location": "Austin, TX",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/7e346d4c-a25f-4d62-9e84-ddae0ef26084"
+},
+{
+"id": "practicefusion-lakewood-eye-center",
+"name": "Lakewood Eye Center",
+"location": "Lakewood, WA",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/a5d91fcf-c7aa-491f-9151-b5f26af27f3a"
 },
 {
 "id": "practicefusion-lakewood-family-health-clinic",
@@ -15424,13 +15424,6 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/1a2d5985-cd10-4a17-8f14-be90bce30ecc"
 },
 {
-"id": "practicefusion-mobile-np-llc",
-"name": "Mobile NP LLC",
-"location": "Randallstown, MD",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/7fe5a656-182f-4292-9937-3070ef207bec"
-},
-{
 "id": "practicefusion-mobile-podiatry-pc",
 "name": "Mobile Podiatry PC",
 "location": "Jamaica, NY",
@@ -15688,6 +15681,13 @@
 "location": "Rancho Mirage, CA",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/d4f0b350-756c-48cf-839b-28ccfe617f4f"
+},
+{
+"id": "practicefusion-mobile-np-llc",
+"name": "My Signature NP LLC",
+"location": "Randallstown, MD",
+"platform": "practicefusion",
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/7fe5a656-182f-4292-9937-3070ef207bec"
 },
 {
 "id": "practicefusion-my-vein-doctor",
@@ -16647,13 +16647,6 @@
 "location": "Woodbridge, VA",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/ea5abd43-8ad0-465d-bf9d-7d6789c5f46e"
-},
-{
-"id": "practicefusion-northland-cares",
-"name": "Northland Cares",
-"location": "Prescott Valley, AZ",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/6357ce8a-54e5-4716-93c5-fa0407e9e9ed"
 },
 {
 "id": "practicefusion-northstar-rehab-pain-clinics",
@@ -20398,7 +20391,7 @@
 "name": "Rodrigo Baltodano, MD",
 "location": "Clermont, FL",
 "platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/3a45a2ac-43e1-416b-8412-581398560676"
+"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/3a45a2ac-43e1-416b-8412-581398560676"
 },
 {
 "id": "practicefusion-roger-d-ajluni-pc",
@@ -22613,13 +22606,6 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/30b147e7-5b2f-4aec-be24-5b7feffbdccd"
 },
 {
-"id": "practicefusion-surany-thompson-fnp-bc",
-"name": "Surany Thompson-FNP-BC",
-"location": "Boca Raton, FL",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/f932609a-0a73-4ebb-8a8b-69987d1fbd94"
-},
-{
 "id": "practicefusion-surprise-valley-health-and-wellness-inc-dba-ideal-pain-consultants",
 "name": "Surprise Valley Health and Wellness, Inc DBA Ideal Pain Consultants",
 "location": "Colorado Springs, CO",
@@ -23453,13 +23439,6 @@
 "fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/f7c8515a-3f8b-4ebd-92f1-c5677cf26bf6"
 },
 {
-"id": "practicefusion-total-health-services",
-"name": "Total Health Services",
-"location": "Emporia, VA",
-"platform": "practicefusion",
-"fhir_base_url": "https://api.practicefusion.com/fhir/fmh/r4/v1/c02cd620-897e-4700-be15-f4f83985d021"
-},
-{
 "id": "practicefusion-total-life-care",
 "name": "Total Life Care (302) 740-2308",
 "location": "Hockessin, DE",
@@ -23916,7 +23895,7 @@
 },
 {
 "id": "practicefusion-urohard-llc",
-"name": "UroHard LLC",
+"name": "UroHard PC",
 "location": "Warner Robins, GA",
 "platform": "practicefusion",
 "fhir_base_url": "https://api.patientfusion.com/fhir/r4/v1/5416009e-6628-4d88-8270-a600c5aa4aa4"

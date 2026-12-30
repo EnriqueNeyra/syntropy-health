@@ -11581,6 +11581,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/AIBGDD"
 },
 {
+"id": "ecw-bdhdbd",
+"name": "Aspen Valley Hospital",
+"location": "Aspen, CO",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/BDHDBD"
+},
+{
 "id": "ecw-aacibd",
 "name": "Aspire Healthcare Consultants PLLC",
 "location": "Frisco, TX",
@@ -27522,6 +27529,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/EFEABA"
 },
 {
+"id": "ecw-dhceed",
+"name": "Community NP LLC",
+"location": "La Grange, KY",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/DHCEED"
+},
+{
 "id": "ecw-jjiiaa",
 "name": "Community of Hope COH",
 "location": "Washington, DC",
@@ -31684,6 +31698,13 @@
 "location": "Palm Harbor, FL",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/FGGIAD"
+},
+{
+"id": "ecw-heceed",
+"name": "Dennis H. Odie, M.D., P.A.",
+"location": "Rosedale, MD",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/HECEED"
 },
 {
 "id": "ecw-fbeded",
@@ -77642,6 +77663,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/HDJCAD"
 },
 {
+"id": "ecw-dhjjca",
+"name": "My Family Medical Group",
+"location": "Chino, CA",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/DHJJCA"
+},
+{
 "id": "ecw-hjdhdd",
 "name": "My First Lady NP in Family Health, PC - Read Only Accounting",
 "location": "Yorktown Heights, NY",
@@ -95998,6 +96026,13 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/EJCHAA"
 },
 {
+"id": "ecw-hegcdd",
+"name": "Raashan C. Williams, MD, Facc LLC",
+"location": "Union City, NJ",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/HEGCDD"
+},
+{
 "id": "ecw-gffcdd",
 "name": "Rabi R. Sinha Physician P.C.",
 "location": "Hopewell Junction, NY",
@@ -97298,6 +97333,13 @@
 "location": "Scottsboro, AL",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/JGAHDD"
+},
+{
+"id": "ecw-afbeed",
+"name": "Reborn Medical, PLLC",
+"location": "Rockwall, TX",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/AFBEED"
 },
 {
 "id": "ecw-cehjcd",
@@ -124129,6 +124171,13 @@
 "location": "Pembroke Pines, FL",
 "platform": "healow",
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/IFEDED"
+},
+{
+"id": "ecw-heaeed",
+"name": "WeCare Medical Group PC",
+"location": "Feasterville Trevose, PA",
+"platform": "healow",
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/HEAEED"
 },
 {
 "id": "ecw-ffiaaa",

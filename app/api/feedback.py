@@ -50,7 +50,7 @@ def _can_send() -> bool:
     return config.official_build() or bool(config.env("SYNTROPY_FEEDBACK_URL"))
 
 
-def _in_iphone_app(request: Request) -> bool:
+def in_iphone_app(request: Request) -> bool:
     """Every version of the phone apps adds this name to its pages' requests. An Android phone's also say Android."""
     agent = request.headers.get("user-agent", "")
     return "SyntropyHealthApp/" in agent and "Android" not in agent
@@ -76,7 +76,7 @@ async def _open() -> bool:
 @router.get("")
 async def opened(request: Request) -> dict[str, Any]:
     """For the dialog, each time someone opens it."""
-    return await run_in_threadpool(_about, not _in_iphone_app(request) and await _open())
+    return await run_in_threadpool(_about, not in_iphone_app(request) and await _open())
 
 
 def _about(available: bool) -> dict[str, Any]:
@@ -144,7 +144,7 @@ def send(feedback: Feedback, request: Request) -> Any:
     """Says it was sent only when the relay says it has it. `maybe` is when nobody can tell: sending the same id again is
     safe, since the relay keeps one of each."""
     principal = context.principal()
-    if _in_iphone_app(request) or feedback.browser.startswith("The iPhone app"):      # a page that's been open since before
+    if in_iphone_app(request) or feedback.browser.startswith("The iPhone app"):      # a page that's been open since before
         return _not_sent("The iPhone app doesn't send feedback itself. Email contact@syntropylabs.io, or report it on GitHub.", 403)
     if not _can_send():
         return _not_sent("This copy was built from the source code, so it reports on GitHub.")

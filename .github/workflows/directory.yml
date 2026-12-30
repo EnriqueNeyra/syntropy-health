@@ -3,9 +3,11 @@ name: Directory refresh
 # Every Monday, rebuilds the health-system directory (app/data/institutions/ and app/data/facilities.tsv) from each
 # vendor's published endpoint list (Epic, Oracle Health, eClinicalWorks, TruBridge, Greenway, ModMed, NextGen, Practice
 # Fusion and MEDHOST; scripts/refresh_directory.py), and opens or updates one pull request, "directory-refresh", when
-# anything changed. It merges by itself once checks pass, unless a person should look first: a listing moved to or is new on a
-# server that isn't its vendor's own, two listings look mixed up, far more moved or were dropped than in a usual week, or the
-# sign-in check below didn't finish or was turned away.
+# anything changed. It merges by itself once checks pass, unless a person should look first. When a listing moved to or is new on a
+# server that isn't its vendor's own, two look mixed up, or far more moved than in a usual week, it asks the vendor's list again and
+# the address itself (scripts/confirm_directory.py), and only what they don't confirm waits. So does a week when far more were dropped
+# than usual, or the sign-in check below didn't finish or was turned away. A list or a server that didn't answer may do so a day later:
+# while the pull request waits, or after a run that failed, the same runs again on Tuesday, Wednesday and Thursday.
 # Installed apps get the new directory with their next update.
 #
 # It then checks that every Epic, Oracle Health, eClinicalWorks and athenahealth health system still reaches its sign-in
@@ -28,6 +30,7 @@ name: Directory refresh
 on:
   schedule:
     - cron: "17 9 * * 1"
+    - cron: "17 9 * * 2-4"      # only while this week's still waits or failed: see the first job
   workflow_dispatch:
 
 permissions:
@@ -42,7 +45,32 @@ defaults:
     shell: bash       # bash -eo pipefail: a crash before `| tee` fails the step
 
 jobs:
+  needed:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pull-requests: read
+    outputs:
+      go: ${{ steps.needed.outputs.go }}
+    steps:
+      - id: needed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGAIN: ${{ github.event.schedule == '17 9 * * 2-4' }}
+        run: |
+          go=yes
+          if [ "$AGAIN" = true ]; then
+            waits="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:directory-refresh" --jq 'any(.[]; .auto_merge == null)')"
+            last="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/directory.yml/runs?branch=main&status=completed&per_page=1" --jq '.workflow_runs[0].conclusion')"
+            if [ "$waits" != true ] && [ "$last" = success ]; then      # one that failed stays the last word until it's done again
+              go=no
+            fi
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+
   refresh:
+    needs: needed
+    if: needs.needed.outputs.go == 'yes'
     runs-on: ubuntu-latest
     outputs:
       read: ${{ steps.refresh.outputs.read }}
@@ -80,7 +108,7 @@ jobs:
       - name: Summarize
         id: summary
         run: |
-          python scripts/refresh_directory.py --summarize --sign-in-report "$RUNNER_TEMP/sign-in.json" \
+          python scripts/refresh_directory.py --summarize --confirm --sign-in-report "$RUNNER_TEMP/sign-in.json" \
             --failures "$RUNNER_TEMP/failed-vendors.txt" --github-output "$GITHUB_OUTPUT" > "$RUNNER_TEMP/body.md"
           cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the result
@@ -114,8 +142,13 @@ jobs:
         env:
           REFRESH: ${{ steps.refresh.outcome }}
           SIGN_INS: ${{ steps.sign_ins.outcome }}
+          MIXED_UP: ${{ steps.summary.outputs.mixed_up }}
         run: |
           status=0
+          if [ "$MIXED_UP" = yes ]; then
+            echo "::error::Our own matching gave a listing another one's address (merge in scripts/refresh_directory.py), so nothing merges by itself until that's fixed. This run's directory artifact has the list, in body.md."
+            status=1
+          fi
           if [ "$REFRESH" != success ]; then
             echo "::error::These vendors couldn't be refreshed and keep their last list: $(tr '\n' ';' < "$RUNNER_TEMP/failed-vendors.txt" 2>/dev/null || echo 'see the Refresh step')"
             status=1

@@ -5324,13 +5324,9 @@
 {
 "id": "epic-fmol-health-st-francis",
 "name": "FMOL Health | St. Francis",
-"location": "Baton Rouge, LA",
 "platform": "epic",
 "fhir_base_url": "https://epicproxy.et0830.epichosted.com/FHIRProxy/api/FHIR/R4",
-"network": "Franciscan Missionaries of Our Lady Health System, Inc.",
-"places": [
-"Baton Rouge LA"
-]
+"network": "Franciscan Missionaries of Our Lady Health System, Inc."
 },
 {
 "id": "epic-foot-and-ankle-clinic-oakleaf-medical-network",
@@ -11305,9 +11301,9 @@
 "Kendallville IN",
 "Logansport IN",
 "Wabash IN",
+"Angola IN",
 "Warsaw IN",
 "Columbia City IN",
-"Angola IN",
 "Huntington IN"
 ]
 },
