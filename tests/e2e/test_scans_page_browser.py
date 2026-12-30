@@ -176,6 +176,8 @@ def test_a_picture_or_3d_that_never_reached_the_server_says_so(open_scan):
     connected_again(s)
 
     s = open_scan("head")
+    if "3D" not in _choices(s.page, "View"):
+        pytest.skip("This browser has no WebGL 2")
     s.page.route("**/*", lambda route: route.abort())
     s.page.get_by_role("button", name="3D", exact=True).first.click()
     s.page.get_by_text(lost).first.wait_for()

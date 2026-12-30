@@ -141,7 +141,9 @@ def test_numbers_side_by_side_are_one_panel(browser, fresh_server):
         page.set_viewport_size({"width": wide, "height": 800})
         # With reduced motion a change of size still takes an instant, and until then the number has its old one.
         steps.evaluate("async (v) => { getComputedStyle(v).fontSize; await Promise.all(v.getAnimations().map((a) => a.finished)); }")
-        assert steps.evaluate("(v) => getComputedStyle(v).fontSize") == ("28px" if wide == 390 else "25px"), wide
+        # By the tile's own width: each browser keeps its own amount of room for a scrollbar.
+        size, tile = steps.evaluate("(v) => [getComputedStyle(v).fontSize, v.closest('.dash-item').getBoundingClientRect().width]")
+        assert size == ("28px" if tile > 160 else "25px"), (wide, tile)
         one_line = steps.evaluate("(v) => { v.firstChild.data = '8,888'; const was = v.offsetHeight; v.firstChild.data = '28,888'; return [was, v.offsetHeight, v.closest('.dash-item').clientWidth]; }")
         assert one_line[0] == one_line[1], (wide, one_line)
     # They come first, then what's on record. With nothing but a wearable, the last night comes before them.

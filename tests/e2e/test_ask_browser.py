@@ -850,7 +850,12 @@ def test_the_keyboard_stays_inside_the_panel_on_a_narrow_window(request, browser
 def test_copying_an_answer_a_table_and_a_code_block(browser, app):
     _, _, model = app
     context = _context(browser, app)
-    context.grant_permissions(["clipboard-read", "clipboard-write"] if browser.browser_type.name == "chromium" else ["clipboard-read"])
+    copied = "() => navigator.clipboard.readText()"
+    if browser.browser_type.name == "firefox":       # it lets nobody but a person read what's been copied, so what's handed over is looked at
+        context.add_init_script("const write = navigator.clipboard?.writeText; if (write) navigator.clipboard.writeText = function (text) { window.copied = text; return write.call(this, text); };")
+        copied = "() => window.copied"
+    else:
+        context.grant_permissions(["clipboard-read", "clipboard-write"] if browser.browser_type.name == "chromium" else ["clipboard-read"])
     page = _open(context)
     answer = f"Here:\n\n{TABLE}\n\nAnd:\n\n```\nDate,Steps\n2026-01-01,8000\n```"
     model.script.append({"text": answer})
@@ -858,15 +863,15 @@ def test_copying_an_answer_a_table_and_a_code_block(browser, app):
     _finished(page)
     page.locator('.msg-ai [data-tool="copy"]').click()
     page.wait_for_selector('.msg-ai [data-tool="copy"].did')
-    assert page.evaluate("() => navigator.clipboard.readText()").strip() == answer.strip()
+    assert page.evaluate(copied).strip() == answer.strip()
     page.locator(".md-block:has(table)").hover()
     page.locator(".md-block:has(table) .md-copy").click()
     page.wait_for_selector(".md-block:has(table) .md-copy.did")
-    assert page.evaluate("() => navigator.clipboard.readText()").splitlines()[1] == "A1c\t6.1 %"
+    assert page.evaluate(copied).splitlines()[1] == "A1c\t6.1 %"
     page.locator(".md-block:has(pre)").hover()
     page.locator(".md-block:has(pre) .md-copy").click()
     page.wait_for_selector(".md-block:has(pre) .md-copy.did")
-    assert page.evaluate("() => navigator.clipboard.readText()").strip() == "Date,Steps\n2026-01-01,8000"
+    assert page.evaluate(copied).strip() == "Date,Steps\n2026-01-01,8000"
     assert page.errors == []
     context.close()
 

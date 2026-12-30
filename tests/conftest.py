@@ -173,10 +173,11 @@ BACKGROUND = {"daily-rebuild", "data-fixes", "db-maintenance", "finish-deletes",
               "directory-index", "import", "scans-3d", "scheduled-backup"}
 
 
-def _background_finished(seconds: float = 30) -> None:
+def _background_finished(seconds: float = 30, but: str = "") -> None:
+    """`but`: one to leave running, as the upkeep is for as long as the server."""
     deadline = time.monotonic() + seconds
     # Looked for again after each has finished: one can start another (a scan's import begins making what 3D needs).
-    while running := [t for t in threading.enumerate() if t.name in BACKGROUND]:
+    while running := [t for t in threading.enumerate() if t.name in BACKGROUND and t.name != but]:
         for thread in running:
             thread.join(max(0.0, deadline - time.monotonic()))
         if time.monotonic() >= deadline:
