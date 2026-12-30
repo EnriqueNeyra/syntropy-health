@@ -41,6 +41,7 @@ SETTLED = timedelta(hours=3)        # before this, whoever started something is 
 UNRELEASED = timedelta(days=10)     # finished work goes out within a week (scripts/release.py), so after this something's in the way
 NEW = timedelta(hours=24) + SETTLED
 GIVEN_UP = timedelta(days=7)        # an update that hasn't passed by then won't by itself
+ASKED_AGAIN = timedelta(days=3, hours=12)    # from Monday: by noon on Thursday, directory.yml has asked the vendors for the last time
 YOUNG = timedelta(days=5)           # a bad version of a package is usually caught within days (.github/dependabot.yml waits as long)
 # What the Issues workflow runs, only ever inside the sandbox that each run checks first. One that fails is on this list.
 CLAUDE_CODE = {f"scripts/issues/claude-code/{name}" for name in ("package.json", "package-lock.json")}
@@ -141,6 +142,9 @@ def not_yet(hub: GitHub, pull: dict, now: datetime) -> tuple[str, str]:
         if any(f["filename"] != "uv.lock" for f in files) and now - (since := proposed(hub, pull, files)) < YOUNG:
             return "nobody", f"what it brings was first proposed on {since:%d %B}, and is merged once that's {YOUNG.days} days ago"
     if pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
+        opened = when(pull["created_at"])
+        if now < opened.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=opened.weekday()) + ASKED_AGAIN:
+            return "nobody", "something in it couldn't be confirmed with the vendor yet, and its workflow asks again each day until Thursday"
         return "owner", "its workflow left it for a person, for the reason in its description: what changed in where people sign in, or a list that couldn't be read"
     if held.by_itself(hub, pull):
         if why := held.why(hub.repository, pull, hub.call("GET", f"pulls/{pull['number']}/files?per_page=100")):

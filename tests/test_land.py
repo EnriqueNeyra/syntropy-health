@@ -25,7 +25,7 @@ class Hub:
 
 
 def _pull(**changes) -> dict:
-    return {"state": "open", "draft": False, "labels": [], "mergeable": True, "body": "", "number": 9, "auto_merge": None, "base": {"ref": "main", "sha": "c" * 40}, "user": {"login": "EnriqueNeyra"},
+    return {"state": "open", "draft": False, "labels": [], "mergeable": True, "body": "", "number": 9, "created_at": "2026-12-21T10:00:00Z", "auto_merge": None, "base": {"ref": "main", "sha": "c" * 40}, "user": {"login": "EnriqueNeyra"},
             "head": {"sha": "a" * 40, "ref": "a-branch", "repo": {"full_name": SITE}}} | changes
 
 
