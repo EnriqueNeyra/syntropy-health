@@ -248,8 +248,9 @@ def list_workouts(profile_id: str, days: Optional[int] = 90, limit: int = 200, d
         q.append("AND name = ?")
         params.append(name)
     if search:
-        q.append("AND name LIKE ?")
-        params.append(f"%{search}%")
+        for word in search.split():
+            q.append("AND name LIKE ?")
+            params.append(f"%{word}%")
     if sources:
         q.append(f"AND source_name IN ({','.join('?' * len(sources))})")
         params.extend(sources)
@@ -390,11 +391,19 @@ def event_counts(profile_id: str, categories: list[str], search: Optional[str] =
             where.append(clause)
             params.append(value)
     if search:
-        where.append("(name LIKE ? OR IFNULL(value_label, '') LIKE ? OR IFNULL(note, '') LIKE ?)")
-        params.extend([f"%{search}%"] * 3)
+        clause, found = _says(search)
+        where.append(clause)
+        params.extend(found)
     with read() as conn:
         return rows_to_dicts(conn.execute(f"SELECT {_EVENT_SOURCE} AS source, substr(start_date, 1, 4) AS year, COUNT(*) AS count "
                                           f"FROM health_events WHERE {' AND '.join(where)} GROUP BY 1, 2", params).fetchall())
+
+
+def _says(search: str) -> tuple[str, list[str]]:
+    """Every word typed is somewhere in the entry, in any order, as in the app's other searches."""
+    words = search.split() or [search]
+    each = "(name LIKE ? OR IFNULL(value_label, '') LIKE ? OR IFNULL(note, '') LIKE ?)"
+    return f"({' AND '.join([each] * len(words))})", [f"%{word}%" for word in words for _ in range(3)]
 
 
 def list_events(profile_id: str, days: Optional[int] = 90, event_type: Optional[str] = None,
@@ -415,8 +424,9 @@ def list_events(profile_id: str, days: Optional[int] = 90, event_type: Optional[
         q.append("AND manual = ?")
         params.append(int(manual))
     if search:
-        q.append("AND (name LIKE ? OR IFNULL(value_label, '') LIKE ? OR IFNULL(note, '') LIKE ?)")
-        params.extend([f"%{search}%"] * 3)
+        clause, found = _says(search)
+        q.append(f"AND {clause}")
+        params.extend(found)
     if sources:
         q.append(f"AND {_EVENT_SOURCE} IN ({','.join('?' * len(sources))})")
         params.extend(sources)

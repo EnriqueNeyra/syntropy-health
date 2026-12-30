@@ -242,8 +242,14 @@ def _institutions() -> tuple[dict[str, Any], ...]:
 _CANCELLED = re.compile(r"\bcancel|-\s*canc?$", re.I)
 
 
-def _listed() -> Iterator[dict[str, Any]]:
-    return (i for i in _institutions() if not _CANCELLED.search(i["name"]))
+@lru_cache(maxsize=1)
+def _listed() -> tuple[dict[str, Any], ...]:
+    return tuple(i for i in _institutions() if not _CANCELLED.search(i["name"]))
+
+
+@lru_cache(maxsize=1)
+def _sizes() -> dict[str, int]:
+    return dict(Counter(i["platform"] for i in _listed()))
 
 
 def problems() -> list[dict[str, str]]:
@@ -394,7 +400,7 @@ def reload() -> None:
     """Forgets what was read, so the data files are read again (tests). A build under way finishes first, so it can't
     leave behind an index of what was there before."""
     with _index_lock:
-        for cached in (_loaded, _status_file, _built_index, _by_id, _troubled_on):
+        for cached in (_loaded, _listed, _sizes, _status_file, _built_index, _by_id, _troubled_on):
             cached.cache_clear()
         _damaged_extras.clear()
 
@@ -439,9 +445,4 @@ def featured(limit: int = 12, available: Optional[set[str]] = None) -> list[dict
 
 
 def stats(hidden: frozenset[str] = frozenset()) -> dict[str, int]:
-    out: dict[str, int] = {}
-    for i in _listed():
-        if i["platform"] in hidden:
-            continue
-        out[i["platform"]] = out.get(i["platform"], 0) + 1
-    return out
+    return {platform: n for platform, n in _sizes().items() if platform not in hidden}
