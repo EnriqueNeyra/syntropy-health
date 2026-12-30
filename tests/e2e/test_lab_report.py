@@ -357,6 +357,22 @@ def test_a_test_is_chosen_from_a_list_that_knows_what_labs_call_it(browser, fres
     third.press("Escape")
     page.wait_for_selector("#lab-picker", state="detached")
     assert page.locator(".modal.lab-modal").is_visible()
+    # On a slow connection, the answer about the test just chosen comes while the next one is being typed: its list stays.
+    held = []
+    page.route("**/api/labs/on-file", held.append)
+    second.fill("ferr")
+    page.locator("#lab-picker .lab-pick", has_text="Ferritin").first.click()
+    third.click()
+    third.fill("")
+    third.press_sequentially("chol")
+    page.evaluate("document.querySelector('.lab-row').dataset.old = 'yes'")
+    for route in held:
+        route.continue_()
+    page.unroute("**/api/labs/on-file")
+    page.wait_for_selector(".lab-row:not([data-old]):first-child")
+    assert page.locator("#lab-picker .lab-pick").count() and third.input_value() == "chol"
+    assert third.evaluate("(f) => f === document.activeElement && f.getAttribute('aria-expanded') === 'true'")
+    third.press("Escape")
     # A name that's no common test stays as typed, and says it's the person's own.
     third.fill("Zonulin")
     third.press("Tab")

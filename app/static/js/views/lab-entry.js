@@ -126,6 +126,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
   let readWith = "local";   // who read the rows that are here: this computer, or the person's AI
   let reader = { ocr: true };
 
+  let picker = null;        // the list of tests under the name being typed: { menu, input, options, chosen }
   const closed = new AbortController();
   const m = modal({ title: "Add lab results", wide: true, body: "",
     dirty: () => fieldsChanged(m.el) || rows.some((r) => r.test || r.value),
@@ -177,6 +178,8 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
 
   const drawRows = () => {
     const keep = review.scrollTop;
+    const choosing = picker && { id: picker.input.id, chosen: picker.chosen };       // the next test, typed while the last one was asked about
+    closePicker();
     const hard = rows.filter((r) => r.unsure?.length).length;
     const already = rows.filter((r) => r.skip).length;
     const fromReport = Boolean(readAs);
@@ -207,6 +210,11 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
       <p class="hint">Ranges are optional. A range like "&lt;200" has only a high end.</p>
     </div>`);
     review.scrollTop = keep;
+    const again = choosing && document.getElementById(choosing.id);
+    if (again && again === document.activeElement) {
+      openPicker(again);
+      if (picker && choosing.chosen >= 0) choosePick(choosing.chosen);
+    }
     const count = rows.filter((r) => !r.skip && r.test && String(r.value ?? "").trim()).length;
     const save = m.el.querySelector("[data-save]");
     save.textContent = count ? `Save ${count} result${count === 1 ? "" : "s"}` : "Save results";
@@ -459,7 +467,6 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
 
   // ---- Choosing a test: the list under the box
 
-  let picker = null;        // { menu, input, options, chosen }
   function closePicker() {
     if (!picker) return;
     picker.menu.remove();
