@@ -532,3 +532,23 @@ def test_an_open_scan_stays_unless_there_is_something_new_to_show(open_scan, sca
     page.evaluate(again)
     page.wait_for_selector("#view:not([data-same]):not([aria-busy]) .scan-count")
     s.errors.clear()        # the requests that were turned away above
+
+
+@pytest.mark.parametrize("views", [True, False])
+def test_a_scan_thats_not_in_3d_keeps_its_buttons_together_on_a_phone(browser, server, scans, views):
+    """"Not in 3D" stood beside the looks and pushed the last button, the bookmark, onto a line alone."""
+    s = Session(browser, server, width="phone", has_touch=True)
+    page = s.page
+
+    def thin(route) -> None:
+        study = route.fetch().json()
+        for series in study["series_list"]:
+            series.update(three_d={}, **({} if views else {"kind": "stack", "slice_mm": 5}))
+        route.fulfill(json=study)
+    page.route(f"**/api/scans/{scans['chest']}*", thin)
+    s.open(f"#/scans/{scans['chest']}")
+    page.wait_for_function(f"() => ({BRIGHT})() > 1")
+    rows = page.locator("#scan-bar > :not(.grow)").evaluate_all("(parts) => parts.map((b) => { const r = b.getBoundingClientRect(); return [b.className, Math.round((r.top + r.height / 2) / 4)]; })")
+    assert page.locator(".scan-flat").is_visible() and page.locator(".scan-views").count() == views
+    assert len({at for _, at in rows}) == 2 and len({at for name, at in rows if "scan-flat" not in name and "scan-views" not in name}) == 1, rows
+    s.close()

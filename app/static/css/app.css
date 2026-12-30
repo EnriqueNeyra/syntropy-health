@@ -2973,6 +2973,9 @@ html.keyboard-up .scan-sheet:has(.scan-ask-turn) { position: fixed; top: var(--v
   .scan-room-bar { gap: 8px 4px; padding-left: 8px; padding-right: 8px; min-height: 52px; flex-wrap: wrap; overflow: visible; }
   .scan-views { flex: 1 0 100%; display: flex; }                    /* a row of its own, over the looks and the buttons */
   .scan-views > button { flex: 1 1 auto; }
+  /* With the views, or else in a row of its own: beside the looks it left the last button on a line alone. */
+  .scan-views:has(+ .scan-flat) { flex: 1 0 auto; }
+  .scan-flat:first-child:has(+ .scan-seg) { flex: 1 0 100%; }
   .scan-room-bar .scan-room-btn span { display: none; }
   .scan-room-bar .scan-room-btn:has(> svg + span) { width: 36px; padding: 0; }
   .scan-corner { width: 52px; height: 90px; left: 10px; bottom: 26px; }
