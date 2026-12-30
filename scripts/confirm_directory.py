@@ -8,8 +8,8 @@ provider and never from what a pull request says or a listing calls itself:
 - the address itself, asked who it is, names that health system and itself, and its sign-in page came up in this week's check.
 
 Only Epic's health systems run servers of their own, and only an Epic server says whose it is, so that's what can be confirmed. On any other
-vendor's shared server the answer is the vendor's name, and those wait. Many practices that moved at once are fine when each kept its own
-code and only the vendor's server in front of it changed.
+vendor's shared server the answer is the vendor's name, and those wait. So does one whose server's name isn't its alone in the list: that
+name doesn't say which of them it is.
 
 A listing that has another's address while its own is still in the vendor's list is a mix-up in our own matching. That's never confirmed, and
 fails the weekly job: `merge` in scripts/refresh_directory.py is what's wrong then.
@@ -27,7 +27,7 @@ from scripts import refresh_directory as refresh
 
 MOST_READ = 5_000_000       # bytes of what a server says about itself
 OURS = "our own matching mixed them up: the address it had is still in the vendor's list"
-# Words that don't tell two health systems apart. "Valley Medical Center" and "Valley Health, Inc." are one name here, so its states are compared too.
+# Words that don't tell two health systems apart. "Valley Medical Center" and "Valley Health, Inc." are one name here.
 _COMMON = frozenset("a an and at of the health healthcare healthcares care medical medicine center centers centre hospital hospitals clinic clinics system systems group groups "
                     "network networks associates association affiliates foundation partners services service inc incorporated llc llp lp pc pa pllc corp corporation company co "
                     "o h c".split())
@@ -51,19 +51,14 @@ def ask(address: str) -> tuple[str, str]:
     return name, refresh._host({"fhir_base_url": str(says.get("url") or "")})
 
 
-def telling(name: str) -> frozenset[str]:
-    """The words that say which health system it is, or all of them when none does ("University Hospital" has one)."""
-    words = refresh.name_key(re.sub(r"['’]", "", name))
-    return words - _COMMON or words
+def telling(name: str) -> tuple[str, ...]:
+    """The words that say which health system it is, in their order, or all of them when none does."""
+    words = re.findall(r"[a-z0-9]+", re.sub(r"['’]", "", name.lower()))
+    return tuple(w for w in words if w not in _COMMON) or tuple(words)
 
 
 def states(listing: Listing) -> set[str]:
     return set(re.findall(r"\b[A-Z]{2}\b", listing.get("location") or "")) & refresh.CODES
-
-
-def code(listing: Listing) -> str:
-    """What a vendor's shared server knows a practice by: the end of its address."""
-    return refresh.address_key(listing["fhir_base_url"]).rsplit("/", 1)[-1]
 
 
 def _networks(listing: Listing) -> frozenset[str]:
@@ -101,28 +96,29 @@ class Confirmation:
         now = self.published(file)
         if not now:
             return "the vendor's list couldn't be read a second time"
-        if kind == "many moved":
-            return next((why for before, after in pairs if (why := self._only_the_server(file, now, before, after))), "")
-        return self._one(file, now, *pairs[0], change.get("alone", False))
+        return next((why for before, after in pairs if (why := self._one(file, now, before, after, change["old"]))), "")
 
     @staticmethod
     def _listed(now: dict[str, list[Listing]], after: Listing) -> bool:
         return any(refresh.name_key(e["name"]) == refresh.name_key(after["name"]) and _networks(e) == _networks(after) for e in now.get(refresh.address_key(after["fhir_base_url"]), ()))
 
-    def _only_the_server(self, file: str, now: dict[str, list[Listing]], before: Listing, after: Listing) -> str:
-        servers = refresh.OWN_SERVERS.get(file, r"(?!)")
-        if not self._listed(now, after):
-            return f"the vendor's list no longer has {after['name']} at that address"
-        if len(code(after)) < 5 or code(before) != code(after) or sum(code(e) == code(after) for es in now.values() for e in es) != 1:
-            return f"{after['name']} got another code, and not only another server"
-        return "" if re.fullmatch(servers, refresh._host(after)) else f"{after['name']} isn't on its vendor's own server"
-
-    def _one(self, file: str, now: dict[str, list[Listing]], before: Optional[Listing], after: Listing, alone: bool) -> str:
-        # Others on an address it shared stay there when it leaves.
-        still = now.get(refresh.address_key(before["fhir_base_url"]), []) if before else []
-        if before and still and (alone or any(refresh.name_key(e["name"]) == refresh.name_key(before["name"]) for e in still)):
-            self.ours = True
-            return OURS
+    def _one(self, file: str, now: dict[str, list[Listing]], before: Optional[Listing], after: Listing, old: dict[str, Listing]) -> str:
+        here = refresh.address_key(after["fhir_base_url"])
+        if before:
+            there = refresh.address_key(before["fhir_base_url"])
+            still = {refresh.name_key(e["name"]) for e in now.get(there, ())}
+            had = {refresh.name_key(e["name"]) for e in old.values() if refresh.address_key(e["fhir_base_url"]) == there}
+            own = refresh.name_key(before["name"])
+            # An address of its own on a shared server is the practice, whatever it's called now. Epic lists some servers a second time, by another name.
+            if own in still or still and had == {own} and file != "epic.json":
+                self.ours = True
+                return OURS
+            # Others it shared the address with may stay. One that wasn't there may be this very listing under a new name.
+            if still - had:
+                return "the address it had now belongs to a listing with another name, which may be the same one"
+        folded = set(after.get("former_ids") or ()) - set((before or {}).get("former_ids") or ())
+        if any(refresh.address_key(old[k]["fhir_base_url"]) != here for k in folded if k in old):
+            return "another listing with another address became part of it"
         if not self._listed(now, after):
             return "the vendor's list, read again, no longer has it at that address"
         if before and refresh.name_key(before["name"]) != refresh.name_key(after["name"]):
@@ -144,6 +140,12 @@ class Confirmation:
             return "the address says that it belongs to another server"
         if not name or telling(name) not in (telling(after["name"]), telling(after.get("network") or after["name"])):
             return "the address calls itself something else"
+        # In any order here, so that two whose names are nearly the same count as two. The server it left may still be listed.
+        says, left = set(telling(name)), refresh._host(before) if before else host
+        named = {refresh.address_key(e["fhir_base_url"]) for es in now.values() for e in es if says in (set(telling(e["name"])), set(telling(e.get("network") or e["name"])))
+                 and (refresh._host(e) != left or left == host)}
+        if named != {here}:
+            return "more than one address in the vendor's list goes by the name it gives"
         return ""
 
 

@@ -34,8 +34,12 @@ def brands(*rows):
 def practices(*rows):
     """eClinicalWorks's list."""
     return {"resourceType": "Bundle", "entry": [{"resource": x} for r in rows for x in (
-        {"resourceType": "Endpoint", "id": confirm.code(r).upper(), "address": r["fhir_base_url"]},
-        {"resourceType": "Organization", "id": confirm.code(r).upper(), "name": r["name"], "endpoint": [{"reference": f"Endpoint/{confirm.code(r).upper()}"}]})]}
+        {"resourceType": "Endpoint", "id": code(r).upper(), "address": r["fhir_base_url"]},
+        {"resourceType": "Organization", "id": code(r).upper(), "name": r["name"], "endpoint": [{"reference": f"Endpoint/{code(r).upper()}"}]})]}
+
+
+def code(r):
+    return r["fhir_base_url"].rsplit("/", 1)[-1]
 
 
 LAKESIDE = row("epic-lakeside", "Lakeside", OLD, "AL, MS", "Lakeside Health System, Inc.")
@@ -135,37 +139,108 @@ def test_a_mix_up_of_our_own_is_never_confirmed(judged):
     mixed = [at("ecw-aaaaaa", "Allergy Specialists", "BBBBBB"), at("ecw-aaaaaa-2", "Allergy Specialists", "AAAAAA")]
     text, waits, ours, asked = judged(before, mixed, file="ecw.json", says=("Allergy Specialists", "fhir4.healow.com"))
     assert waits == 1 and ours and "our own matching" in text and mixed[0]["fhir_base_url"] not in asked
+    # And when it has another name there since the same week, as those sixteen did.
+    renamed = [mixed[0], {**mixed[1], "name": "Allergy Specialists of the South"}]
+    assert judged(before, renamed, file="ecw.json")[1:3] == (1, True)
     # And with its own gone there's still nobody to ask whose it is.
     text, waits, ours, _ = judged(before, mixed[:1], file="ecw.json", says=("Allergy Specialists", "fhir4.healow.com"))
     assert waits == 1 and not ours and "doesn't say whose address it is" in text
 
 
-def test_many_that_only_changed_their_vendors_server_are_confirmed_and_no_others(judged):
-    def at(n, host="api.patientfusion.com", code=None):
-        return row(f"practicefusion-{n}", f"Practice{n}", f"https://{host}/fhir/v1/{code or f'code-{n:04}'}", platform="practicefusion")
-    before = [at(n) for n in range(400)]
-    after = [at(n, "api.practicefusion.com") for n in range(100)] + before[100:]
-    entry = refresh.VENDORS["practicefusion"]
-    fetched = dict(zip(("before", "after"), (before, after)))
-    pairs = list(zip(before, after))[:100]
+def test_many_that_moved_at_once_are_each_asked(judged):
+    def at(n, host):
+        return row(f"epic-{n}", f"Town{n}", f"https://{host}{n}.example.org/R4")
+    before = [at(n, "old") for n in range(40)]
+    after = [at(n, "new") for n in range(40)]
+    change = {"kind": "many moved", "file": "epic.json", "pairs": list(zip(before, after)), "old": {r["id"]: r for r in before}}
 
-    def doubt(pairs, published):
-        it = confirm.Confirmation(None, lambda url: None)
-        it.lists[entry[0]] = {refresh.address_key(r["fhir_base_url"]): [r] for r in published}
-        return it.doubt({"kind": "many moved", "file": entry[0], "pairs": pairs})
-    assert doubt(pairs, fetched["after"]) == ""
-    assert "no longer has Practice0" in doubt(pairs, fetched["before"])
-    swapped = [at(0, "api.practicefusion.com", "code-0001"), *after[2:]]
-    assert "another code" in doubt([(before[0], swapped[0])], swapped)
-    away = [at(0, "api.example.net"), *after[1:]]
-    assert "own server" in doubt([(before[0], away[0])], away)
+    def doubt(change, says):
+        it = confirm.Confirmation([{"fhir_base_url": r["fhir_base_url"], "status": "ok"} for r in after], lambda url: None, says)
+        it.lists[change["file"]] = {refresh.address_key(r["fhir_base_url"]): [r] for r in after}
+        return it.doubt(change)
+
+    def right(address):
+        n = re.search(r"new(\d+)", address)[1]
+        return f"Town{n}", f"new{n}.example.org"
+    assert doubt(change, right) == ""
+    assert "something else" in doubt(change, lambda a: right(a) if "new39." not in a else ("Hillside", "new39.example.org"))
+    assert "doesn't say whose" in doubt({**change, "file": "practicefusion.json"}, right)
+
+
+def test_a_listing_that_was_renamed_where_it_was_isnt_moved_to_its_namesake(judged):
+    """Its address, which it shared, has it under a new name, and another by its old name is somewhere else."""
+    there = {**OTHER, "fhir_base_url": OLD}
+    renamed = {**LAKESIDE, "id": "epic-lakeside-south", "name": "Lakeside South"}
+    text, waits, ours, _ = judged([LAKESIDE, there], [MOVED, renamed, there])
+    assert waits == 1 and not ours and "listing with another name" in text
+
+
+def test_a_listing_folded_into_one_somewhere_else_waits(judged):
+    """Whoever connected to it would connect to the other the next time."""
+    second = row("epic-lakeside-2", "Lakeside", "https://fhir.second.example.org/R4", "AL", "Second, Inc.")
+    text, waits, _, _ = judged([LAKESIDE, second, OTHER], [{**MOVED, "former_ids": [second["id"]]}, OTHER])
+    assert waits == 1 and "became part of it" in text
+    was = {**LAKESIDE, "former_ids": ["epic-long-gone"]}
+    assert judged([was, OTHER], [{**MOVED, "former_ids": ["epic-long-gone"]}, OTHER])[1] == 0
+
+
+def test_a_name_that_several_addresses_go_by_doesnt_say_which(judged):
+    """Clinics that share a network's servers, each with an address of its own, or two health systems with one name."""
+    twin = row("epic-twin", "Hillside Clinic", "https://ihproxy.lakeside.example.org/hillside/R4", None, "Lakeside Health System, Inc.")
+    text, waits, _, _ = judged([LAKESIDE, twin], [MOVED, twin])
+    assert waits == 1 and "more than one address" in text
+    namesake = row("epic-namesake", "The Lakeside Hospital", "https://fhir.namesake.example.org/R4", "OH")
+    assert judged([namesake], [namesake, MOVED])[1] == 1
+    # The server it left, which is still listed by another name that was there before, isn't a second one.
+    left = row("epic-lakeside-health", "Lakeside Health", OLD + "/plain")
+    assert judged([LAKESIDE, left], [MOVED, left])[1] == 0
+
+
+def test_the_words_of_a_name_in_another_order_are_another_name(judged):
+    assert judged([OTHER], [OTHER, {**MOVED, "name": "Texas Children's Hospital", "network": "Texas Children's Hospital"}], says=("Children's Health System of Texas", "ihproxy.lakeside.example.org"))[1] == 1
+
+
+def test_a_listings_own_name_counts_as_much_as_its_networks(judged):
+    assert judged([OTHER], [OTHER, {**MOVED, "network": "Alpine Holdings, Inc."}])[1] == 0
+
+
+def test_a_list_thats_empty_the_second_time_confirms_nothing(judged):
+    text, waits, ours, _ = judged([LAKESIDE, OTHER], [MOVED, OTHER], published=[])
+    assert waits == 1 and not ours and "couldn't be read a second time" in text
+
+
+@pytest.mark.parametrize("answer, ours, said", [("", False, "review=0\nmixed_up=no\n"), ("no", False, "review=1\nmixed_up=no\n"), ("no", True, "review=1\nmixed_up=yes\n")])
+def test_the_command_asks_and_says_what_came_of_it(tmp_path, monkeypatch, answer, ours, said):
+    (repo(tmp_path, {"epic.json": [LAKESIDE]}) / "epic.json").write_text(json.dumps([MOVED]))
+    (tmp_path / "report.json").write_text(json.dumps([{"fhir_base_url": NEW, "status": "ok"}]))
+    monkeypatch.setattr(refresh, "REPO_ROOT", tmp_path)
+
+    class Asked:
+        def __init__(self, sign_ins):
+            assert sign_ins[0]["fhir_base_url"] == NEW
+            self.ours = ours
+
+        def doubt(self, change):
+            return answer
+    monkeypatch.setattr(confirm, "Confirmation", Asked)
+    assert refresh.main(["--summarize", "--confirm", "--sign-in-report", str(tmp_path / "report.json"), "--github-output", str(tmp_path / "out")]) == 0
+    assert (tmp_path / "out").read_text() == said
+
+
+@pytest.mark.parametrize("mixed, code", [("yes", 1), ("no", 0)])
+def test_the_job_fails_on_a_mix_up_of_our_own(tmp_path, mixed, code):
+    last = yaml.safe_load((ROOT / ".github/workflows/directory.yml").read_text())["jobs"]["refresh"]["steps"][-1]
+    assert last["env"]["MIXED_UP"] == "${{ steps.summary.outputs.mixed_up }}"
+    ran = subprocess.run(["bash", "-eo", "pipefail", "-c", last["run"]], capture_output=True, text=True,
+                         env={"PATH": "/usr/bin:/bin", "MIXED_UP": mixed, "REFRESH": "success", "SIGN_INS": "success", "RUNNER_TEMP": str(tmp_path)})
+    assert ran.returncode == code and ("Our own matching" in ran.stdout) == bool(code)
 
 
 @pytest.mark.parametrize("kind", ["many gone", "file gone", "something new"])
 def test_a_list_that_looks_wrong_cant_confirm_itself(kind):
     def never(url):
         raise AssertionError("nothing to ask")
-    assert confirm.Confirmation([], never, never).doubt({"kind": kind, "file": "epic.json", "pairs": []})
+    assert confirm.Confirmation([], never, never).doubt({"kind": kind, "file": "epic.json", "pairs": [], "old": {}})
 
 
 def test_an_address_answers_for_itself(monkeypatch):
@@ -216,7 +291,7 @@ def test_which_days_it_runs(tmp_path, again, waits, last, go):
 
 
 def test_the_owner_hears_of_it_only_after_the_vendors_were_asked_again():
-    now = upkeep.when("2026-12-24T17:00:00Z")
-    for created, whose in (("2026-12-21T10:00:00Z", "owner"), ("2026-12-22T10:00:00Z", "nobody")):
+    for created, now, whose in (("2026-12-21T10:00:00Z", "2026-12-23T17:00:00Z", "nobody"), ("2026-12-21T10:00:00Z", "2026-12-24T17:00:00Z", "owner"),
+                                ("2026-12-23T10:00:00Z", "2026-12-24T17:00:00Z", "owner"), ("2026-12-25T10:00:00Z", "2026-12-25T17:00:00Z", "owner")):
         pull = {"user": {"login": "an-app[bot]"}, "head": {"ref": "directory-refresh"}, "auto_merge": None, "created_at": created, "number": 7}
-        assert upkeep.not_yet(None, pull, now)[0] == whose
+        assert upkeep.not_yet(None, pull, upkeep.when(now))[0] == whose

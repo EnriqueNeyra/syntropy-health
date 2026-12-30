@@ -823,11 +823,12 @@ def _host(listing: dict[str, Any]) -> str:
 
 def summarize(root: Path) -> dict[str, Any]:
     """What the files under ``root`` changed since its last commit: a row per file, and what's unusual enough that it's confirmed
-    with the provider, or looked at by a person, before it reaches anyone. Each of those has the listings before and after."""
+    with the provider, or looked at by a person, before it reaches anyone. Each of those has the listings before and after, and all that the file had."""
     unusual: list[dict[str, Any]] = []
+    old: dict[str, dict[str, Any]] = {}
 
-    def look(kind: str, file: str, pairs: list[tuple[Optional[dict[str, Any]], dict[str, Any]]], text: str, alone: bool = False) -> None:
-        unusual.append({"kind": kind, "file": file, "pairs": pairs, "text": text, "alone": alone})
+    def look(kind: str, file: str, pairs: list[tuple[Optional[dict[str, Any]], dict[str, Any]]], text: str) -> None:
+        unusual.append({"kind": kind, "file": file, "pairs": pairs, "text": text, "old": old})
 
     rows = []
     for path in sorted((root / "app" / "data" / "institutions").glob("*.json")):
@@ -840,17 +841,16 @@ def summarize(root: Path) -> dict[str, Any]:
         gone = set(old) - resolvable
         moved = [k for k in old if k in new and address_key(old[k]["fhir_base_url"]) != address_key(new[k]["fhir_base_url"])]
         rows.append((path.name, len(new), len(set(new) - set(old)), len(gone), len(moved)))
-        were = Counter(address_key(i["fhir_base_url"]) for i in old.values())
-        alone = {k for k in moved if were[address_key(old[k]["fhir_base_url"])] == 1}
+        were = {address_key(i["fhir_base_url"]) for i in old.values()}
         servers = re.compile(OWN_SERVERS.get(path.name, r"(?!)"))
-        for k, before, after in [(k, old[k], new[k]) for k in moved]:
+        for before, after in [(old[k], new[k]) for k in moved]:
             if _host(before) != _host(after) and not servers.fullmatch(_host(after)):
                 look("moved", path.name, [(before, after)], f"{after['name']} moved from {_host(before)} to {_host(after)}, which isn't its vendor's own server: new "
-                     "connections would sign in there.", k in alone)
+                     "connections would sign in there.")
         # On a server that thousands share, only the rest of the address says which practice it is.
         for k in moved:
             if address_key(new[k]["fhir_base_url"]) in were:
-                look("mixed", path.name, [(old[k], new[k])], f"{new[k]['name']} ({k}) now has the address that another listing had: they may be mixed up.", k in alone)
+                look("mixed", path.name, [(old[k], new[k])], f"{new[k]['name']} ({k}) now has the address that another listing had: they may be mixed up.")
         # One on a server that nothing in the list was on, unless the vendor runs it: new, or an old one under another name.
         hosts = {_host(i) for i in old.values()}
         for after in (new[k] for k in new if k not in old and _host(new[k]) not in hosts and not servers.fullmatch(_host(new[k]))):
