@@ -5,6 +5,7 @@ Checks that every Epic, Oracle Health, eClinicalWorks and athenahealth health sy
     scripts/run.sh check-sign-in --platform epic     # one vendor's: epic, cerner (Oracle Health), healow (eClinicalWorks) or athena
     scripts/run.sh check-sign-in --only kaiser       # names containing "kaiser"
     scripts/run.sh check-sign-in --json report.json  # also save every result
+    scripts/run.sh check-sign-in --sample 12         # twelve of each vendor's, picked anew each time (every day, and before a release)
     scripts/run.sh check-sign-in --no-browser        # skip the Chrome pass
     scripts/run.sh check-sign-in --write-status      # record failures in app/data/sign_in_status.json (weekly job)
 
@@ -43,7 +44,9 @@ registration, not thousands of health systems, and it's the app that has to chan
 Servers on one host are checked a few at a time, more on a vendor's host that serves many health systems (all of
 eClinicalWorks's practices are on one), and every check shares one pool of connections.
 
-Exits with status 1 when any health system isn't ``ok``. With ``--write-status`` a failing health system is what the file
+Exits with status 1 when any health system isn't ``ok``. With ``--sample`` it's about the vendors: 1 when one turns Syntropy Health
+itself away, so a release that nobody could sign in with doesn't go out, and 3 when not one of a vendor's servers got as far as
+its sign-in for another reason, such as an outage, which is for someone to look at and no reason to hold a release back. With ``--write-status`` a failing health system is what the file
 is for, so only a crash, or a run like those two, does.
 """
 
@@ -53,6 +56,7 @@ import argparse
 import asyncio
 import html
 import json
+import random
 import re
 import sys
 from collections import Counter, defaultdict
@@ -60,7 +64,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any, Iterable, Optional
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 import httpx
 
@@ -83,10 +87,12 @@ CONCURRENCY = 24
 PER_HOST = 2                   # at once on one health system's own server
 SHARED_HOST = 8                # at once on a vendor's host that serves many health systems
 SHARED_AT = 50                 # servers on one host that make it a vendor's shared one
+MOST_IN_CHROME = 300           # of one vendor's. A usual week has 20 in all; when one vendor's 18,272 all failed at once, opening each would have taken hours
 RETRY_DELAYS = (2.0, 6.0)      # a busy name resolver or a moment's 503 isn't the health system's fault
 RETRY_AFTER_MAX = 30.0         # the longest a 429's Retry-After is waited for
 MOST_BLOCKED = 0.02            # --write-status keeps the last file when more of one vendor's servers than this were blocked,
 BLOCKED_FLOOR = 20             # and more than this many
+USUALLY_OK = 0.8               # or when fewer of them than this got as far as a sign-in. healow has the fewest in a usual week, 93%
 TURNED_AWAY = ("rejected", "client_unknown")     # an answer about Syntropy Health, not about the health system
 
 # A real browser runs these; following them is how Kaiser's pages reach sign-in.
@@ -188,6 +194,12 @@ async def _get(client: httpx.AsyncClient, url: str, **kwargs: Any) -> httpx.Resp
     raise AssertionError("unreachable")
 
 
+def _sent_back(url: str) -> tuple[str, str]:
+    """An OAuth error at our redirect address. Two of them say that the server is in trouble, and nothing about the app."""
+    trouble = (parse_qs(urlparse(url).query).get("error") or [""])[0] in ("temporarily_unavailable", "server_error")
+    return "portal_error" if trouble else "rejected", f"sent back to our redirect address: {url[:200]}"
+
+
 def _where(url: str) -> str:
     parsed = urlparse(url)
     return f"{parsed.hostname}{parsed.path}"
@@ -241,7 +253,7 @@ async def check_server(base: str, client_id: str, redirect_uri: str, transport: 
                     result.status, result.detail = "client_unknown", f"{_where(url)} redirected to {_where(target)}"
                     return result
                 if urlparse(target).hostname == urlparse(redirect_uri).hostname:
-                    result.status, result.detail = "rejected", f"sent back to our redirect address: {target[:200]}"
+                    result.status, result.detail = _sent_back(target)
                     return result
                 url = target
                 continue
@@ -295,7 +307,7 @@ def classify_page(*, status: Optional[int], url: str, title: str, has_password: 
     """The result for the page a browser ended on."""
     where = _where(url)
     if urlparse(url).hostname == redirect_host:
-        return "rejected", f"sent back to our redirect address: {url[:200]}"
+        return _sent_back(url)
     if _looks_like_sign_in(title, has_password):
         return "ok", f"{where}: {title}"
     if status and status >= 400:
@@ -324,7 +336,7 @@ async def _open_in_browser(browser: Any, user_agent: str, url: str, redirect_hos
         def sent_back() -> Optional[tuple[str, str]]:
             """Our own address can't be reached from this browser (browser_pass), so being sent there is a page that failed."""
             back = next((u for u in (page.url, last.get("failed") or "") if urlparse(u).hostname == redirect_host), None)
-            return ("rejected", f"sent back to our redirect address: {back[:200]}") if back else None
+            return _sent_back(back) if back else None
 
         page.on("requestfailed", lambda request: last.update(failed=request.url)
                 if request.is_navigation_request() else None)
@@ -361,6 +373,10 @@ async def browser_pass(results: list[Result], redirect_uri: str) -> Optional[str
     todo = [r for r in results if r.status not in ("ok", "unreachable", *TURNED_AWAY) and r.start_url and not _settled(r)]
     if not todo:
         return None
+    of: dict[str, list[Result]] = defaultdict(list)
+    for r in todo:
+        of[r.platform].append(r)
+    todo = [r for theirs in of.values() for r in (theirs if len(theirs) <= MOST_IN_CHROME else random.sample(theirs, MOST_IN_CHROME))]
     try:
         from playwright.async_api import async_playwright
     except ImportError:
@@ -498,13 +514,20 @@ async def check_all(servers: dict[str, tuple[str, list[str]]], redirect_uri: str
 
 
 def too_many_blocked(results: list[Result]) -> list[str]:
-    """The vendors that turned the checker away too often for this run's warnings to replace the last ones."""
+    """The vendors that turned the checker away too often for this run's warnings to replace the last ones, or where far fewer
+    servers than usual got as far as a sign-in: that's the vendor or this computer in trouble, and not thousands of practices each with a fault."""
     per_platform: dict[str, Counter] = defaultdict(Counter)
     for r in results:
         per_platform[r.platform][r.status] += 1
-    return [f"{platform}: {counts['blocked']} of {sum(counts.values())} blocked"
+    return [f"{platform}: {counts['blocked']} of {n} blocked, {counts['ok']} ok"
             for platform, counts in sorted(per_platform.items())
-            if counts["blocked"] > max(BLOCKED_FLOOR, MOST_BLOCKED * sum(counts.values()))]
+            if counts["blocked"] > max(BLOCKED_FLOOR, MOST_BLOCKED * (n := sum(counts.values()))) or (n > BLOCKED_FLOOR and counts["ok"] < USUALLY_OK * n)]
+
+
+def _no(result: Result) -> bool:
+    """Whether that's an answer about Syntropy Health, and not about the health system. healow says a plain 401 to a client it doesn't know. A plain 400
+    could be about either, so it isn't counted: that's what its list of practices answered on 2026-12-29, when nothing was wrong with what was asked."""
+    return result.status in TURNED_AWAY or (result.status == "portal_error" and len(result.hops) == 1 and result.hops[0].startswith("401 "))
 
 
 def turned_away(results: list[Result]) -> list[str]:
@@ -513,7 +536,23 @@ def turned_away(results: list[Result]) -> list[str]:
     for r in results:
         said[r.platform].append(r)
     return [f"{platform}: {len(no)} of {len(all_)}, such as {no[0].fhir_base_url} ({no[0].detail})" for platform, all_ in sorted(said.items())
-            if len(no := [r for r in all_ if r.status in TURNED_AWAY]) * 2 > len(all_)]
+            if len(no := [r for r in all_ if _no(r)]) * 2 > len(all_)]
+
+
+def sample(servers: dict[str, tuple[str, list[str]]], most: int) -> dict[str, tuple[str, list[str]]]:
+    """That many of each vendor's servers."""
+    of: dict[str, list[str]] = defaultdict(list)
+    for base, (platform, _) in servers.items():
+        of[platform].append(base)
+    return {base: servers[base] for bases in of.values() for base in random.sample(sorted(bases), min(most, len(bases)))}
+
+
+def nobody_gets_in(results: list[Result]) -> list[str]:
+    """The vendors none of whose servers got as far as its sign-in."""
+    said: dict[str, Counter] = defaultdict(Counter)
+    for r in results:
+        said[r.platform][r.status] += 1
+    return [f"{platform}: {', '.join(f'{n} {status}' for status, n in counts.most_common())}" for platform, counts in sorted(said.items()) if not counts["ok"]]
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -523,12 +562,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--only", help="check health systems whose name contains this text")
     parser.add_argument("--json", type=Path, help="write every result to this file")
     parser.add_argument("--no-browser", action="store_true", help="don't open anything in Chrome")
+    parser.add_argument("--sample", type=int, metavar="N", help="check N of each vendor's servers, and exit by whether the vendor lets the app in")
     parser.add_argument("--write-status", action="store_true", help=f"record failures in {STATUS_FILE.relative_to(REPO_ROOT)}")
     args = parser.parse_args(argv)
-    if args.write_status and (args.only or args.platform):
-        parser.error("--write-status needs every health system checked, so it can't be combined with --only or --platform")
+    if args.write_status and (args.only or args.platform or args.sample):
+        parser.error("--write-status needs every health system checked, so it can't be combined with --only, --platform or --sample")
 
     servers = health_system_servers(args.platform or DIRECTORIES, args.only)
+    if args.sample:
+        servers = sample(servers, args.sample)
     per_platform = Counter(platform for platform, _ in servers.values())
     print(f"Checking {len(servers)} FHIR servers ({', '.join(f'{n} {p}' for p, n in per_platform.items())}) …", file=sys.stderr)
     results = asyncio.run(check_all(servers, config.DEFAULT_RELAY_URL))
@@ -545,12 +587,16 @@ def main(argv: Optional[list[str]] = None) -> int:
     if wrong := turned_away(results):
         print(f"\nMost of a vendor's servers turned Syntropy Health's own sign-in request away, so nobody can connect to them until the "
               f"app or its registration changes ({'; '.join(wrong)}).", file=sys.stderr)
+    if args.sample:
+        if none := nobody_gets_in(results):
+            print(f"\nNobody could sign in at any of the servers tried ({'; '.join(none)}).", file=sys.stderr)
+        return 1 if wrong else 3 if none else 0
     if args.write_status:
         if wrong:
             print(f"{STATUS_FILE.relative_to(REPO_ROOT)} keeps the last warnings.", file=sys.stderr)
             return 1
         if refused := too_many_blocked(results):
-            print(f"\nToo many servers turned the check away to trust its warnings ({'; '.join(refused)}), so "
+            print(f"\nToo many servers failed at once to trust this run's warnings ({'; '.join(refused)}), so "
                   f"{STATUS_FILE.relative_to(REPO_ROOT)} keeps the last ones.", file=sys.stderr)
             return 1
         previous = json.loads(STATUS_FILE.read_text()) if STATUS_FILE.exists() else {}

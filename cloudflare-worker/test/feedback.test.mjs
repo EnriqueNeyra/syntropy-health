@@ -176,8 +176,12 @@ test("a few senders can't use up everyone else's day", async () => {
 });
 
 test("many senders together have a limit too", async () => {
-  for (let n = 0; n < SENDERS_PER_DAY; n++) assert.equal((await send(message(), { from: `10.0.${n >> 8}.${n & 255}` }))[0], 200);
-  assert.deepEqual(await send(message(), { from: "192.0.2.1" }), [429, { error: "full" }]);
+  // Counted by what's kept of each, which is so short that two of 200 are the same about once in 50 runs.
+  const senders = () => rows("SELECT * FROM sender").length;
+  for (let n = 0; senders() < SENDERS_PER_DAY; n++) assert.equal((await send(message(), { from: `10.0.${n >> 8}.${n & 255}` }))[0], 200);
+  const fresh = [];
+  for (let n = 1; n <= 3; n++) fresh.push((await send(message(), { from: `192.0.2.${n}` }))[1].error);
+  assert.ok(fresh.filter((said) => said === "full").length >= 2, String(fresh));
   clock += DAY;
   assert.equal((await send(message(), { from: "192.0.2.1" }))[0], 200);
 });

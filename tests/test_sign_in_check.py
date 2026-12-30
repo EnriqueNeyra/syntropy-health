@@ -2,6 +2,9 @@
 
 import asyncio
 import json
+import sys
+from collections import Counter
+from pathlib import Path
 from typing import Callable
 
 import httpx
@@ -361,7 +364,7 @@ def test_write_status_keeps_the_last_warnings_when_a_vendor_turned_the_check_awa
     monkeypatch.setattr(check, "_entries", lambda *a: [])
     assert check.main(["--write-status", "--no-browser"]) == 1
     assert json.loads(status_file.read_text())["checked"] == "2026-11-02"
-    assert check.too_many_blocked(asyncio.run(throttled({}, RELAY))) == ["healow: 30 of 1000 blocked"]      # not Mayo's one
+    assert check.too_many_blocked(asyncio.run(throttled({}, RELAY))) == ["healow: 30 of 1000 blocked, 970 ok"]      # not Mayo's one
 
 
 # ---------------------------------------------------------------------------
@@ -447,3 +450,85 @@ def test_a_vendor_that_turns_the_app_away_fails_the_check_and_blames_no_health_s
     monkeypatch.setattr(check, "check_all", answers(2))      # two practices of six are about those two
     assert check.main(["--write-status", "--no-browser"]) == 0
     assert len(json.loads(status_file.read_text())["servers"]) == 7
+
+
+def test_a_sample_says_whether_each_vendor_lets_the_app_in(monkeypatch, capsys):
+    import scripts.check_sign_in as check
+    everywhere = {f"https://{p}{i}.example.org": (p, [f"{p}{i}"]) for p, n in (("healow", 40), ("epic", 40), ("athena", 1)) for i in range(n)}
+    monkeypatch.setattr(check, "health_system_servers", lambda *a: everywhere)
+    said: dict = {}
+
+    async def found(servers, redirect):
+        assert Counter(p for p, _ in servers.values()) == {"healow": 12, "epic": 12, "athena": 1}
+        return [check.Result(said.get(p, "ok"), "said", base, names, platform=p)
+                for base, (p, names) in servers.items()]
+    monkeypatch.setattr(check, "check_all", found)
+    run = ["--sample", "12", "--no-browser"]
+    assert check.main(run) == 0
+    said["healow"] = "rejected"
+    assert check.main(run) == 1 and "healow: 12 of 12" in capsys.readouterr().err
+    said["healow"], said["athena"] = "ok", "unreachable"      # down, which nobody here can put right
+    assert check.main(run) == 3 and "athena: 1 unreachable" in capsys.readouterr().err
+    said["healow"] = "rejected"
+    assert check.main(run) == 1
+
+
+def test_a_server_in_trouble_isnt_a_vendor_that_turns_the_app_away():
+    from scripts.check_sign_in import _sent_back, check_all, turned_away
+    assert _sent_back(f"{RELAY}?error=temporarily_unavailable&state=x")[0] == "portal_error" == _sent_back(f"{RELAY}?error=server_error")[0]
+    assert _sent_back(f"{RELAY}?error=invalid_scope")[0] == "rejected" == _sent_back(RELAY)[0]
+    # One place says it, for the first pass and for Chrome, which opens every failed one again.
+    assert (Path(__file__).parent.parent / "scripts/check_sign_in.py").read_text().count("sent back to our redirect address") == 1
+
+    def vendor(code):
+        def handle(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/.well-known/smart-configuration"):
+                return httpx.Response(200, json={"authorization_endpoint": AUTHORIZE, "token_endpoint": AUTHORIZE})
+            return httpx.Response(code, text="<title>No</title>")
+        found = asyncio.run(check_all({"https://h.example.org/r4": ("healow", ["H"])}, RELAY, httpx.MockTransport(handle)))
+        return turned_away(found)
+    assert vendor(401) and not vendor(400) and not vendor(500) and not vendor(503)
+
+
+def test_a_release_isnt_held_back_by_a_vendor_that_is_only_down():
+    """tag-release.yml starts a release's run by hand, so its event is the same as someone's trying the check."""
+    steps = (Path(__file__).parent.parent / ".github/workflows/sign-ins.yml").read_text()
+    assert "github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/')" in steps and '"$said" = 3' in steps
+    assert "gh workflow run" in (Path(__file__).parent.parent / ".github/workflows/tag-release.yml").read_text()
+
+
+def test_a_vendor_that_fails_everywhere_isnt_opened_page_by_page_or_recorded(monkeypatch):
+    """healow answered nothing usable to one of GitHub's computers, and 18,272 pages went to Chrome, 3 at a time."""
+    from scripts import check_sign_in as check
+    opened = Counter()
+
+    async def look(browser, user_agent, url, redirect_host):
+        opened[url.split("/")[2]] += 1
+        return "portal_error", "HTTP 400"
+    monkeypatch.setattr(check, "_open_in_browser", look)
+
+    class Anything:
+        def __getattr__(self, name):
+            async def call(*args, **kwargs):
+                return "HeadlessChrome" if name == "evaluate" else self
+            return self if name == "chromium" else call
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+    module = type(sys)("playwright.async_api")
+    module.async_playwright = Anything
+    monkeypatch.setitem(sys.modules, "playwright", type(sys)("playwright"))
+    monkeypatch.setitem(sys.modules, "playwright.async_api", module)
+
+    def failed(host, platform, n, status="portal_error"):
+        return [check.Result(status, "HTTP 400", f"https://{host}/{i}", start_url=f"https://{host}/{i}", platform=platform) for i in range(n)]
+    results = failed("healow.example.com", "healow", 5000) + failed("epic.example.org", "epic", 12) + failed("epic.example.org", "epic", 400, "ok")
+    assert asyncio.run(check.browser_pass(results, RELAY)) is None
+    assert opened == {"healow.example.com": check.MOST_IN_CHROME, "epic.example.org": 12}
+    assert check.too_many_blocked(results) == ["healow: 0 of 5000 blocked, 0 ok"], "its practices would each be marked as broken in the app"
+    part = failed("healow.example.com", "healow", 40) + failed("healow.example.com", "healow", 60, "ok")
+    usual = failed("healow.example.com", "healow", 7) + failed("healow.example.com", "healow", 93, "ok")
+    assert check.too_many_blocked(part) and not check.too_many_blocked(usual)
