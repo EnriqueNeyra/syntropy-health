@@ -1322,6 +1322,7 @@ function renderJoinWhileSignedIn(code) {
 async function boot() {
   stopWaiting?.();
   stopWaiting = null;
+  document.querySelectorAll("#toasts .bad").forEach((said) => said.remove());     // a wrong password's, once it was right
   try {
     state.status = await get("/api/status");
   } catch (err) {

@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from tests.e2e.conftest import Session
+from tests.e2e.conftest import PASSWORD, Session
 
 FETCHED = """performance.getEntriesByType('resource').filter((e) => new URL(e.name).pathname.startsWith('/static/') && e.transferSize > 0)
              .map((e) => new URL(e.name).pathname)"""
@@ -39,4 +39,19 @@ def test_the_macs_window_is_told_there_is_something_to_see(browser, server, sign
     page.wait_for_function("() => window.__told", polling=50)
     page.wait_for_timeout(900)
     assert page.evaluate("window.__told") == [True], "told once, with something to see"
+    s.close()
+
+
+def test_a_wrong_passwords_message_goes_once_the_right_one_is_in(browser, server):
+    """It stayed for seven seconds, over the page's own buttons."""
+    s = Session(browser, server, sign_in=False)
+    page = s.page
+    page.goto(f"{server.url}/#/ask")
+    page.fill("#l-pass", "not the password")
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#toasts .bad")
+    page.fill("#l-pass", PASSWORD)
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#view:not([aria-busy])")
+    assert page.locator("#toasts .bad").count() == 0
     s.close()
