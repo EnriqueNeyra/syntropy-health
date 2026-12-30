@@ -3,126 +3,56 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
-## Unreleased
+## 1.12.0
 
-- **A page you've opened before is there at once, and stays still.** It starts with what it showed last, for up to half an hour, and changes in
-  place if there's something new. It keeps where you were, what you'd opened on it and what you're typing, and waits while a dialog or a menu
-  is open. Charts don't blink, saving a setting doesn't send you back to the top, and an open scan isn't started over.
-- **A page always finishes loading, or says why it can't.** When the connection dropped or the server fell asleep, a page could wait for minutes
-  with nothing to see. It now asks again on a new connection, says within twenty seconds when the server can't be reached, and comes back by
-  itself once it can. A page that's already open stays as it was.
+The whole app was gone over for speed, for things that jump, and for things that fail without a word.
+
+**Faster**
+
+- **A page you've opened before is there at once,** with what it showed last, and changes in place if there's something new. It waits while you're
+  typing or a dialog is open.
 - **The app opens faster.** The Mac app takes about two seconds instead of nearly five, and the Windows app half as long as before. On a phone or
-  another computer, the app's own files are kept after the first time (by a browser that trusts the server's certificate), and that first
-  time downloads a third as much. Away from home it makes the most difference.
-- **Pages no longer wait for what's being saved.** After a few minutes away, every part of a page waited for whatever was being saved at that
-  moment, such as a phone's upload, and failed when that took more than 15 seconds. Signing in still waits its turn.
-- **Overview doesn't wait for its slowest part.** One that's slow comes into its own place when it's ready, and one that can't be loaded says so
-  there instead of taking the page with it.
-- A lab result you've marked as wrong is no longer an alert, and says so on Overview.
-- **Less waiting between taps on a phone or another computer.** A paired device's connection is kept for a minute and a half instead of a few
-  seconds.
-- **Locking always clears the screen in Firefox.** Once you'd been asked "Leave site?" while files were on their way and had stayed, it signed
-  you out and left your records showing.
-- **"What's changed" says what went up or down for people who weigh themselves now and then.** A weight or VO₂ max with few earlier values
-  kept every measure's change from being shown.
-- **What couldn't be loaded can be asked for again, wherever it happens:** Settings' panels, the alerts, a comparison in Trends, a scan or a
-  record. Records and Timeline open what you tap as soon as the list is there.
-- **The server takes about 40% less memory when it starts, and starts sooner.** What reads scans is loaded with the first scan, and the first
-  page no longer waits while the readings from your phone are counted.
-- On a phone or tablet, small text buttons are easier to tap, dates stay on one line in Prepare and in Ask's tables, and the bookmark beside a
-  scan that isn't in 3D no longer sits on a line of its own.
-- Every Copy button works in a browser that opened Syntropy Health at its home-network address, and Prepare's "today" is right in the evening.
-- **A health system that won't let the app stay connected no longer turns the sign-in away.** The app asks again without that, and
-  brings your records in once. This is what kept eClinicalWorks from connecting before 1.11.2, wherever else it may come up.
-- **A long upload finishes on a slow server.** Thousands of readings at once, such as an import or another app's export, could take
-  hours: once a step took too long, readings were stored one at a time, with the whole day worked out again after each.
-- **Connecting again at 16 eClinicalWorks practices goes to the right one.** Another practice with the same name had taken their
-  place in the directory since the start of December.
-- Days are told by the server's time zone, not UTC, when a restored backup names a zone this computer doesn't know, and the log says so. A
-  count of readings that fails is said there too, and isn't started again with every page.
-- **Saving ends when the server is gone.** On a connection that had gone silent the button stayed busy for a minute or more. It now stops
-  after about 20 seconds and says that it may not have been saved. An upload and an answer in Ask end too. A slow server is still waited for.
-- **What couldn't be loaded says so in its own place, with Try again,** and the rest of the page is there: a measure's home readings and what it
-  can be compared with, goals, the parts of Settings → AI. It's no longer shown as if there were nothing, or left out without a word.
-- **A setting that couldn't be saved goes back to what it is.** The time zone, how often sources are checked and the age for signing in went
-  on showing what you had chosen.
-- **Sources opens without slowing the server down.** Each time, it had the whole list of health systems read, which took five seconds of a
-  small computer's time.
-- **Names have room in a window of any size.** Between a phone's width and a wide window, a source was called "La k…" and the access log ran
-  one letter to a line. Workouts, moods and Trends' names are whole on a small phone.
-- **Larger text on a phone cuts nothing short.** A number's name on Overview read "Resting …", Ask's title stood one letter to a line at the
-  largest sizes, and the names under the tabs ran into each other.
-- A page still waiting for a slow server says so after a few seconds, rather than only showing its gray boxes.
-- **Choosing someone else takes the last person's page away at once.** On a slow connection their records stayed on screen for up to 0.7 seconds
-  under the new name, in browsers and in the phone apps.
-- **Trends, Ask and Settings open sooner away from home.** Each asked for one thing after another, up to four trips to the server and back. What a
-  page needs is now asked for together, and a chart doesn't wait for goals or for what's marked on it.
-- The number on the bell can be read in dark mode, a long test name isn't broken in the middle of a word, and a source's name has room on a
-  small phone. The access log says who did something in words, and a visit summary is under Records in the menu.
-- A blood count's unit is written as people write it (×10⁶/µL) wherever it's shown, and the bell follows at once when you mark a result as wrong.
-- **Scans stay when a damaged database is set aside or replaced.** From the page the Mac or Windows app shows when it can't start, "Set It
-  Aside and Start Fresh" moved the database and then deleted every scan's pictures at the next start; restoring an older copy there deleted
-  those added since. They're now kept in the same folder as the database, and come back with it. So are those of a database someone
-  replaces with another by hand, and what can't be moved at that moment is never deleted. A zip restored there brings its scans too, and one from another
-  computer can be signed in to at once.
-- Choosing a database that was set aside brings its last changes too, which were left out if the app had been stopped while it was in use. It
-  opens after a backup from another computer has been restored there as well: this computer's key is kept beside the one that came with it.
-- A zip backup restored from that page can be one that holds its own key. It said the key wasn't on this computer.
-- **Nothing you've typed or chosen is lost on the way.** A check-in half filled in stays when you log something else, a date can be typed in Journal,
-  Workouts and lab results, and a question half typed in Ask is there when you come back. "Add lab results" no longer closes by itself when something
-  it can do without couldn't be loaded, and what you type in the next row while the last one is looked up stays, with the cursor where it was.
-- **Back takes you where you were:** the same place in the list, with the search, the filters and the period you had chosen, in Records, Timeline,
-  Journal, Workouts, Trends and Scans. So does Forward, and loading the page again.
-- **What you press counts once, and shows that it's working.** On a slow server a lab result, a medicine or a check-in could be saved twice, and many buttons
-  looked as if nothing had happened. Enter presses the main button in every dialog.
-- **A record corrected or deleted from another page is up to date there too.** A deleted result stayed listed behind it, and opening it gave an error.
-- **A model on another computer is the one you typed.** Changing its address and saving without checking it kept the old one and said it was connected.
-- **A scan whose pictures can't be loaded has Try again,** says that it's opening or being deleted on a slow server, and asks before deleting a
-  bookmark. A download that has stopped coming says so, and an archive you import tells you how it went on any page.
-- **A result whose test you rename is saved under its new name only.** Saved straight after, it kept the code and unit of the test it was before,
-  and went into that test's history. A row you leave out stays out, what you discard isn't saved after all, and in Safari the first press of Save counts.
-- **A check-in goes onto what your phone saved meanwhile.** A Journal left open on a computer saved a second check-in for the day, or over the phone's. Left
-  open past midnight, its card is the new day's. A note typed on the computer goes under one the phone saved since, and isn't doubled.
-- **Nobody is sent to a sign-in they've walked away from.** Closing "Connect a health system" while a sign-in was being prepared, or choosing someone
-  else on a phone, opened it all the same.
-- A filter pressed straight after typing a search opens, and a chart that was out of sight isn't drawn for nothing.
-- **A browser taken off the paired ones is asked for a new code.** It was asked for a password that couldn't let it in. That page, and the ones for a server
-  that can't start or a question on the way back from a health system, look like the rest of the app.
-- **A backup, or a file with everything, gets through on a slow computer.** Each was made whole before anything was sent, which could take longer than
-  a browser waits. A backup is also made in half the time, and a file with everything stops being made once its download is cancelled.
-- **A download that stops partway says so.** Half of a file with everything, or of a scan's original files, looked like a finished download. And what's
-  still being downloaded can't be deleted until it's all in the file.
-- **Changing your time zone answers in seconds.** The page waited while every day of every year was worked out again. That now goes on behind it,
-  the newest days first.
-- **"Today" is your day, not the computer's.** With the server in Docker, every evening in America counted as tomorrow: a prescription good through
-  today had run out, and tonight's visit was no longer coming up.
-- **Timeline doesn't stop early.** With medicines renewed every month, what's older than a page of renewals was left out without a word. With only
-  workouts or check-ins chosen, it ended after the second page.
-- A year in the filters is the one its records are listed under. Something from the evening of December 31 was counted in the next year, and choosing
-  that showed nothing. A prescription renewed every year is offered under each of them, and Timeline's kinds include Workouts from the start.
-- Units are written the way people write them, such as mIU/mL, µIU/mL and /HPF, in the records and in the tests to choose from when adding a result.
-  One typed in that way joins the results your lab sent under the unit's code.
-- A visit that two sources write in different time zones is shown once. A workout done while away is on the same day in Compare as in Training.
-- **Phones and other computers can connect again by themselves** after a certificate that couldn't be renewed at first, and the name
-  syntropyhealth.local comes back once the network is there. Both needed a restart.
-- The server starts even when a file left from an upload can't be deleted, such as one a virus scanner has open.
-- **What you save while a phone is sending its data goes in next.** On a slow computer it waited for several of the phone's uploads by turns, for
-  up to eight seconds, and so did signing in and the first look at a person. Everything that's saved now goes in the order it was asked for, and an
-  upload lets others in every half second.
-- What's changed, Workouts, results and scans with many images open faster, a phone's upload doesn't slow down with every reading you've ever deleted, and
-  nothing waits while the database takes stock of itself.
-- A scan can be deleted, and a backup started, while a large one is brought in. A long lab report saved as one picture file no longer fills a small
-  computer's memory. A change made on two devices at once no longer loses one of them.
-- Search works the same everywhere: every word counts, in any order, and an x clears it. Where nothing is found, one button clears the filters.
-- A page that was following an update, or a source being updated, goes on when the server is away for a moment.
-- Splits are in minutes and seconds, and counts read "1,200 of 14,000". With less motion chosen, a spinner fades instead of standing still.
-- Overview's numbers are one panel from the first moment. They used to come as separate boxes and slide together each time.
-- A button keeps its color while it saves instead of flashing, and can be read under the pointer. The keyboard stays on it.
-- A list of readings no longer opens with its date field selected, which brought up a phone's date picker.
-- **Typing in a unit that was filled in for you replaces it.** The two were put one after the other. It's filled in as people write it (mIU/L), and whole.
-  And when you choose another test in the same row, its unit comes with it: it kept the first test's.
-- A check-in can be filled in before the rest of the Journal is there, and a period with nothing in it no longer says that nothing was ever logged.
-- **In the phone apps, Trends' topics stay where they are.** The button that uploads a lab report is under them now; above, it moved them as it came and went.
+  another computer the app's own files are kept after the first time, and that first time downloads less than half as much.
+- **Pages don't wait for a phone's upload, and what you save goes in next.** An upload used to hold up everything else for seconds at a time.
+- **Trends, Ask and Settings open sooner away from home,** and Overview doesn't wait for its slowest part.
+- Changing your time zone answers in seconds, a backup takes half the time, and the server starts with about 40% less memory. A long import
+  no longer takes hours on a small computer.
+
+**Nothing gets stuck or lost**
+
+- **A page always finishes loading, or says why it can't,** within about twenty seconds, and comes back by itself when the server does. What
+  couldn't be loaded says so in its own place, with Try again, and the rest of the page is there. Saving ends too when the server is gone.
+- **What you've typed or chosen stays:** a check-in half filled in, a question in Ask, a search, a filter, rows of lab results. Back, Forward and
+  loading the page again take you where you were.
+- **What you press counts once.** On a slow server a lab result, a medicine or a check-in could be saved twice. Buttons show that they're
+  working.
+- **Choosing someone else takes the last person's page away at once.** On a slow connection it stayed for a moment under the new name.
+- **Scans stay when a damaged database is set aside or replaced.** Starting fresh from the page the Mac or Windows app shows when it can't start
+  deleted every scan's pictures, and restoring an older copy there deleted those added since. They're kept with the database, and come back with it.
+- **A backup or a file with everything gets through on a slow computer,** and a download that stops partway says so.
+
+**On a phone, and at any size**
+
+- Pages, charts and tiles stay where they are while they load. Names have room, larger text cuts nothing short, and small buttons are easier to
+  tap.
+- In the phone apps, the button that uploads a lab report is under Trends' topics, so it no longer moves them.
+
+**Put right**
+
+- "Today" is your day, not the computer's. With the server in Docker, every evening in America counted as tomorrow.
+- Timeline doesn't stop early, a year in the filters is the one its records are listed under, and a visit that two sources write in different time
+  zones is shown once.
+- "What's changed" works for people who weigh themselves only now and then.
+- **In "Add lab results", a test you rename is saved as that test.** Saved straight after, the result could go into the history of the test it was
+  before, in that one's unit.
+- A check-in goes onto what your phone saved since the page was opened, and a Journal left open past midnight is the new day's.
+- A lab result you've marked as wrong is no longer an alert, also when it comes back from an older archive. Units are written as people write them
+  (mIU/mL, ×10⁶/µL).
+- A browser you've taken off the paired ones is asked for a new code, not for a password that couldn't let it in.
+- Phones and other computers connect again by themselves after a certificate that couldn't be renewed at first. A health system that won't let the
+  app stay connected no longer turns the sign-in away, and 16 eClinicalWorks practices in the directory lead to the right one again.
+- Locking always clears the screen in Firefox. Copy buttons work at the home-network address. A model on another computer is the one you typed.
+- Search works the same everywhere: every word counts, in any order, and an x clears it.
 
 ## 1.11.2
 

@@ -696,6 +696,8 @@ def test_what_was_discarded_while_a_name_was_looked_up_isnt_saved(browser, fresh
     held[0].continue_()
     page.wait_for_timeout(600)
     assert sent == [] and page.url == at
+    # Someone who discarded them was told. Someone who only went elsewhere wasn't.
+    assert page.locator(".toast", has_text="weren't saved").count() == (how == "another page")
     s.close()
     c.close()
 

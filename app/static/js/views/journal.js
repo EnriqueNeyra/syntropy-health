@@ -145,7 +145,11 @@ export async function render({ el, params, state, was }) {
   let touched = kept();
   /** Forgets what has been saved, but not what was changed again since. */
   const without = (sent) => {
-    const rest = (what) => Object.fromEntries(Object.entries(what).filter(([k, v]) => v !== sent[k]));
+    const rest = (what) => {
+      const { on, ...since } = what, left_ = Object.fromEntries(Object.entries(since).filter(([k, v]) => v !== sent[k]));
+      if (left_.note === undefined) return left_;
+      return { ...left_, on: sent.note?.trim() ?? on };      // what was sent is what it was gone on with from
+    };
     if (left) return keep(rest(kept()));         // another drawing of this page may have added to it
     touched = rest(touched);
     keep(touched);
@@ -167,6 +171,7 @@ export async function render({ el, params, state, was }) {
    * none if today's wasn't here yet. */
   const noteNow = (typed, was, now) => {
     if (!now || now === was || typed.startsWith(now)) return typed;
+    if (was && now.endsWith(`\n${was}`)) return now.slice(0, -was.length) + typed;      // still there, under something newer: this is that part, changed
     const added = was && typed.startsWith(was) ? typed.slice(was.length).trim() : typed.trim();
     return added ? `${now}\n${added}` : now;
   };
@@ -190,8 +195,10 @@ export async function render({ el, params, state, was }) {
     keep(touched);
   };
 
+  let drawnOn = "";       // today's saved note as the card shows it: a phone's newer one may be known before it's drawn
   const drawCheckin = () => {
     const saved = todays(), d = onCard();
+    drawnOn = noteOf(saved);
     const scale = (name, list, current) => html`<div class="jr-scale" role="radiogroup" aria-label="${name}">${list.map(([v, label]) => html`
       <button type="button" role="radio" class="${current === v ? "active" : ""}" aria-checked="${current === v}" data-action="pick" data-field="${name.toLowerCase()}" data-value="${v}">${label}</button>`)}</div>`;
     remount($("#jr-checkin", el), html`
@@ -354,7 +361,7 @@ export async function render({ el, params, state, was }) {
   const search = () => { if (q !== box.value.trim()) { q = box.value.trim(); limit = PAGE; reload(); } };
   box.addEventListener("input", debounce(search, 250));
   box.addEventListener("change", search);        // left just after the last letter
-  el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note") { if (touched.note === undefined) touched.on = recent ? noteOf(todays()) : ""; touched.note = e.target.value; keep(touched); drawSave(); } });
+  el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note") { if (touched.note === undefined) touched.on = drawnOn; touched.note = e.target.value; keep(touched); drawSave(); } });
   const byId = (id) => res?.events.find((e) => e.id === id);
 
   const off = onAction(el, {
@@ -394,12 +401,14 @@ export async function render({ el, params, state, was }) {
       saving.delete(key);
       // It's today's check-in from now on, also while the entries are read again and if that fails: another press changes this one.
       recent.events = [entry, ...recent.events.filter((e) => e.id !== entry.id)];
-      // Typed on while it was being saved: that goes on from the note as it was saved.
-      if (!left && touched.note !== undefined && touched.note !== sent.note) {
-        if (sent.note !== undefined && touched.note.startsWith(sent.note)) touched.note = note + touched.note.slice(sent.note.length);
-        touched.on = noteOf(entry);
-      }
       without(sent);
+      // Typed on while it was being saved: that goes on from the note as it was saved.
+      if (!left && touched.note !== undefined) {
+        const goesOn = sent.note !== undefined && touched.note.startsWith(sent.note);
+        touched.note = goesOn ? note + touched.note.slice(sent.note.length) : noteNow(touched.note, touched.on ?? was, noteOf(entry));
+        touched.on = noteOf(entry);
+        keep(touched);
+      }
       toast(saved ? "Check-in updated" : "Checked in", "good");
       if (left) return;
       letGo();

@@ -667,6 +667,45 @@ def test_a_page_left_open_saves_onto_what_a_phone_did_since(browser, fresh_serve
     s.close()
 
 
+@pytest.mark.parametrize("phone", [True, False], ids=["the phone wrote one", "only here"])
+@pytest.mark.parametrize("left", [False, True], ids=["stayed", "left and back"])
+@pytest.mark.parametrize("first", ["", "Walked", "Walkd to work"], ids=["begun", "gone on with", "corrected"])
+def test_a_note_typed_while_its_being_saved_is_all_there_once(browser, fresh_server, first, left, phone):
+    """Under the phone's, and without what was corrected."""
+    c = seed(fresh_server, simulated=False)
+    s = Session(browser, fresh_server)
+    page = s.open("#/journal")
+    page.locator("#jr-checkin .jr-mood").first.wait_for()
+    page.wait_for_timeout(300)
+    page.locator(".jr-mood").nth(3).click()
+    note = page.locator("#jr-quick-note")
+    if first:
+        note.fill(first)
+    if phone:
+        c.post("/api/journal", json={**CHECK_IN, "start": datetime.now(timezone.utc).isoformat(), "note": "Took ibuprofen at 9"}).raise_for_status()
+    held, saves = [], lambda r: r.method in ("PUT", "POST") and "/api/journal" in r.url
+    page.route("**/api/journal**", lambda r: held.append(r) if saves(r.request) and not held else r.continue_())
+    with page.expect_request(saves):
+        page.click("[data-action='save-checkin']")
+    if left:
+        page.evaluate("() => { location.hash = '#/timeline'; }")
+        page.locator("#tl-q").wait_for()
+        page.evaluate("() => { location.hash = '#/journal'; }")
+        note.wait_for()
+    note.fill("Walked to work")
+    with page.expect_response(lambda r: saves(r.request)):
+        held[0].continue_()
+    says = "Took ibuprofen at 9\nWalked to work" if phone else "Walked to work"
+    expect(note).to_have_value(says)
+    page.click("[data-action='save-checkin']")
+    expect(page.locator("[data-action='save-checkin']")).to_be_disabled()
+    page.wait_for_timeout(300)
+    one, = checkins(c)
+    assert one["note"] == says
+    c.close()
+    s.close()
+
+
 @pytest.mark.parametrize("on_the_phone", ["wrote a note", "added to the note", "changed the mood"])
 def test_a_note_typed_here_goes_under_what_a_phone_wrote_since(browser, fresh_server, on_the_phone):
     """It took its place, unseen."""
