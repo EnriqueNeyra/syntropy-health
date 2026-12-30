@@ -5,10 +5,13 @@ import json
 import socket
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
 from app.core.ports import nobody_on
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "desktop"))
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="elsewhere a port nobody listens on says so at once")
 
@@ -33,8 +36,9 @@ def test_a_program_listening_at_any_address_is_noticed(family, address, only):
 
 
 def test_the_apps_checks_of_a_free_port_take_no_time(tmp_path):
+    import syntropy_desktop
+
     from app.services import door
-    from desktop import syntropy_desktop
 
     port = _free()
     (tmp_path / "desktop.instance").write_text(json.dumps({"port": port, "token": "t"}))
