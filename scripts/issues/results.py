@@ -68,6 +68,7 @@ SHAPES: dict[str, dict[str, tuple]] = {
         "security_problem": ("yes-no",),
         "cause": ("line", 800),
         "files": ("paths", 6),
+        "functions": ("names", 3),
         "plan": ("line", 900),
         "finding": ("line", 320),
         "questions": ("lines", 2, 160),
@@ -102,6 +103,8 @@ def schema(stage: str) -> dict:
                 return {"type": "string", "maxLength": limit}
             case ("lines", most, limit):
                 return {"type": "array", "maxItems": most, "items": {"type": "string", "maxLength": limit}}
+            case ("names", most):
+                return {"type": "array", "maxItems": most, "items": {"type": "string", "maxLength": 80}}
             case ("paths", most):
                 return {"type": "array", "maxItems": most, "items": {"type": "string", "maxLength": 120}}
         raise AssertionError(field)
@@ -141,38 +144,50 @@ def path(value: object) -> str:
     return value
 
 
+def name(value: object) -> str:
+    """What a function is called in the code, or nothing when it isn't a name. `Class.method()` is written as `method`."""
+    if not isinstance(value, str):
+        raise Refused("not text")
+    found = re.fullmatch(r"(?:\w+\.)*([A-Za-z_]\w{2,59})(?:\(\))?", value.strip(), re.ASCII)
+    return found[1] if found else ""
+
+
 def checked(stage: str, given: object) -> dict:
     """The stage's result with every field in its shape, or Refused."""
     shape = SHAPES[stage]
     if not isinstance(given, dict) or set(given) != set(shape):
         raise Refused(f"{stage}: not the fields it should have")
     out: dict = {}
-    for name, field in shape.items():
-        value = given[name]
+    for field_name, field in shape.items():
+        value = given[field_name]
         try:
             match field:
                 case ("choice", choices):
                     if value not in choices:
                         raise Refused("not one of its choices")
-                    out[name] = value
+                    out[field_name] = value
                 case ("yes-no",):
                     if not isinstance(value, bool):
                         raise Refused("not yes or no")
-                    out[name] = value
+                    out[field_name] = value
                 case ("number",):
                     if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value < 10**7:
                         raise Refused("not a number")
-                    out[name] = value
+                    out[field_name] = value
                 case ("line", limit):
-                    out[name] = line(value, limit)
+                    out[field_name] = line(value, limit)
                 case ("lines", most, limit):
                     if not isinstance(value, list):
                         raise Refused("not a list")
-                    out[name] = [text for v in value[:most] if (text := line(v, limit))]
+                    out[field_name] = [text for v in value[:most] if (text := line(v, limit))]
+                case ("names", most):
+                    if not isinstance(value, list):
+                        raise Refused("not a list")
+                    out[field_name] = list(dict.fromkeys(filter(None, map(name, value[:most]))))
                 case ("paths", most):
                     if not isinstance(value, list):
                         raise Refused("not a list")
-                    out[name] = [path(v) for v in value[:most]]
+                    out[field_name] = [path(v) for v in value[:most]]
         except Refused as problem:
-            raise Refused(f"{stage}.{name}: {problem}") from None
+            raise Refused(f"{stage}.{field_name}: {problem}") from None
     return out

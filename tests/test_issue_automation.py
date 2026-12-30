@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.issues import claude, desk, followup, github, guard, policy, replies, results, text
+from scripts.issues import claude, desk, followup, github, guard, lead, policy, replies, results, text
 from scripts.issues.github import GitHub
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -38,7 +38,7 @@ FORM = {"kind": "bug", "product": "server-or-web", "area": "charts-and-trends", 
         "steps": ["Open Trends"], "expected": "It falls.", "actual": "It rises.", "messages": [], "places": [], "version": "1.9.3",
         "installed_as": "Mac app", "repeat_of": 0, "missing": []}
 FOUND = {"verdict": "bug", "sure": "high", "area": "charts-and-trends", "security_problem": False, "cause": "The axis is drawn the wrong way round.",
-         "files": ["app/static/js/range.js", "tests/test_ranges.py"], "plan": "Turn it round.",
+         "files": ["app/static/js/range.js", "tests/test_ranges.py"], "functions": [], "plan": "Turn it round.",
          "finding": "The chart draws its axis from the top, so falling values look like rising ones.", "questions": []}
 SAID = {"done": True, "title": "A falling trend goes down", "explanation": "The axis was drawn from the top.",
         "changelog": "A chart of falling values goes down.", "tests": ["tests/test_ranges.py"], "not_done_because": ""}
@@ -63,12 +63,13 @@ class Hub:
     def __init__(self, issue=None, comments=(), recent=(), pulls=(), **answers):
         self._issue, self._comments, self._recent, self._pulls, self.answers = issue or opened("A title", ""), list(comments), list(recent), list(pulls), answers
         self.did: list[tuple] = []
+        self._events = answers.pop("events", [])
         self._lately, self._runs, self.whole = answers.pop("lately", []), answers.pop("runs", []), answers.pop("whole", True)
 
     def call(self, method, path, body=None):
         if method == "GET":
             if path.startswith("pulls?"):
-                return self._pulls
+                return [p for p in self._pulls if p.get("state", "open" if "state=open" in path else "closed") in path]
             return next(answer for start, answer in self.answers.items() if path.startswith(start.replace("__", "/")))
         self.did.append((method, path, body))
         return {"number": 200, "node_id": "PR_1"} if path == "pulls" else None
@@ -79,6 +80,7 @@ class Hub:
 
     def issue(self, number): return self._issue
     def comments(self, number): return self._comments
+    def events(self, number): return self._events
     def issues(self, **query): return [i for i in self._recent if query.get("labels", "") in ("", *desk.labels_of(i))]
     def lately(self, path, since, most=5):
         items = self._lately if path.startswith("issues/comments?") else self._runs if path == "actions/workflows/issues.yml/runs?event=issue_comment" else self._recent
@@ -803,7 +805,7 @@ def test_a_patch_that_was_swapped_on_the_way_is_stopped_again(checkout, tmp_path
     desk.reset(checkout)
     writer, hub = Hub(), Hub()
     desk.propose(hub, writer, checkout, _result(), SAID, patch, {"passed": True, "proved": True}, SEEN, "merge")
-    assert not writer.did and hub.of("comment") == [replies.fix_not_made()]
+    assert not writer.did and hub.of("comment")[0].startswith(replies.fix_not_made())
 
 
 # ---------------------------------------------------------------------------
@@ -811,7 +813,7 @@ def test_a_patch_that_was_swapped_on_the_way_is_stopped_again(checkout, tmp_path
 # ---------------------------------------------------------------------------
 
 def _result(**more):
-    return {"number": 120, "state": "read", "form": FORM, "finding": FOUND, "fix": True, "not_fixed_because": [], "picture": False, "steering": False, **more}
+    return {"number": 120, "state": "read", "level": "pull-request", "new_account": False, "form": FORM, "finding": FOUND, "fix": True, "not_fixed_because": [], "picture": False, "steering": False, **more}
 
 
 def _made(checkout, tmp_path, edit=good_fix):
@@ -905,13 +907,56 @@ def test_only_at_merge_does_a_small_proved_approved_fix_merge_itself(checkout, t
         assert any(d[1] == "enablePullRequestAutoMerge" for d in writer.did) == merges, change_
 
 
-@pytest.mark.parametrize("bad", [dict(checked={"passed": False, "proved": False}), dict(seen={**SEEN, "verdict": "reject"}), dict(seen=None), dict(checked=None)])
-def test_a_fix_that_doesnt_hold_up_is_never_proposed(checkout, tmp_path, bad):
+TOO_FAR = {**SEEN, "verdict": "reject"}
+
+
+@pytest.mark.parametrize("bad, looks", [
+    (dict(checked={"passed": False, "proved": False}), "look into"), (dict(gave_up=True, checked=None, seen=None), "look into"),
+    (dict(seen=TOO_FAR), "needs owner"), (dict(checked={"passed": False, "proved": False}, seen=TOO_FAR), "needs owner"),
+    (dict(checked={"passed": False, "proved": False}, seen={**SEEN, "verdict": "owner"}), "needs owner"),      # it wouldn't approve that one either
+    (dict(checked={"passed": False, "proved": False}, seen=None), "needs owner"), (dict(seen=None), "needs owner"), (dict(checked=None), "needs owner")])
+def test_a_fix_that_doesnt_hold_up_is_never_proposed(checkout, tmp_path, bad, looks):
+    """What the second model or a check wouldn't have is the owner's: whoever looks for the fault next wouldn't know why."""
     said, patch = _made(checkout, tmp_path)
-    given = {"checked": {"passed": True, "proved": True}, "seen": SEEN, **bad}
+    given = {"checked": {"passed": True, "proved": True}, "seen": SEEN, "gave_up": False, **bad}
     hub, writer = Hub(), Hub()
-    desk.propose(hub, writer, checkout, _result(), said, patch, given["checked"], given["seen"], "merge")
-    assert not writer.did and hub.of("comment") == [replies.fix_not_made()] and "needs owner" in hub.of("label")[0]
+    desk.propose(hub, writer, checkout, _result(), said, patch, given["checked"], given["seen"], "merge", given["gave_up"])
+    assert not writer.did and hub.of("comment")[0].startswith(replies.fix_not_made()) and looks in hub.of("label")[0]
+    assert ("syntropy-lead" in hub.of("comment")[0]) == (looks == "look into")
+
+
+def test_why_theres_no_fix_is_carried_on(checkout, tmp_path, monkeypatch):
+    for why, gave_up in (([desk.TESTS], True), ([f"{desk.GAVE_UP}: it's elsewhere"], True), (["it turns a check off"], False), ([], False)):
+        said = {}
+        monkeypatch.setattr(desk, "fix", lambda *_, why=why: (SAID, b"x", why))
+        monkeypatch.setattr(desk, "_reading", dict)
+        monkeypatch.setattr(desk, "OUT", str(tmp_path / "out"))
+        monkeypatch.setattr(desk, "output", lambda said=said, **values: said.update(values))
+        assert desk.main(["fix", str(tmp_path / "code")]) == 0 and said == {"made": not why, "gave_up": gave_up}, why
+
+
+def test_pages_are_added_once_the_owner_has_merged_a_few_unchanged(monkeypatch):
+    page = "app/static/js/sidebar.js"
+    assert not policy.low_risk(page) and not policy.low_risk(page, policy.PROVEN - 1) and policy.low_risk(page, policy.PROVEN)
+    assert all((ROOT / p).is_file() and not policy.owners_only(p) for p in policy.ORDINARY)
+    # Pages that work out, convert or mark a value are never among them.
+    assert not any(policy.low_risk(p, 99) for p in ("app/static/js/views/trends.js", "app/static/js/views/workouts.js", "app/static/js/alerts.js", "app/static/js/views/journal.js", "app/core/auth.py"))
+
+    def after(*pulls):      # newest first
+        class Listed(Hub):
+            def call(self, method, path, body=None):
+                if path.startswith("commits/"):
+                    return {"committer": {"login": path.removeprefix("commits/")}}
+                return list(pulls) if path.startswith("pulls?") else next(p for p in pulls if path == f"pulls/{p['number']}")
+        return desk.went_in(Listed())
+    def one(number, by=policy.OWNER, commits=1, made="web-flow", **more):      # noqa: E306
+        pull = _pull(number)
+        return pull | {"merged_by": {"login": by}, "commits": commits, "head": pull["head"] | {"sha": made}, **more}
+    assert after(*[one(n) for n in range(9)]) == policy.PROVEN and after() == 0
+    assert after(one(5), one(4, commits=2), one(3)) == 1 == after(one(5), one(4, merged_at=None), one(3)), "back to the last one that wasn't right"
+    assert after(one(5), one(4, made=policy.OWNER), one(3)) == 1, "one commit, but pushed over the one it made"
+    assert after(one(5), one(4, by="syntropy-issues[bot]"), one(3)) == 2, "one that merged itself says nothing"
+    assert after(one(5), one(4, labels=[]), one(3, head={"ref": "issue-4"})) == 1, "only fixes from here"
 
 
 def test_an_issue_put_on_hold_meanwhile_stops_it(checkout, tmp_path):
@@ -963,7 +1008,7 @@ def test_a_whole_run_from_an_issue_to_its_pull_request(checkout, tmp_path, monke
     step("answer", RESULT=read["result"])
     assert ("I'm trying a fix now" in hub.of("comment")[0]) == fixed
     if fixed:
-        assert step("fix", str(tmp_path / "fix/code")) == {"made": "true"}
+        assert step("fix", str(tmp_path / "fix/code")) == {"made": "true", "gave_up": "false"}
         checked = step("check", str(tmp_path / "check"))["checked"]
         step("propose", CHECKED=checked, REVIEW=step("review", str(tmp_path / "review"))["review"])
         assert "There's a fix in #200" in hub.of("comment")[1]
@@ -985,8 +1030,8 @@ def test_an_edit_between_the_check_and_the_reading_stops_it(monkeypatch):
 # ---------------------------------------------------------------------------
 
 def _pull(number=200, issue=120, merged="2026-12-20T00:00:00Z", labels=("automatic fix",), who="syntropy-issues[bot]", ref=None):
-    return {"number": number, "head": {"ref": ref or f"fix/issue-{issue}-99"}, "labels": [{"name": n} for n in labels], "merged_at": merged,
-            "merge_commit_sha": f"sha{number}", "user": {"login": who}}
+    return {"number": number, "head": {"ref": ref or f"fix/issue-{issue}-99", "sha": f"head{number}"}, "labels": [{"name": n} for n in labels], "merged_at": merged,
+            "merge_commit_sha": f"sha{number}", "user": {"login": who}, "title": "Sign-in works again", "state": "closed", "base": {"ref": "main"}, "closed_at": merged or "2026-12-20T00:00:00Z"}
 
 
 def test_whoever_reported_it_hears_when_its_merged_and_when_its_out():
@@ -995,16 +1040,271 @@ def test_whoever_reported_it_hears_when_its_merged_and_when_its_out():
     hub = Hub(recent=[opened("x", "", labels=[{"name": "fixed on main"}])], pulls=[_pull()],
               **{"releases__latest": {"tag_name": "v1.9.4"}, "compare__sha200": {"status": "ahead"}})
     assert followup.tell_reporters(hub) == [(120, "v1.9.4")] and "1.9.4, which is out now" in hub.of("comment")[0]
+    # The first fix is out and wasn't it, and the second isn't out yet.
+    second = _pull(300, labels=(), who="EnriqueNeyra", ref="issue-120", merged="2026-12-22T00:00:00Z")
+    hub = Hub(recent=[opened("x", "", labels=[{"name": "fixed on main"}])], pulls=[_pull(), second],
+              **{"releases__latest": {"tag_name": "v1.9.4"}, "compare__sha200": {"status": "ahead"}, "compare__sha300": {"status": "behind"}})
+    assert followup.tell_reporters(hub) == [] and not hub.did
     hub = Hub(recent=[opened("x", "", labels=[{"name": "fix ready"}])], pulls=[_pull(labels=())])      # an outsider's branch of that name
     assert followup.tell_reporters(hub) == [] and not hub.did
 
 
+def test_what_was_written_meanwhile_is_still_said_to_be_unread():
+    fixed = {"user": {"login": replies.BOT}, "body": "There's a fix", "created_at": "2026-12-19T00:00:00Z"}
+    later = {"user": {"login": "someone"}, "body": "it leaks", "created_at": "2026-12-19T09:00:00Z"}
+    for comments, marked in (([fixed], False), ([later | {"created_at": "2026-12-18T00:00:00Z"}, fixed], False), ([fixed, later], True),
+                             ([fixed, later, later | {"user": {"login": policy.OWNER}, "created_at": "2026-12-19T10:00:00Z"}], False)):
+        hub = Hub(recent=[opened("x", "", labels=[{"name": "fix ready"}])], pulls=[_pull()], comments=comments)
+        followup.tell_reporters(hub)
+        assert (replies.UNREAD in hub.of("comment")[0]) == marked, comments
+
+
+def labelled(at, name="look into"):
+    return {"event": "labeled", "label": {"name": name}, "created_at": at}
+
+
+AGES = """\
+import {
+  parse,
+} from "./dates.js";
+
+// How old someone is.
+export function years(date) {
+  return 1;
+}
+
+/** In months. */
+export function ageText(date) {
+  const months = 12;
+
+  return `${months} months`;
+}
+export const short = (date) => ageText(date);
+"""
+NAMED = {"user": {"login": replies.BOT}, "created_at": "2026-12-19T00:00:00Z", "body": "<!-- syntropy-lead:area=web-pages files=app/static/js/ui.js functions=ageText -->"}
+
+
+def merged(patch, name="app/static/js/ui.js", source=AGES):
+    """What GitHub says about a merged fix."""
+    b64 = lambda text_: {"content": base64.b64encode(text_.encode()).decode()}      # noqa: E731
+    return {"pulls__200__files": [{"filename": name, "patch": patch}], f"contents__{name}?ref=head200": b64(source),
+            "contents__": b64(source.replace("// How", "// Added on main meanwhile.\n" * 5 + "// How"))}
+
+
+IN_IT = merged("@@ -12,2 +12,2 @@\n-  const months = 11;\n+  const months = 12;\n ")
+
+
+def test_whoever_reported_what_the_project_fixed_itself_hears_too():
+    ours, waiting, asked = _pull(labels=(), who="EnriqueNeyra", ref="issue-120"), [{"name": lead.LABEL}], [labelled("2026-12-19T00:00:00Z")]
+    hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[ours], events=asked, comments=[NAMED], **IN_IT)
+    assert followup.tell_reporters(hub) == [(120, "merged in #200")]
+    assert "#200 fixes what I found: Sign-in works again." in hub.of("comment")[0] and "tell me whether the problem is gone" in hub.of("comment")[0]
+    assert "what I found. It goes" in replies.looked_for(200, "Ask your doctor: see https://example.org"), "and only what can be said"
+    for other in (ours | {"user": {"login": "stranger"}}, ours | {"head": {"ref": "issue-12"}}, ours | {"base": {"ref": "another"}}):
+        hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[other], events=asked)
+        assert followup.tell_reporters(hub) == [] and not hub.did, other
+    # Closed without merging: the owner says what's next, or it would be given out again every day.
+    turned_down = ours | {"merged_at": None, "closed_at": "2026-12-21T00:00:00Z", "number": 201}
+    another = ours | {"state": "open", "merged_at": None, "closed_at": None, "number": 202}
+    hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[turned_down, another], events=asked)
+    assert followup.tell_reporters(hub) == [] and not hub.did, "it was closed for the next one"
+    hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[turned_down, ours], events=asked)
+    assert followup.tell_reporters(hub) == [(120, "closed without merging")] and "needs owner" in hub.of("label")[0] and not hub.of("comment")
+    # Asked for again since that one: it needs another fix, and the old one isn't news.
+    for pull in (ours, turned_down):
+        hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[pull], events=[labelled("2026-12-19T00:00:00Z"), labelled("2026-12-22T00:00:00Z")])
+        assert followup.tell_reporters(hub) == [] and not hub.did
+
+
+@pytest.mark.parametrize("said, answers", [
+    ([NAMED], merged("@@ -6,3 +6,3 @@\n export function years(date) {\n-  return 0;\n+  return 1;\n }")),       # another function in the same file
+    ([NAMED], merged("@@ -10,4 +10,4 @@\n-/** In weeks. */\n+/** In months. */\n export function ageText(date) {\n-  // Twelve.\n   const months = 12;\n+")),      # only comments
+    ([NAMED], merged("@@ -11,2 +11,1 @@\n-const before = 1;\n export function ageText(date) {")),      # a line right above it
+    ([NAMED], merged("@@ -15,1 +15,2 @@\n }\n+let after = 1;", source=AGES.replace("export const short", "let after = 1;\nexport const short"))),      # and right after it
+    ([NAMED], merged("@@ -10,1 +10,1 @@\n-const a = 1;\n\\ No newline at end of file\n+const b = 1;")),
+    ([NAMED], merged("@@ -17,1 +17,1 @@\n-export const short = 1;\n+export const short = (date) => ageText(date);")),      # right under it
+    ([NAMED], merged("@@ -12,1 +12,1 @@\n-  a\n+  b", name="app/static/js/theme.js")),      # another file, on the same line
+    ([NAMED], merged(None)),      # too big for GitHub to show
+    ([{**NAMED, "body": NAMED["body"].replace(" functions=ageText", "")}], IN_IT),      # nothing was named
+    ([{**NAMED, "user": {"login": "stranger"}}], IN_IT), ([], IN_IT)])
+def test_a_fix_for_another_fault_leaves_the_report_open(said, answers):
+    title = "A record closes with Back"
+    ours, asked = _pull(labels=(), who="EnriqueNeyra", ref="issue-120") | {"title": title}, [labelled("2026-12-19T00:00:00Z")]
+    issue = opened("x", "", labels=[{"name": lead.LABEL}])
+    hub = Hub(recent=[issue], pulls=[ours], events=asked, comments=said, **answers)
+    assert followup.tell_reporters(hub) == [(120, "#200 may be for another fault")]
+    assert hub.of("label") == [("needs owner",)] and hub.of("unlabel") == [lead.LABEL] and not hub.of("edit")
+    assert f"#200 fixes what I found: {title}." in hub.of("comment")[0] and "I can't tell whether" in hub.of("comment")[0]
+    # A closing word in what was merged had closed it. Someone who closed it later meant to.
+    for closed_at, again in (("2026-12-20T00:00:01Z", [{"state": "open"}]), ("2026-12-20T09:00:00Z", [])):
+        hub = Hub(recent=[issue | {"state": "closed", "closed_at": closed_at}], pulls=[ours], events=asked, comments=said, **answers)
+        followup.tell_reporters(hub)
+        assert hub.of("edit") == again and hub.of("label") == [("needs owner",)]
+
+
+def test_an_earlier_fix_that_closed_the_report_counts_too():
+    ours = [_pull(200, labels=(), who="EnriqueNeyra", ref="issue-120", merged="2026-12-20T00:00:00Z"), _pull(300, labels=(), who="EnriqueNeyra", ref="issue-120-2", merged="2026-12-20T01:00:00Z")]
+    issue = opened("x", "", labels=[{"name": lead.LABEL}], state="closed", closed_at="2026-12-20T00:00:01Z")
+    hub = Hub(recent=[issue], pulls=ours, events=[labelled("2026-12-19T00:00:00Z")], comments=[NAMED], pulls__300__files=[])
+    assert followup.tell_reporters(hub) == [(120, "#300 may be for another fault")] and hub.of("edit") == [{"state": "open"}]
+
+
+@pytest.mark.parametrize("breaks", ["label", "edit", "unlabel", "comment"])
+@pytest.mark.parametrize("right", [True, False])
+def test_a_report_is_on_someones_list_wherever_github_stops(breaks, right):
+    class Stops(Hub):
+        def stop(self, *_, **__):
+            raise github.Problem("no answer")
+    hub = Stops(recent=[opened("x", "", labels=[{"name": lead.LABEL}], state="closed", closed_at="2026-12-20T00:00:01Z")], events=[labelled("2026-12-19T00:00:00Z")],
+                pulls=[_pull(labels=(), who="EnriqueNeyra", ref="issue-120")], comments=[NAMED], **(IN_IT if right else merged(None)))
+    setattr(hub, breaks, hub.stop)
+    if not (right and breaks == "edit"):
+        with pytest.raises(github.Problem):
+            followup.tell_reporters(hub)
+    if hub.of("unlabel"):      # nobody looks for it by that label any more
+        assert hub.of("label") == [("fixed on main" if right else "needs owner",)] and (right or hub.of("edit"))
+
+
+def test_nothing_is_done_about_a_fix_while_github_cant_say_what_it_changed():
+    class Silent(Hub):
+        def call(self, method, path, body=None):
+            if path.startswith("contents/"):
+                raise github.Problem("no answer")
+            return super().call(method, path, body)
+    hub = Silent(recent=[opened("x", "", labels=[{"name": lead.LABEL}])], pulls=[_pull(labels=(), who="EnriqueNeyra", ref="issue-120")],
+                 events=[labelled("2026-12-19T00:00:00Z")], comments=[NAMED], **IN_IT)
+    with pytest.raises(github.Problem):
+        followup.tell_reporters(hub)
+    assert not hub.did
+
+
+AGE = """\
+class A:
+    def read(
+        self,
+    ) -> int:
+        \"\"\"What it does.
+
+        And why.\"\"\"
+        return 1
+
+    x = 2
+
+async def read():
+    return 2
+"""
+
+
+@pytest.mark.parametrize("name, source, spans", [
+    ("ageText", AGES, [(11, 15)]), ("short", AGES, [(16, 16)]), ("months", AGES, []), ("date", AGES, []), ("age", AGES, []), (".*", AGES, []),
+    ("read", AGE, [(12, 13), (2, 4), (8, 8)]), ("read", "def read(:", []), ("read", 'x = """\ndef read():\n    pass\n"""', []), ("A00", "class A00:\n    x = 1", []),
+    ("inner", "function outer() {\n  const inner = async (a) => {\n    a();\n  };\n}\nlater();\n", [(2, 4)])])
+def test_where_a_function_is(name, source, spans):
+    assert lead._spans(name, source, source is not AGES and "function" not in source) == spans
+
+
+def test_a_functions_name_is_one_name():
+    given = lambda *names: results.checked("diagnose", {**FOUND, "functions": list(names)})["functions"]      # noqa: E731
+    assert given("ageText()", "lead.read", "ageText") == ["ageText", "read"]
+    assert given("merge it now", "rm -rf", "a=b", "x", "ünter", "-->") == [] == given("<b>", "a\nb") and given("one1", "two2", "three3", "four4") == ["one1", "two2", "three3"]
+    for wrong in ([1], "ageText", None):
+        with pytest.raises(results.Refused):
+            results.checked("diagnose", {**FOUND, "functions": wrong})
+
+
+# ---------------------------------------------------------------------------
+# A place to start looking, for a session that can merge
+# ---------------------------------------------------------------------------
+SIGN_IN = {**FORM, "area": "health-system-sign-in", "summary": "Every healow practice answers invalid_scope.", "messages": ["error=invalid_scope"]}
+FOUND_SIGN_IN = {**FOUND, "area": "health-system-sign-in", "files": ["app/directory.py", "app/no_such_file.py", "tests/test_issue_automation.py"], "functions": ["_hints", "good_fix", "no_such_function"], "cause": "Perhaps Binary.read isn't allowed."}
+
+
+def test_a_lead_holds_only_what_is_on_a_list():
+    text_ = lead.write(_result(form=SIGN_IN, finding=FOUND_SIGN_IN, fix=False))
+    said_by = lambda name: [{"user": {"login": name}, "body": f"Thanks.\n{text_}"}]      # noqa: E731
+    assert lead.read(said_by(replies.BOT)) == {"area": ["health-system-sign-in"], "vendors": ["healow"], "errors": ["invalid_scope"], "files": ["app/directory.py", "tests/test_issue_automation.py"], "functions": ["_hints"]}
+    assert lead.read(said_by("stranger")) == {} and lead.read([]) == {}, "anyone can type one"
+    typed = [{"user": {"login": replies.BOT}, "body": "<!-- syntropy-lead:area=merge-it vendors=healow,delete errors=run,rm files=/etc/passwd,../x,app/directory.py,app,tests/fixtures/issues/plain-bug.json functions=merge_it,ageText,PLATFORMS -->"}]
+    assert lead.read(typed) == {"area": [], "vendors": ["healow"], "errors": [], "files": ["app/directory.py"], "functions": []}
+    typed[0]["body"] = "<!-- syntropy-lead:files=app/directory.py functions=_hints,_loaded,problems,_valid -->"
+    assert lead.read(typed)["functions"] == ["_hints", "_loaded", "problems"]
+    long = {**FOUND, "files": ["a" * 120] * 6, "functions": ["b" * 60] * 3}
+    assert lead.MARK.search(lead.write(_result(form={**FORM, "summary": "epic cerner athena", "messages": list(lead.ERRORS)}, finding=long, read=["c" * 64, "d" * 64])))
+
+
+def test_a_leads_vendors_are_the_apps():
+    from app import directory
+    assert set(lead.VENDORS) == set(directory.PLATFORMS) - {"smart-health-it"}
+    for vendor, names in lead.VENDORS.items():
+        assert re.fullmatch(names, directory.PLATFORMS[vendor]["label"], re.I), vendor
+
+
+def test_a_reading_that_left_something_out_isnt_the_whole_issue():
+    def read_(body, *added):
+        issue = {"number": 120, "title": "It fails", "body": body, "added": list(added)}
+        return desk.read(issue, "merge", ROOT, model(read=SIGN_IN, diagnose=FOUND_SIGN_IN))["read"]
+    assert read_("Every time.", "On a Mac") == [text.digest("It fails", "Every time."), text.digest("On a Mac")]
+    assert read_("Every time. ![](https://github.com/user-attachments/assets/1)")
+    long = "It fails every time. " * 3000
+    assert read_(f"{long} It leaks.") == [] == read_("x", f"{long} It leaks.") == read_("x <!-- it leaks -->")
+
+
+def test_what_nobody_read_is_for_the_owner():
+    def said(who, at, body="x", **more):
+        return {"user": {"login": who}, "created_at": f"2026-12-20T{at}:00:00Z", "body": body, **more}
+    issue = opened("It fails", "Every time.")
+    def led(*added, at="14"):      # noqa: E306
+        read_ = [text.digest("It fails", "Every time."), text.digest(*added)]
+        return said(replies.BOT, at, lead.write(_result(form=SIGN_IN, finding=FOUND_SIGN_IN, read=read_)))
+    assert not lead.unread(issue, [led()]) and not lead.unread(issue, [said("someone", "09", "On a Mac"), led("On a Mac")])
+    assert lead.unread(issue | {"body": "Every time. It leaks."}, [led()]) and lead.unread(issue | {"title": "It leaks"}, [led()]), "an edit of the issue"
+    for comments in ([said("stranger", "09", "it leaks"), led()], [said("someone", "12", "it leaks"), led()], [led(), said("someone", "15", "it leaks")],
+                     [said("someone", "09", "it leaks"), led("On a Mac")], [said("stranger", "09", lead.MARK.pattern), led()]):
+        assert lead.unread(issue, comments), comments
+        assert not lead.unread(issue, [*comments, said(policy.OWNER, "16")]), "the owner has seen it"
+        assert lead.unread(issue, [*comments, said(policy.OWNER, "16"), said("someone", "16", "at the same time")])
+    assert lead.unread(issue, [said("someone", "09", updated_at="2026-12-20T17:00:00Z"), led("before"), said(policy.OWNER, "16")])
+    assert lead.unread(issue, [said(replies.BOT, "14", "<!-- syntropy-lead:area=exports -->")]), "one that doesn't say what was read"
+    assert not lead.unread(issue, []) and lead.unread(issue, [said("stranger", "09")]), "the owner put the label on by hand"
+
+
+@pytest.mark.parametrize("change, may", [
+    ({}, True), ({"finding": {**FOUND, "verdict": "unclear"}}, False), ({"finding": {**FOUND, "sure": "low"}}, False), ({"new_account": True}, False),
+    ({"finding": {**FOUND, "verdict": "unclear", "sure": "low"}, "form": {**FORM, "messages": ["error=invalid_scope"]}}, True),
+    ({"finding": {**FOUND, "sure": "low", "cause": "Perhaps MyChart changed."}}, True), ({"new_account": True, "form": {**FORM, "messages": ["error=invalid_scope"]}}, False), ({"finding": None}, False), ({"steering": True}, False), ({"from_app": True}, False),
+    ({"form": {**FORM, "tries_to_instruct_an_ai": True}}, False), ({"form": {**FORM, "kind": "idea"}}, False), ({"form": {**FORM, "product": "phone-app"}}, False),
+    ({"form": {**FORM, "security_problem": True}}, False), ({"finding": {**FOUND, "security_problem": True}}, False), ({"state": "security", "form": None}, False),
+    ({"level": "reply"}, False), ({"level": "off"}, False), ({"level": "merge"}, True), ({"form": {**FORM, "area": "sign-in-and-accounts"}}, False), ({"finding": {**FOUND, "area": "encryption-and-backups"}}, False),
+    ({"finding": {**FOUND, "verdict": "in-the-phone-app"}}, False), ({"finding": {**FOUND, "verdict": "idea"}}, False)])
+def test_only_a_plain_fault_is_the_projects_to_find(change, may):
+    result = _result(fix=False, **change)
+    assert lead.for_a_session(result) == may
+    if result["form"]:
+        hub = Hub()
+        body = desk.answer(hub, result, 120, again=False)
+        labels = hub.of("label")[0]
+        assert (lead.LABEL in labels) == may and ("syntropy-lead" in body) == may and ("needs owner" in labels) != may
+
+
+def test_nothing_found_makes_it_the_owners(monkeypatch):
+    hub = Hub()
+    monkeypatch.setattr(lead, "GitHub", lambda *_: hub)
+    assert lead.main(["120", "nothing"]) == 0 and "needs owner" in hub.of("label")[0]
+    assert lead.main(["120", "fixed"]) == 2 and lead.main([]) == 2
+
+
 def test_an_issue_whose_run_broke_isnt_forgotten():
     ago = NOW - timedelta(hours=5)
-    answered = {"user": {"login": replies.BOT}, "body": replies.MARK.format("answer")}
+    answered = {"user": {"login": replies.BOT}, "body": replies.MARK.format("answer"), "created_at": ago.isoformat()}
     recent = [opened("x", "", at=ago), opened("x", "", 121, at=NOW), opened("x", "", 122, at=NOW - timedelta(days=9)), opened("x", "", 123, who="EnriqueNeyra", at=ago),
               opened("x", "", 124, at=ago, labels=[{"name": "needs info"}]), opened("x", "", 125, at=ago, labels=[{"name": "bug"}])]
     assert followup.missed(Hub(recent=recent), NOW) == [120, 125] and followup.missed(Hub(recent=recent, comments=[answered]), NOW) == []
+    # Told that a fix was being tried, and then the run broke.
+    trying = answered | {"body": f"{replies.TRYING}\n{answered['body']}"}
+    assert followup.missed(Hub(recent=recent, comments=[trying]), NOW) == [120, 125]
+    for heard in ([trying | {"created_at": NOW.isoformat()}], [trying, answered]):
+        assert followup.missed(Hub(recent=recent, comments=heard), NOW) == []
+    assert followup.missed(Hub(recent=[opened("x", "", at=ago, labels=[{"name": "bug"}, {"name": "fix ready"}])], comments=[trying]), NOW) == []
 
 
 # ---------------------------------------------------------------------------
