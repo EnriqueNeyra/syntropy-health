@@ -572,6 +572,19 @@ def test_nothing_slides_into_place_as_a_page_opens(moving):
     assert {where: what for where, what in slid.items() if what} == {}
 
 
+def test_with_less_motion_a_change_is_there_at_once(session):
+    """Everything had a transition of a hundredth of a millisecond then: a frame of what it was. In Firefox each Back to Sources came a pixel higher."""
+    page = session.open("#/sources")
+    assert page.evaluate("""() => {
+      const el = document.querySelector('#view h1');
+      getComputedStyle(el).paddingTop;
+      el.style.paddingTop = '9px';
+      const seen = [getComputedStyle(el).paddingTop, el.getAnimations().length];
+      el.style.paddingTop = '';
+      return seen;
+    }""") == ["9px", 0]
+
+
 def test_the_numbers_part_when_editing_starts_and_join_when_it_ends(moving):
     page = moving.open("#/overview")
     side = "getComputedStyle(document.querySelector('.is-tile[data-join~=\"r\"] .dash-inner'), '::before').right"
