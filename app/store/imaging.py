@@ -440,43 +440,67 @@ def marks_of_profile(profile_id: str, since: Optional[float] = None, until: Opti
     return rows_to_dicts(rows, [*_MARK_JSON, "modalities_json"])
 
 
-_OTHERS = "imaging.others"          # files another database named that couldn't be moved out of the store: never deleted from here
+_CALLED = "imaging.called"          # what this database calls itself in the notes about scans that aren't its own (imaging_objects)
+
+
+def _is_new(conn: Any) -> bool:
+    """Nobody has been in this database."""
+    return conn.execute("SELECT 1 FROM profiles UNION ALL SELECT 1 FROM audit_log WHERE action = 'profile.removed' LIMIT 1").fetchone() is None
+
+
+def _called() -> str:
+    with db() as conn:
+        conn.execute("INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING",
+                     (_CALLED, json.dumps(new_id("store")), time.time()))
+        return json.loads(conn.execute("SELECT value FROM app_settings WHERE key = ?", (_CALLED,)).fetchone()[0])
 
 
 def _others() -> set[str]:
+    """Files in the store that another database named, which are never deleted from here: it may come back."""
+    by, noted = imaging_objects.others()
     with read() as conn:
-        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_OTHERS,)).fetchone()
-        if row is None and conn.execute("SELECT 1 FROM profiles UNION ALL SELECT 1 FROM audit_log WHERE action = 'profile.removed' LIMIT 1").fetchone() is None:
-            return set(imaging_objects.names())     # nobody has been in this database, so none of these are its own
-    return set(json.loads(row[0])) if row else set()
+        if _is_new(conn):
+            return set(imaging_objects.names())
+        if not noted:
+            return noted
+        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_CALLED,)).fetchone()
+        if row and json.loads(row[0]) == by:
+            return noted
+        # Another took the place of the one that noted them: the one they belong to, or a backup.
+        return set(imaging_objects.names()) - _named(conn)
 
 
-def _keep_others(move: bool) -> None:
-    """Someone moved the last database away, and its scans are still here: they go to a folder of their own. What can't be moved is
-    remembered, since this database will have scans too before long. Call with store_lock held."""
-    before = others = _others()
-    if not others:
-        return
+def _named(conn: Any) -> set[str]:
+    return {r[0] for r in conn.execute("SELECT DISTINCT object FROM imaging_objects")}
+
+
+def note_others() -> set[str]:
+    """Before this database has anyone in it, and so scans of its own: which of those here aren't."""
+    with store_lock:
+        others = _others()
+        if others or imaging_objects.others()[1]:
+            imaging_objects.note_others(_called(), others)
+        return others
+
+
+def _keep_others() -> None:
+    """Someone moved the last database away, and its scans are still here: they go to a folder of their own. Noted first, so that
+    what can't be moved now, or is this database's as well, stays whatever happens to it here. Call with store_lock held."""
+    others = note_others()
     with read() as conn:
-        others = others - {r[0] for r in conn.execute("SELECT DISTINCT object FROM imaging_objects")}
-    if move and others:
-        others = imaging_objects.set_aside(others)
-    if others != before or others:
-        with db() as conn:
-            if others:
-                conn.execute("INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, "
-                             "updated_at = excluded.updated_at", (_OTHERS, json.dumps(sorted(others)), time.time()))
-            else:
-                conn.execute("DELETE FROM app_settings WHERE key = ?", (_OTHERS,))
+        shared = others & _named(conn)
+    if theirs := others - shared:
+        imaging_objects.note_others(_called(), shared | imaging_objects.set_aside(theirs, _called()))
 
 
 def take_back_missing() -> None:
     """A database that was set aside and is here again has its scans again too."""
-    here = set(imaging_objects.names())
+    if not (imaging_objects.places_kept() or imaging_objects.places_kept(aside=False)):
+        return
     with read() as conn:
-        missing = [r[0] for r in conn.execute("SELECT DISTINCT object FROM imaging_objects") if r[0] not in here]
-    if missing and (found := imaging_objects.take_back(missing)):
-        log.warning("%d of %d missing scan files were found in a copy kept beside the database", found, len(missing))
+        named, new = _named(conn), _is_new(conn)
+    if found := imaging_objects.take_back(named, _called(), new):
+        log.warning("%d missing scan files were found in a copy kept beside the database", found)
 
 
 def at_start_up() -> None:
@@ -485,7 +509,10 @@ def at_start_up() -> None:
     alone_here = alone.only_server()
     try:
         with store_lock:
-            _keep_others(alone_here)
+            if alone_here:
+                _keep_others()
+            else:
+                note_others()
     except OSError as exc:
         log.warning("Scans from another database couldn't be set aside: %s", exc)
     if not alone_here:

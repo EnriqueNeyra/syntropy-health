@@ -20,12 +20,14 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import logging
 import os
 import secrets
 import shutil
 import struct
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import BinaryIO, Iterable, Iterator, Optional
 
@@ -210,13 +212,46 @@ def reseal(objects: Path, master: bytes, others: list[bytes]) -> int:
     return done
 
 
-def set_aside(names: Iterable[str]) -> set[str]:
-    """Moves files another database named out of this one's store. Returns those that couldn't be moved: held open, say."""
+# Beside the files in the store: which of them another database named, and what the database that says so calls itself.
+_OTHERS = "others.json"
+# In a folder of scans that were set aside: databases that were here while it was, so aren't the one it's kept for. And, where a
+# setting keeps the database somewhere else than the scans, the folder it went to.
+_NOT_OF, _DATABASE = ".not-of", ".database"
+
+
+def others() -> tuple[Optional[str], set[str]]:
+    """The files that another database named, as they were noted, and by which one."""
+    try:
+        noted = json.loads((folder(make=False).parent / _OTHERS).read_text())
+        return noted["by"], set(noted["names"])
+    except FileNotFoundError:
+        return None, set()
+    except (ValueError, KeyError, TypeError):       # unreadable: any of them may be
+        return None, set(names())
+
+
+def note_others(by: str, names: set[str]) -> None:
+    note = folder().parent / _OTHERS
+    if not names:
+        note.unlink(missing_ok=True)
+        return
+    new = note.with_name(f".new-{_OTHERS}")
+    with open(new, "w") as file:
+        json.dump({"by": by, "names": sorted(names)}, file)
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(new, note)
+
+
+def set_aside(names: Iterable[str], by: str) -> set[str]:
+    """Moves files another database named out of the store of this one, called ``by``. Returns those that couldn't be moved: held
+    open, say."""
     place, left = db.aside_folder(config.data_dir()), set()
+    _never_of(place, by)
     for name in names:
         target = place / FOLDER / "objects" / name[:2] / name
-        target.parent.mkdir(parents=True, exist_ok=True)
         try:
+            target.parent.mkdir(parents=True, exist_ok=True)
             os.replace(_path(name), target)
         except FileNotFoundError:
             pass
@@ -232,40 +267,89 @@ def set_aside(names: Iterable[str]) -> set[str]:
 def _remove_empty(place: Path) -> None:
     """The folders of a place that scans were moved to or from, where nothing is left in them."""
     objects = place / FOLDER / "objects"
-    for folder in (*(objects.iterdir() if objects.is_dir() else ()), objects, objects.parent, place):
-        try:
+    for folder in (*(objects.iterdir() if objects.is_dir() else ()), objects):
+        with suppress(OSError):         # something's in it
             folder.rmdir()
-        except OSError:         # something's in it
-            pass
+    if objects.is_dir():
+        return
+    (objects.parent / _OTHERS).unlink(missing_ok=True)
+    with suppress(OSError):
+        objects.parent.rmdir()
+    if {f.name for f in place.iterdir()} <= {_NOT_OF, _DATABASE}:
+        shutil.rmtree(place, ignore_errors=True)
 
 
-def take_back(names: Iterable[str]) -> int:
-    """Files the database names that aren't here, from what was kept when another took its place: a set-aside folder, or the
-    copy made before a restore. The database kept there may be the one that's here again. Returns how many were found."""
-    data, found = config.data_dir(), 0
-    database = config.db_path()
-    places = [place for place in (*sorted(data.glob(f"{db.SET_ASIDE}*"), reverse=True),
-                                  *sorted((database.parent / db.PRE_RESTORE_DIR).glob("*"), reverse=True)) if (place / FOLDER / "objects").is_dir()]
-    for name in names if places else ():
-        place = next((p for p in places if (p / FOLDER / "objects" / name[:2] / name).is_file()), None)
-        if place is None:
-            continue
-        there, target = place / FOLDER / "objects" / name[:2] / name, _path(name)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if not (place / database.name).exists():    # its database is back too, so a scan deleted from now on is gone from there as well
-            os.replace(there, target)
-            found += 1
-            continue
-        waiting = folder() / f".new-{secrets.token_hex(8)}"
+def _never_of(place: Path, database: str) -> None:
+    known = _notes(place)
+    if database not in known:
+        (place / _NOT_OF).write_text("\n".join([*known, database]))
+
+
+def its_database_is_in(place: Path, folder: Path) -> None:
+    """Notes where the database went that the scans in ``place`` are kept for."""
+    (place / _DATABASE).write_text(str(folder))
+
+
+def _has_its_database(place: Path) -> bool:
+    name, note = config.db_path().name, place / _DATABASE
+    return (place / name).exists() or note.exists() and (Path(note.read_text()) / name).exists()
+
+
+def places_kept(aside: bool = True) -> list[Path]:
+    """Folders with scans in them, the newest first: those set aside, or the copies made before a restore."""
+    found = config.data_dir().glob(f"{db.SET_ASIDE}*") if aside else (config.db_path().parent / db.PRE_RESTORE_DIR).glob("*")
+    return [place for place in sorted(found, reverse=True) if (place / FOLDER / "objects").is_dir()]
+
+
+def take_back(names: set[str], database: str, new: bool) -> int:
+    """Files this database names that aren't here, from what was kept when another took its place: a set-aside folder, or the copy
+    made before a restore. The database kept there may be the one that's here again, and then what's deleted from now on has to be
+    gone from there as well: its files are moved, not copied. ``new``: nobody has been in this database, so it can't be. Returns
+    how many were found."""
+    missing, found = {name for name in names if not _path(name).exists()}, 0
+    aside = places_kept()
+    for place in (*aside, *(places_kept(aside=False) if missing else ())):
         try:
-            os.link(there, waiting)
-        except OSError:             # a drive without links
-            shutil.copyfile(there, waiting)
-        os.replace(waiting, target)
-        found += 1
-    for place in places:
-        _remove_empty(place)
+            stays = place not in aside or new or _has_its_database(place) or database in _notes(place)
+            if place in aside and (new or _has_its_database(place)):
+                _never_of(place, database)
+        except OSError as exc:
+            log.warning("Scans kept in %s were left as they are: %s", place, exc.strerror)
+            continue
+        for there in list(files_in(place / FOLDER / "objects")) if missing or not stays else ():
+            if there.name not in names or stays and there.name not in missing:
+                continue
+            try:                    # each by itself: one that's held open doesn't keep the rest from coming back
+                if there.name not in missing:
+                    there.unlink()
+                    continue
+                _bring_back(there, stays)
+                missing.discard(there.name)
+                found += 1
+            except OSError as exc:
+                log.warning("A scan's file kept beside the database couldn't be brought back yet: %s", exc.strerror)
+        if not stays:
+            _remove_empty(place)
     return found
+
+
+def _notes(place: Path) -> list[str]:
+    note = place / _NOT_OF
+    return note.read_text().split() if note.exists() else []
+
+
+def _bring_back(there: Path, stays: bool) -> None:
+    target = _path(there.name)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not stays:
+        os.replace(there, target)
+        return
+    waiting = folder() / f".new-{secrets.token_hex(8)}"
+    try:
+        os.link(there, waiting)
+    except OSError:             # a drive without links
+        shutil.copyfile(there, waiting)
+    os.replace(waiting, target)
 
 
 def path_in_backup(name: str) -> str:

@@ -2267,3 +2267,222 @@ def test_a_file_that_can_t_be_read_from_a_zip_is_said_and_the_rest_comes_in(clie
     assert len(said) == 1 and "1 of the files" in said[0]
     assert not (isolated_data / "uploads" / "report.txt").exists()
     _start_again().__exit__(None, None, None)
+
+
+def _others_disc() -> bytes:
+    return phantom.disc(phantom.xray(phantom.study("Their own", "20260301", "OWN"), 1, "PA"))
+
+
+def _move_away(data: Path) -> Path:
+    """The database, by hand, to somewhere the app doesn't know of."""
+    away = data.parent / f"{data.name}-elsewhere"
+    away.mkdir()
+    for f in data.glob("syntropy.db*"):
+        shutil.move(f, away / f.name)
+    return away
+
+
+def _bring_home(data: Path, away: Path) -> None:
+    for f in data.glob("syntropy.db*"):
+        f.unlink()
+    for f in away.iterdir():
+        shutil.move(f, data / f.name)
+
+
+def _set_up(client) -> None:
+    assert client.post("/api/setup", json={"passphrase": "correct horse battery", "profile_name": "Alex"}).status_code == 200
+
+
+def _delete_scans(client) -> None:
+    for study in client.get("/api/scans").json()["studies"]:
+        assert client.delete(f"/api/scans/{study['id']}").status_code == 200
+
+
+def test_a_scan_deleted_after_an_older_copy_was_here_is_gone_from_the_folder_too(client, disc, isolated_data, recovery, tmp_path_factory):
+    from app.core import db
+    _bring_in(client, disc)
+    older = tmp_path_factory.mktemp("copy") / "older.db"
+    db.snapshot(older)
+    client.__exit__(None, None, None)
+    recovery.restore(older, isolated_data / "syntropy.db")
+    _start_again().__exit__(None, None, None)
+    _put_back(isolated_data)
+    again = _start_again()
+    _delete_scans(again)
+    again.__exit__(None, None, None)
+    assert not _scan_files(isolated_data) and not any(_scan_files(f) for f in isolated_data.glob("set-aside-*"))
+
+
+@pytest.mark.parametrize("why", ["no room", "held open"])
+@pytest.mark.parametrize("then", ["the same disc", "a backup"])
+def test_scans_of_a_database_that_s_gone_outlast_what_the_new_one_does(client, disc, isolated_data, monkeypatch, tmp_path_factory, why, then):
+    """They couldn't be moved yet. The new database has the same scan too and deletes it, or a backup takes its place."""
+    from app.core import db
+    from app.store import imaging_objects
+    from tests.test_backups import SECRET, _check, _make
+    backup = _make(tmp_path_factory.mktemp("backup")) if then == "a backup" else None
+    _bring_in(client, disc)
+    before, shown = _scan_files(isolated_data), _originals(client)
+    client.__exit__(None, None, None)
+    away = _move_away(isolated_data)
+    with monkeypatch.context() as m:
+        if why == "no room":
+            m.setattr(db, "aside_folder", lambda *a: (_ for _ in ()).throw(OSError(28, "No space left on device")))
+        else:
+            m.setattr(imaging_objects.os, "replace", lambda a, b, real=os.replace: (_ for _ in ()).throw(PermissionError(13, "held open"))
+                      if Path(a).name in before else real(a, b))
+        fresh = _start_again(sign_in=False)
+        _set_up(fresh)
+        if then == "a backup":
+            checked = _check(fresh, backup.read_bytes(), passphrase=SECRET).json()
+            assert fresh.post("/api/restore/apply", json={"id": checked["id"]}).status_code == 200
+        else:
+            _bring_in(fresh, disc)
+        fresh.__exit__(None, None, None)
+        fresh = _start_again()
+        _delete_scans(fresh)
+        fresh.__exit__(None, None, None)
+        assert _scan_files(isolated_data) == before
+    _start_again().__exit__(None, None, None)
+    assert not _scan_files(isolated_data)
+    _bring_home(isolated_data, away)
+    again = _start_again()
+    assert _originals(again) == shown
+    _delete_scans(again)
+    again.__exit__(None, None, None)
+    assert not _scan_files(isolated_data) and not any(_scan_files(f) for f in isolated_data.glob("set-aside-*"))
+
+
+def test_scans_nobody_could_note_at_the_start_are_noted_before_someone_is_set_up(client, disc, isolated_data, monkeypatch):
+    from app.store import imaging_objects
+    _bring_in(client, disc)
+    before = _scan_files(isolated_data)
+    client.__exit__(None, None, None)
+    _move_away(isolated_data)
+    with monkeypatch.context() as m:
+        m.setattr(imaging_objects, "note_others", lambda *a: (_ for _ in ()).throw(OSError(28, "No space left on device")))
+        fresh = _start_again(sign_in=False)
+    _set_up(fresh)
+    _bring_in(fresh, _others_disc())
+    _delete_scans(fresh)
+    assert _scan_files(isolated_data) == before
+    fresh.__exit__(None, None, None)
+
+
+def test_a_scan_file_that_s_held_open_doesn_t_keep_the_others_from_coming_back(client, disc, isolated_data, recovery, monkeypatch):
+    from app.store import imaging_objects
+    _bring_in(client, disc)
+    before = _scan_files(isolated_data)
+    client.__exit__(None, None, None)
+    recovery.set_aside(isolated_data / "syntropy.db")
+    _start_again(sign_in=False).__exit__(None, None, None)
+    _put_back(isolated_data)
+    held = sorted(before)[0]
+    with monkeypatch.context() as m:
+        m.setattr(imaging_objects.os, "replace", lambda a, b, real=os.replace: (_ for _ in ()).throw(PermissionError(13, "held open"))
+                  if Path(a).name == held else real(a, b))
+        _start_again().__exit__(None, None, None)
+        assert _scan_files(isolated_data) == before - {held}
+    _start_again().__exit__(None, None, None)
+    assert _scan_files(isolated_data) == before
+
+
+def test_what_an_older_copy_deletes_stays_with_the_database_that_was_set_aside_from_a_folder_of_its_own(
+        client, disc, isolated_data, recovery, tmp_path_factory, monkeypatch):
+    from app.core import db
+    _bring_in(client, disc)
+    shown, before = _originals(client), _scan_files(isolated_data)
+    older = tmp_path_factory.mktemp("copy") / "older.db"
+    db.snapshot(older)
+    client.__exit__(None, None, None)
+    elsewhere = tmp_path_factory.mktemp("databases")
+    for f in isolated_data.glob("syntropy.db*"):
+        shutil.move(f, elsewhere / f.name)
+    monkeypatch.setenv("SYNTROPY_DB_PATH", str(elsewhere / "syntropy.db"))
+    db.reset_migration_cache()
+    aside = recovery.restore(older, elsewhere / "syntropy.db")
+    here = _start_again()
+    _delete_scans(here)
+    here.__exit__(None, None, None)
+    assert not _scan_files(isolated_data) and set().union(*(_scan_files(f) for f in isolated_data.glob("set-aside-*"))) == before
+    for f in elsewhere.glob("syntropy.db*"):
+        f.unlink()
+    for f in aside.glob("syntropy.db*"):
+        shutil.move(f, elsewhere / f.name)
+    again = _start_again()
+    assert _originals(again) == shown
+    again.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize("where", ["file", "keychain"])
+def test_a_database_replaced_by_one_with_another_key_can_still_be_chosen(client, disc, isolated_data, recovery, tmp_path, monkeypatch, where, request):
+    from app.core import db, keystore, security
+    from tests.test_backups import _make, _move_to
+    if where == "keychain":
+        request.getfixturevalue("keychain_file")
+    _bring_in(client, disc)
+    backup = _make(tmp_path, unencrypted=True)
+    new_computer = tmp_path / "new-computer"
+    with monkeypatch.context() as m:
+        _move_to(m, new_computer)
+        if where == "keychain":
+            m.setenv("SYNTROPY_KEY_STORE", keystore.KEYCHAIN)
+        here = _start_again(sign_in=False)
+        assert here.post("/api/setup", json={"passphrase": "another one here", "profile_name": "Sam"}).status_code == 200
+        _bring_in(here, _others_disc())
+        shown = _originals(here)
+        here.__exit__(None, None, None)
+        assert (new_computer / "secret.key").exists() == (where == "file")
+        aside = recovery.restore(backup, new_computer / "syntropy.db")
+        assert (new_computer / "secret.key").exists() == (where == "file")
+        security.forget_key()
+        _start_again().__exit__(None, None, None)
+        security.forget_key()
+        recovery.restore(aside / "syntropy.db", new_computer / "syntropy.db")
+        security.forget_key()
+        again = _start_again(sign_in=False)
+        assert again.post("/api/auth/login", json={"password": "another one here"}).status_code == 200
+        assert _originals(again) == shown
+        again.__exit__(None, None, None)
+        db.reset_migration_cache()
+    db.reset_migration_cache()
+    security.forget_key()
+
+
+def test_a_database_with_its_key_beside_it_can_be_chosen(client, isolated_data, recovery, tmp_path, monkeypatch):
+    from app.core import db, security
+    from tests.test_backups import _move_to
+    client.__exit__(None, None, None)
+    aside = tmp_path / "set-aside"
+    aside.mkdir()
+    for name in ("syntropy.db", "secret.key"):
+        shutil.copyfile(isolated_data / name, aside / name)
+    with monkeypatch.context() as m:
+        _move_to(m, tmp_path / "new-computer")
+        here = _start_again(sign_in=False)
+        assert here.post("/api/setup", json={"passphrase": "another one here", "profile_name": "Sam"}).status_code == 200
+        here.__exit__(None, None, None)
+        recovery.restore(aside / "syntropy.db", tmp_path / "new-computer" / "syntropy.db")
+        _start_again().__exit__(None, None, None)
+        db.reset_migration_cache()
+    db.reset_migration_cache()
+    security.forget_key()
+
+
+@pytest.mark.parametrize("left", ["beside the backup", "from a restore that was cut off"])
+def test_a_log_that_doesn_t_belong_with_a_backup_doesn_t_stop_it(client, isolated_data, recovery, tmp_path, left):
+    from app.core import db
+    backup = tmp_path / "older.db"
+    db.snapshot(backup)
+    with db.db() as conn:
+        for n in range(300):
+            conn.execute("INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, 0)", (f"made-up.{n}", json.dumps("x" * 900)))
+    newer = (isolated_data / "syntropy.db-wal").read_bytes()
+    assert newer
+    client.__exit__(None, None, None)
+    Path(f"{backup}-wal" if left.startswith("beside") else isolated_data / "syntropy.db.restoring-wal").write_bytes(newer)
+    said: list[str] = []
+    recovery.restore(backup, isolated_data / "syntropy.db", say=said.append)
+    assert len(said) == (1 if left.startswith("beside") else 0)
+    _start_again().__exit__(None, None, None)
+    assert not list(isolated_data.glob("*.restoring*"))

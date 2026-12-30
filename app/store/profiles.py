@@ -56,6 +56,7 @@ def create_profile(
 ) -> dict[str, Any]:
     now = time.time()
     pid = new_id("prf")
+    imaging.note_others()
     with db() as conn:
         count = conn.execute("SELECT COUNT(*) FROM profiles").fetchone()[0]
         if count == 0:
@@ -74,6 +75,7 @@ def create_profile(
 def create_sample_profile(name: str, birth_date: str, sex: str) -> dict[str, Any]:
     """In one step with what marks it, so there's no moment when it could be taken for someone real."""
     now, pid = time.time(), new_id("prf")
+    imaging.note_others()
     with db() as conn:
         conn.execute("INSERT INTO profiles(id, name, relationship, birth_date, sex, color, is_default, created_at, updated_at) "
                      "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)", (pid, name, SAMPLE, birth_date, sex, SAMPLE_COLOR, now, now))

@@ -16,7 +16,7 @@ import zlib
 from pathlib import Path, PurePosixPath
 from typing import Callable, Optional
 
-from app.core import config, db, security
+from app.core import config, db, keystore, security
 from app.core.sqlite import sqlite3
 from app.services import backups, restored_access
 from app.store import imaging_objects
@@ -38,7 +38,11 @@ def _database_files(path: Path) -> list[Path]:
 def _aside_folders(path: Path) -> tuple[Path, Path]:
     """Where the database goes, and its scans and key: the same folder, unless a setting keeps the database somewhere else."""
     folder = db.aside_folder(path.parent)
-    return folder, folder if config.data_dir().resolve() == path.parent.resolve() else db.aside_folder(config.data_dir())
+    if config.data_dir().resolve() == path.parent.resolve():
+        return folder, folder
+    beside_scans = db.aside_folder(config.data_dir())
+    imaging_objects.its_database_is_in(beside_scans, folder)
+    return folder, beside_scans
 
 
 def set_aside(path: Path) -> Path:
@@ -84,6 +88,23 @@ def _check(candidate: Path, keys: Optional[list[str]] = None) -> None:
     if version > db.newest_schema():
         raise RestoreRefused("That backup was made by a newer version of Syntropy Health. Install the latest version, then "
                              "restore it. Nothing has been changed.")
+
+
+def _check_with_its_log(backup: Path, incoming: Path, keys: Optional[list[str]], say: Callable[[str], None]) -> None:
+    """One set aside after the program was stopped has its last changes in the file beside it. A file there can also be from another
+    time or another database, and then the backup is as good without it."""
+    log_in, newest = Path(f"{incoming}-wal"), Path(f"{backup}-wal")
+    if not newest.exists():
+        return _check(incoming, keys)
+    _copy_in(newest, log_in)
+    try:
+        return _check(incoming, keys)
+    except RestoreRefused:
+        for f in _database_files(incoming):
+            f.unlink()
+        _copy_in(backup, incoming)
+        _check(incoming, keys)
+    say(f"{newest.name} doesn't belong with that backup, so what's in it was left out.")
 
 
 def _access_here(path: Path) -> Optional[restored_access.Access]:
@@ -170,8 +191,10 @@ def restore(backup: Path, path: Path, say: Callable[[str], None] = log.warning) 
     ``say`` is told what didn't come in, when the rest did."""
     data = config.data_dir()
     incoming = path.with_name(f"{path.name}.restoring")
-    key_in: Optional[Path] = None
+    for leftover in _database_files(incoming):      # from one that was cut off: its log would be taken for this one's
+        leftover.unlink()
     its_key: Optional[bytes] = None
+    ours = not security.explicit_source()       # a key someone has set is the one it's opened with from then on
     keys: Optional[list[str]] = None
     archive: Optional[zipfile.ZipFile] = None
     try:
@@ -186,40 +209,44 @@ def restore(backup: Path, path: Path, say: Callable[[str], None] = log.warning) 
                 raise RestoreRefused("That zip file doesn't hold a Syntropy Health backup. Nothing has been changed.")
             _take_from_zip(archive, path.name, incoming)
             if KEY_FILE in archive.namelist():
-                key_in = data / f"{KEY_FILE}.restoring"
-                _take_from_zip(archive, KEY_FILE, key_in)
-                its_key = security.key_from_file(key_in.read_bytes())
-                if its_key and not security.explicit_source():      # that setting's key is the one it's opened with from then on
-                    keys = [security.database_key(its_key), *security.known_database_keys()]
+                its_key = security.key_from_file(archive.read(KEY_FILE))
         else:
             _copy_in(backup, incoming)
-            if (newest := Path(f"{backup}-wal")).exists():      # one set aside after the program was stopped: its last changes are still there
-                _copy_in(newest, Path(f"{incoming}-wal"))
-        _check(incoming, keys)
+            beside = backup.with_name(KEY_FILE)     # as in a set-aside folder
+            if ours and beside.is_file() and db.is_encrypted(incoming) and security.key_that_opens(incoming) is None:
+                its_key = security.key_from_file(beside.read_bytes())
+        if its_key and ours:
+            keys = [security.database_key(its_key), *security.known_database_keys()]
+        _check_with_its_log(backup, incoming, keys, say)
         restored_access.settle(incoming, _access_here(path), keys)
-        if key_in and (its_key is None or db.is_encrypted(incoming) and not security.opens(incoming, its_key)):
+        if its_key and db.is_encrypted(incoming) and not security.opens(incoming, its_key):
             log.warning("The key in %s isn't the one its database needs, so the key here stays", backup)
-            key_in.unlink(missing_ok=True)
-            key_in = None
+            its_key = None
         for leftover in (Path(f"{incoming}-wal"), Path(f"{incoming}-shm")):
             leftover.unlink(missing_ok=True)
 
         folder, beside_scans = _aside_folders(path)
         moved: list[tuple[Path, Path]] = []
         key = data / KEY_FILE
+        new_key = its_key if its_key and ours else None
+        old_key = security.existing_key(strict=True) or security.key_remembered() if new_key else None
         try:
             backups.add_scans(data / imaging_objects.FOLDER, beside_scans / imaging_objects.FOLDER)
             if archive:
                 _bring_in_scans(archive, data, its_key)
-            for f, to in [(f, folder) for f in _database_files(path)] + ([(key, beside_scans)] if key_in and key.exists() else []):
-                os.replace(f, to / f.name)
-                moved.append((f, to))
+            if new_key and new_key != old_key:
+                if key.exists():
+                    shutil.copy2(key, beside_scans / key.name)
+                security.adopt_key(new_key, keep_replaced=False)        # which keeps the old one among this computer's
+            for f in _database_files(path):
+                os.replace(f, folder / f.name)
+                moved.append((f, folder))
             os.replace(incoming, path)
-            if key_in:
-                os.replace(key_in, key)
         except BaseException:
             for f, to in moved:     # with no database here at all, the next start would make an empty one
                 os.replace(to / f.name, f)
+            if old_key and new_key != old_key:
+                security.adopt_key(old_key, keep_replaced=False)
             for made in {folder, beside_scans}:
                 shutil.rmtree(made, ignore_errors=True)
             raise
@@ -228,12 +255,11 @@ def restore(backup: Path, path: Path, say: Callable[[str], None] = log.warning) 
             say(f"{unread} of the files you had added couldn't be read from that backup. What was read from them is here.")
         log.warning("Restored the database from %s; what it replaced is in %s", backup, folder)
         return folder
-    except (OSError, zipfile.BadZipFile, sqlite3.Error) as exc:
+    except (OSError, zipfile.BadZipFile, sqlite3.Error, keystore.Unreachable, keystore.CantSave) as exc:
         log.exception("Couldn't restore from %s", backup)
         raise RestoreRefused(f"That backup couldn't be restored: {exc}. Nothing has been changed.") from exc
     finally:
         if archive:
             archive.close()
-        for leftover in (incoming, Path(f"{incoming}-wal"), Path(f"{incoming}-shm"), key_in):
-            if leftover:
-                leftover.unlink(missing_ok=True)
+        for leftover in _database_files(incoming):
+            leftover.unlink(missing_ok=True)
