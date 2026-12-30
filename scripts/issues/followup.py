@@ -78,7 +78,7 @@ def tell_reporters(hub: GitHub) -> list[tuple[int, str]]:
                 continue
             hub.unlabel(number, lead.LABEL)
             if pull["merged_at"]:
-                hub.comment(number, replies.merged())
+                hub.comment(number, replies.looked_for(pull["number"], pull["title"]))
                 add_labels(hub, number, ["fixed on main"])
                 told.append((number, f"merged in #{pull['number']}"))
             else:

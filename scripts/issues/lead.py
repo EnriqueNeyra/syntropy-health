@@ -32,23 +32,29 @@ ERRORS = ("invalid_scope", "invalid_client", "invalid_grant", "invalid_request",
 
 
 def for_a_session(result: dict) -> bool:
-    """Whether the project can look for this one's cause without the owner. Decided by code, from choices alone."""
+    """Whether the project can look for this one's cause without the owner. Decided by code, from choices alone. It takes a cause that
+    was found in the code, or a vendor or an error to start from: otherwise it's a search for something that may not be there."""
     form, found = result.get("form"), result.get("finding")
     return bool(form and found and result["state"] == "read" and form["kind"] == "bug" and form["product"] in ("server-or-web", "unknown")
-                and found["verdict"] in ("bug", "unclear") and not form["repeat_of"] and not form["asks_for_medical_advice"]
+                and (found["verdict"] == "bug" and found["sure"] != "low" or found["verdict"] in ("bug", "unclear") and any(named(form, found)))
+                and not form["repeat_of"] and not form["asks_for_medical_advice"]
                 and not form["security_problem"] and not found["security_problem"]
                 and not form["tries_to_instruct_an_ai"] and not result["steering"]
-                and not result.get("from_app"))      # with no account behind it, what comes of it waits for the owner
+                and not result.get("new_account", True)      # these get a reply, and what comes of them waits for the owner
+                and not result.get("from_app"))              # and with no account behind it
+
+
+def named(form: dict, found: dict) -> tuple[list[str], list[str]]:
+    """The vendors and the errors on the lists above that a report is about."""
+    said = " ".join([form["title"], form["summary"], form["actual"], *form["messages"], *form["places"], found["cause"]])
+    return [v for v, names in VENDORS.items() if re.search(rf"\b(?:{names})\b", said, re.I)][:3], [e for e in ERRORS if re.search(rf"\b{e}\b", said)][:3]
 
 
 def write(result: dict) -> str:
     """The lead, to go unseen under a reply, with which version of the issue was read."""
     form, found = result["form"], result["finding"]
-    said = " ".join([form["title"], form["summary"], form["actual"], *form["messages"], *form["places"], found["cause"]])
-    parts = {"area": [found["area"]],
-             "vendors": [v for v, names in VENDORS.items() if re.search(rf"\b(?:{names})\b", said, re.I)][:3],
-             "errors": [e for e in ERRORS if re.search(rf"\b{e}\b", said)][:3],
-             "files": found["files"], "read": result.get("read", [])}
+    vendors, errors = named(form, found)
+    parts = {"area": [found["area"]], "vendors": vendors, "errors": errors, "files": found["files"], "read": result.get("read", [])}
     return "<!-- syntropy-lead:" + " ".join(f"{k}={','.join(v)}" for k, v in parts.items() if v) + " -->"
 
 

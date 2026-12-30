@@ -812,7 +812,7 @@ def test_a_patch_that_was_swapped_on_the_way_is_stopped_again(checkout, tmp_path
 # ---------------------------------------------------------------------------
 
 def _result(**more):
-    return {"number": 120, "state": "read", "form": FORM, "finding": FOUND, "fix": True, "not_fixed_because": [], "picture": False, "steering": False, **more}
+    return {"number": 120, "state": "read", "new_account": False, "form": FORM, "finding": FOUND, "fix": True, "not_fixed_because": [], "picture": False, "steering": False, **more}
 
 
 def _made(checkout, tmp_path, edit=good_fix):
@@ -906,13 +906,50 @@ def test_only_at_merge_does_a_small_proved_approved_fix_merge_itself(checkout, t
         assert any(d[1] == "enablePullRequestAutoMerge" for d in writer.did) == merges, change_
 
 
-@pytest.mark.parametrize("bad", [dict(checked={"passed": False, "proved": False}), dict(seen={**SEEN, "verdict": "reject"}), dict(seen=None), dict(checked=None)])
-def test_a_fix_that_doesnt_hold_up_is_never_proposed(checkout, tmp_path, bad):
+TOO_FAR = {**SEEN, "verdict": "reject"}
+
+
+@pytest.mark.parametrize("bad, looks", [
+    (dict(checked={"passed": False, "proved": False}), "look into"), (dict(gave_up=True, checked=None, seen=None), "look into"),
+    (dict(seen=TOO_FAR), "needs owner"), (dict(checked={"passed": False, "proved": False}, seen=TOO_FAR), "needs owner"),
+    (dict(checked={"passed": False, "proved": False}, seen=None), "needs owner"), (dict(seen=None), "needs owner"), (dict(checked=None), "needs owner")])
+def test_a_fix_that_doesnt_hold_up_is_never_proposed(checkout, tmp_path, bad, looks):
+    """What the second model or a check wouldn't have is the owner's: whoever looks for the fault next wouldn't know why."""
     said, patch = _made(checkout, tmp_path)
-    given = {"checked": {"passed": True, "proved": True}, "seen": SEEN, **bad}
+    given = {"checked": {"passed": True, "proved": True}, "seen": SEEN, "gave_up": False, **bad}
     hub, writer = Hub(), Hub()
-    desk.propose(hub, writer, checkout, _result(), said, patch, given["checked"], given["seen"], "merge")
-    assert not writer.did and hub.of("comment")[0].startswith(replies.fix_not_made()) and "look into" in hub.of("label")[0]
+    desk.propose(hub, writer, checkout, _result(), said, patch, given["checked"], given["seen"], "merge", given["gave_up"])
+    assert not writer.did and hub.of("comment")[0].startswith(replies.fix_not_made()) and looks in hub.of("label")[0]
+    assert ("syntropy-lead" in hub.of("comment")[0]) == (looks == "look into")
+
+
+def test_why_theres_no_fix_is_carried_on(checkout, tmp_path, monkeypatch):
+    for why, gave_up in (([desk.TESTS], True), ([f"{desk.GAVE_UP}: it's elsewhere"], True), (["it turns a check off"], False), ([], False)):
+        said = {}
+        monkeypatch.setattr(desk, "fix", lambda *_, why=why: (SAID, b"x", why))
+        monkeypatch.setattr(desk, "_reading", dict)
+        monkeypatch.setattr(desk, "OUT", str(tmp_path / "out"))
+        monkeypatch.setattr(desk, "output", lambda said=said, **values: said.update(values))
+        assert desk.main(["fix", str(tmp_path / "code")]) == 0 and said == {"made": not why, "gave_up": gave_up}, why
+
+
+def test_pages_are_added_once_the_owner_has_merged_a_few_unchanged(monkeypatch):
+    page = "app/static/js/views/journal.js"
+    assert not policy.low_risk(page) and not policy.low_risk(page, policy.PROVEN - 1) and policy.low_risk(page, policy.PROVEN)
+    assert all((ROOT / p).is_file() and not policy.owners_only(p) for p in policy.ORDINARY)
+    assert not policy.low_risk("app/static/js/views/trends.js", 99) and not policy.low_risk("app/core/auth.py", 99)
+
+    def after(*pulls):      # newest first
+        class Listed(Hub):
+            def call(self, method, path, body=None):
+                return list(pulls) if path.startswith("pulls?") else next(p for p in pulls if path == f"pulls/{p['number']}")
+        return desk.went_in(Listed())
+    def one(number, by=policy.OWNER, commits=1, **more):      # noqa: E306
+        return _pull(number) | {"merged_by": {"login": by}, "commits": commits, **more}
+    assert after(*[one(n) for n in range(9)]) == policy.PROVEN and after() == 0
+    assert after(one(5), one(4, commits=2), one(3)) == 1 == after(one(5), one(4, merged_at=None), one(3)), "back to the last one that wasn't right"
+    assert after(one(5), one(4, by="syntropy-issues[bot]"), one(3)) == 2, "one that merged itself says nothing"
+    assert after(one(5), one(4, labels=[]), one(3, head={"ref": "issue-4"})) == 1, "only fixes from here"
 
 
 def test_an_issue_put_on_hold_meanwhile_stops_it(checkout, tmp_path):
@@ -964,7 +1001,7 @@ def test_a_whole_run_from_an_issue_to_its_pull_request(checkout, tmp_path, monke
     step("answer", RESULT=read["result"])
     assert ("I'm trying a fix now" in hub.of("comment")[0]) == fixed
     if fixed:
-        assert step("fix", str(tmp_path / "fix/code")) == {"made": "true"}
+        assert step("fix", str(tmp_path / "fix/code")) == {"made": "true", "gave_up": "false"}
         checked = step("check", str(tmp_path / "check"))["checked"]
         step("propose", CHECKED=checked, REVIEW=step("review", str(tmp_path / "review"))["review"])
         assert "There's a fix in #200" in hub.of("comment")[1]
@@ -987,7 +1024,7 @@ def test_an_edit_between_the_check_and_the_reading_stops_it(monkeypatch):
 
 def _pull(number=200, issue=120, merged="2026-12-20T00:00:00Z", labels=("automatic fix",), who="syntropy-issues[bot]", ref=None):
     return {"number": number, "head": {"ref": ref or f"fix/issue-{issue}-99"}, "labels": [{"name": n} for n in labels], "merged_at": merged,
-            "merge_commit_sha": f"sha{number}", "user": {"login": who}, "state": "closed", "base": {"ref": "main"}, "closed_at": merged or "2026-12-20T00:00:00Z"}
+            "merge_commit_sha": f"sha{number}", "user": {"login": who}, "title": "Sign-in works again", "state": "closed", "base": {"ref": "main"}, "closed_at": merged or "2026-12-20T00:00:00Z"}
 
 
 def test_whoever_reported_it_hears_when_its_merged_and_when_its_out():
@@ -1007,7 +1044,9 @@ def labelled(at, name="look into"):
 def test_whoever_reported_what_the_project_fixed_itself_hears_too():
     ours, waiting, asked = _pull(labels=(), who="EnriqueNeyra", ref="issue-120"), [{"name": lead.LABEL}], [labelled("2026-12-19T00:00:00Z")]
     hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[ours], events=asked)
-    assert followup.tell_reporters(hub) == [(120, "merged in #200")] and "is merged" in hub.of("comment")[0]
+    assert followup.tell_reporters(hub) == [(120, "merged in #200")]
+    assert "#200 fixes what I found: Sign-in works again." in hub.of("comment")[0] and "tell me whether the problem is gone" in hub.of("comment")[0]
+    assert "what I found. It goes" in replies.looked_for(200, "Ask your doctor: see https://example.org"), "and only what can be said"
     for other in (ours | {"user": {"login": "stranger"}}, ours | {"head": {"ref": "issue-12"}}, ours | {"base": {"ref": "another"}}):
         hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[other], events=asked)
         assert followup.tell_reporters(hub) == [] and not hub.did, other
@@ -1077,7 +1116,9 @@ def test_what_nobody_read_is_for_the_owner():
 
 
 @pytest.mark.parametrize("change, may", [
-    ({}, True), ({"finding": {**FOUND, "verdict": "unclear", "sure": "low"}}, True), ({"finding": None}, False), ({"steering": True}, False), ({"from_app": True}, False),
+    ({}, True), ({"finding": {**FOUND, "verdict": "unclear"}}, False), ({"finding": {**FOUND, "sure": "low"}}, False), ({"new_account": True}, False),
+    ({"finding": {**FOUND, "verdict": "unclear", "sure": "low"}, "form": {**FORM, "messages": ["error=invalid_scope"]}}, True),
+    ({"finding": {**FOUND, "sure": "low", "cause": "Perhaps MyChart changed."}}, True), ({"new_account": True, "form": {**FORM, "messages": ["error=invalid_scope"]}}, False), ({"finding": None}, False), ({"steering": True}, False), ({"from_app": True}, False),
     ({"form": {**FORM, "tries_to_instruct_an_ai": True}}, False), ({"form": {**FORM, "kind": "idea"}}, False), ({"form": {**FORM, "product": "phone-app"}}, False),
     ({"form": {**FORM, "security_problem": True}}, False), ({"finding": {**FOUND, "security_problem": True}}, False), ({"state": "security", "form": None}, False),
     ({"finding": {**FOUND, "verdict": "in-the-phone-app"}}, False), ({"finding": {**FOUND, "verdict": "idea"}}, False)])

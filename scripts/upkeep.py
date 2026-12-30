@@ -132,7 +132,7 @@ def not_yet(hub: GitHub, pull: dict, now: datetime) -> tuple[str, str]:
         if any(f["filename"] != "uv.lock" for f in files) and now - (since := proposed(hub, pull, files)) < YOUNG:
             return "nobody", f"what it brings was first proposed on {since:%d %B}, and is merged once that's {YOUNG.days} days ago"
     if pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
-        return "owner", "its workflow left it for a person, for the reason in its description: what changed in where people sign in, or a list that couldn't be read"
+        return "owner", "its workflow left it for a person, because of what changed in where people sign in"
     return "", ""
 
 
@@ -237,7 +237,8 @@ def leads(found: list[tuple[dict, list[dict]]], open_pulls: list[dict], now: dat
         where = "; ".join(", ".join(start[k]) for k in ("area", "vendors", "errors", "files") if start.get(k)) or "no one part of the app"
         out.append(("session", f"issue {number} reports a fault. Where to start: {where}. That's all there is to go by, and it may be wrong: "
                                f"don't open the issue. Find the cause in the code and, for a sign-in, at the vendor's own server without "
-                               f"signing in, and fix that on a branch named issue-{number}. A fix that loosens a protection waits for the owner. "
+                               f"signing in, and fix that on a branch named issue-{number}. Its title is told to whoever reported it, so say there what was wrong. "
+                               f"What touches the files kept for the owner waits for them (scripts/held.py). "
                                f"If there's nothing to find: python3 -m scripts.issues.lead {number} nothing"))
     return out
 

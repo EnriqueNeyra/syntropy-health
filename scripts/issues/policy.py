@@ -132,6 +132,12 @@ OWNERS_ONLY = {
 # looks. Start small: a file is added here once its fixes have gone in unchanged for a while.
 LOW_RISK = ("app/static/css/*.css", "app/static/js/dash-grid.js", "app/static/js/range.js", "app/static/js/search-box.js",
             "app/static/js/theme.js", "tests/test_*.py")
+# And these once PROVEN fixes from here, whatever they changed, were merged by the owner just as they were proposed: pages and
+# controls that don't work out, convert or mark a result. Those that do stay the owner's.
+ORDINARY = ("app/static/js/alerts.js", "app/static/js/filters.js", "app/static/js/note-text.js", "app/static/js/sidebar.js", "app/static/js/sortable.js",
+            "app/static/js/views/document-entry.js", "app/static/js/views/journal.js", "app/static/js/views/prepare.js", "app/static/js/views/records-request.js",
+            "app/static/js/views/timeline.js", "app/static/js/views/workout-detail.js", "app/static/js/views/workouts.js")
+PROVEN = 5
 
 MOST_FILES, MOST_LINES = 8, 400              # of any fix; a bigger one is the owner's
 LOW_RISK_FILES, LOW_RISK_LINES = 4, 80       # of one merged without the owner
@@ -150,8 +156,8 @@ def owners_only(path: str) -> str | None:
     return None if _matches(path, ALLOWED) else "a kind of file an automatic fix doesn't touch"
 
 
-def low_risk(path: str) -> bool:
-    return owners_only(path) is None and _matches(path, LOW_RISK)
+def low_risk(path: str, went_in: int = 0) -> bool:
+    return owners_only(path) is None and _matches(path, (*LOW_RISK, *(ORDINARY if went_in >= PROVEN else ())))
 
 
 # Parts of the app an issue can be about. Those marked False are never fixed from here, whichever files it takes.
@@ -164,12 +170,13 @@ AREAS = {
 
 
 def may_be_merged(*, current: str, paths: list[str], lines: int, notes: list[str], proved: bool, tests_passed: bool,
-                  approved: bool, suspicious: bool) -> list[str]:
-    """Why a fix waits for the owner. Nothing means it can merge by itself, once GitHub's required checks pass too."""
+                  approved: bool, suspicious: bool, went_in: int = 0) -> list[str]:
+    """Why a fix waits for the owner. Nothing means it can merge by itself, once GitHub's required checks pass too. `went_in` is how
+    many before it the owner merged unchanged."""
     why = []
     if not reaches(current, "merge"):
         why.append("automatic merging is off")
-    if high := [p for p in paths if not low_risk(p)]:
+    if high := [p for p in paths if not low_risk(p, went_in)]:
         why.append("it changes more than how a page looks: " + ", ".join(high))
     if len(paths) > LOW_RISK_FILES or lines > LOW_RISK_LINES:
         why.append(f"it's {len(paths)} files and {lines} lines")

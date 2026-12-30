@@ -258,7 +258,7 @@ def read(issue: dict, level: str, code: Path, ask=None) -> dict:
     whole = "\n".join([issue["title"], issue["body"], *issue.get("added", [])])
     steering = text.steering(whole) or bool(found & {"hidden characters", "hidden comment", "encoded text"})
     out = {"number": issue["number"], "state": "read", "picture": "picture" in found, "steering": steering, "form": None, "finding": None,
-           "fix": False, "not_fixed_because": [], "from_app": issue.get("from_app", False),
+           "fix": False, "not_fixed_because": [], "from_app": issue.get("from_app", False), "new_account": issue.get("new_account", False),
            # Which version was read, when all of it was (lead.py). A picture is the one thing that can be missing: most reports have one.
            "read": [] if found - {"picture"} else [text.digest(issue["title"], issue["body"]), text.digest(*issue.get("added", []))]}
     with claude.scratch() as empty:
@@ -435,6 +435,9 @@ def local_sandbox(folder: Path) -> list[str]:
     return ["/usr/bin/sandbox-exec", "-p", profile]
 
 
+GAVE_UP, TESTS = "it was given up", "its tests didn't pass"
+
+
 def fix(result: dict, checkout: Path, work: Path, ask=None, test=None, lint=None) -> tuple[dict | None, bytes, list[str]]:
     """Tries a fix in a copy, and tries again with what the tests said. Returns its form, the patch, and why there's none."""
     ask, test, lint = ask or claude.run, test or run_tests, lint or run_lint
@@ -445,7 +448,7 @@ def fix(result: dict, checkout: Path, work: Path, ask=None, test=None, lint=None
         given = base if attempt == 0 else {**base, "your_last_try": why, "note": "Your last change is still in the files."}
         said = ask("fix", given, copy)
         if not said["done"]:
-            return said, b"", ["it was given up: " + said["not_done_because"]]
+            return said, b"", [f"{GAVE_UP}: {said['not_done_because']}"]
         reset(checkout)
         odd = guard.stage_folder(checkout, copy)
         seen = guard.look(checkout)
@@ -463,7 +466,7 @@ def fix(result: dict, checkout: Path, work: Path, ask=None, test=None, lint=None
                 break
         else:
             return said, guard.patch(checkout), []
-    return said, b"", ["its tests didn't pass"]
+    return said, b"", [TESTS]
 
 
 def check(checkout: Path, work: Path, patch: bytes, test=None) -> dict:
@@ -498,6 +501,21 @@ def review(result: dict, said: dict, patch: bytes, code: Path, ask=None) -> dict
 # ---------------------------------------------------------------------------
 # propose
 # ---------------------------------------------------------------------------
+def went_in(hub: GitHub) -> int:
+    """How many of the latest fixes from here the owner merged just as they were proposed, back to the last one they changed or closed."""
+    count = 0
+    for listed in hub.call("GET", "pulls?state=closed&sort=created&direction=desc&per_page=100"):
+        if "automatic fix" not in labels_of(listed) or not listed["head"]["ref"].startswith("fix/issue-"):
+            continue
+        pull = hub.call("GET", f"pulls/{listed['number']}")
+        if not pull["merged_at"] or pull["commits"] != 1:
+            break
+        count += (pull["merged_by"] or {}).get("login") == policy.OWNER
+        if count == policy.PROVEN:
+            break
+    return count
+
+
 def with_changelog(changelog: str, entry: str, number: int) -> str:
     """The changelog with a line under Unreleased, which is added when it isn't there."""
     entry = f"- {entry.rstrip('.')}. (#{number})\n"
@@ -539,9 +557,10 @@ _AUTO_MERGE = "mutation($id: ID!) { enablePullRequestAutoMerge(input: {pullReque
 
 
 def propose(hub: GitHub, writer: GitHub | None, checkout: Path, result: dict, said: dict | None, patch: bytes, checked: dict | None,
-            seen: dict | None, level: str) -> tuple[str, str]:
+            seen: dict | None, level: str, gave_up: bool = False) -> tuple[str, str]:
     """Opens the pull request, through GitHub's API and from what's in the index, so nothing of the patch is ever run where
-    the token is. `hub` may write to issues, `writer` to the repository. Without them it only says what it would do."""
+    the token is. `hub` may write to issues, `writer` to the repository. Without them it only says what it would do. `gave_up` is that
+    no fix was found or its tests didn't pass, and not that a check or the second model wouldn't have it."""
     number = int(result["number"])
     problem = ""
     looked = guard.Look()
@@ -552,10 +571,10 @@ def propose(hub: GitHub, writer: GitHub | None, checkout: Path, result: dict, sa
         looked = guard.look(checkout)
         if looked.stops:
             problem = "; ".join(looked.stops)
-        elif not checked["passed"]:
-            problem = "the tests don't all pass"
         elif seen["verdict"] == "reject":
             problem = "the second model turned it down"
+        elif not checked["passed"]:
+            problem, gave_up = "the tests don't all pass", True
     issue = hub.issue(number) if writer else {"state": "open", "labels": []}
     if issue["state"] != "open" or "hold" in labels_of(issue):
         note("The issue was closed or put on hold meanwhile, so nothing was proposed.")
@@ -563,7 +582,7 @@ def propose(hub: GitHub, writer: GitHub | None, checkout: Path, result: dict, sa
     if problem:
         note(f"No pull request: {problem}.")
         if writer:
-            found = lead.for_a_session(result)
+            found = gave_up and lead.for_a_session(result)      # the rest is the owner's: whoever looks next wouldn't know what was wrong with it
             hub.comment(number, replies.fix_not_made() + (f"\n{lead.write(result)}" if found else ""))
             add_labels(hub, number, [lead.LABEL if found else "needs owner"])
         return "", replies.fix_not_made()
@@ -571,7 +590,8 @@ def propose(hub: GitHub, writer: GitHub | None, checkout: Path, result: dict, sa
     # Nobody stands behind what's sent from the app, not even with an account, so a fix for it waits at every level.
     notes = [*looked.notes, *(["it came from the app, with no account behind it"] if result.get("from_app") else [])]
     waits = policy.may_be_merged(current=level, paths=looked.paths, lines=looked.lines, notes=notes, proved=checked["proved"],
-                                 tests_passed=checked["passed"], approved=seen["verdict"] == "approve", suspicious=result["steering"])
+                                 tests_passed=checked["passed"], approved=seen["verdict"] == "approve", suspicious=result["steering"],
+                                 went_in=went_in(hub) if writer and policy.reaches(level, "merge") else 0)
     body = description(number, result, said, checked, seen, looked, waits)
     note(f"{len(looked.paths)} files, {looked.lines} lines. " + ("Waits for the owner: " + "; ".join(waits) if waits else "Merges by itself."))
     if not writer:
@@ -690,7 +710,7 @@ def main(args: list[str]) -> int:
             Path(OUT).mkdir(exist_ok=True)
             Path(OUT, "fix.patch").write_bytes(patch)
             Path(OUT, "fix.json").write_text(json.dumps(said), encoding="utf-8")
-        output(made=not why)
+        output(made=not why, gave_up=bool(why) and (why == [TESTS] or why[0].startswith(GAVE_UP)))
     elif step == "check":
         done = check(ROOT, Path(rest[0]), _carried()[1])
         note(f"With the fix, the tests {'pass' if done['passed'] else 'fail'}. Its own tests {'fail' if done['proved'] else 'do not clearly fail'} without it.")
@@ -706,7 +726,7 @@ def main(args: list[str]) -> int:
     elif step == "propose":
         said, patch = _carried()
         writer = None if dry else GitHub(env("GITHUB_REPOSITORY"), env("WRITER_TOKEN"))
-        body, reply = propose(hub, writer, ROOT, _reading(), said, patch, _load("CHECKED"), _load("REVIEW"), level)
+        body, reply = propose(hub, writer, ROOT, _reading(), said, patch, _load("CHECKED"), _load("REVIEW"), level, env("GAVE_UP") == "true")
         if dry:
             note("### The pull request it would open", "", body or "(none)", "", "### And its reply", "", reply or "(none)")
     elif step == "try":

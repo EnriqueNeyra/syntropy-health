@@ -171,5 +171,12 @@ def merged() -> str:
     return _reply("merged", "The fix is merged and goes out with the next version. I'll post here when it's out.")
 
 
+def looked_for(number: int, title: str) -> str:
+    """When whoever fixed it worked from a lead and never read the report, so it may be another fault than the one they had."""
+    what = said(" ".join(title.split())[:120].rstrip("."))
+    return _reply("merged", f"I looked for what causes this, and #{number} fixes what I found{f': {what}' if what else ''}. It goes out with the next version, "
+                            "and I'll post here when it's out.", "I can't be sure it's what you ran into, so once you have that version, tell me whether the problem is gone.")
+
+
 def released(version: str) -> str:
     return _reply("released", f"This is in {version}, which is out now. After you update, let me know whether it works for you.")
