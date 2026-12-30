@@ -113,6 +113,11 @@ jobs:
           name: wheel
           path: dist/*
 
+  # The sign-in request that this version sends, at health systems of every vendor.
+  sign-ins:
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/sign-ins.yml
+
   # The apps (apps.yml), signed and notarized here when the `release` environment has the certificates.
   apps:
     needs: version
@@ -121,7 +126,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [tests, version, apps]
+    needs: [tests, version, apps, sign-ins]
     runs-on: ubuntu-latest
     environment: release      # holds RELEASE_SIGNING_KEY
     permissions:

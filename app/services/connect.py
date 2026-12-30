@@ -174,7 +174,21 @@ async def start_ehr(profile_id: str, origin: str, *, institution_id: Optional[st
             plan["allow_private"] = await _owner_trusts(plan["fhir_base_url"])
     if redirect_uri and not plan["simulated"]:
         plan["redirect_uri"] = redirect_uri
+    return await _sign_in(plan, profile_id, origin, reconnect_id)
 
+
+async def ask_for_less(refused: dict[str, Any]) -> Optional[str]:
+    """Where to sign in after a health system refused what was asked for: the same request without staying connected, which some
+    give only to other kinds of app and turn the whole sign-in away over. That makes it a one-time import, and None when that
+    wasn't asked for, so it's tried once."""
+    scopes = str(refused.get("scopes") or "").split()
+    if "offline_access" not in scopes:
+        return None
+    plan = {**refused, "scopes": " ".join(s for s in scopes if s != "offline_access")}
+    return (await _sign_in(plan, plan["profile_id"], plan["origin"], plan.get("reconnect_id")))["auth_url"]
+
+
+async def _sign_in(plan: dict[str, Any], profile_id: str, origin: str, reconnect_id: Optional[str]) -> dict[str, Any]:
     smart.GUARDED.set(plan["platform"] == "custom" and not plan["allow_private"])
     config = await smart.discover(plan["fhir_base_url"], plan["simulated"])
     verifier, challenge = security.generate_pkce_pair()

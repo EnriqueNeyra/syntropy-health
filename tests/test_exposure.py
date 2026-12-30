@@ -221,6 +221,26 @@ def test_a_health_systems_own_words_are_shown_for_a_sign_in_this_server_started(
     assert message == "Portal is down"
 
 
+def _asked(address):
+    from urllib.parse import parse_qs, urlparse
+    return {k: v[0] for k, v in parse_qs(urlparse(address).query).items()}
+
+
+def test_a_refused_permission_to_stay_connected_is_left_out_and_asked_again(client):
+    """healow answered every sign-in with invalid_scope from 1.4.0 to 1.11.1, over this one permission."""
+    first = _asked(client.post("/api/connections/ehr", json={"institution_id": "epic-stanford-health-care"}).json()["auth_url"])
+    r = client.get(f"/callback?error=invalid_scope&state={first['state']}", follow_redirects=False)
+    assert r.status_code == 303
+    second = _asked(r.headers["location"])
+    assert set(first["scope"].split()) - set(second["scope"].split()) == {"offline_access"} and set(second["scope"].split()) < set(first["scope"].split())
+    assert second["state"] != first["state"] and second["code_challenge"] != first["code_challenge"]
+    assert {k: second[k] for k in ("client_id", "redirect_uri", "aud")} == {k: first[k] for k in ("client_id", "redirect_uri", "aud")}
+    # Once: refused again, it's the health system's answer that's shown. And a link anyone made starts nothing.
+    for state in (second["state"], first["state"], "made-up"):
+        r = client.get(f"/callback?error=invalid_scope&state={state}", follow_redirects=False)
+        assert "auth" not in r.headers["location"].split("?")[0] and "scope=" not in r.headers["location"]
+
+
 def test_refusing_at_the_portal_needs_no_pending_sign_in(client):
     assert "No records were shared" in _problem_after(client, "/callback?error=access_denied")
 
