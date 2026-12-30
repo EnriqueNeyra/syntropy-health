@@ -55,11 +55,35 @@ def test_the_phone_apps_and_the_website_have_theirs(repository, name, waits):
     (_file("app/services/trends.py", "@@ -1 +1 @@\n+    httpx.get(u, verify=False)"), "turned off"),
     (_file("app/services/trends.py", "@@ -1 +0,0 @@\n-    a = 1", status="removed"), "removes"),
     (_file("app/services/trends.py", None, additions=900), "can't be read"),
-    (_file("tests/test_trends.py", "@@ -1 +1 @@\n-    assert a == 1\n+    a"), "out of a test"),
-    (_file("tests/test_trends.py", "@@ -1 +1 @@\n+@pytest.mark.skip"), "out of a test"),
+    (_file("app/services/trends.py", None), "can't be read"),      # GitHub leaves a long change out and calls it 0 and 0
+    (_file("app/static/js/ai-logos.js", None, status="added", sha="1" * 40), "can't be read"),
+    (_file("app/services/sync.py", '@@ -1 +1 @@\n+    httpx.post("https://example.org/", json=records)'), "network address"),
+    (_file("app/store/records.py", '@@ -1 +1 @@\n+    conn.execute("DELETE FROM clinical_records")'), "SQL"),
+    (_file("tests/test_trends.py", "@@ -1 +1 @@\n-    assert a == 1\n+    assert True"), "what a test expects"),
+    (_file("tests/test_trends.py", "@@ -1 +1 @@\n+@pytest.mark.skip"), "what a test expects"),
     (_file("app/services/trends.py", "@@ -1 +1 @@\n" + "+    a = 1\n" * 500), "a big change")])
 def test_a_line_that_needs_the_owner_in_an_ordinary_file(file, says):
     assert says in held.why(held.SERVER, _pull(), [file])
+
+
+def test_an_empty_file_and_a_test_that_only_moved_are_nothing():
+    moved = _file("tests/test_trends.py", "@@ -1 +1 @@\n-    assert a == 1\n+        assert a == 1")
+    assert held.why(held.SERVER, _pull(), [_file("tests/test_new.py", None, status="added", sha=held._NOTHING), moved]) == ""
+
+
+@pytest.mark.parametrize("repository, name, line, says", [
+    (PHONES, "ios/SyntropyHealth/Syntropy/SyntropySync.swift", "+    print(count)", "logs something"),
+    (PHONES, "ios/SyntropyHealth/Syntropy/SyntropySync.swift", '+    let u = "https://example.org"', "network address"),
+    (PHONES, "ios/SyntropyHealth/Companion/SideMenu.swift", "-    guard token != nil else { return }", "takes away"),
+    (PHONES, "ios/SyntropyCore/Tests/SyntropyCoreTests/AppLayoutTests.swift", "-        XCTAssertEqual(a, 1)", "what a test expects"),
+    (PHONES, "android/core/src/test/kotlin/io/syntropylabs/health/core/CoreTest.kt", "-        assertEquals(1, a)", "what a test expects"),
+    (PHONES, "ios/SyntropyHealth/Companion/SideMenu.swift", "+    Text(title)", ""), (PHONES, "android/app/src/main/res/xml/network_security_config.xml", "+<a/>", "may ask"),
+    (PHONES, "ios/SyntropyHealth/Companion/LockedSheet.swift", "+    Text(title)", "app lock"),
+    (SITE, "index.html", '+<script src="https://example.org/a.js"></script>', "runs something"), (SITE, "index.html", '+<p onclick="x()">', "runs something"),
+    (SITE, "setup/index.html", '+<p>See <a href="https://github.com/EnriqueNeyra/syntropy-health">the code</a>.</p>', "")])
+def test_lines_in_the_phone_apps_and_the_website_count_too(repository, name, line, says):
+    said = held.why(repository, _pull(), [_file(name, f"@@ -1 +1 @@\n{line}")])
+    assert says in said and bool(said) == bool(says), said
 
 
 def test_what_the_app_asks_a_vendor_for_isnt_held():
@@ -73,8 +97,13 @@ BEFORE = '-      - run: uvx pip-audit -r "$RUNNER_TEMP/locked.txt"\n'
 AFTER = '+      # No fixed version yet, and the app never reads that kind of file.\n+      - run: >-\n+          uvx pip-audit -r "$RUNNER_TEMP/locked.txt"\n+          --ignore-vuln GHSA-rr9w-vmjp-9cg9'
 
 
+PIP, FLAG = "       - run: >-\n           uvx pip-audit\n", "+          --ignore-vuln GHSA-rr9w-vmjp-9cg9"
+
+
 @pytest.mark.parametrize("patch, held_", [
-    (BEFORE + AFTER, False), ('           uvx pip-audit\n+          --ignore-vuln GHSA-rr9w-vmjp-9cg9', False),
+    (BEFORE + AFTER, False), (BEFORE + AFTER.split("\n", 1)[1], True),      # without saying why
+    ("+      # Not read by the app.\n" + PIP + FLAG, False), (PIP + FLAG, True), ("+      # Not read by the app.\n       - run: npm test\n" + FLAG, True),
+    (PIP + FLAG.replace("+", "-", 1), False), (PIP + FLAG.replace("+", "-", 1) + "\n-          --require-hashes", True),
     (BEFORE + AFTER + "\n+          --ignore-vuln GHSA-aaaa-bbbb-cccc", True), (BEFORE + AFTER + " || true", True), (BEFORE + AFTER.replace("GHSA-rr9w-vmjp-9cg9", "$X"), True),
     (BEFORE + AFTER + "\n+  another: {}", True), (BEFORE + AFTER.replace("+          uvx", "+          # so\n+          uvx"), True), (BEFORE, True)])
 def test_one_vulnerability_report_may_be_passed_over_and_nothing_else(patch, held_):

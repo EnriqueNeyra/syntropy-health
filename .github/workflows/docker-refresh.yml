@@ -21,6 +21,8 @@ on:
         description: "Move :latest back to this earlier image instead, like 1.2.3 or 1.2.3-refreshed-20261229"
         default: ""
 
+run-name: ${{ inputs.back_to && format('Go back to {0}', inputs.back_to) || 'Docker image refresh' }}
+
 permissions:
   contents: read
 
