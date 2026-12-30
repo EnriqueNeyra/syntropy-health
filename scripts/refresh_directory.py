@@ -721,9 +721,12 @@ def merge(existing: list[dict[str, Any]], entries: list[dict[str, Any]], prefix:
                 or tidy_location(old["location"]) == c["location"]]
 
     # The only one by that name, then and now, has moved; its towns may have changed along the way.
+    # Not onto an address that was another listing's while its own is still there: that's two practices, one of them renamed.
     def same_name(old: dict[str, Any]) -> list[dict[str, Any]]:
         found = by_name.get(name_key(old["name"]), [])
-        return found if len(found) == 1 and named[name_key(old["name"])] == 1 else same_name_there(old)
+        found = found if len(found) == 1 and named[name_key(old["name"])] == 1 else same_name_there(old)
+        stays = at_address(old)
+        return [c for c in found if c in stays or not stays or not was_at[address_key(c["fhir_base_url"])]]
 
     kept, pending = 0, list(existing)
     for lookup in (same_entry, same_name, addr_matches):

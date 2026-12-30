@@ -268,6 +268,21 @@ def test_a_closed_system_does_not_hand_its_id_to_another_with_the_same_name(clos
     assert "dropped (no longer published): Memorial Health" in capsys.readouterr().err
 
 
+def test_a_practice_that_was_renamed_does_not_get_a_namesakes_address():
+    """One day two had the same name, and the next one of them had a longer one: its id went to the other, in another state."""
+    fl, ma = {"id": "ecw-fl", **row("Allergy Specialists", "https://v/FL", location="Miami, FL")}, {"id": "ecw-ma", **row("Allergy Specialists of Boston", "https://v/MA", location="Boston, MA")}
+    out = {e["fhir_base_url"]: e["id"] for e in merge([fl, ma], [row("Allergy Specialists of Miami", "https://v/FL", location="Miami, FL"), row("Allergy Specialists", "https://v/MA", location="Boston, MA")], "ecw-")}
+    assert out == {"https://v/FL": "ecw-fl", "https://v/MA": "ecw-ma"}
+    # One that really moved, to an address nobody had, still keeps its id.
+    out = merge([fl], [row("Allergy Specialists", "https://v/NEW", location="Miami, FL")], "ecw-")
+    assert [e["id"] for e in out] == ["ecw-fl"]
+
+
+def test_an_eclinicalworks_id_and_its_address_are_one_practice():
+    for i in json.loads((ROOT / "app/data/institutions/ecw.json").read_text(encoding="utf-8")):
+        assert i["id"] == "ecw-" + i["fhir_base_url"].rsplit("/", 1)[1].lower(), i
+
+
 def test_tidy_applies_every_rule_and_says_what_it_dropped(capsys):
     entries = [row("TestFamily Healthcare", "https://a.example.org/r4"), row("MERCY CLINIC", "https://b.example.org/r4", location="CHICAGO, IL"),
                row("Good Clinic", "http://c.example.org/r4"), row("Good Clinic", "https://my vision care, pllc.example.org/r4")]

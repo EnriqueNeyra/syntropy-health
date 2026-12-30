@@ -6923,21 +6923,21 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/ABECBD"
 },
 {
-"id": "ecw-gafdbd",
+"id": "ecw-jeccaa",
 "name": "Allergy and Asthma Specialists",
 "location": "Chelmsford, MA",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/JECCAA",
-"former_ids": [
-"ecw-jeccaa"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/JECCAA"
 },
 {
-"id": "ecw-gafdbd-2",
+"id": "ecw-gafdbd",
 "name": "Allergy and Asthma Specialists of South Florida",
 "location": "West Palm Beach, FL",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GAFDBD"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GAFDBD",
+"former_ids": [
+"ecw-gafdbd-2"
+]
 },
 {
 "id": "ecw-jdbabd",
@@ -13807,11 +13807,14 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/FFDCAA"
 },
 {
-"id": "ecw-cadjcd-2",
+"id": "ecw-cadjcd",
 "name": "Barrio Comprehensive Family Health Care Center, Inc. dba Com",
 "location": "San Antonio, TX",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/CADJCD"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/CADJCD",
+"former_ids": [
+"ecw-cadjcd-2"
+]
 },
 {
 "id": "ecw-fbddcd",
@@ -20408,21 +20411,21 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/DAGDAA"
 },
 {
-"id": "ecw-ideidd",
+"id": "ecw-aedgca",
 "name": "Cardiovascular Diagnostic Center",
 "location": "Glen Burnie, MD",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/AEDGCA",
-"former_ids": [
-"ecw-aedgca"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/AEDGCA"
 },
 {
-"id": "ecw-ideidd-2",
+"id": "ecw-ideidd",
 "name": "Cardiovascular Diagnostic Center A Professional Medical Corp",
 "location": "West Monroe, LA",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/IDEIDD"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/IDEIDD",
+"former_ids": [
+"ecw-ideidd-2"
+]
 },
 {
 "id": "ecw-dcjica",
@@ -24527,21 +24530,21 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/AFFABD"
 },
 {
-"id": "ecw-ihjabd",
+"id": "ecw-ccfaaa",
 "name": "Childrens Urgent Care",
 "location": "Henderson, NV",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/CCFAAA",
-"former_ids": [
-"ecw-ccfaaa"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/CCFAAA"
 },
 {
-"id": "ecw-ihjabd-2",
+"id": "ecw-ihjabd",
 "name": "Childrens Urgent Care, LLC",
 "location": "Birmingham, AL",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/IHJABD"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/IHJABD",
+"former_ids": [
+"ecw-ihjabd-2"
+]
 },
 {
 "id": "ecw-jchgcd",
@@ -27183,14 +27186,11 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/DGJGDD"
 },
 {
-"id": "ecw-cadjcd",
+"id": "ecw-aggiaa",
 "name": "Communicare Health Centers",
 "location": "Davis, CA",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/AGGIAA",
-"former_ids": [
-"ecw-aggiaa"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/AGGIAA"
 },
 {
 "id": "ecw-efjedd",
@@ -27473,14 +27473,11 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/HIBBED"
 },
 {
-"id": "ecw-jbdaba",
+"id": "ecw-edchaa",
 "name": "Community Medical Associates, Inc.",
 "location": "North Andover, MA",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/EDCHAA",
-"former_ids": [
-"ecw-edchaa"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/EDCHAA"
 },
 {
 "id": "ecw-ibhcba",
@@ -28141,21 +28138,21 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/HIEDBA"
 },
 {
-"id": "ecw-jfjiba",
+"id": "ecw-cdjfca",
 "name": "Comprehensive Pain Center.",
 "location": "Oklahoma City, OK",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/CDJFCA",
-"former_ids": [
-"ecw-cdjfca"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/CDJFCA"
 },
 {
-"id": "ecw-jfjiba-2",
+"id": "ecw-jfjiba",
 "name": "Comprehensive Pain Centers",
 "location": "Allentown, PA",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/JFJIBA"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/JFJIBA",
+"former_ids": [
+"ecw-jfjiba-2"
+]
 },
 {
 "id": "ecw-fdeica",
@@ -28718,21 +28715,21 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/CDCBDD"
 },
 {
-"id": "ecw-fjbfbd",
+"id": "ecw-fbjabd",
 "name": "Conviva Care Solutions, LLC",
 "location": "Miami, FL",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FBJABD",
-"former_ids": [
-"ecw-fbjabd"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FBJABD"
 },
 {
-"id": "ecw-fjbfbd-2",
+"id": "ecw-fjbfbd",
 "name": "Conviva Care Solutions, LLC - Cancelled",
 "location": "Miami, FL",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FJBFBD"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FJBFBD",
+"former_ids": [
+"ecw-fjbfbd-2"
+]
 },
 {
 "id": "ecw-aciica",
@@ -41650,21 +41647,21 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/FADACA"
 },
 {
-"id": "ecw-faaicd",
+"id": "ecw-jcfaca",
 "name": "First Choice Medical Center",
 "location": "Westland, MI",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/JCFACA",
-"former_ids": [
-"ecw-jcfaca"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/JCFACA"
 },
 {
-"id": "ecw-faaicd-2",
+"id": "ecw-faaicd",
 "name": "First Choice Medical Center DBA Medical Center of Dyer",
 "location": "Palos Hills, IL",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FAAICD"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FAAICD",
+"former_ids": [
+"ecw-faaicd-2"
+]
 },
 {
 "id": "ecw-cbffba",
@@ -42010,21 +42007,21 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/BJDHBD"
 },
 {
-"id": "ecw-gbfeaa",
+"id": "ecw-feeecd",
 "name": "Flathead City - County Health Department",
 "location": "Kalispell, MT",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FEEECD",
-"former_ids": [
-"ecw-feeecd"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FEEECD"
 },
 {
-"id": "ecw-gbfeaa-2",
+"id": "ecw-gbfeaa",
 "name": "Flathead Community Health Center, Inc. dba Greater Valley He",
 "location": "Kalispell, MT",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GBFEAA"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GBFEAA",
+"former_ids": [
+"ecw-gbfeaa-2"
+]
 },
 {
 "id": "ecw-chhgdd",
@@ -45177,21 +45174,21 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/CCDCDA"
 },
 {
-"id": "ecw-abhddd",
+"id": "ecw-gbdddd",
 "name": "Georgia Pain and Spine Institute, PC",
 "location": "Decatur, GA",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GBDDDD",
-"former_ids": [
-"ecw-gbdddd"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GBDDDD"
 },
 {
-"id": "ecw-abhddd-2",
+"id": "ecw-abhddd",
 "name": "Georgia Pain and Spine Institute, PC - Cancelled",
 "location": "Decatur, GA",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/ABHDDD"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/ABHDDD",
+"former_ids": [
+"ecw-abhddd-2"
+]
 },
 {
 "id": "ecw-abdeca",
@@ -50143,11 +50140,14 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/CDAFBA"
 },
 {
-"id": "ecw-cadjba-2",
+"id": "ecw-cadjba",
 "name": "HCA - New Beginnings OB/GYN",
 "location": "Conroe, TX",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/CADJBA"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/CADJBA",
+"former_ids": [
+"ecw-cadjba-2"
+]
 },
 {
 "id": "ecw-aabfca",
@@ -65898,11 +65898,14 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/CBGEDD"
 },
 {
-"id": "ecw-jbdaba-2",
+"id": "ecw-jbdaba",
 "name": "LGH - Community Medical Associates Inc.",
 "location": "Lawrence, MA",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/JBDABA"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/JBDABA",
+"former_ids": [
+"ecw-jbdaba-2"
+]
 },
 {
 "id": "ecw-cbhaaa",
@@ -67081,21 +67084,21 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/JJICDD"
 },
 {
-"id": "ecw-fhgfcd",
+"id": "ecw-bhbgaa",
 "name": "Lone Star Gastroenterology",
 "location": "Plano, TX",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/BHBGAA",
-"former_ids": [
-"ecw-bhbgaa"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/BHBGAA"
 },
 {
-"id": "ecw-fhgfcd-2",
+"id": "ecw-fhgfcd",
 "name": "Lone Star Gastroenterology of Abilene, PLLC",
 "location": "Abilene, TX",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FHGFCD"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FHGFCD",
+"former_ids": [
+"ecw-fhgfcd-2"
+]
 },
 {
 "id": "ecw-hiadaa",
@@ -80173,14 +80176,11 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/BEHCDD"
 },
 {
-"id": "ecw-cadjba",
+"id": "ecw-ghddba",
 "name": "New Beginnings OB GYN",
 "location": "Fredericksburg, VA",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GHDDBA",
-"former_ids": [
-"ecw-ghddba"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GHDDBA"
 },
 {
 "id": "ecw-ffcgcd",
@@ -93300,21 +93300,21 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/BIBGDD"
 },
 {
-"id": "ecw-ejjcdd",
+"id": "ecw-eafdca",
 "name": "Prima CARE, PC",
 "location": "Fall River, MA",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/EAFDCA",
-"former_ids": [
-"ecw-eafdca"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/EAFDCA"
 },
 {
-"id": "ecw-ejjcdd-2",
+"id": "ecw-ejjcdd",
 "name": "Prima CARE, PC - ASC Vascular",
 "location": "Fall River, MA",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/EJJCDD"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/EJJCDD",
+"former_ids": [
+"ecw-ejjcdd-2"
+]
 },
 {
 "id": "ecw-ajhiaa",
@@ -96348,14 +96348,11 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/HBDGCA"
 },
 {
-"id": "ecw-iffaba",
+"id": "ecw-fjgcaa",
 "name": "Rainbow Pediatrics, LLC",
 "location": "Georgetown, DE",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FJGCAA",
-"former_ids": [
-"ecw-fjgcaa"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FJGCAA"
 },
 {
 "id": "ecw-jbafba",
@@ -104806,11 +104803,14 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/BADABA"
 },
 {
-"id": "ecw-iffaba-2",
+"id": "ecw-iffaba",
 "name": "SHS - Rainbow Pediatrics, LLC.",
 "location": "Stamford, CT",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/IFFABA"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/IFFABA",
+"former_ids": [
+"ecw-iffaba-2"
+]
 },
 {
 "id": "ecw-abciba",
@@ -106871,21 +106871,21 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/BCHHAA"
 },
 {
-"id": "ecw-fiihad",
+"id": "ecw-ggeeba",
 "name": "South Shore Family Practice",
 "location": "Marquette,Harvey, MI",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GGEEBA",
-"former_ids": [
-"ecw-ggeeba"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GGEEBA"
 },
 {
-"id": "ecw-fiihad-2",
+"id": "ecw-fiihad",
 "name": "South Shore Family Practice -Cancelled",
 "location": "Massapequa,N Massape, NY",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FIIHAD"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/FIIHAD",
+"former_ids": [
+"ecw-fiihad-2"
+]
 },
 {
 "id": "ecw-jhgabd",
@@ -120433,21 +120433,21 @@
 "fhir_base_url": "https://fhir4.healow.com/fhir/r4/GIIJCD"
 },
 {
-"id": "ecw-abebaa-2",
+"id": "ecw-abebaa",
 "name": "Urban Health Plan Inc. - Alison Connelly",
 "location": "Bronx, NY",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/ABEBAA"
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/ABEBAA",
+"former_ids": [
+"ecw-abebaa-2"
+]
 },
 {
-"id": "ecw-abebaa",
+"id": "ecw-ggefaa",
 "name": "Urban Health Plan, Inc.",
 "location": "Bronx, NY",
 "platform": "healow",
-"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GGEFAA",
-"former_ids": [
-"ecw-ggefaa"
-]
+"fhir_base_url": "https://fhir4.healow.com/fhir/r4/GGEFAA"
 },
 {
 "id": "ecw-deijcd",
