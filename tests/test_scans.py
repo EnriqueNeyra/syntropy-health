@@ -2,6 +2,7 @@
 
 import io
 import json
+import shutil
 import time
 import zipfile
 from pathlib import Path
@@ -2030,3 +2031,108 @@ def test_a_new_key_says_what_becomes_of_scans_when_the_old_one_is_gone(plain_dat
     client.delete(f"/api/scans/{study['id']}")
     study, stack = _ct_study(client, disc)
     assert client.get(f"/api/scans/{study['id']}/series/{stack['id']}/volume").status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Another database in this one's place
+# ---------------------------------------------------------------------------
+
+def _start_again(sign_in: bool = True):
+    """The server as it starts, with its own clearing up, on whatever's in the data folder now."""
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+    from tests.conftest import BASE, CSRF, LOCAL_CLIENT
+    c = TestClient(create_app(), base_url=BASE, client=LOCAL_CLIENT, headers=CSRF)
+    c.__enter__()
+    if sign_in:
+        assert c.post("/api/auth/login", json={"password": "correct horse battery", "name": "Alex"}).status_code == 200
+    return c
+
+
+@pytest.fixture
+def recovery(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parent.parent / "desktop"))
+    import recovery as module
+    return module
+
+
+def _put_back(data: Path) -> None:
+    (aside,) = [f for f in data.glob("set-aside-*") if (f / "syntropy.db").exists()]
+    for name in ("syntropy.db", "syntropy.db-wal", "syntropy.db-shm"):
+        (data / name).unlink(missing_ok=True)
+        if (aside / name).exists():
+            shutil.move(aside / name, data / name)
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_a_database_set_aside_takes_its_scans_with_it(client, disc, isolated_data, recovery, by_hand):
+    """From the page the desktop app shows when it can't start, or by hand. The next start clears the files its database doesn't name."""
+    _bring_in(client, disc)
+    before = _originals(client)
+    client.__exit__(None, None, None)
+    if by_hand:
+        away = isolated_data / "set-aside-by-me"
+        away.mkdir()
+        for f in isolated_data.glob("syntropy.db*"):
+            shutil.move(f, away / f.name)
+    else:
+        recovery.set_aside(isolated_data / "syntropy.db")
+    fresh = _start_again(sign_in=False)
+    assert fresh.post("/api/auth/login", json={"password": "correct horse battery", "name": "Alex"}).status_code != 200
+    fresh.__exit__(None, None, None)
+    kept = [f for f in isolated_data.glob("set-aside-*/imaging/objects/*/*")]
+    assert kept and not list((isolated_data / "imaging").glob("objects/*/*"))
+    _put_back(isolated_data)            # as someone does once it's been repaired
+    again = _start_again()
+    assert _originals(again) == before
+    again.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize("form", ["database", "zip"])
+def test_restoring_from_the_start_up_page_keeps_scans_added_since_and_brings_its_own(client, disc, isolated_data, recovery, tmp_path_factory, form):
+    from app.core import db
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    _bring_in(client, disc)
+    if form == "database":
+        backup = elsewhere / "older.db"
+        db.snapshot(backup)
+    else:
+        from tests.test_backups import _make
+        backup = _make(elsewhere, unencrypted=True)
+    before = _originals(client)
+    named = {f.name for f in isolated_data.glob("imaging/objects/*/*")}
+    _bring_in(client, phantom.disc(phantom.xray(phantom.study("Added since", "20260301", "ADDED"), 1, "PA")))
+    added = {f.name for f in isolated_data.glob("imaging/objects/*/*")} - named
+    assert added
+    if form == "zip":           # the disk lost them, which is the very time a backup is wanted
+        for name in named:
+            (isolated_data / "imaging" / "objects" / name[:2] / name).unlink()
+    client.__exit__(None, None, None)
+    aside = recovery.restore(backup, isolated_data / "syntropy.db")
+    again = _start_again()
+    assert _originals(again) == before
+    again.__exit__(None, None, None)
+    assert added <= {f.name for f in aside.glob("imaging/objects/*/*")}
+    assert not [f for f in isolated_data.iterdir() if f.name.startswith(".restore-")]
+
+
+def test_a_zip_from_another_computer_restored_on_the_start_up_page_opens_at_once(client, disc, tmp_path, monkeypatch, recovery):
+    """The server starts again in the same program, which has the key it made here in its memory."""
+    from app.core import db, security
+    from tests.test_backups import _make, _move_to
+    _bring_in(client, disc)
+    before = _originals(client)
+    backup = _make(tmp_path, unencrypted=True)
+    new_computer = tmp_path / "new-computer"
+    with monkeypatch.context() as m:
+        _move_to(m, new_computer)
+        here = _start_again(sign_in=False)
+        assert here.post("/api/setup", json={"passphrase": "another one here", "profile_name": "Sam"}).status_code == 200
+        here.__exit__(None, None, None)
+        recovery.restore(backup, new_computer / "syntropy.db")
+        again = _start_again()
+        assert _originals(again) == before
+        again.__exit__(None, None, None)
+        db.reset_migration_cache()
+    db.reset_migration_cache()
+    security.forget_key()

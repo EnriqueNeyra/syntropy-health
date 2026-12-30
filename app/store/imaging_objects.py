@@ -23,6 +23,7 @@ import hmac
 import logging
 import os
 import secrets
+import shutil
 import struct
 import time
 from pathlib import Path
@@ -31,7 +32,7 @@ from typing import BinaryIO, Iterable, Iterator, Optional
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from app.core import config, security
+from app.core import config, db, security
 
 log = logging.getLogger("syntropy.imaging")
 
@@ -55,7 +56,7 @@ def folder(make: bool = True) -> Path:
 
 
 def _path(name: str) -> Path:
-    if not (len(name) == 64 and all(c in "0123456789abcdef" for c in name)):
+    if not is_name(name):
         raise ValueError("not an object name")
     return folder() / name[:2] / name
 
@@ -144,7 +145,7 @@ def seal_plain_copies(plain: Path, objects: Path, master: Optional[bytes] = None
     done = 0
     for source in sorted(plain.iterdir()) if plain.is_dir() else []:
         name = source.name
-        if not (len(name) == 64 and all(c in "0123456789abcdef" for c in name)):
+        if not is_name(name):
             continue
         target = objects / name[:2] / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -156,10 +157,14 @@ def seal_plain_copies(plain: Path, objects: Path, master: Optional[bytes] = None
     return done
 
 
+def is_name(name: str) -> bool:
+    return len(name) == 64 and all(c in "0123456789abcdef" for c in name)
+
+
 def files_in(objects: Path) -> Iterator[Path]:
     """The files of a store, this one or one that came in a backup."""
     for file in sorted(objects.glob("??/*")) if objects.is_dir() else []:
-        if len(file.name) == 64 and all(c in "0123456789abcdef" for c in file.name):
+        if is_name(file.name):
             yield file
 
 
@@ -203,6 +208,36 @@ def reseal(objects: Path, master: bytes, others: list[bytes]) -> int:
             os.fsync(file.fileno())
         done += 1
     return done
+
+
+def set_aside() -> None:
+    """Moves the whole store beside the database that named it, which isn't here any more."""
+    if next(names(), None):
+        place = db.aside_folder(config.data_dir())
+        os.replace(config.data_dir() / FOLDER, place / FOLDER)
+        log.warning("There were scans here from another database. They're kept in %s", place)
+
+
+def take_back(names: Iterable[str]) -> int:
+    """Files the database names that aren't here, from what was kept when another took its place: a set-aside folder, or the
+    copy made before a restore. The database kept there may be the one that's here again. Returns how many were found."""
+    data, found = config.data_dir(), 0
+    places = (*sorted(data.glob(f"{db.SET_ASIDE}*"), reverse=True), *sorted((data / db.PRE_RESTORE_DIR).glob("*"), reverse=True))
+    kept = [place / FOLDER / "objects" for place in places]
+    for name in names if any(place.is_dir() for place in kept) else ():
+        there = next((place / name[:2] / name for place in kept if (place / name[:2] / name).is_file()), None)
+        if there is None:
+            continue
+        target = _path(name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        waiting = folder() / f".new-{secrets.token_hex(8)}"
+        try:
+            os.link(there, waiting)
+        except OSError:             # a drive without links
+            shutil.copyfile(there, waiting)
+        os.replace(waiting, target)
+        found += 1
+    return found
 
 
 def path_in_backup(name: str) -> str:

@@ -439,6 +439,15 @@ def marks_of_profile(profile_id: str, since: Optional[float] = None, until: Opti
     return rows_to_dicts(rows, [*_MARK_JSON, "modalities_json"])
 
 
+def take_back_missing() -> None:
+    """A database that was set aside and is here again has its scans again too."""
+    here = set(imaging_objects.names())
+    with read() as conn:
+        missing = [r[0] for r in conn.execute("SELECT DISTINCT object FROM imaging_objects") if r[0] not in here]
+    if missing and (found := imaging_objects.take_back(missing)):
+        log.warning("%d of %d missing scan files were found in a copy kept beside the database", found, len(missing))
+
+
 def at_start_up() -> None:
     """Nothing is importing when the server starts, so any file no row names is left from an import or a delete that
     was cut off. Skipped while the store is empty, which is every start for someone with no scans."""
@@ -446,9 +455,14 @@ def at_start_up() -> None:
         return
     with db() as conn:              # one with no images, from when a study was kept before its first series was read and an import was cut off there
         conn.execute("DELETE FROM imaging_studies WHERE record_id IS NULL AND id NOT IN (SELECT study_id FROM imaging_series)")
+        new = conn.execute("SELECT 1 FROM profiles").fetchone() is None
     try:
         with store_lock:
             imaging_objects.clear_unfinished(0)
+            if new:         # nobody's in it yet, so none of these are its own: someone moved the last one away
+                imaging_objects.set_aside()
+                return
+            take_back_missing()
             sweep()
     except OSError:
         pass

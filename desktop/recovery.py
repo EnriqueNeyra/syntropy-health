@@ -1,7 +1,8 @@
 """
 Getting going again when the database can't be used: setting it aside, or putting a backup in its place. Started by a
 person from the page the app shows when it can't start, with the server stopped. Nothing is ever deleted here: what's
-replaced moves to a set-aside-<time> folder beside the database, for them to keep or remove.
+replaced goes to a set-aside-<time> folder beside the database, for them to keep or remove. Its scans go with it: the next
+start deletes those the database that's here then doesn't name.
 """
 
 from __future__ import annotations
@@ -10,14 +11,14 @@ import logging
 import os
 import shutil
 import tempfile
-import time
 import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Optional
 
-from app.core import db
+from app.core import db, security
 from app.core.sqlite import sqlite3
-from app.services import restored_access
+from app.services import backups, restored_access
+from app.store import imaging_objects
 
 log = logging.getLogger("syntropy.desktop")
 
@@ -29,30 +30,24 @@ class RestoreRefused(Exception):
     """Why this file wasn't restored, in words for the person. Nothing has changed."""
 
 
-def _aside_folder(path: Path) -> Path:
-    folder = path.parent / f"set-aside-{time.strftime('%Y%m%d-%H%M%S')}"
-    folder.mkdir(parents=True, exist_ok=True)
-    if os.name != "nt":
-        folder.chmod(0o700)
-    return folder
-
-
 def _database_files(path: Path) -> list[Path]:
     return [f for f in (path, Path(f"{path}-wal"), Path(f"{path}-shm")) if f.exists()]
 
 
 def set_aside(path: Path) -> Path:
-    """Moves the database out of the way, so the next start makes a new empty one. Returns where it went."""
-    folder = _aside_folder(path)
+    """Moves the database and its scans out of the way, so the next start makes a new empty one. Returns where they went."""
+    folder = db.aside_folder(path.parent)
     moved: list[Path] = []
+    scans = path.with_name(imaging_objects.FOLDER)
     try:
-        for f in _database_files(path):
+        for f in ([scans] if scans.is_dir() else []) + _database_files(path):
             os.replace(f, folder / f.name)
             moved.append(f)
     except OSError:
         for f in moved:
             os.replace(folder / f.name, f)
         raise
+    backups.forget_everything_kept()
     log.warning("Moved the database to %s", folder)
     return folder
 
@@ -130,6 +125,29 @@ def _restore_uploads(archive: zipfile.ZipFile, folder: Path) -> None:
                 shutil.copyfileobj(src, out, 1 << 20)
 
 
+def _bring_in_scans(archive: zipfile.ZipFile, data: Path, its_key: Optional[bytes]) -> None:
+    """The scans in a zip backup, beside those that are here."""
+    members = [(m, p) for m in archive.infolist() if len(p := PurePosixPath(m.filename).parts) in (3, 4) and p[0] == imaging_objects.FOLDER
+               and p[1] in ("objects", "plain") and imaging_objects.is_name(p[-1]) and (p[1] == "plain") == (len(p) == 3) and p[2] in (p[-1], p[-1][:2])]
+    if not members:
+        return
+    if shutil.disk_usage(data).free < sum(m.file_size for m, _ in members) + 50_000_000:
+        raise RestoreRefused("There isn't room on the disk for the scans in that backup. Free up some space and try again. Nothing has "
+                             "been changed.")
+    with tempfile.TemporaryDirectory(dir=data, prefix=db.WAITING_COPY_PREFIXES[1]) as folder:
+        for member, parts in members:
+            target = Path(folder).joinpath(*parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(member) as src, open(target, "wb") as out:
+                shutil.copyfileobj(src, out, 1 << 20)
+        scans = Path(folder) / imaging_objects.FOLDER
+        try:
+            backups.seal_scans(scans, its_key)
+        except db.StartupProblem as exc:
+            raise RestoreRefused(f"The scans in that backup need an encryption key that isn't on this computer. Nothing has been changed. {exc}") from exc
+        backups.add_scans(scans, data / imaging_objects.FOLDER, move=True)
+
+
 def restore(backup: Path, path: Path) -> Path:
     """Puts a backup (a .db file, a copy from pre-upgrade/, or the .zip from `syntropy-health backup`) in the database's
     place, and its key if it has one. Returns where the replaced files went; raises RestoreRefused with nothing changed."""
@@ -157,20 +175,25 @@ def restore(backup: Path, path: Path) -> Path:
         for leftover in (Path(f"{incoming}-wal"), Path(f"{incoming}-shm")):
             leftover.unlink(missing_ok=True)
 
-        folder = _aside_folder(path)
+        folder = db.aside_folder(path.parent)
         moved: list[Path] = []
         key = path.with_name(KEY_FILE)
         try:
+            backups.add_scans(path.with_name(imaging_objects.FOLDER), folder / imaging_objects.FOLDER)
+            if archive:
+                _bring_in_scans(archive, path.parent, security.key_from_file(key_in.read_bytes()) if key_in else None)
             for f in _database_files(path) + ([key] if key_in and key.exists() else []):
                 os.replace(f, folder / f.name)
                 moved.append(f)
             os.replace(incoming, path)
             if key_in:
                 os.replace(key_in, key)
-        except OSError:
+        except BaseException:
             for f in moved:     # with no database here at all, the next start would make an empty one
                 os.replace(folder / f.name, f)
+            shutil.rmtree(folder, ignore_errors=True)
             raise
+        backups.forget_everything_kept()        # the key it had, say: the server starts again in this same program
         if archive:
             _restore_uploads(archive, path.parent)
         log.warning("Restored the database from %s; what it replaced is in %s", backup, folder)
