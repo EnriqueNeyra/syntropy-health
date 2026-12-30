@@ -142,7 +142,7 @@ def browser_page(allowed: bool = True, error: Optional[str] = None, setup: bool 
                                                     "code it shows. You sign in next."), "Pair"
         field = 'placeholder="ABCD-EFGH-JKLM" aria-label="Pairing code"'
     return own_page.page(title, f'<p>{says}</p><form method="post" action="/pair">{own_page.said(error or "")}'
-                         f'<input class="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" {field} required autofocus>'
+                         f'<input class="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" {field}{own_page.wrong(error)} required autofocus>'
                          f'<button class="main">{button}</button></form>', tab=config.APP_NAME)
 
 

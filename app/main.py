@@ -155,7 +155,7 @@ def _database_trouble(exc: Exception) -> Optional[tuple[int, str]]:
 
 def _unlock_form(said: str = "") -> str:
     return f"""<form method="post" action="/unlock">{own_page.said(said)}<label for="pw">The Syntropy Health password of this server's owner can bring the key back:</label>
-<input id="pw" name="password" type="password" autocomplete="current-password" autofocus required><button class="main">Unlock</button></form>"""
+<input id="pw" name="password" type="password" autocomplete="current-password"{own_page.wrong(said)} autofocus required><button class="main">Unlock</button></form>"""
 
 
 def _problem_page(problem: str, here: bool, extra: str = "") -> str:

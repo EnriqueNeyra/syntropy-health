@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 from functools import lru_cache
+from typing import Optional
 
 from app.core import config
 
@@ -24,6 +25,7 @@ p{margin:0 0 12px;color:var(--muted)}
 form{margin:18px 0 0}main>:last-child{margin-bottom:0}form>:last-child{margin-bottom:0}
 label{display:block;margin-bottom:6px;color:var(--muted)}
 input:not([type=hidden]){display:block;width:100%;font:inherit;font-size:16px;color:inherit;background:var(--surface);border:1px solid var(--strong);border-radius:9px;padding:9px 11px;outline:none;margin-bottom:12px}
+@media (forced-colors:active){input:focus{outline:2px solid Highlight!important;outline-offset:1px}}
 input:focus{border-color:var(--ring);box-shadow:0 0 0 3px var(--glow)}
 input.code{letter-spacing:.08em;text-transform:uppercase}input.code::placeholder{color:var(--muted);opacity:.7}
 button{display:block;width:100%;font:inherit;font-weight:600;padding:9px 13px;margin-bottom:10px;border-radius:9px;border:1px solid var(--strong);background:var(--surface);color:var(--text);cursor:pointer}
@@ -51,4 +53,9 @@ def page(title: str, body: str, tab: str = "") -> str:
 
 def said(text: str) -> str:
     """What went wrong with what was just sent, above the form that takes it again."""
-    return f'<p class="bad" role="alert">{html.escape(text)}</p>' if text else ""
+    return f'<p class="bad" role="alert" id="said">{html.escape(text)}</p>' if text else ""
+
+
+def wrong(text: Optional[str]) -> str:
+    """For the field that goes with it: a screen reader, which starts in the field, says it there."""
+    return ' aria-invalid="true" aria-describedby="said"' if text else ""

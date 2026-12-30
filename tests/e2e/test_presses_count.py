@@ -594,6 +594,98 @@ def test_a_mood_and_a_note_from_before_the_journal_is_here_both_count(browser, f
     s.close()
 
 
+@pytest.mark.parametrize("known", ["loaded again", "being saved"])
+def test_a_note_typed_on_before_the_entries_are_here_isnt_doubled(browser, fresh_server, known):
+    """What was in the box already went under itself."""
+    c = seed(fresh_server, simulated=False)
+    s = Session(browser, fresh_server)
+    page, held = s.page, []
+    s.open("#/journal")
+    page.locator(".jr-mood").nth(1).click()
+    note = page.locator("#jr-quick-note")
+    note.press_sequentially("First words")
+    if known == "being saved":
+        page.route("**/api/journal**", lambda r: held.append(r))
+        page.click("[data-action='save-checkin']")
+        expect(page.locator("[data-action='save-checkin']")).to_have_attribute("aria-busy", "true")
+        page.evaluate("() => { location.hash = '#/settings/general'; }")
+        page.locator("#view h1:has-text('Settings')").wait_for()
+        page.evaluate("() => { location.hash = '#/journal'; }")
+    else:
+        page.click("[data-action='save-checkin']")
+        expect(page.locator(".toast:has-text('Checked in')")).to_be_visible()
+        page.keyboard.press("Escape")
+        note.focus()
+        note.evaluate("(e) => e.setSelectionRange(e.value.length, e.value.length)")
+        page.keyboard.type(", then a nap")
+        page.route("**/api/biometrics/events**", lambda r: held.append(r))
+        page.reload()
+    expect(note).to_have_value("First words" if known == "being saved" else "First words, then a nap")
+    note.focus()
+    note.evaluate("(e) => e.setSelectionRange(e.value.length, e.value.length)")
+    page.keyboard.type(", and more")
+    for r in held:
+        r.continue_()
+    page.unroute("**/api/journal**" if known == "being saved" else "**/api/biometrics/events**")
+    says = "First words, and more" if known == "being saved" else "First words, then a nap, and more"
+    update = page.locator("[data-action='save-checkin']:has-text('Update check-in')")
+    expect(update).to_be_enabled()
+    expect(note).to_have_value(says)
+    update.click()
+    expect(page.locator(".toast:has-text('Check-in updated')")).to_be_visible()
+    one, = checkins(c)
+    assert one["note"] == says
+    c.close()
+    s.close()
+
+
+@pytest.mark.parametrize("on_the_phone", ["checked in", "changed", "deleted"])
+def test_a_page_left_open_saves_onto_what_a_phone_did_since(browser, fresh_server, on_the_phone):
+    """It saved beside it, or over all of it, or was refused each time."""
+    c = seed(fresh_server, simulated=False)
+    now = datetime.now(timezone.utc).isoformat()
+    before = None if on_the_phone == "checked in" else c.post("/api/journal", json={**CHECK_IN, "start": now}).raise_for_status().json()
+    s = Session(browser, fresh_server)
+    page = s.open("#/journal")
+    page.locator("#jr-checkin .jr-mood").first.wait_for()
+    if on_the_phone == "checked in":
+        c.post("/api/journal", json={**CHECK_IN, "start": now}).raise_for_status()
+        page.locator(".jr-mood").nth(3).click()
+    elif on_the_phone == "changed":
+        c.put(f"/api/journal/{before['id']}", json={**CHECK_IN, "start": now, "value": -1, "note": "From the phone", "details": {"energy": 1, "stress": 3}}).raise_for_status()
+        page.locator("[data-field=energy][data-value='4']").click()
+    else:
+        c.delete(f"/api/journal/{before['id']}").raise_for_status()
+        page.locator("[data-field=energy][data-value='4']").click()
+    page.click("[data-action='save-checkin']")
+    expect(page.locator(".toast.good")).to_be_visible()
+    one, = checkins(c)
+    got = (one["note"], one["metadata"].get("energy"), one["metadata"].get("stress"))
+    assert got == {"checked in": ("Slept well", 3, 2), "changed": ("From the phone", 4, 3), "deleted": ("Slept well", 4, 2)}[on_the_phone]
+    assert one["value"] == -1 if on_the_phone == "changed" else True
+    c.close()
+    s.close()
+
+
+def test_past_midnight_the_card_is_the_new_days(browser, fresh_server):
+    """It still showed yesterday's as chosen, and a note typed then couldn't be saved."""
+    c = seed(fresh_server, simulated=False)
+    c.post("/api/journal", json={**CHECK_IN, "start": datetime.now(timezone.utc).isoformat()}).raise_for_status()
+    s = Session(browser, fresh_server)
+    page = s.page
+    page.clock.install()
+    s.open("#/journal")
+    expect(page.locator("#jr-checkin .jr-mood.active")).to_have_count(1)
+    page.locator("[data-field=energy][data-value='4']").click()       # begun, and not saved
+    page.clock.fast_forward("24:00:00")
+    expect(page.locator("#jr-checkin .jr-mood.active")).to_have_count(0)
+    expect(page.locator("#jr-quick-note")).to_have_value("")
+    expect(page.locator("[data-field=energy][data-value='4']")).to_have_attribute("aria-checked", "true")
+    expect(page.locator("[data-action='save-checkin']")).to_have_text("Save check-in")
+    c.close()
+    s.close()
+
+
 @pytest.mark.parametrize("meanwhile", ["changed", "left"])
 def test_a_check_in_changed_or_left_while_its_being_saved_is_saved_once(browser, fresh_server, meanwhile):
     """The held button could be pressed again after another choice, and the day had two check-ins."""
@@ -671,15 +763,24 @@ def test_a_page_whose_code_is_still_coming_isnt_empty(browser, server):
     s.close()
 
 
-@pytest.mark.parametrize("where", ["browser", "desktop app"])
+@pytest.mark.parametrize("where", ["browser", "a page not opened yet", "something keeps the page", "desktop app"])
 def test_a_browser_taken_off_the_paired_ones_is_asked_for_a_code(browser, server, where):
     """It was asked for the password, which couldn't let it in, and then sent to where phones are paired."""
     more = {"user_agent": "Mozilla/5.0 (Macintosh) Safari/605.1.15 SyntropyHealthDesktop/9.9.9 (Mac)"} if where == "desktop app" else {}
     s = Session(browser, server, **more)
-    page = s.open("#/journal")
+    page, loads = s.page, []
+    if where == "a page not opened yet":
+        page.route("**/js/views/timeline.js", lambda r: r.fulfill(status=401, json={"detail": "This device isn't paired with this server.", "unpaired": True}))
+    s.open("#/journal")
+    page.on("load", lambda _: loads.append(1))
     page.route("**/api/**", lambda r: r.fulfill(status=401, json={"detail": "This device isn't paired with this server.", "unpaired": True}))
-    page.route(f"{server.url}/", lambda r: r.fulfill(content_type="text/html", body="<h1>Pair this browser</h1>"))
-    page.evaluate("() => { location.hash = '#/records'; }")
-    expect(page.locator("h1")).to_have_text("Pair this browser" if where == "browser" else "Unlock")      # the desktop app has a page of its own
-    s.errors[:] = [e for e in s.errors if "401" not in e]
+    if where != "something keeps the page":
+        page.route(f"{server.url}/", lambda r: r.fulfill(content_type="text/html", body="<h1>Pair this browser</h1>"))
+    page.evaluate("(to) => { location.hash = to; }", "#/timeline" if where == "a page not opened yet" else "#/records")
+    if where == "something keeps the page":
+        page.wait_for_timeout(2500)
+        assert len(loads) == 1         # not round and round
+    else:
+        expect(page.locator("h1")).to_have_text("Unlock" if where == "desktop app" else "Pair this browser")      # the desktop app has a page of its own
+    s.errors[:] = []
     s.close()

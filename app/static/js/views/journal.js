@@ -5,7 +5,7 @@
 
 import { del, get, post, put } from "../api.js";
 import { sayAddress, setToolbar } from "../app.js";
-import { $, confirmDialog, debounce, emptyState, facts, fmtNum, html, icon, loadInto, loading, modal, mount, onAction, plural, raw, sourceName, toast, isoDay, hold, busy, hasWords, markPressed, remount, searchField } from "../ui.js";
+import { $, confirmDialog, debounce, emptyState, facts, fmtNum, html, icon, loadInto, loading, modal, mount, onAction, onReturn, plural, raw, sourceName, toast, isoDay, hold, busy, hasWords, markPressed, remount, searchField } from "../ui.js";
 import { rangeHash, rangePhrase, rangePicker, rangeQuery, readRange, saveRange, wireRange } from "../range.js";
 
 const RANGE_KEY = "syntropy-journal-range";
@@ -138,7 +138,8 @@ export async function render({ el, params, state, was }) {
   // ------------------------------------------------------------------ today's check-in
   // What was picked or typed on the card and isn't saved yet, and only that: the rest is as today's check-in has it, whenever that's
   // here or changes. It's kept for this tab, for this person, so a session running out or a reload doesn't lose it.
-  const draftKey = `syntropy-checkin-touched:${state.status?.account?.id}:${profile.id}:${dayKey(new Date())}`;
+  const keyFor = (d) => `syntropy-checkin-touched:${state.status?.account?.id}:${profile.id}:${d}`;
+  let day = dayKey(new Date()), draftKey = keyFor(day);
   const kept = () => { try { return JSON.parse(sessionStorage.getItem(draftKey)) || {}; } catch { return {}; } };
   const keep = (what) => { try { if (Object.keys(what).length) sessionStorage.setItem(draftKey, JSON.stringify(what)); else sessionStorage.removeItem(draftKey); } catch { /* storage is off */ } };
   let touched = kept();
@@ -149,8 +150,17 @@ export async function render({ el, params, state, was }) {
     touched = rest(touched);
     keep(touched);
   };
-  const todays = () => recent?.events.find((e) => e.event_type === "check_in" && e.manual && dayKey(e.start_date) === dayKey(new Date()));
+  const isTodays = (e) => e.event_type === "check_in" && e.manual && dayKey(e.start_date) === dayKey(new Date());
+  const todays = () => recent?.events.find(isTodays);
   const onCard = () => { const saved = todays(); return { mood: null, energy: null, stress: null, note: "", ...(saved && asSaved(saved)), ...touched }; };
+
+  /** Today's check-in as the server has it now: a phone may have made one, changed it or deleted it since this page was opened, and
+   * what was touched here goes onto that. Not waited for longer than a moment: then it's as it was. */
+  const asOfNow = async () => {
+    const asked = get("/api/biometrics/events", { profile: profile.id, view: "journal", days: 2, limit: 500 }, { fresh: true }).catch(() => null);
+    const now = await Promise.race([asked, new Promise((r) => { setTimeout(r, 1500); })]);
+    if (now) recent.events = [...now.events.filter(isTodays), ...recent.events.filter((e) => !isTodays(e))];
+  };
 
   /** There's a mood, and something the saved check-in doesn't have. Not before it's known whether there is one, nor while one is being saved. */
   const canSave = () => {
@@ -160,7 +170,7 @@ export async function render({ el, params, state, was }) {
   };
   const drawSave = () => { const save = $('[data-action="save-checkin"]', el); if (save && !saving.has(draftKey)) save.disabled = !canSave(); };
 
-  /** The last 30 days are here. A note begun before that goes under the one that was saved today, rather than in its place unseen. */
+  /** The last 30 days are here. A note begun before that, with nothing in its box, goes under the one that was saved today, rather than in its place unseen. */
   const cameIn = (now) => {
     recent = now;
     if (!touched.early) return;
@@ -203,6 +213,22 @@ export async function render({ el, params, state, was }) {
       if (typing) note.setSelectionRange(d.note.length - after, d.note.length - after);
     }
   };
+
+  /** Left open past midnight, the card is today's: yesterday's check-in goes from it, and what was begun and not saved is today's now. */
+  const newDay = () => {
+    if (day === dayKey(new Date()) || saving.has(draftKey)) return;
+    const begun = touched;
+    keep({});
+    day = dayKey(new Date());
+    draftKey = keyFor(day);
+    touched = { ...kept(), ...begun };
+    keep(touched);
+    if (recent) { drawCheckin(); drawMonth(); }
+    if (res) draw();
+  };
+  const tomorrow = () => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1) - now; };
+  let midnight = setTimeout(function next() { newDay(); midnight = setTimeout(next, tomorrow()); }, tomorrow());
+  const unwatch = onReturn(newDay);       // the computer was asleep at midnight
 
   // ------------------------------------------------------------------ the last 30 days
   const drawMonth = () => {
@@ -319,7 +345,7 @@ export async function render({ el, params, state, was }) {
   const search = () => { if (q !== box.value.trim()) { q = box.value.trim(); limit = PAGE; reload(); } };
   box.addEventListener("input", debounce(search, 250));
   box.addEventListener("change", search);        // left just after the last letter
-  el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note") { touched.note = e.target.value; if (!recent) touched.early = true; keep(touched); drawSave(); } });
+  el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note") { if (!recent && touched.note === undefined) touched.early = true; touched.note = e.target.value; keep(touched); drawSave(); } });
   const byId = (id) => res?.events.find((e) => e.id === id);
 
   const off = onAction(el, {
@@ -342,15 +368,19 @@ export async function render({ el, params, state, was }) {
     },
     "save-checkin": async (_, btn) => {
       if (!canSave()) return;
-      const saved = todays(), sent = { ...touched };
-      const body = checkinEntry({ ...onCard(), start: saved ? saved.start_date : new Date().toISOString() });
+      const shown = onCard(), sent = { ...touched }, key = draftKey;
       const letGo = hold(btn);
-      const answer = saved ? put(`/api/journal/${saved.id}?profile=${encodeURIComponent(profile.id)}`, body)
-        : post("/api/journal", body, { profile: profile.id });
-      saving.set(draftKey, answer.then(() => sent, () => ({})));
+      let saved;
+      const answer = (async () => {
+        await asOfNow();
+        saved = todays();
+        const body = checkinEntry({ ...(saved ? { ...asSaved(saved), ...sent } : shown), start: saved ? saved.start_date : new Date().toISOString() });
+        return saved ? put(`/api/journal/${saved.id}?profile=${encodeURIComponent(profile.id)}`, body) : post("/api/journal", body, { profile: profile.id });
+      })();
+      saving.set(key, answer.then(() => sent, () => ({})));
       let entry;
-      try { entry = await answer; } catch (err) { saving.delete(draftKey); letGo(); drawSave(); toast(err.message, "bad"); return; }
-      saving.delete(draftKey);
+      try { entry = await answer; } catch (err) { saving.delete(key); letGo(); drawSave(); toast(err.message, "bad"); return; }
+      saving.delete(key);
       // It's today's check-in from now on, also while the entries are read again and if that fails: another press changes this one.
       recent.events = [entry, ...recent.events.filter((e) => e.id !== entry.id)];
       without(sent);
@@ -363,12 +393,12 @@ export async function render({ el, params, state, was }) {
   });
   const n = ++seq;
   let first;
-  try { first = await Promise.all([loadList(), loadRecent(), loadMarks()]); } catch (err) { off(); throw err; }
+  try { first = await Promise.all([loadList(), loadRecent(), loadMarks()]); } catch (err) { clearTimeout(midnight); unwatch(); off(); throw err; }
   if (!recent) cameIn(first[1]);
   drawCheckin();
   drawMonth();
   if (n === seq) { [res, , marks] = first; draw(); }         // else another period or kind was chosen meanwhile
-  return Object.assign(() => { left = true; off(); }, { place: () => ({ limit, q }) });
+  return Object.assign(() => { left = true; clearTimeout(midnight); unwatch(); off(); }, { place: () => ({ limit, q }) });
 }
 
 // The check-in being saved right now, by whose and which day it is: what of it was changed here, once it's saved. For the page being

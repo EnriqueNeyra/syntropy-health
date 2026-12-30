@@ -538,6 +538,41 @@ def test_a_filled_in_unit_goes_with_its_test_and_a_typed_one_stays(browser, fres
     c.close()
 
 
+@pytest.mark.parametrize("how", ["pressed", "without leaving the box", "looking it up is slow", "looking it up fails"])
+def test_a_test_renamed_and_saved_at_once_isnt_saved_as_the_one_before(browser, fresh_server, how):
+    """It kept the first one's code and unit, and went into that test's history."""
+    c, s, page = open_report_dialog(browser, fresh_server)
+    page.locator("[data-mode=type]").click()
+    page.wait_for_selector(".lab-modal[data-loaded], [data-loaded] .lab-row", state="attached")
+    name, value = (page.locator(f".lab-row [data-k={k}]").first for k in ("test", "value"))
+    with page.expect_response("**/api/labs/match"):
+        name.fill("ferritin")
+        name.press("Tab")
+    expect(page.locator(".lab-row [data-k=unit]").first).to_have_value("ng/mL")
+    value.fill("94")
+    page.fill("#lab-date", "2025-11-03")
+    page.locator("#lab-date").press("Tab")
+    if how == "looking it up is slow":
+        page.evaluate("""() => { const real = window.fetch; window.fetch = async (u, o) => { if (String(u).includes("/labs/match")) await new Promise((r) => setTimeout(r, 700)); return real(u, o); }; }""")
+    if how == "looking it up fails":
+        page.route("**/api/labs/match", lambda r: r.fulfill(status=500, json={"detail": "No."}))
+    name.fill("")
+    name.press_sequentially("glucose")
+    save = page.locator("[data-save]")
+    with page.expect_request(lambda r: r.method == "POST" and r.url.endswith(("/api/labs", "/api/labs?"))) as sent:
+        if how == "without leaving the box":        # an iPhone's button doesn't take the focus
+            save.evaluate("(b) => b.click()")
+        else:
+            save.click()
+    one, = sent.value.post_data_json["results"]
+    assert (one["test"].lower(), one["value"]) == ("glucose", 94)
+    assert (one["loinc"], one["unit"]) == ((None, None) if how == "looking it up fails" else ("2345-7", "mg/dL"))
+    page.locator(".lab-modal").wait_for(state="detached")
+    s.errors[:] = [e for e in s.errors if "500" not in e]
+    s.close()
+    c.close()
+
+
 def test_removing_the_last_row_leaves_the_keyboard_on_the_one_above(browser, fresh_server):
     c, s, page = open_report_dialog(browser, fresh_server)
     page.locator("[data-mode=type]").click()

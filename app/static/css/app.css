@@ -813,6 +813,8 @@ button.widget-rest { display: block; width: 100%; border: 0; border-top: 1px sol
   padding: 8px 11px; outline: none;
 }
 .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-2); }
+/* Windows' high contrast draws no shadows: a ring of its own there. */
+@media (forced-colors: active) { .input:focus, .input:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; } }
 /* The last person's page, once someone else is chosen. As one piece and in one frame: visibility goes down through what's in it. */
 main[data-someone-else] { opacity: 0 !important; transition: none !important; }
 /* A hint longer than its field ends in an ellipsis, not in half a letter or half a second line. */

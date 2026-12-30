@@ -985,7 +985,10 @@ async function route(opts) {
       }
       if (err?.status === 0) stopWaiting = whenBack(() => (err.code && !kept ? reload() : drawAgain()));
       // Its code didn't come, which a browser doesn't say more about. If that's because the server is away, it comes by itself too.
-      else if (isCode(err) && !(await reachable()) && seq === renderSeq) stopWaiting = whenBack(kept ? drawAgain : reload);
+      else if (isCode(err)) {
+        if (await reachable()) get("/api/status", undefined, { fresh: true }).catch(() => {});       // refused, if this browser isn't paired any more: see onUnauthorized
+        else if (seq === renderSeq) stopWaiting = whenBack(kept ? drawAgain : reload);
+      }
       if (gone) accessEnded();
     }
   } finally {
@@ -1594,6 +1597,14 @@ onSlow((slow) => {
   saidSlow = slow && empty ? toast("The server is taking a while. Still waiting…", "", { stays: true }) : null;
 });
 
+/** Whether this tab hasn't been loaded again for that in the last minute. Something in between that keeps pages would send this one back. */
+function firstReload() {
+  try {
+    const key = "syntropy-unpaired-at", last = Number(sessionStorage.getItem(key));
+    sessionStorage.setItem(key, String(Date.now()));
+    return Date.now() - last > 60000;
+  } catch { return false; }
+}
 onUnauthorized(async () => {
   if (signingIn) return;
   signingIn = true;
@@ -1603,7 +1614,7 @@ onUnauthorized(async () => {
   try { state.status = await get("/api/status", undefined, { fresh: true }); } catch (err) { state.status = null; unpaired = Boolean(err.body?.unpaired); }
   // This browser was removed from the paired ones: a password doesn't get it back in, and what the server sends it now is the page
   // that takes a code. The Mac, Windows and phone apps have their own.
-  if (unpaired && !embedded && !document.documentElement.hasAttribute("data-shell")) { location.reload(); return undefined; }
+  if (unpaired && !embedded && !document.documentElement.hasAttribute("data-shell") && firstReload()) { location.reload(); return undefined; }
   signingIn = false;
   if (state.status?.authenticated) return tellFiles();
   stopFiles();

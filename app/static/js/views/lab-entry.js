@@ -356,6 +356,10 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     });
   };
 
+  // What leaving a box, choosing a test or changing the day has started, and hasn't come back yet. Saving waits for it.
+  const looking = new Set();
+  const lookUp = (started) => { looking.add(started); return started.finally(() => looking.delete(started)); };
+
   /** A unit that was filled in with a test goes with it when it becomes another one. One the person typed, or a report's, stays. */
   const ownUnit = (r) => Boolean(r.unit) && r.unit !== r.filledUnit;
   const fillUnit = (r, unit) => { r.unit = r.givenUnit = r.filledUnit = unit; };
@@ -365,16 +369,22 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     const asked = which.filter((r) => String(r.test ?? "").trim());
     for (const r of which) if (!String(r.test ?? "").trim()) Object.assign(r, { loinc: "", matched: "", checked: false });
     if (!asked.length) return;
+    const names = asked.map((r) => r.test);
     let out;
     try {
       // By the name as printed while the box still shows the test that name was matched to: its unit may have been corrected since.
       out = await api("/api/labs/match", { method: "POST", keepCache: true, body: { profile_id: profile.id, tests: asked.map((r) => ({
         test: r.printed && r.matched && sameText(r.test, r.matched) ? r.printed : r.test, unit: (ownUnit(r) && r.unit) || null, value: String(r.value ?? "") || null })) } });
     } catch {
-      for (const r of asked) if (!ownUnit(r) && !sameText(r.test, r.wasMatched)) fillUnit(r, "");       // another test's
+      // The code and the unit it was given with are the last test's, if it's another one now.
+      for (const r of asked) if (!sameText(r.test, r.wasMatched)) {
+        Object.assign(r, { loinc: "", matched: "", checked: false });
+        if (!ownUnit(r)) fillUnit(r, "");
+      }
       return;
     }
     asked.forEach((r, n) => {
+      if (r.test !== names[n]) return;       // called something else by now, which is looked up on its own
       const found = out.tests[n];
       r.checked = true;
       r.loinc = found?.loinc || "";
@@ -385,6 +395,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
       if (!r.unit || !ownUnit(r)) fillUnit(r, found?.unit || "");
       if (!found && r.printed && sameText(r.test, r.wasMatched)) r.test = r.printed;     // no longer that test: back to what's printed
       r.wasMatched = r.matched;
+      r.lookedUp = r.test;
     });
   };
 
@@ -404,7 +415,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
   };
 
   const fromReport = (r, offset, date) => ({ test: r.matched_test || r.test, printed: r.test, value: r.value ?? r.value_text ?? "", unit: r.unit, ref_low: r.ref_low, ref_high: r.ref_high,
-    ref_text: r.ref_text, loinc: r.loinc, flag: r.flag, date: r.date || date || null, matched: r.matched_test || "", wasMatched: r.matched_test || "", checked: true, unsure: r.unsure || [],
+    ref_text: r.ref_text, loinc: r.loinc, flag: r.flag, date: r.date || date || null, matched: r.matched_test || "", wasMatched: r.matched_test || "", lookedUp: r.matched_test || r.test, checked: true, unsure: r.unsure || [],
     readHere: r.read_here || "", where: r.where ? { ...r.where, page: r.where.page + offset } : null });
 
   const readFiles = async (list, how, { add = false } = {}) => {
@@ -554,11 +565,11 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     readRows();
     const row = rows[Number(tr.dataset.i)];
     if (!ownUnit(row)) { fillUnit(row, t.unit || ""); tr.querySelector("[data-k=unit]").value = row.unit; }
-    Object.assign(row, { loinc: t.loinc, matched: t.name, wasMatched: t.name, checked: true, printed: sameText(row.printed, t.name) ? "" : row.printed });
+    Object.assign(row, { loinc: t.loinc, matched: t.name, wasMatched: t.name, lookedUp: t.name, checked: true, printed: sameText(row.printed, t.name) ? "" : row.printed });
     if (row.unsure) row.unsure = row.unsure.filter((u) => u !== "test");
     // On to the result at once: what's typed while the record is asked about this test is kept.
     tr.querySelector("[data-k=value]").focus();
-    await checkOnFile();
+    await lookUp(checkOnFile());
     readRows();
     drawRows();
   };
@@ -649,16 +660,16 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
   });
   onDate(m.el, "#lab-date", async (field, paused) => {
     readRows();
-    await checkOnFile();
+    await lookUp(checkOnFile());
     // Stopped for a moment in the middle of typing it: the rows say what's on file once the field is left.
     if (paused && document.activeElement === field) field.addEventListener("blur", () => { readRows(); drawRows(); }, { once: true });
     else { readRows(); drawRows(); }
   });
   // A name or unit typed in is looked up, so the result joins its test's history under that test's usual name. What the page says
   // about a corrected value no longer applies.
-  m.el.addEventListener("change", async (e) => {
-    const k = e.target.dataset?.k;
-    if (!k) return;
+  m.el.addEventListener("change", (e) => { if (e.target.dataset?.k) lookUp(boxLeft(e)); });
+  const boxLeft = async (e) => {
+    const k = e.target.dataset.k;
     const tr = e.target.closest(".lab-row");
     readRows();
     const row = rows[Number(tr.dataset.i)];
@@ -682,7 +693,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     await checkOnFile();
     readRows();
     drawRows();
-  });
+  };
   m.el.addEventListener("click", (e) => {
     if (e.target.dataset?.k === "unit") takeOver(e.target, rows[Number(e.target.closest(".lab-row").dataset.i)]);
   });
@@ -695,8 +706,11 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
   const saveButton = m.el.querySelector("[data-save]");
   const save = async () => {
     closePicker();
+    // A box still being typed in counts as left. On an iPhone, pressing the button doesn't take the focus out of it.
+    const typing = document.activeElement;
+    if (m.el.contains(typing) && typing.matches("input, textarea, select")) typing.blur();
+    await Promise.all([ready, ...looking]);
     readRows();
-    await ready;
     const dateBox = $("#lab-date", m.el);
     if (dateBox && !dateBox.reportValidity()) return;
     // A half-filled row or an unreadable range is pointed out where it is. It's never left out with a message that sounds like success.
@@ -712,9 +726,9 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
       $$(".lab-row", m.el).find((tr) => tr.querySelector("[data-row-problem]").textContent)?.scrollIntoView({ block: "center" });
       return toast("Some rows need fixing before they can be saved. Fix them, or remove them.", "bad");
     }
-    // A name typed and saved without leaving its box hasn't been looked up yet.
-    const unchecked = rows.filter((r, i) => !checks[i].empty && !r.skip && !r.checked);
-    if (unchecked.length) await matchRows(unchecked);
+    // A name that couldn't be looked up when its box was left. Never saved with the code of what it was called before.
+    const unknown = rows.filter((r, i) => !checks[i].empty && !r.skip && (!r.checked || !sameText(r.test, r.lookedUp)));
+    if (unknown.length) await matchRows(unknown);
     const results = rows.flatMap((r, i) => {
       if (checks[i].empty || r.skip) return [];
       const v = String(r.value).trim();
