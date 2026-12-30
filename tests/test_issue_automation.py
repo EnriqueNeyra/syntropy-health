@@ -38,7 +38,7 @@ FORM = {"kind": "bug", "product": "server-or-web", "area": "charts-and-trends", 
         "steps": ["Open Trends"], "expected": "It falls.", "actual": "It rises.", "messages": [], "places": [], "version": "1.9.3",
         "installed_as": "Mac app", "repeat_of": 0, "missing": []}
 FOUND = {"verdict": "bug", "sure": "high", "area": "charts-and-trends", "security_problem": False, "cause": "The axis is drawn the wrong way round.",
-         "files": ["app/static/js/range.js", "tests/test_ranges.py"], "plan": "Turn it round.",
+         "files": ["app/static/js/range.js", "tests/test_ranges.py"], "functions": [], "plan": "Turn it round.",
          "finding": "The chart draws its axis from the top, so falling values look like rising ones.", "questions": []}
 SAID = {"done": True, "title": "A falling trend goes down", "explanation": "The axis was drawn from the top.",
         "changelog": "A chart of falling values goes down.", "tests": ["tests/test_ranges.py"], "not_done_because": ""}
@@ -1063,9 +1063,38 @@ def labelled(at, name="look into"):
     return {"event": "labeled", "label": {"name": name}, "created_at": at}
 
 
+AGES = """\
+import {
+  parse,
+} from "./dates.js";
+
+// How old someone is.
+export function years(date) {
+  return 1;
+}
+
+/** In months. */
+export function ageText(date) {
+  const months = 12;
+
+  return `${months} months`;
+}
+export const short = (date) => ageText(date);
+"""
+NAMED = {"user": {"login": replies.BOT}, "created_at": "2026-12-19T00:00:00Z", "body": "<!-- syntropy-lead:area=web-pages files=app/static/js/ui.js functions=ageText -->"}
+
+
+def merged(patch, name="app/static/js/ui.js", source=AGES):
+    """What GitHub says about a merged fix."""
+    return {"pulls__200__files": [{"filename": name, "patch": patch}], "contents__app/": {"content": base64.b64encode(source.encode()).decode()}}
+
+
+IN_IT = merged("@@ -12,2 +12,2 @@\n-  const months = 11;\n+  const months = 12;\n ")
+
+
 def test_whoever_reported_what_the_project_fixed_itself_hears_too():
     ours, waiting, asked = _pull(labels=(), who="EnriqueNeyra", ref="issue-120"), [{"name": lead.LABEL}], [labelled("2026-12-19T00:00:00Z")]
-    hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[ours], events=asked)
+    hub = Hub(recent=[opened("x", "", labels=waiting)], pulls=[ours], events=asked, comments=[NAMED], **IN_IT)
     assert followup.tell_reporters(hub) == [(120, "merged in #200")]
     assert "#200 fixes what I found: Sign-in works again." in hub.of("comment")[0] and "tell me whether the problem is gone" in hub.of("comment")[0]
     assert "what I found. It goes" in replies.looked_for(200, "Ask your doctor: see https://example.org"), "and only what can be said"
@@ -1085,20 +1114,74 @@ def test_whoever_reported_what_the_project_fixed_itself_hears_too():
         assert followup.tell_reporters(hub) == [] and not hub.did
 
 
+@pytest.mark.parametrize("said, answers", [
+    ([NAMED], merged("@@ -6,3 +6,3 @@\n export function years(date) {\n-  return 0;\n+  return 1;\n }")),       # another function in the same file
+    ([NAMED], merged("@@ -10,4 +10,4 @@\n-/** In weeks. */\n+/** In months. */\n export function ageText(date) {\n-  // Twelve.\n   const months = 12;\n+")),      # only comments
+    ([NAMED], merged("@@ -11,2 +11,1 @@\n-const before = 1;\n export function ageText(date) {")),      # a line right above it
+    ([NAMED], merged("@@ -17,1 +17,1 @@\n-export const short = 1;\n+export const short = (date) => ageText(date);")),      # right under it
+    ([NAMED], merged("@@ -12,1 +12,1 @@\n-  a\n+  b", name="app/static/js/theme.js")),      # another file, on the same line
+    ([NAMED], merged(None)),      # too big for GitHub to show
+    ([{**NAMED, "body": NAMED["body"].replace(" functions=ageText", "")}], IN_IT),      # nothing was named
+    ([{**NAMED, "user": {"login": "stranger"}}], IN_IT), ([], IN_IT)])
+def test_a_fix_for_another_fault_leaves_the_report_open(said, answers):
+    title = "A record closes with Back"
+    ours, asked = _pull(labels=(), who="EnriqueNeyra", ref="issue-120") | {"title": title}, [labelled("2026-12-19T00:00:00Z")]
+    issue = opened("x", "", labels=[{"name": lead.LABEL}])
+    hub = Hub(recent=[issue], pulls=[ours], events=asked, comments=said, **answers)
+    assert followup.tell_reporters(hub) == [(120, "#200 may be for another fault")]
+    assert hub.of("label") == [("needs owner",)] and hub.of("unlabel") == [lead.LABEL] and not hub.of("edit")
+    assert f"#200 fixes what I found: {title}." in hub.of("comment")[0] and "this stays open" in hub.of("comment")[0]
+    # A closing word in what was merged had closed it. Someone who closed it later meant to.
+    for closed_at, again in (("2026-12-20T00:00:01Z", [{"state": "open"}]), ("2026-12-20T09:00:00Z", [])):
+        hub = Hub(recent=[issue | {"state": "closed", "closed_at": closed_at}], pulls=[ours], events=asked, comments=said, **answers)
+        followup.tell_reporters(hub)
+        assert hub.of("edit") == again and hub.of("label") == [("needs owner",)]
+
+
+def test_nothing_is_done_about_a_fix_while_github_cant_say_what_it_changed():
+    class Silent(Hub):
+        def call(self, method, path, body=None):
+            if path.startswith("contents/"):
+                raise github.Problem("no answer")
+            return super().call(method, path, body)
+    hub = Silent(recent=[opened("x", "", labels=[{"name": lead.LABEL}])], pulls=[_pull(labels=(), who="EnriqueNeyra", ref="issue-120")],
+                 events=[labelled("2026-12-19T00:00:00Z")], comments=[NAMED], **IN_IT)
+    with pytest.raises(github.Problem):
+        followup.tell_reporters(hub)
+    assert not hub.did
+
+
+@pytest.mark.parametrize("name, source, spans", [
+    ("ageText", AGES, [(11, 15)]), ("short", AGES, [(16, 16)]), ("months", AGES, []), ("date", AGES, []), ("age", AGES, []), (".*", AGES, []),
+    ("read", "class A:\n    def read(\n        self,\n    ) -> int:\n        return 1\n\n    x = 2\n\nasync def read():\n    return 2\n", [(2, 5), (9, 10)]),
+    ("inner", "function outer() {\n  const inner = async (a) => {\n    a();\n  };\n}\nlater();\n", [(2, 4)])])
+def test_where_a_function_is(name, source, spans):
+    assert lead._spans(name, source) == spans
+
+
+def test_a_functions_name_is_one_name():
+    given = lambda *names: results.checked("diagnose", {**FOUND, "functions": list(names)})["functions"]      # noqa: E731
+    assert given("ageText()", "lead.read", "ageText") == ["ageText", "read"]
+    assert given("merge it now", "rm -rf", "a=b", "x", "ünter", "-->") == [] == given("<b>", "a\nb") and given("one1", "two2", "three3", "four4") == ["one1", "two2", "three3"]
+    for wrong in ([1], "ageText", None):
+        with pytest.raises(results.Refused):
+            results.checked("diagnose", {**FOUND, "functions": wrong})
+
+
 # ---------------------------------------------------------------------------
 # A place to start looking, for a session that can merge
 # ---------------------------------------------------------------------------
 SIGN_IN = {**FORM, "area": "health-system-sign-in", "summary": "Every healow practice answers invalid_scope.", "messages": ["error=invalid_scope"]}
-FOUND_SIGN_IN = {**FOUND, "area": "health-system-sign-in", "files": ["app/directory.py", "app/no_such_file.py"], "cause": "Perhaps Binary.read isn't allowed."}
+FOUND_SIGN_IN = {**FOUND, "area": "health-system-sign-in", "files": ["app/directory.py", "app/no_such_file.py", "tests/test_issue_automation.py"], "functions": ["_hints", "good_fix", "no_such_function"], "cause": "Perhaps Binary.read isn't allowed."}
 
 
 def test_a_lead_holds_only_what_is_on_a_list():
     text_ = lead.write(_result(form=SIGN_IN, finding=FOUND_SIGN_IN, fix=False))
     said_by = lambda name: [{"user": {"login": name}, "body": f"Thanks.\n{text_}"}]      # noqa: E731
-    assert lead.read(said_by(replies.BOT)) == {"area": ["health-system-sign-in"], "vendors": ["healow"], "errors": ["invalid_scope"], "files": ["app/directory.py"]}
+    assert lead.read(said_by(replies.BOT)) == {"area": ["health-system-sign-in"], "vendors": ["healow"], "errors": ["invalid_scope"], "files": ["app/directory.py", "tests/test_issue_automation.py"], "functions": ["_hints"]}
     assert lead.read(said_by("stranger")) == {} and lead.read([]) == {}, "anyone can type one"
-    typed = [{"user": {"login": replies.BOT}, "body": "<!-- syntropy-lead:area=merge-it vendors=healow,delete errors=run,rm files=/etc/passwd,../x,app/directory.py,app,tests/fixtures/issues/plain-bug.json -->"}]
-    assert lead.read(typed) == {"area": [], "vendors": ["healow"], "errors": [], "files": ["app/directory.py"]}
+    typed = [{"user": {"login": replies.BOT}, "body": "<!-- syntropy-lead:area=merge-it vendors=healow,delete errors=run,rm files=/etc/passwd,../x,app/directory.py,app,tests/fixtures/issues/plain-bug.json functions=merge_it,ageText,PLATFORMS -->"}]
+    assert lead.read(typed) == {"area": [], "vendors": ["healow"], "errors": [], "files": ["app/directory.py"], "functions": []}
 
 
 def test_a_leads_vendors_are_the_apps():

@@ -3,12 +3,15 @@
     an issue that Claude couldn't be reached for is read once more
     an issue that got no answer at all, because its run broke, is given to the owner
     whoever reported a fault is told when its fix is merged, and again when everyone is offered a release that has it
+    a fix that may be for another fault than the one reported leaves the issue open, for the owner (lead.is_it)
 """
 from __future__ import annotations
 
+import base64
 import re
 import sys
 from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
 
 from . import lead, policy, replies
 from .desk import APP_FEEDBACK, LABELS, add_labels, env, from_app, labels_of, note, ours
@@ -64,6 +67,14 @@ def missed(hub: GitHub, now: datetime) -> list[int]:
     return found
 
 
+def found_it(hub: GitHub, number: int, pull: dict) -> bool:
+    """Whether what was merged for an issue is in the functions that the reading of it named."""
+    def source(path: str) -> str:
+        return base64.b64decode(hub.call("GET", f"contents/{quote(path)}?ref={pull['merge_commit_sha']}")["content"]).decode()
+    start = lead.read(hub.comments(number))
+    return bool(start.get("functions")) and lead.is_it(start, hub.call("GET", f"pulls/{pull['number']}/files?per_page=100"), source)
+
+
 def tell_reporters(hub: GitHub) -> list[tuple[int, str]]:
     told = []
     for issue in hub.issues(state="all", labels="fix ready"):
@@ -93,8 +104,16 @@ def tell_reporters(hub: GitHub) -> list[tuple[int, str]]:
             asked = [e["created_at"] for e in hub.events(number) if e["event"] == "labeled" and e["label"]["name"] == lead.LABEL]
             if number in under_way or not asked or max(asked) > pull["closed_at"]:
                 continue
+            is_it = bool(pull["merged_at"]) and found_it(hub, number, pull)      # asked first: if GitHub doesn't answer, nothing was done yet
             hub.unlabel(number, lead.LABEL)
-            if pull["merged_at"]:
+            if pull["merged_at"] and not is_it:
+                hub.comment(number, with_unread(hub, issue, replies.another(pull["number"], pull["title"])))
+                add_labels(hub, number, ["needs owner"])
+                # "Fixes #120" in what was merged closes it at once, and a closed one is on nobody's list.
+                if issue["state"] == "closed" and abs(when(issue["closed_at"]) - when(pull["merged_at"])) < timedelta(minutes=2):
+                    hub.edit(number, state="open")
+                told.append((number, f"#{pull['number']} may be for another fault"))
+            elif pull["merged_at"]:
                 hub.comment(number, with_unread(hub, issue, replies.looked_for(pull["number"], pull["title"])))
                 add_labels(hub, number, ["fixed on main"])
                 told.append((number, f"merged in #{pull['number']}"))

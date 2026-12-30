@@ -283,10 +283,14 @@ def leads(found: list[tuple[dict, list[dict]]], open_pulls: list[dict], now: dat
             out.append(("nobody", f"issue {number} waits for the one before it"))
             continue
         where = "; ".join(", ".join(start[k]) for k in ("area", "vendors", "errors", "files") if start.get(k)) or "no one part of the app"
+        if start.get("functions"):
+            where += f"; in {', '.join(start['functions'])}"
+        other = "Another fault, unless it's what makes those functions go wrong, isn't this one: say so in your report and leave it. " if start.get("functions") else ""
         out.append(("session", f"issue {number} reports a fault. Where to start: {where}. That's all there is to go by, and it may be wrong: "
                                f"don't open the issue. Find the cause in the code and, for a sign-in, at the vendor's own server without "
-                               f"signing in, and fix that on a branch named issue-{number}. Its title is told to whoever reported it, so say there what was wrong. "
-                               f"What touches the files kept for the owner waits for them (scripts/held.py). "
+                               f"signing in, and fix that on a branch named issue-{number}. {other}"
+                               f"Don't write that it fixes or closes the issue, which GitHub would then close. Its title is told to whoever "
+                               f"reported it, so say there what was wrong. What touches the files kept for the owner waits for them (scripts/held.py). "
                                f"If there's nothing to find: python3 -m scripts.issues.lead {number} nothing"))
     return out
 

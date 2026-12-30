@@ -1,9 +1,12 @@
 """Where to look for a fault someone reported, for the daily check, without a word of what they wrote.
 
 Whoever works from `python -m scripts.upkeep` can push and merge, so it never reads an issue. But most faults need no more than a
-place to start: a part of the app, a vendor, the name of an error, a few of our own files. Each of those is on a list here or in
-the repository, so the most that an issue can do is choose among them, and send someone to look at a part of the app that's fine.
-The fault itself is then found in the code and, for a sign-in, at the vendor's own server.
+place to start: a part of the app, a vendor, the name of an error, a few of our own files and the functions in them. Each of those is
+on a list here or in the repository, so the most that an issue can do is choose among them, and send someone to look at a part of the
+app that's fine. The fault itself is then found in the code and, for a sign-in, at the vendor's own server.
+
+Whoever looks can come back with another fault than the one that was reported, and can't tell. So a fix closes the report only when it
+changes one of the functions that the reading of it named (`is_it`). Otherwise the fix still counts, and the issue goes to the owner.
 
     python3 -m scripts.issues.lead NUMBER nothing      nothing was found, so the issue goes to the owner
 """
@@ -11,6 +14,7 @@ from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from . import policy, replies, results, text
@@ -55,7 +59,7 @@ def write(result: dict) -> str:
     """The lead, to go unseen under a reply, with which version of the issue was read."""
     form, found = result["form"], result["finding"]
     vendors, errors = named(form, found)
-    parts = {"area": [found["area"]], "vendors": vendors, "errors": errors, "files": found["files"], "read": result.get("read", [])}
+    parts = {"area": [found["area"]], "vendors": vendors, "errors": errors, "files": found["files"], "functions": found["functions"], "read": result.get("read", [])}
     return "<!-- syntropy-lead:" + " ".join(f"{k}={','.join(v)}" for k, v in parts.items() if v) + " -->"
 
 
@@ -66,10 +70,63 @@ def read(comments: list[dict], root: Path = ROOT) -> dict[str, list[str]]:
         if who(comment) != replies.BOT or not (found := MARK.findall(comment.get("body") or "")):
             continue
         given = dict(part.split("=", 1) for part in found[-1].split() if "=" in part)
-        parts = {k: given.get(k, "").split(",") for k in ("area", "vendors", "errors", "files")}
+        parts = {k: given.get(k, "").split(",") for k in ("area", "vendors", "errors", "files", "functions")}
+        files = [f for f in parts["files"] if _here(f, root)][:6]
         return {"area": [a for a in parts["area"] if a in policy.AREAS][:1], "vendors": [v for v in parts["vendors"] if v in VENDORS][:3],
-                "errors": [e for e in parts["errors"] if e in ERRORS][:3], "files": [f for f in parts["files"] if _here(f, root)][:6]}
+                "errors": [e for e in parts["errors"] if e in ERRORS][:3], "files": files,
+                "functions": [n for n in parts["functions"] if any(_spans(n, (root / f).read_text(encoding="utf-8")) for f in files if _code(f))][:3]}
     return {}
+
+
+def _code(name: str) -> bool:
+    """The app's own code. A test's name is a sentence, so those aren't names to choose from."""
+    return name.endswith((".py", ".js")) and not name.startswith("tests/")
+
+
+def _spans(name: str, source: str) -> list[tuple[int, int]]:
+    """The first and last line of each function or class with this name, by how far the lines are indented."""
+    if not re.fullmatch(r"[A-Za-z_]\w{2,59}", name, re.ASCII):
+        return []
+    starts = re.compile(rf"([ \t]*)(?:export )?(?:default )?(?:(?:async )?(?:def|class|function) {name}\b|(?:const|let) {name} = (?:async )?(?:function\b|\(.*=>|\w+ =>))")
+    lines, found = source.split("\n"), []
+    for first, line in enumerate(lines):
+        if not (start := starts.match(line)):
+            continue
+        last = first
+        for at in range(first + 1, len(lines)):
+            text_, in_by = lines[at].strip(), len(lines[at]) - len(lines[at].lstrip())
+            if text_ and (in_by < len(start[1]) or in_by == len(start[1]) and text_[0] not in ")]}"):
+                break
+            last = at if text_ else last
+        found.append((first + 1, last + 1))
+    return found
+
+
+def is_it(start: dict[str, list[str]], changed: list[dict], source: Callable[[str], str]) -> bool:
+    """Whether a merged fix changed one of the functions that the reading named, which is as much as can be known here. `changed` are
+    GitHub's files, and `source` gives one as it is with the fix. No when nothing was named: then nobody can say what it fixed."""
+    for file in changed:
+        name = file["filename"]
+        if name not in start.get("files", []) or not _code(name) or not file.get("patch") or not start.get("functions"):
+            continue
+        spans, at = [s for n in start["functions"] for s in _spans(n, source(name))], 0
+        for line in file["patch"].split("\n"):
+            if hunk := re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", line):
+                at = int(hunk[1])
+            elif line[:1] == "-":
+                # It was between the line before and this one, so in a function only after its first line.
+                if _says(line) and any(first < at <= last for first, last in spans):
+                    return True
+            elif line[:1] != "\\":
+                if line[:1] == "+" and _says(line) and any(first <= at <= last for first, last in spans):
+                    return True
+                at += 1
+    return False
+
+
+def _says(line: str) -> bool:
+    """Whether a line of a patch is more than a comment or nothing."""
+    return bool(line[1:].strip()) and not re.match(r"\s*(?:#|//|/?\*)", line[1:])
 
 
 def unread(issue: dict, comments: list[dict]) -> bool:

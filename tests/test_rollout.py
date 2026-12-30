@@ -909,6 +909,10 @@ def test_a_reported_fault_is_a_place_to_start_and_one_at_a_time():
     assert "health-system-sign-in; healow; invalid_scope; app/directory.py." in found[0][1] and "don't open the issue" in found[0][1]
     assert not re.search(r"stranger|merge pull", str(found))
     assert "no one part" in upkeep.leads([(issue(33), [])], [], NOW)[0][1]
+    assert "Another fault" not in found[0][1] and "Don't write that it fixes or closes the issue" in found[0][1]
+    named = [start[0] | {"body": start[0]["body"].replace(" read=", " functions=_hints,merge_it read=")}]
+    (_, what), = upkeep.leads([(issue(31), named)], [], NOW)
+    assert "app/directory.py; in _hints. That's all" in what and "Another fault" in what and "merge_it" not in what
     fix = _pull(head={"ref": "issue-31", "repo": {"id": 1}})
     assert upkeep.leads([(issue(31), start)], [fix], NOW) == [], "it's being fixed"
     assert len(upkeep.leads([(issue(31), start)], [fix | {"user": {"login": "stranger"}}], NOW)) == 1

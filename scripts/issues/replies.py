@@ -184,5 +184,12 @@ def looked_for(number: int, title: str) -> str:
                             "and I'll post here when it's out.", "I can't be sure it's what you ran into, so once you have that version, tell me whether the problem is gone.")
 
 
+def another(number: int, title: str) -> str:
+    """When the fix isn't in what the reading of the report named, or the reading named nothing."""
+    what = said(" ".join(title.split())[:120].rstrip("."))
+    return _reply("merged", f"I looked for what causes this, and #{number} fixes what I found{f': {what}' if what else ''}. It goes out with the next version. "
+                            "I can't tell whether it's what you ran into, so this stays open, and I've passed it on.")
+
+
 def released(version: str) -> str:
     return _reply("released", f"This is in {version}, which is out now. After you update, let me know whether it works for you.")
