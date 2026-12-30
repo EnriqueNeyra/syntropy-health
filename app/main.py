@@ -268,7 +268,11 @@ def create_app() -> FastAPI:
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Permissions-Policy", PERMISSIONS_POLICY)
-        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        # The iPhone app opens its first page about 0.4 s later with this one: iOS then puts aside the process it has ready
+        # and starts another. The app has no other window for it to be kept apart from (links that open one go to Safari). It's
+        # left out only for a page the app itself asks for, not for one reached from another site, such as a hospital's sign-in.
+        if not (feedback.in_iphone_app(request) and request.headers.get("sec-fetch-site") == "none"):
+            response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
         path = request.url.path
         html = response.headers.get("content-type", "").startswith("text/html")
         # Every page of the app, including addresses that fall back to it (see not_found below).
