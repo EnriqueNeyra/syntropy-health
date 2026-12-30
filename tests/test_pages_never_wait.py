@@ -13,7 +13,8 @@ import pytest
 from tests import pauses
 from tests.test_accounts import _ids, _phone, _signed_in_owner
 
-# Not part of a page: they send a file, wait for news, or go to another site (feedback asks the relay).
+# Not part of a page: they send a file, wait for news, go to another site (feedback asks the relay), or sign a paired computer's window
+# in, which has to be written down before it counts (as do signing in and a phone's own web session).
 NOT_PAGES = ("/api/feedback", "/api/export", "/api/backups", "/api/restore", "/api/oauth", "/api/screens/enter", "/api/update", "/sim/", "/oauth")
 
 
@@ -68,6 +69,18 @@ def test_every_page_answers_while_something_else_is_writing(raw_client, writing,
     writing()
     after = {path: client.get(path, params={"profile": profile}).status_code for path in asked}
     assert after == before
+
+
+def test_a_browser_signed_in_too_long_ago_is_told_so_at_once(raw_client, writing, monkeypatch):
+    """Its session is over after half a year whatever else happens. Tidying it up waited, and the page said the database was busy."""
+    from app.core import auth, db
+    client = _signed_in_owner(raw_client)
+    monkeypatch.setattr(db, "BUSY_TIMEOUT_MS", 300)
+    with db.db() as conn:
+        conn.execute("UPDATE user_sessions SET created_at = ?", (time.time() - auth.SESSION_MAX_AGE - 60,))
+    writing()
+    assert client.get("/api/status").json()["authenticated"] is False
+    assert client.get("/api/summary").status_code == 401
 
 
 def test_a_phone_coming_back_does_not_wait_for_its_own_upload(raw_client, writing):
