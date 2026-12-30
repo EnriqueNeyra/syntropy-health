@@ -1,5 +1,5 @@
 import { get, post } from "../api.js";
-import { nativeNav, setToolbar } from "../app.js";
+import { nativeNav, sayAddress, setToolbar } from "../app.js";
 import { openDocumentEntry } from "./document-entry.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import { filterBar } from "../filters.js";
@@ -178,7 +178,7 @@ export async function render({ el, parts, params, state, navigate }) {
   const keepAddress = () => {
     const query = bar.address();
     if (chosen.type.length > 1) for (const t of chosen.type) query.append("type", t);
-    history.replaceState({ ...history.state, rows: wanted }, "", `#/records${chosen.type.length === 1 ? `/${chosen.type[0]}` : ""}${query.size ? `?${query}` : ""}`);
+    sayAddress(`#/records${chosen.type.length === 1 ? `/${chosen.type[0]}` : ""}${query.size ? `?${query}` : ""}`, { ...history.state, rows: wanted });
   };
 
   const drawList = () => {
@@ -217,19 +217,19 @@ export async function render({ el, parts, params, state, navigate }) {
   /** A document just added: the list has it, and it opens, so it's seen where it went. */
   const showAdded = (id) => { again(); openRecord(id, again); };
 
-  await Promise.all([load(), bar.ready]);
-  // Arriving from adding a document on another page: it opens here. The address then forgets it, so a reload doesn't open it again.
-  if (params.get("open")) {
-    keepAddress();
-    openRecord(params.get("open"), again);
-  }
-
   const done = onAction(el, {
     "clear-all": () => { if (chosen.q) { chosen.q = ""; $("#rec-q", el).value = ""; } bar.clearAll(); },
     open: ({ id }) => openRecord(id, again),
     add: (data, button) => dropdown(button, adds),
     more: () => { wanted = items.length + PAGE; keepAddress(); return load(true); },
   });
+
+  await Promise.all([load(), bar.ready]);
+  // Arriving from adding a document on another page: it opens here. The address then forgets it, so a reload doesn't open it again.
+  if (params.get("open")) {
+    keepAddress();
+    openRecord(params.get("open"), again);
+  }
   return () => { bar.close(); done(); };
 }
 

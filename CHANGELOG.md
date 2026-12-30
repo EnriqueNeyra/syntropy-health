@@ -5,12 +5,55 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **A page you've opened before is there at once, and stays still.** It starts with what it showed last, for up to half an hour, and changes in
+  place if there's something new. It keeps where you were, what you'd opened on it and what you're typing, and waits while a dialog or a menu
+  is open. Charts don't blink, saving a setting doesn't send you back to the top, and an open scan isn't started over.
+- **A page always finishes loading, or says why it can't.** When the connection dropped or the server fell asleep, a page could wait for minutes
+  with nothing to see. It now asks again on a new connection, says within twenty seconds when the server can't be reached, and comes back by
+  itself once it can. A page that's already open stays as it was.
+- **The app opens faster.** The Mac app takes about two seconds instead of nearly five, and the Windows app half as long as before. On a phone or
+  another computer, the app's own files are kept after the first time (by a browser that trusts the server's certificate), and that first
+  time downloads a third as much. Away from home it makes the most difference.
+- **Pages no longer wait for what's being saved.** After a few minutes away, every part of a page waited for whatever was being saved at that
+  moment, such as a phone's upload, and failed when that took more than 15 seconds. Signing in still waits its turn.
+- **Overview doesn't wait for its slowest part.** One that's slow comes into its own place when it's ready, and one that can't be loaded says so
+  there instead of taking the page with it.
+- A lab result you've marked as wrong is no longer an alert, and says so on Overview.
+- **Less waiting between taps on a phone or another computer.** A paired device's connection is kept for a minute and a half instead of a few
+  seconds.
+- **Locking always clears the screen in Firefox.** Once you'd been asked "Leave site?" while files were on their way and had stayed, it signed
+  you out and left your records showing.
+- **"What's changed" says what went up or down for people who weigh themselves now and then.** A weight or VO₂ max with few earlier values
+  kept every measure's change from being shown.
+- **What couldn't be loaded can be asked for again, wherever it happens:** Settings' panels, the alerts, a comparison in Trends, a scan or a
+  record. Records and Timeline open what you tap as soon as the list is there.
+- **The server takes about 40% less memory when it starts, and starts sooner.** What reads scans is loaded with the first scan, and the first
+  page no longer waits while the readings from your phone are counted.
+- On a phone or tablet, small text buttons are easier to tap, dates stay on one line in Prepare and in Ask's tables, and the bookmark beside a
+  scan that isn't in 3D no longer sits on a line of its own.
+- Every Copy button works in a browser that opened Syntropy Health at its home-network address, and Prepare's "today" is right in the evening.
 - **A health system that won't let the app stay connected no longer turns the sign-in away.** The app asks again without that, and
   brings your records in once. This is what kept eClinicalWorks from connecting before 1.11.2, wherever else it may come up.
 - **A long upload finishes on a slow server.** Thousands of readings at once, such as an import or another app's export, could take
   hours: once a step took too long, readings were stored one at a time, with the whole day worked out again after each.
 - **Connecting again at 16 eClinicalWorks practices goes to the right one.** Another practice with the same name had taken their
   place in the directory since the start of December.
+- Days are told by the server's time zone, not UTC, when a restored backup names a zone this computer doesn't know, and the log says so. A
+  count of readings that fails is said there too, and isn't started again with every page.
+- **Saving ends when the server is gone.** On a connection that had gone silent the button stayed busy for a minute or more. It now stops
+  after about 20 seconds and says that it may not have been saved. A slow server is still waited for.
+- What couldn't be loaded is no longer shown as if there were nothing: Ask's conversations, and the computers paired in Settings.
+- The number on the bell can be read in dark mode, a long test name isn't broken in the middle of a word, and a source's name has room on a
+  small phone. The access log says who did something in words, and a visit summary is under Records in the menu.
+- A blood count's unit is written as people write it (×10⁶/µL) wherever it's shown, and the bell follows at once when you mark a result as wrong.
+- **Scans stay when a damaged database is set aside or replaced.** From the page the Mac or Windows app shows when it can't start, "Set It
+  Aside and Start Fresh" moved the database and then deleted every scan's pictures at the next start; restoring an older copy there deleted
+  those added since. They're now kept in the same folder as the database, and come back with it. So are those of a database someone
+  replaces with another by hand, and what can't be moved at that moment is never deleted. A zip restored there brings its scans too, and one from another
+  computer can be signed in to at once.
+- Choosing a database that was set aside brings its last changes too, which were left out if the app had been stopped while it was in use. It
+  opens after a backup from another computer has been restored there as well: this computer's key is kept beside the one that came with it.
+- A zip backup restored from that page can be one that holds its own key. It said the key wasn't on this computer.
 
 ## 1.11.2
 

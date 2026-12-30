@@ -4,7 +4,7 @@
 // charts are in Trends.
 
 import { api, get } from "../api.js";
-import { appBridge, nativeNav } from "../app.js";
+import { appBridge, nativeNav, sayAddress } from "../app.js";
 import { barChart, lineChart, responsive } from "../charts.js";
 import { emptyState, esc, facts, fmtDate, fmtDateTime, fmtDayTime, fmtNum, html, icon, info, loading, modal, mount, onAction, plural, raw, sourceName, toast } from "../ui.js";
 import { amount } from "./trend-tools.js";
@@ -99,13 +99,13 @@ const LOAD_WORDS = {
   none: ["No training yet", "Workouts from the last five weeks will show here."],
 };
 
-export async function render({ el, params, state }) {
+export async function render({ el, params, state, was }) {
   const profile = state.profile;
   let range = readRange(params, RANGE_KEY, "90");
   let type = params.get("type") || "";
-  let limit = PAGE;
+  let limit = was?.limit || PAGE;
   let res = null, tr = null;
-  let progressBy = "";
+  let progressBy = was?.progressBy || "";
   let stops = [];
 
   const load = () => Promise.all([
@@ -115,7 +115,7 @@ export async function render({ el, params, state }) {
 
   const syncAddress = () => {
     const q = [rangeHash(range), type ? `type=${encodeURIComponent(type)}` : ""].filter(Boolean).join("&");
-    history.replaceState(null, "", `#/workouts${q ? `?${q}` : ""}`);
+    sayAddress(`#/workouts${q ? `?${q}` : ""}`);
   };
 
   const head = html`<div class="page-head"><div><h1>Workouts</h1></div></div>`;
@@ -145,7 +145,7 @@ export async function render({ el, params, state }) {
     mount(el, html`${head}
       <div class="toolbar">
         ${rangePicker(range)}
-        ${anyInRange || type ? html`<select class="input toolbar-select" data-type-filter aria-label="Kind of workout">
+        ${anyInRange || type ? html`<select class="input toolbar-select" data-type-filter data-carries-over aria-label="Kind of workout">
           <option value="">All workouts</option>
           ${types.map((t) => html`<option value="${t.name}" ${t.name === type ? "selected" : ""}>${t.name} (${t.count})</option>`)}
           ${type && !types.some((t) => t.name === type) ? html`<option value="${type}" selected>${type} (0)</option>` : ""}
@@ -261,13 +261,25 @@ export async function render({ el, params, state }) {
   [res, tr] = await load();
   draw();
 
-  let seq = 0;
+  let seq = 0, last = { range, type, limit };
   const reload = async () => {
-    syncAddress();
     const n = ++seq;
-    const next = await load();
+    syncAddress();       // at once: the page drawn again meanwhile, for fresh data, is drawn with this choice
+    let next;
+    try { next = await load(); } catch (err) {
+      if (n !== seq) return;
+      // What's listed is still what was chosen before, so the choice is too.
+      ({ range, type, limit } = last);
+      saveRange(range, RANGE_KEY);
+      syncAddress();
+      draw();
+      toast(err.message, "bad");
+      return;
+    }
     if (n !== seq) return;   // a newer choice is already loading
+    last = { range, type, limit };
     [res, tr] = next;
+    document.documentElement.classList.add("no-intro");       // the same page with other numbers, not a new one
     draw();
   };
   const onRange = wireRange(el, () => range, (r) => { range = r; limit = PAGE; saveRange(range, RANGE_KEY); return reload(); });
@@ -283,10 +295,10 @@ export async function render({ el, params, state }) {
     type: ({ name }) => { type = name; limit = PAGE; return reload(); },
     more: () => { limit += PAGE; return reload(); },
     workout: ({ id }) => openWorkout(profile, id),
-    progress: ({ by }) => { progressBy = by; draw(); },
+    progress: ({ by }) => { progressBy = by; document.documentElement.classList.add("no-intro"); draw(); },
     "max-hr": () => openMaxHeartRate(profile, tr.max_hr, reload),
   });
-  return () => { off(); stops.forEach((f) => f()); };
+  return Object.assign(() => { seq += 1; off(); stops.forEach((f) => f()); }, { place: () => ({ limit, progressBy }) });
 }
 
 function workoutRow(w) {

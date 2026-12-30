@@ -10,7 +10,6 @@ import unicodedata
 from collections import Counter, OrderedDict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
-from zoneinfo import ZoneInfo
 
 from app.connectors import fhir_normalize, units
 from app.connectors.fhir_normalize import partial_pressure
@@ -686,21 +685,14 @@ def _dedupe(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
-def _local_zone() -> ZoneInfo:
-    try:
-        return ZoneInfo(settings.timezone_name())
-    except Exception:  # noqa: BLE001
-        return ZoneInfo("UTC")
-
-
 def _local_midnight_utc(day: date) -> str:
-    return datetime(day.year, day.month, day.day, tzinfo=_local_zone()).astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    return datetime(day.year, day.month, day.day, tzinfo=settings.zone()).astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def _on_the_clock(value: str) -> str:
     """A bound as the time on the person's clock, to compare with a time a source gave without an offset."""
     moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    return (moment.astimezone(_local_zone()).replace(tzinfo=None) if moment.tzinfo else moment).isoformat(timespec="seconds")
+    return (moment.astimezone(settings.zone()).replace(tzinfo=None) if moment.tzinfo else moment).isoformat(timespec="seconds")
 
 
 def _parse_bound(value: Optional[str]) -> tuple[Optional[date], bool]:
@@ -1633,6 +1625,11 @@ def conflicting_people(profile_id: str, people: list[dict[str, Any]]) -> list[di
     return [*people, {"full_name": row["name"], "birth_date": row["birth_date"], "sources": ["this person's details"]}]
 
 
+def alert_facts(profile_id: str) -> dict[str, Any]:
+    """Two parts of `summary` for the bell, without the results the person says are wrong."""
+    return {"flagged_labs": flagged_labs(profile_id), "identity_conflict": conflicting_people(profile_id, distinct_people(identities(profile_id)))}
+
+
 def summary(profile_id: str, lab_rows: int = 12) -> dict[str, Any]:
     today = date.today()
     conds = list_records(profile_id, "conditions", limit=500)["items"]
@@ -1647,6 +1644,7 @@ def summary(profile_id: str, lab_rows: int = 12) -> dict[str, Any]:
     allergy_note = (f"No active allergies. {len(inactive_allergies)} marked inactive." if inactive_allergies and not allergies
                     else _no_known_note(allergy_rows) if "no-known-allergies" in statements
                     else "The records say allergies haven't been asked about." if "not-asked" in statements else None)
+    # What the person says is wrong is in here too, with their words: the summary for a visit shows both. Alerts leave it out (`flagged_labs`).
     latest_by_code = _latest_labs(list_records(profile_id, "labs", limit=SUMMARY_LABS)["items"])
     flagged = _out_of_range(latest_by_code, today)
     vitals_latest: "OrderedDict[str, dict[str, Any]]" = OrderedDict()

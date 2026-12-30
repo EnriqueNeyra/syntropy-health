@@ -3,7 +3,7 @@
 
 import { api, get } from "./api.js";
 import { isSample } from "./sample.js";
-import { fmtDate, html, icon, mount, plural, rangeSaid, signed } from "./ui.js";
+import { fmtDate, html, icon, mount, plural, rangeSaid, signed, isoDay } from "./ui.js";
 
 // Earlier versions kept what was seen and dismissed in each browser; the server keeps it now, so clearing alerts on
 // the computer also clears them in the iPhone app. Anything still in this browser is handed over once.
@@ -122,7 +122,7 @@ function collect({ profile, summary, connections, status }) {
   }
   for (const p of status?.problems || []) {
     // Dismissing one lasts the day: it's still true tomorrow, and matters more than anything else here.
-    out.push({ id: `problem:${p.id}:${new Date().toISOString().slice(0, 10)}`, level: "bad", icon: "alert", title: p.title, text: p.text, href: "#/settings/general", action: "Open Settings" });
+    out.push({ id: `problem:${p.id}:${isoDay()}`, level: "bad", icon: "alert", title: p.title, text: p.text, href: "#/settings/general", action: "Open Settings" });
   }
   // About the whole server, not a person: with the owner's own alerts only, so dismissing it once is the end of it.
   if (status?.never_backed_up && profile.id === status.account?.profile_id) {
@@ -160,17 +160,19 @@ function switchTo(id) {
   listeners.forEach((fn) => fn());
 }
 
-/** Recomputes the alerts. Pass data a page already fetched to avoid asking for it twice. */
-export async function refreshAlerts(profile, status, data = null) {
+let again = null;           // asks for them once more, when they couldn't be had
+/** Recomputes the alerts. `known`: the sources, from a page that has just asked for them. */
+export async function refreshAlerts(profile, status, known = null) {
   // A page still loading for the person switched away from has nothing to say about the one on screen now.
   if (!profile || profile.id !== onScreen()) return;
   switchTo(profile.id);
   const turn = ++asked;
+  again = () => { answer = null; listeners.forEach((fn) => fn()); refreshAlerts(profile, status); };
   let next = null;
   try {
     const [summary, connections, marks] = await Promise.all([
-      data ? data.summary : get("/api/summary", { profile: profile.id }),
-      data ? data.connections : get("/api/connections", { profile: profile.id }).then((r) => r.connections),
+      get("/api/summary/alerts", { profile: profile.id }),
+      known || get("/api/connections", { profile: profile.id }).then((r) => r.connections),
       loadState(profile.id),
     ]);
     next = { marks, list: collect({ profile, summary, connections, status }) };
@@ -211,7 +213,8 @@ export function dismiss(id) {
 function nothingToShow() {
   const said = profileId === onScreen() ? answer : null;
   if (said === null) return html`<div class="empty small" role="status">Loading…</div>`;
-  if (!said) return html`<div class="empty small" role="status">Your alerts couldn't be loaded.</div>`;
+  if (!said) return html`<div class="empty small" role="status"><p>Your alerts couldn't be loaded.</p>
+    <button class="btn btn-sm" type="button" data-alerts-again>Try again</button></div>`;
   return html`<div class="empty small"><span class="alert-icon good" style="margin:0 auto 8px">${icon("check")}</span>
     <b>You're all caught up.</b></div>`;
 }
@@ -234,4 +237,5 @@ export function renderPanel(el) {
       ${other.map(item)}
       ${labs.length ? html`<div class="popover-label">Out-of-range results</div>${labs.map(item)}` : ""}
     </div>`);
+  el.querySelector("[data-alerts-again]")?.addEventListener("click", () => again?.());
 }

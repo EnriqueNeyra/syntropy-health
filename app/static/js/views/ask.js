@@ -1,8 +1,8 @@
 // Ask: chat about your health data with the AI chosen in Settings — a local model, your own key, or an agent on this
 // computer (read-only tools, one person at a time).
 import { del, get, patch as change, put, signedOut, unreachableMessage } from "../api.js";
-import { appCan, appScroll, followAddress, setComposer, setToolbar, shell } from "../app.js";
-import { $, confirmDialog, dropdown, emptyState, fmtAgo, html, icon, loading, markdown, modal, mount, plural, toast } from "../ui.js";
+import { appCan, appScroll, followAddress, sayAddress, setComposer, setToolbar, shell } from "../app.js";
+import { $, askAgain, confirmDialog, dropdown, emptyState, fmtAgo, html, icon, loading, markdown, modal, mount, plural, toast, copyText, prefersStill } from "../ui.js";
 import { confirmAiProvider, confirmAiSummary } from "../consent.js";
 import { logo, logoId } from "../ai-logos.js";
 import { openModelPicker, sameChoice } from "../model-picker.js";
@@ -15,7 +15,6 @@ const SUGGESTIONS = [
   "What's my resting heart rate and HRV trend lately?",
   "Prepare questions for my next doctor's visit.",
 ];
-const REDUCED_MOTION = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 // Where a keyboard's Command key is the one for shortcuts; elsewhere Control. (Control on a Mac moves the cursor in text.)
 const MAC_KEYS = /Mac|iP(hone|ad|od)/.test(navigator.platform);
 const keyName = (key, shifted) => (MAC_KEYS ? `⌘${shifted ? "⇧" : ""}${key}` : `Ctrl+${shifted ? "Shift+" : ""}${key}`);
@@ -44,25 +43,6 @@ const historyFor = (messages, question) => [...messages.filter((m) => !m.error &
   .filter((m) => m.content.length <= MAX_QUESTION_CHARS).slice(-(MAX_HISTORY - 1)), { role: "user", content: question }];
 const errorDetail = (body, status) => (Array.isArray(body.detail) ? body.detail.map((d) => d.msg).join("; ") : body.detail) || `Request failed (${status})`;
 
-/** Copies from a click. Without https a browser has no clipboard to ask, and the apps' windows can refuse: the old way still works. */
-async function copyText(value) {
-  try {
-    await navigator.clipboard.writeText(value);
-    return true;
-  } catch {
-    const back = document.activeElement;
-    const box = Object.assign(document.createElement("textarea"), { value });
-    box.style.cssText = "position:fixed;top:0;left:0;opacity:0";
-    document.body.appendChild(box);
-    box.select();
-    let done = false;
-    try { done = document.execCommand("copy"); } catch { /* said below */ }
-    box.remove();
-    back?.focus?.({ preventScroll: true });
-    return done;
-  }
-}
-
 /** A table as tab-separated text, which pastes into a spreadsheet as a table and reads fine anywhere else. */
 const tableText = (table) => [...table.rows].map((r) => [...r.cells].map((c) => c.textContent.trim()).join("\t")).join("\n");
 
@@ -84,15 +64,20 @@ export async function render({ el, state, params, navigate }) {
   const native = appCan("composer") && appCan("toolbar");
   const q = { profile: profile.id };
   const chatPath = (id) => `/api/ai/chats/${encodeURIComponent(id)}?profile=${encodeURIComponent(profile.id)}`;
-  let chats = (await get("/api/ai/chats", q, { fresh: true }).catch(() => ({ chats: [] }))).chats;
+  // One that can't be had isn't passed over for a new one, as if there had never been any.
+  let chats = (await get("/api/ai/chats", q, { fresh: true })).chats;
   let chatId = newId();
   let messages = [];
+  let lost = null;
   // Pick up the conversation in the address or the latest one, unless a new one was asked for (File → New Chat in the
   // desktop app). An address from before switching person names a conversation that isn't theirs.
   if (params?.get("new")) history.replaceState(history.state, "", "#/ask");
   else {
-    const load = (id) => get(`/api/ai/chats/${encodeURIComponent(id)}`, q, { fresh: true }).catch(() => null);
-    const open = (params?.get("chat") && await load(params.get("chat"))) || (chats[0] && await load(chats[0].id));
+    const load = (id) => get(`/api/ai/chats/${encodeURIComponent(id)}`, q, { fresh: true }).catch((err) => { if (err.status === 404) return null; throw err; });
+    const open = (params?.get("chat") && await load(params.get("chat"))) || (chats[0] && await load(chats[0].id).catch((err) => {
+      if (!err.status || err.status === 401) throw err;
+      lost = { id: chats[0].id, err };      // the others, and a new one, still work
+    }));
     if (open) { chatId = open.id; messages = open.messages; }
   }
   let busy = false;
@@ -239,8 +224,8 @@ export async function render({ el, state, params, navigate }) {
   // Follow the answer as it grows, unless the person has scrolled up to read something. In the app the screen itself
   // scrolls, and the app knows whether it's near the bottom.
   const nearBottom = () => native || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-  const toBottom = (smooth, follow = false) => (native ? appScroll("bottom", { animated: smooth && !REDUCED_MOTION(), follow })
-    : log.scrollTo({ top: log.scrollHeight, behavior: smooth && !REDUCED_MOTION() ? "smooth" : "auto" }));
+  const toBottom = (smooth, follow = false) => (native ? appScroll("bottom", { animated: smooth && !prefersStill(), follow })
+    : log.scrollTo({ top: log.scrollHeight, behavior: smooth && !prefersStill() ? "smooth" : "auto" }));
   const drawLatest = () => { latest?.classList.toggle("on", messages.length > 0 && log.scrollHeight - log.scrollTop - log.clientHeight > 120); };
 
   const toolButton = (tool, label, name) => html`<button class="btn btn-ghost btn-icon btn-sm" type="button" data-tool="${tool}" aria-label="${label}" title="${label}">${icon(name)}</button>`;
@@ -351,8 +336,9 @@ export async function render({ el, state, params, navigate }) {
     nodes.clear();
     if (!messages.length) {
       mount(thread, html`<div class="chat-empty enter">
-        <h3>What would you like to know?</h3>
+        <h3>What would you like to know?</h3>${lost ? html`<div data-lost></div>` : ""}
         <div class="ask-ideas">${SUGGESTIONS.map((s) => html`<button type="button" data-suggest="${s}">${s}</button>`)}</div></div>`);
+      if (lost) askAgain($("[data-lost]", thread), { message: `Your last conversation couldn't be opened: ${lost.err.message}` }, () => openChat(lost.id), "small muted");
       if (native) appScroll("top", { animated: false });
       drawLatest();
       return;
@@ -390,7 +376,7 @@ export async function render({ el, state, params, navigate }) {
         r.text = r.target.slice(0, same);
       }
       const backlog = r.target.length - r.text.length;
-      let end = r.text.length + (REDUCED_MOTION() ? backlog : Math.max(3, Math.ceil(backlog / 14)));
+      let end = r.text.length + (prefersStill() ? backlog : Math.max(3, Math.ceil(backlog / 14)));
       const space = r.target.slice(end).search(/\s/);
       end = space < 0 ? r.target.length : Math.min(r.target.length, end + Math.min(space, 16));
       // Written out of sight when another conversation is open: it's all there on coming back.
@@ -578,7 +564,7 @@ export async function render({ el, state, params, navigate }) {
 
   /** The Copy button says it worked, in place. */
   const copied = async (button, value) => {
-    if (!(await copyText(value))) return toast("Couldn't copy that. Select the text and copy it instead.", "bad");
+    if (!(await copyText(value, ""))) return;
     const label = button.getAttribute("aria-label");
     mount(button, icon("check"));
     button.setAttribute("aria-label", "Copied");
@@ -665,7 +651,7 @@ export async function render({ el, state, params, navigate }) {
   const showAddress = () => {
     if (native || left) return;
     if (leavingPanelEntry) { addressWaiting = true; return; }
-    history.replaceState(history.state, "", chats.some((c) => c.id === chatId) ? `#/ask?chat=${chatId}` : "#/ask");
+    sayAddress(chats.some((c) => c.id === chatId) ? `#/ask?chat=${chatId}` : "#/ask", history.state);
   };
 
   /** Puts a conversation on screen: instantly, with what's there going straight to what's next. */
@@ -674,11 +660,12 @@ export async function render({ el, state, params, navigate }) {
     if (text) drafts.set(chatId, text.value);
     chatId = id;
     messages = held;
+    lost = null;
     openingId = null;
     // One that never got an answer goes, unless it's the one still being answered.
     for (const key of unsaved.keys()) if (key !== id && key !== live?.id) unsaved.delete(key);
     drawAll();
-    if (!native && !REDUCED_MOTION()) thread.animate([{ opacity: .55 }, { opacity: 1 }], { duration: 140, easing: "ease-out" });
+    if (!native && !prefersStill()) thread.animate([{ opacity: .55 }, { opacity: 1 }], { duration: 140, easing: "ease-out" });
     panel?.draw({ glide: false });
     panel?.reveal();
     drawBar();
@@ -917,7 +904,7 @@ export async function render({ el, state, params, navigate }) {
       return;
     }
     if (remember) { try { localStorage.setItem(SIDE_CLOSED_KEY, open ? "0" : "1"); } catch { /* it just won't be remembered */ } }
-    const glide = !REDUCED_MOTION() && el.isConnected;
+    const glide = !prefersStill() && el.isConnected;
     const parts = glide ? slideParts() : [];
     const before = parts.map(([part]) => part.getBoundingClientRect());
     const place = readingPlace();

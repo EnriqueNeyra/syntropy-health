@@ -63,6 +63,8 @@ def test_the_window_asks_and_the_page_brings_in_the_folder(browser, choose, fres
     assert s.errors == []
 
 
-def test_a_mac_keeps_its_own_way(choose):
+def test_a_mac_keeps_its_own_way(browser, choose):
+    if browser.browser_type.name == "firefox":
+        pytest.skip("Neither app's window is Firefox, and the test tool doesn't see its dialog for a folder")
     s, choosers = choose("Mac")
     assert len(choosers) == 1 and {"type": "choose-folder"} not in s.page.evaluate("window.said")

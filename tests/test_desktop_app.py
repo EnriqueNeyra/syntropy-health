@@ -655,29 +655,50 @@ def test_restoring_from_the_start_up_page_leaves_out_what_was_removed_since(reco
     assert not [f for f in data.iterdir() if f.name.startswith(".")]
 
 
-def test_restoring_a_zip_brings_its_key_and_uploads(recovery, tmp_path):
-    data = tmp_path / "data"
-    data.mkdir()
+@pytest.mark.parametrize("fits", [True, False])
+def test_restoring_a_zip_brings_its_key_and_uploads(recovery, tmp_path, monkeypatch, fits):
+    """The key here is gone or another computer's, which is when a zip that has its own is wanted. One that isn't what its
+    database was encrypted with never takes the place of the one that is."""
+    from app.core import db, security
+    old, new, other = (security.key_as_file(os.urandom(32)) for _ in range(3))
+    data, elsewhere = tmp_path / "data", tmp_path / "elsewhere"
+    for folder, key in ((data, old), (elsewhere, new if fits else old)):
+        folder.mkdir()
+        (folder / "secret.key").write_bytes(key)
+    monkeypatch.setenv("SYNTROPY_DATA_DIR", str(elsewhere))
+    security.forget_key()
+    good = elsewhere / "syntropy.db"
+    db.ensure_migrated(good)
+    db.reset_migration_cache()
+    conn = db.open_connection(good)
+    conn.execute("INSERT INTO app_settings (key, value, updated_at) VALUES ('marker', '1', '')")
+    conn.close()
+    assert db.is_encrypted(good) == db.HAS_ENCRYPTION
+    monkeypatch.setenv("SYNTROPY_DATA_DIR", str(data))
+    security.forget_key()
     (data / "syntropy.db").write_bytes(os.urandom(5000))
-    (data / "secret.key").write_bytes(b"old" * 10)
     (data / "uploads").mkdir()
     (data / "uploads" / "kept.pdf").write_bytes(b"newer")
-    good = tmp_path / "good.db"
-    _database(good)
     backup = tmp_path / "backup.zip"
     with zipfile.ZipFile(backup, "w") as z:
         z.write(good, "syntropy.db")
-        z.writestr("secret.key", b"new" * 10)
+        z.writestr("secret.key", new if fits else other)
         z.writestr("uploads/report.pdf", b"%PDF")
         z.writestr("uploads/kept.pdf", b"older")
         z.writestr("uploads/../../outside.txt", b"nope")
         z.writestr("elsewhere.txt", b"nope")
     aside = recovery.restore(backup, data / "syntropy.db")
-    assert _marker(data / "syntropy.db") == "good"
-    assert (data / "secret.key").read_bytes() == b"new" * 10 and (aside / "secret.key").read_bytes() == b"old" * 10
+    conn = db.open_connection(data / "syntropy.db")
+    assert conn.execute("SELECT value FROM app_settings WHERE key = 'marker'").fetchone()[0] == "1"
+    conn.close()
+    if fits:
+        assert (data / "secret.key").read_bytes() == new and (aside / "secret.key").read_bytes() == old
+    elif db.HAS_ENCRYPTION:
+        assert (data / "secret.key").read_bytes() == old and not (aside / "secret.key").exists()
     assert (data / "uploads" / "report.pdf").read_bytes() == b"%PDF"
     assert (data / "uploads" / "kept.pdf").read_bytes() == b"newer"
     assert not (tmp_path / "outside.txt").exists() and not (data / "elsewhere.txt").exists()
+    security.forget_key()
 
 
 @pytest.mark.parametrize("make,words", [
@@ -889,7 +910,7 @@ def test_restoring_a_backup_says_what_its_doing(desktop, monkeypatch, tmp_path):
     monkeypatch.setattr(desktop.server, "stop", lambda: True)
     monkeypatch.setattr(desktop, "start_again", lambda: None)
     seen = []
-    monkeypatch.setattr(recovery, "restore", lambda backup, path: seen.append(desktop.window.pages[-1]) or tmp_path)
+    monkeypatch.setattr(recovery, "restore", lambda backup, path, say: seen.append(desktop.window.pages[-1]) or tmp_path)
     desktop.restore_backup()
     assert "Restoring your backup" in seen[0]
 

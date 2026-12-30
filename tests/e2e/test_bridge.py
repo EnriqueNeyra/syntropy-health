@@ -95,7 +95,7 @@ def test_a_link_to_another_section_asks_the_app_to_open_it(app):
 def test_a_confirmation_goes_to_the_app_and_comes_back(app):
     page = app.page
     result = page.evaluate("""async () => {
-      const { confirmDialog } = await import('/static/js/ui.js');
+      const { confirmDialog } = await appModule('ui.js');
       const answer = confirmDialog('Remove?', 'Gone for good.', { confirmLabel: 'Remove', danger: true });
       const sent = window.__sent.filter((m) => m.type === 'confirm').at(-1);
       window.SyntropyConfirm.resolve(sent.id, true);
@@ -108,7 +108,7 @@ def test_a_confirmation_goes_to_the_app_and_comes_back(app):
 def test_a_menu_goes_to_the_app_and_comes_back(app):
     page = app.page
     result = page.evaluate("""async () => {
-      const { dropdown } = await import('/static/js/ui.js');
+      const { dropdown } = await appModule('ui.js');
       window.__chosen = null;
       dropdown(document.body, [{ label: 'One', run: () => { window.__chosen = 1; } }]);
       const sent = window.__sent.filter((m) => m.type === 'menu').at(-1);
@@ -133,7 +133,7 @@ def test_every_script_loads(session):
     js = ROOT / "app" / "static" / "js"
     for path in sorted(js.rglob("*.js")):
         rel = path.relative_to(js).as_posix()
-        page.evaluate("(p) => import(p)", f"/static/js/{rel}")
+        page.evaluate("(name) => appModule(name)", rel)
     assert session.errors == []
 
 
@@ -203,8 +203,8 @@ def test_the_apps_bell_opens_the_alerts_and_not_overview(browser, server, asked)
 def test_alerts_says_theres_nothing_only_once_the_server_has_said_so(browser, server):
     s = Session(browser, server)
     page = s.open("#/settings")
-    held = []
-    page.route("**/api/profiles/*/alerts", lambda route: held.append(route))
+    held, refused = [], []
+    page.route("**/api/profiles/*/alerts", lambda route: refused.append(route.abort()) if refused else held.append(route))
     page.evaluate("location.reload()")
     page.wait_for_selector("#view:not([aria-busy])")
     page.wait_for_function("document.querySelector('.alerts-btn')")
@@ -216,6 +216,7 @@ def test_alerts_says_theres_nothing_only_once_the_server_has_said_so(browser, se
         if held:
             break
         page.wait_for_timeout(100)
+    refused.append("the second try is, too")
     for route in held:
         route.abort()
     panel.get_by_text("Your alerts couldn't be loaded.").wait_for()

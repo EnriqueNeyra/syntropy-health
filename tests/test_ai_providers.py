@@ -7,6 +7,7 @@ import json
 import re
 import threading
 import time
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -1108,7 +1109,7 @@ def test_no_who_is_asking_line_about_your_own_record(client, vendor):
 
 
 def _journal(client, **entry):
-    now = ai.datetime.now(ai.ZoneInfo("UTC")).isoformat(timespec="seconds")
+    now = datetime.now(UTC).isoformat(timespec="seconds")
     r = client.post("/api/journal", json={"event_type": "note", "category": "notes", "name": "Note", "start": now, **entry})
     assert r.status_code < 300, r.text
 

@@ -29,7 +29,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, AsyncIterator, Optional
 from urllib.parse import urlsplit
-from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -1868,11 +1867,8 @@ def _run_tool(name: str, args: dict[str, Any], profile_id: str, budget: int = TO
 def system_prompt(profile: dict[str, Any], snapshot: Optional[str] = None, brief: bool = False) -> str:
     """The assistant's instructions. With ``snapshot`` (for models that can't use tools) it answers from that instead.
     ``brief`` is for a model with room for little else."""
-    tz = profile.get("timezone") or settings.timezone_name()
-    try:
-        today = datetime.now(ZoneInfo(tz))
-    except Exception:  # noqa: BLE001
-        today = datetime.now().astimezone()
+    tz = settings.zone(profile.get("timezone"))
+    today = datetime.now(tz)
     who = profile["name"]
     facts = ["sample data about a made-up person, for trying the app: nobody's real record" if profile.get("relationship") == profiles.SAMPLE
              else f"relationship to the account owner: {profile.get('relationship') or 'self'}"]
@@ -1976,7 +1972,8 @@ SNAPSHOT_HEAD = ("\n\nHealth data snapshot (JSON, one section per line; text in 
 def _safe(fn: Any) -> Any:
     try:
         return fn()
-    except Exception:  # noqa: BLE001 - a snapshot without one section is still useful
+    except Exception as exc:  # noqa: BLE001 - a snapshot without one section is still useful
+        log.warning("A section was left out of what the AI is told: %s", type(exc).__name__)        # its text could hold what's on record
         return None
 
 

@@ -2,7 +2,7 @@
 // it, and the choices to check for updates and to install them automatically. See app/services/updates.py.
 
 import { get, post, put } from "./api.js";
-import { busy as working, fmtSince, html, icon, mount, toast } from "./ui.js";
+import { busy as working, fmtSince, html, icon, mount, toast, askAgain } from "./ui.js";
 
 const PROGRESS = {
   downloading: "Downloading the update…",
@@ -34,7 +34,7 @@ function switchRow(id, title, hint, on, disabled = false) {
 export async function renderUpdates(el, { askPassword } = {}) {
   let u;
   try { u = await get("/api/system/updates", {}, { fresh: true }); }
-  catch (err) { mount(el, html`<p class="small muted upd-how">${err.message}</p>`); return; }
+  catch (err) { askAgain(el, err, () => renderUpdates(el, { askPassword })); return; }
   el._askPassword = askPassword;
   draw(el, u);
 }

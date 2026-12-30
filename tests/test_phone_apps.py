@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import http.client
 import json
+import re
 import secrets
 import ssl
 import zlib
@@ -169,9 +170,13 @@ def _uses_everything(phone: App, paired: dict) -> None:
 
     # Its screens are the server's pages, opened with the session it's given.
     cookie = phone.call("POST /api/devices/web-session", {})["cookie"]
-    page = phone.send("GET", "/", headers={"Cookie": f"{cookie['name']}={cookie['value']}",
-                                           "User-Agent": f"Mozilla/5.0 (iPhone) {phone.agent} SyntropyNav/1"})
-    assert page.status == 200 and b"/static/js/app.js" in page.body
+    as_a_page = {"Cookie": f"{cookie['name']}={cookie['value']}", "User-Agent": f"Mozilla/5.0 (iPhone) {phone.agent} SyntropyNav/1"}
+    page = phone.send("GET", "/", headers=as_a_page)
+    assert page.status == 200
+    named = re.findall(rb'(?:src|href)="(/static/[^"]+\.(?:js|css))"', page.body)
+    assert any(name.endswith(b"/js/app.js") for name in named) and any(name.endswith(b"/css/app.css") for name in named)
+    for name in named:
+        assert phone.send("GET", name.decode(), headers=as_a_page).status == 200, name
 
     # Disconnected in the app: the server forgets it, and says so in the ways the app understands.
     phone.call("POST /api/devices/self/revoke", {})

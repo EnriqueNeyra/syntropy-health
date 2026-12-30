@@ -8,7 +8,7 @@ import { printLetter } from "./records-request.js";
 import { lineChart, rangeStrip, responsive } from "../charts.js";
 import { flagWord, isFlagged, orderedParts, pressureName, resultFormat, splitUnit } from "./trend-tools.js";
 import {
-  capitalize, confirmDialog, fmtDate, fmtDateTime, html, icon, loading, modal, mount, rangeSaid, recordDate, recordKind, resultStatus, signed, sourceName, toast,
+  capitalize, confirmDialog, fmtDate, fmtDateTime, html, icon, loading, modal, mount, rangeSaid, recordDate, recordKind, resultStatus, signed, sourceName, toast, copyText,
 } from "../ui.js";
 
 const some = (v) => v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.filter(Boolean).length);
@@ -341,12 +341,7 @@ function wire(el, r, text, { leave, done }) {
   el.querySelector("[data-print]")?.addEventListener("click", () => {
     printLetter(`${r.title}\n${[fmtDate(r.effective_at), sourceName(r.source_name)].filter(Boolean).join(", ")}\n\n${plainNote(text)}`);
   });
-  // The clipboard needs a secure page: opened by its home-network address over plain http, it isn't there.
-  const copy = el.querySelector("[data-copy]");
-  if (copy) copy.addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText(plainNote(text)); toast("Copied"); }
-    catch { toast("Copy isn't available here; select the text instead.", "bad"); }
-  });
+  el.querySelector("[data-copy]")?.addEventListener("click", () => copyText(plainNote(text)));
 }
 
 export async function openRecord(id, onChange) {
@@ -369,9 +364,7 @@ export async function openRecord(id, onChange) {
 /** A record as a page (#/_record/<id>): the iPhone app's record screen. Its heading becomes the screen's title. */
 export async function render({ el, parts }) {
   const id = decodeURIComponent(parts[0] || "");
-  let r;
-  try { r = await get(`/api/records/${encodeURIComponent(id)}`); }
-  catch (err) { mount(el, html`<div class="banner bad"><div class="grow"><b>This record couldn't be opened.</b><p>${err.message}</p></div></div>`); return; }
+  const r = await get(`/api/records/${encodeURIComponent(id)}`);
   const text = fullText(r), chart = historyOf(r);
   mount(el, html`<div class="page-head"><div><h1>${recordTitle(r)}</h1></div></div><div class="card record-page">${recordBody(r, text, chart)}</div>`);
   // After a delete the screen has nothing left to show: back to where it was opened from (which then redraws).

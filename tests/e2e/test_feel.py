@@ -293,7 +293,7 @@ def test_the_places_a_held_card_is_offered_are_where_the_browser_puts_it(browser
     page = s.open("#/overview")
     page.wait_for_selector("#dash .dash-item.is-tile")
     off = page.evaluate("""async () => {
-      const { pack } = await import("/static/js/dash-grid.js");
+      const { pack } = await appModule("dash-grid.js");
       const grid = document.querySelector("#dash"), at = grid.getBoundingClientRect();
       const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").length, step = (grid.clientWidth + 16) / cols;
       const items = [...grid.querySelectorAll(".dash-item")], wrong = [];
@@ -526,7 +526,7 @@ def test_a_notification_goes_away_where_it_is(moving, kind):
     """It took on the full-screen sign-in cover's style for its last moments, and the whole window flashed its colour."""
     page = moving.open("#/overview")
     seen = page.evaluate("""async (kind) => {
-      const { toast } = await import("/static/js/ui.js");
+      const { toast } = await appModule("ui.js");
       toast("Saved", kind);
       const el = document.querySelector("#toasts .toast");
       await Promise.all(el.getAnimations().map((a) => a.finished));

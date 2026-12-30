@@ -401,8 +401,8 @@ class MacWindow:
         AppleEvents.setEventHandler_andSelector_forEventClass_andEventID_(self.menu_target, b"quitAsked:withReply:", AEVT, QUIT)
         self.url_observer = _URLObserver.alloc().initWithCallback_(self._location_changed)
         wk.addObserver_forKeyPath_options_context_(self.url_observer, "URL", 0, None)
-        # The page normally says it's ready well before this.
-        AppHelper.callLater(4.0, self._show_if_hidden)
+        # The page normally says it's ready before this. A server that takes longer to start says so in the window.
+        AppHelper.callLater(1.5, self._show_if_hidden)
 
     def _show_if_hidden(self) -> None:
         if not self.shown and not self.background:

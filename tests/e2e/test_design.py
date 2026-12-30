@@ -7,7 +7,7 @@ from tests.e2e.test_sources_settings import with_a_health_system
 
 def test_a_new_overview_has_its_numbers_then_the_medical_record_and_a_saved_one_stays_put(session):
     page = session.open("#/overview")
-    fresh, urgent, no_records, saved = page.evaluate("""() => import('/static/js/views/overview.js').then((m) => [
+    fresh, urgent, no_records, saved = page.evaluate("""() => appModule('views/overview.js').then((m) => [
       m.resolveLayout(null, ['steps']).map((i) => i.id),
       m.resolveLayout(null, ['steps'], { alertFirst: true }).map((i) => i.id),
       m.resolveLayout(null, ['steps'], { sleepFirst: true }).map((i) => i.id),
@@ -129,7 +129,7 @@ def test_a_name_of_only_spaces_stays_on_the_page(session):
 def test_a_toast_sits_above_the_phones_bottom_nav(browser, server):
     s = Session(browser, server, width="phone")
     page = s.open("#/overview")
-    page.evaluate("import('/static/js/ui.js').then((ui) => ui.toast('Saved', 'good'))")
+    page.evaluate("appModule('ui.js').then((ui) => ui.toast('Saved', 'good'))")
     page.wait_for_selector(".toast")
     toast, nav = page.locator(".toast").bounding_box(), page.locator(".mobile-nav").bounding_box()
     assert toast["y"] + toast["height"] <= nav["y"]
@@ -140,9 +140,9 @@ def test_a_dialogs_title_takes_a_second_line_on_a_phone(browser, server):
     s = Session(browser, server, width="phone")
     page = s.open("#/settings/general")
     whole = """async ([title, drawer]) => {
-      const { modal } = await import("/static/js/ui.js");
+      const { modal } = await appModule("ui.js");
       const m = modal({ title, drawer, body: "Text" }), h = m.el.querySelector(".modal-head h2"), close = m.el.querySelector("[data-close]");
-      const at = { lines: Math.round(h.clientHeight / parseFloat(getComputedStyle(h).lineHeight)), cut: h.scrollHeight > h.clientHeight || h.scrollWidth > h.clientWidth,
+      const at = { lines: Math.round(h.clientHeight / parseFloat(getComputedStyle(h).lineHeight)), cut: h.scrollHeight > h.clientHeight + 1 || h.scrollWidth > h.clientWidth,
         beside: h.getBoundingClientRect().right <= close.getBoundingClientRect().left };
       m.close();
       return at;

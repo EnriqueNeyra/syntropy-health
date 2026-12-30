@@ -3,7 +3,7 @@
 // side by side instead of on two different pages.
 
 import { del, get } from "../api.js";
-import { appBridge, nativeNav } from "../app.js";
+import { appBridge, nativeNav, redrawPage, sayAddress } from "../app.js";
 import { barChart, lineChart, listLine, rangeStrip, responsive } from "../charts.js";
 import { metricUnit, metricValue } from "./overview.js";
 import { drawSleep } from "./sleep-view.js";
@@ -15,7 +15,7 @@ import { convert, displayUnit, feet, recordValue } from "../units.js";
 import { openRecord } from "./record-detail.js";
 import { cannotPickFiles, openLabEntry } from "./lab-entry.js";
 import {
-  scrollToTop,
+  breakable, powers, scrollToTop,
   $, $$, confirmDialog, emptyState, facts, fmtDate, fmtNum, fromTo, html, icon, info, loading, modal, mount, onAction, plural, prefersStill, raw, resultStatus, signed, sourceName, toast,
 } from "../ui.js";
 
@@ -53,7 +53,7 @@ async function openReadings(profile, { metric, label, leftOut = false }, onChang
                                                                 limit: READINGS_SHOWN }, { fresh: true });
     if (samples.length >= READINGS_SHOWN) until.closest("label").hidden = false;
     mount(rows, samples.length ? html`
-      <div class="list">${samples.map((s) => html`<div class="list-item">
+      <div class="list flush">${samples.map((s) => html`<div class="list-item">
         <div class="grow" style="min-width:0"><div class="title">${metric ? "" : `${s.label}: `}${readingText(s)}</div>
           ${facts(new Date(s.start_date).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }), sourceName(s.source_name))}
           ${leftOut ? html`<div class="meta">${LEFT_OUT_REASON[s.flag] || ""}</div>` : ""}</div>
@@ -191,8 +191,8 @@ async function resultWithoutNumber(profileId, code, title, category) {
   };
 }
 
-export async function render({ el, parts, params, state, navigate }) {
-  const profile = state.profile;
+export async function render({ el, parts, params, state, navigate, was }) {
+  const profile = state.profile, asked = location.hash;
   mount(el, loading(3));
   const [labs, vitals, { metrics, left_out: leftOut }, signals] = await Promise.all([
     get("/api/observations", { profile: profile.id, category: "labs", spark: true }).then((r) => r.items),
@@ -215,7 +215,7 @@ export async function render({ el, parts, params, state, navigate }) {
   const topics = TOPICS.filter(([k]) => items.some((i) => i.topic === k));
   const addReport = () => openLabEntry(profile, (address) => navigate(address), { report: true });
   // The page again, from what's stored now: a removed reading can change a day, its measure's latest value, or whether it's listed.
-  const redraw = () => navigate(location.hash);
+  const redraw = redrawPage;
   const seeLeftOut = () => openReadings(profile, { leftOut: true }, redraw);
 
   if (!items.length) {
@@ -240,11 +240,12 @@ export async function render({ el, parts, params, state, navigate }) {
     const inTopic = items.filter((i) => i.topic === topic);
     selected = inTopic.find((i) => isFlagged(i.interpretation)) || inTopic[0];
   }
-  let filter = "";
+  let filter = was?.filter || "";
   let days = savedDays();
-  let source = "";
-  let unitChoice = 0;
-  let clinicalDays = 0;
+  const shown = was?.key === selected?.key ? was : null;       // how its chart was set, before the page was drawn again
+  let source = shown?.source || "";
+  let unitChoice = shown?.unitChoice || 0;
+  let clinicalDays = was?.clinicalDays || 0;
   let showMarkers = markersOn();
   // Comparing the chosen measure with another (kept in the address, so a link from an insight opens it).
   const cmp = { b: params.get("compare") || null, lag: Number(params.get("lag")) || 0 };
@@ -259,7 +260,7 @@ export async function render({ el, parts, params, state, navigate }) {
       <a class="topic" href="#/trends/${k}" data-action="topic" data-topic="${k}" role="tab">${label}</a>`)}</div>
     <div class="split" id="tr-layout">
       <div class="card split-list">
-        <div class="split-filter search" id="tr-filter-wrap">${icon("search")}<input class="input" id="tr-filter" placeholder="Filter" aria-label="Filter this list"></div>
+        <div class="split-filter search" id="tr-filter-wrap">${icon("search")}<input class="input" id="tr-filter" value="${filter}" placeholder="Filter" aria-label="Filter this list" data-carries-over></div>
         <div id="tr-list"></div>
       </div>
       <div class="split-detail stack" id="tr-detail"></div>
@@ -278,7 +279,7 @@ export async function render({ el, parts, params, state, navigate }) {
   // (pull to refresh, a change on another screen, another person) would show that chart in the list's place, with no
   // way back to the list.
   let chartPushed = false;
-  const address = () => history.replaceState(null, "", nativeNav && !detailScreen ? `#/trends/${topic}` : hashFor(selected));
+  const address = () => sayAddress((nativeNav ? !detailScreen : narrow() && !showDetail) ? `#/trends/${topic}` : hashFor(selected));
   if (detailScreen) {
     $("#tr-tabs", el).hidden = true;
     el.dataset.appTitle = selected.title;     // the screen's title in the app, instead of "Trends"
@@ -334,7 +335,7 @@ export async function render({ el, parts, params, state, navigate }) {
       <div class="list">${list.map((it) => html`
         <div class="list-item clickable ${it.key === selected?.key ? "selected" : ""}" data-action="pick" data-key="${it.key}" tabindex="0" role="button"
           aria-current="${it.key === selected?.key}">
-          <div class="grow" style="min-width:0"><div class="title">${it.title}</div>${small(it, date)}</div>
+          <div class="grow" style="min-width:0"><div class="title">${breakable(it.title)}</div>${small(it, date)}</div>
           ${raw(listLine(it.spark || []))}
           <div class="value">${splitUnit(it.value)}${isFlagged(it.interpretation) ? html`<span class="out-of-range">${flagWord(it.interpretation)}</span>` : ""}${
             TREND_WORDS[it.trend] ? html`<span class="sr-only">, ${TREND_WORDS[it.trend]}</span>` : ""}</div>
@@ -418,7 +419,7 @@ export async function render({ el, parts, params, state, navigate }) {
       <div class="card card-pad">
         ${trendHead(s.title, headed, pts.length > 1 || hasComponents ? rangeButtons(clinicalDays, CLINICAL_PERIODS, "clinical-period") : "")}
         ${unitSets.length > 1 ? html`<div class="trend-actions" style="margin:0 0 14px"><div class="seg" role="group" aria-label="Unit">${unitSets.map((u, i) => html`<button
-          class="${u === shownSet ? "active" : ""}" data-action="unit" data-index="${i}" aria-pressed="${u === shownSet}">${u.unit || "No unit"} (${u.points.length})</button>`)}</div>
+          class="${u === shownSet ? "active" : ""}" data-action="unit" data-index="${i}" aria-pressed="${u === shownSet}">${powers(u.unit) || "No unit"} (${u.points.length})</button>`)}</div>
           <span class="small muted">Units that can't be converted get their own chart.</span></div>` : ""}
         ${drawn ? html`<div id="tr-chart" class="${strip ? "strip" : ""}"></div>` : ""}
         ${facts.some(Boolean) && !wordsOnly ? html`<div class="stat-row">${facts}</div>` : ""}
@@ -679,7 +680,7 @@ export async function render({ el, parts, params, state, navigate }) {
     },
     back: () => {
       if (chartPushed) { chartPushed = false; history.back(); return; }
-      showDetail = false; layout(); scrollToTop();
+      showDetail = false; layout(); address(); scrollToTop();
     },
     range: ({ days: d }, btn) => { days = Number(d); saveDays(days); pressed(btn); return drawDetail(); },
     unit: ({ index }) => { unitChoice = Number(index) || 0; return drawDetail(); },
@@ -693,6 +694,7 @@ export async function render({ el, parts, params, state, navigate }) {
     },
     open: ({ id }) => id && openRecord(id),
   });
-  address();
-  return () => { off(); turns.removeEventListener("change", layout); if (stopResize) stopResize(); };
+  if (location.hash === asked) address();        // not if a link asked for another chart while this one was being drawn
+  return Object.assign(() => { off(); turns.removeEventListener("change", layout); if (stopResize) stopResize(); },
+    { place: () => ({ filter, key: selected?.key, source, unitChoice, clinicalDays }) });
 }

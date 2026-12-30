@@ -20,7 +20,7 @@ import time
 from typing import Any, Optional
 
 from app.core import security
-from app.core.db import audit, db, new_id, read, rows_to_dicts
+from app.core.db import audit, db, new_id, note_if_free, read, rows_to_dicts
 
 TOKEN_PREFIX = "sh_screen_"
 # Only ever set through the network door, which is HTTPS: the __Host- prefix has browsers refuse it from anything else
@@ -99,8 +99,7 @@ def authenticate(token: Optional[str], *, cookies: bool = True) -> Optional[dict
     screen = dict(row)
     now = time.time()
     if now - (screen.get("last_seen_at") or 0) > SEEN_EVERY_S:
-        with db() as conn:
-            conn.execute("UPDATE screens SET last_seen_at = ? WHERE id = ?", (now, screen["id"]))
+        note_if_free("UPDATE screens SET last_seen_at = ? WHERE id = ?", (now, screen["id"]))
     return screen
 
 
