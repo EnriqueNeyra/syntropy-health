@@ -96,11 +96,16 @@ export async function render({ el, params, state, was }) {
   let limit = was?.limit || PAGE;
   let res = null;
   let recent = null;       // the last 30 days of check-ins and moods, for today's card and the strips
+  let left = false;
 
   const load = () => get("/api/biometrics/events", {
     profile: profile.id, view: "journal", ...rangeQuery(range), category: category || undefined, q: q || undefined, limit,
   });
-  const loadRecent = () => get("/api/biometrics/events", { profile: profile.id, view: "journal", days: STRIP_DAYS, limit: 2000 });
+  const loadRecent = async () => {
+    // The page was left while a check-in was being saved, and opened again: whether there's one today is known after that.
+    if (saving.has(draftKey)) without(await saving.get(draftKey));
+    return get("/api/biometrics/events", { profile: profile.id, view: "journal", days: STRIP_DAYS, limit: 2000 });
+  };
   // The slices bookmarked in Scans, in the same range, as entries that open the scan at that slice.
   const loadMarks = () => {
     const r = rangeQuery(range);
@@ -131,28 +136,43 @@ export async function render({ el, params, state, was }) {
     <div id="jr-body">${loading(3)}</div>`);
 
   // ------------------------------------------------------------------ today's check-in
-  // What's picked on the card but not saved yet. It's kept for this tab, for this person, so a session running out or a
-  // reload doesn't lose it.
-  const draftKey = `syntropy-checkin:${state.status?.account?.id}:${profile.id}:${dayKey(new Date())}`;
-  let draft = null;
-  try { draft = JSON.parse(sessionStorage.getItem(draftKey)); } catch {}
-  let started = Boolean(draft);         // it says something of theirs, not only what's saved
-  const keepDraft = () => { started = true; try { sessionStorage.setItem(draftKey, JSON.stringify(draft)); } catch {} };
-  const dropDraft = () => { started = false; try { sessionStorage.removeItem(draftKey); } catch {} };
-  const todays = () => recent?.events.find((e) => e.event_type === "check_in" && e.manual && dayKey(e.start_date) === dayKey(new Date()));
-
-  /** There's a mood, and something the saved check-in doesn't have. Not before it's known whether there is one. */
-  const canSave = () => {
-    const saved = todays();
-    return recent && draft.mood != null && !(saved && draft.mood === saved.value && (draft.energy || null) === (saved.metadata?.energy || null)
-      && (draft.stress || null) === (saved.metadata?.stress || null) && draft.note.trim() === (saved.note || "").trim());
+  // What was picked or typed on the card and isn't saved yet, and only that: the rest is as today's check-in has it, whenever that's
+  // here or changes. It's kept for this tab, for this person, so a session running out or a reload doesn't lose it.
+  const draftKey = `syntropy-checkin-touched:${state.status?.account?.id}:${profile.id}:${dayKey(new Date())}`;
+  const kept = () => { try { return JSON.parse(sessionStorage.getItem(draftKey)) || {}; } catch { return {}; } };
+  const keep = (what) => { try { if (Object.keys(what).length) sessionStorage.setItem(draftKey, JSON.stringify(what)); else sessionStorage.removeItem(draftKey); } catch { /* storage is off */ } };
+  let touched = kept();
+  /** Forgets what has been saved, but not what was changed again since. */
+  const without = (sent) => {
+    const rest = (what) => Object.fromEntries(Object.entries(what).filter(([k, v]) => v !== sent[k]));
+    if (left) return keep(rest(kept()));         // another drawing of this page may have added to it
+    touched = rest(touched);
+    keep(touched);
   };
-  const drawSave = () => { const save = $('[data-action="save-checkin"]', el); if (save) save.disabled = !canSave(); };
+  const todays = () => recent?.events.find((e) => e.event_type === "check_in" && e.manual && dayKey(e.start_date) === dayKey(new Date()));
+  const onCard = () => { const saved = todays(); return { mood: null, energy: null, stress: null, note: "", ...(saved && asSaved(saved)), ...touched }; };
+
+  /** There's a mood, and something the saved check-in doesn't have. Not before it's known whether there is one, nor while one is being saved. */
+  const canSave = () => {
+    const saved = todays(), d = onCard();
+    return Boolean(recent) && !saving.has(draftKey) && d.mood != null && !(saved && d.mood === saved.value && (d.energy || null) === (saved.metadata?.energy || null)
+      && (d.stress || null) === (saved.metadata?.stress || null) && d.note.trim() === (saved.note || "").trim());
+  };
+  const drawSave = () => { const save = $('[data-action="save-checkin"]', el); if (save && !saving.has(draftKey)) save.disabled = !canSave(); };
+
+  /** The last 30 days are here. A note begun before that goes under the one that was saved today, rather than in its place unseen. */
+  const cameIn = (now) => {
+    recent = now;
+    if (!touched.early) return;
+    const was = todays()?.note;
+    delete touched.early;
+    if (!touched.note?.trim()) delete touched.note;
+    else if (was) touched.note = `${was}\n${touched.note}`;
+    keep(touched);
+  };
 
   const drawCheckin = () => {
-    const saved = todays();
-    const d = draft || (saved ? asSaved(saved) : { mood: null, energy: null, stress: null, note: "" });
-    draft = d;
+    const saved = todays(), d = onCard();
     const scale = (name, list, current) => html`<div class="jr-scale" role="radiogroup" aria-label="${name}">${list.map(([v, label]) => html`
       <button type="button" role="radio" class="${current === v ? "active" : ""}" aria-checked="${current === v}" data-action="pick" data-field="${name.toLowerCase()}" data-value="${v}">${label}</button>`)}</div>`;
     remount($("#jr-checkin", el), html`
@@ -173,11 +193,15 @@ export async function render({ el, params, state, was }) {
             <button class="btn btn-sm btn-ghost" data-action="new" data-kind="medication">${icon("pill")} Medication</button>
             <button class="btn btn-sm btn-ghost" data-action="new" data-kind="period">${icon("heart")} Period</button>
           </div>
-          <button class="btn btn-primary" data-action="save-checkin" ${canSave() ? "" : "disabled"}>${saved ? "Update check-in" : "Save check-in"}</button>
+          <button class="btn btn-primary" data-action="save-checkin" ${saving.has(draftKey) ? "disabled aria-busy=true" : canSave() ? "" : "disabled"}>${saved ? "Update check-in" : "Save check-in"}</button>
         </div>
       </div>`);
     const note = $("#jr-quick-note", el);
-    if (note.value !== d.note) note.value = d.note;
+    if (note.value !== d.note) {
+      const typing = document.activeElement === note, after = note.value.length - note.selectionEnd;
+      note.value = d.note;
+      if (typing) note.setSelectionRange(d.note.length - after, d.note.length - after);
+    }
   };
 
   // ------------------------------------------------------------------ the last 30 days
@@ -285,8 +309,7 @@ export async function render({ el, params, state, was }) {
   /** After something was saved. A check-in that's begun and not saved stays as it is. */
   async function reloadAll() {
     const cards = async () => {
-      recent = await loadRecent();
-      if (!started) draft = null;
+      cameIn(await loadRecent());
       drawCheckin(); drawMonth();
     };
     await Promise.all([reload(), cards().catch((err) => { if (recent) toast(err.message, "bad"); })]);
@@ -296,7 +319,7 @@ export async function render({ el, params, state, was }) {
   const search = () => { if (q !== box.value.trim()) { q = box.value.trim(); limit = PAGE; reload(); } };
   box.addEventListener("input", debounce(search, 250));
   box.addEventListener("change", search);        // left just after the last letter
-  el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note" && draft) { draft.note = e.target.value; keepDraft(); drawSave(); } });
+  el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note") { touched.note = e.target.value; if (!recent) touched.early = true; keep(touched); drawSave(); } });
   const byId = (id) => res?.events.find((e) => e.id === id);
 
   const off = onAction(el, {
@@ -307,9 +330,8 @@ export async function render({ el, params, state, was }) {
     new: ({ kind }) => openEntry(profile, null, reloadAll, [...(recent?.events || []), ...(res?.events || [])], kind),
     entry: ({ id }) => { const e = byId(id); if (e) (e.manual ? openEntry(profile, e, reloadAll, res.events) : openDeviceEntry(e)); },
     pick: ({ field, value }, btn) => {
-      draft[field] = Number(value);
-      draft.note = $("#jr-quick-note", el)?.value ?? draft.note;
-      keepDraft();
+      touched[field] = Number(value);
+      keep(touched);
       // Only what changed: drawing the card again would snap the choice into place rather than easing it.
       for (const b of btn.closest("[role=radiogroup]").querySelectorAll("[role=radio]")) {
         b.classList.toggle("active", b === btn);
@@ -319,38 +341,39 @@ export async function render({ el, params, state, was }) {
       drawSave();
     },
     "save-checkin": async (_, btn) => {
-      const saved = todays();
-      const body = checkinEntry({ mood: draft.mood, energy: draft.energy, stress: draft.stress,
-        note: $("#jr-quick-note", el).value, start: saved ? saved.start_date : new Date().toISOString() });
-      draft.note = body.note || "";
-      keepDraft();
-      const letGo = hold(btn), sent = JSON.stringify(draft);
+      if (!canSave()) return;
+      const saved = todays(), sent = { ...touched };
+      const body = checkinEntry({ ...onCard(), start: saved ? saved.start_date : new Date().toISOString() });
+      const letGo = hold(btn);
+      const answer = saved ? put(`/api/journal/${saved.id}?profile=${encodeURIComponent(profile.id)}`, body)
+        : post("/api/journal", body, { profile: profile.id });
+      saving.set(draftKey, answer.then(() => sent, () => ({})));
       let entry;
-      try {
-        entry = saved ? await put(`/api/journal/${saved.id}?profile=${encodeURIComponent(profile.id)}`, body)
-          : await post("/api/journal", body, { profile: profile.id });
-      } catch (err) { letGo(); toast(err.message, "bad"); return; }
+      try { entry = await answer; } catch (err) { saving.delete(draftKey); letGo(); drawSave(); toast(err.message, "bad"); return; }
+      saving.delete(draftKey);
       // It's today's check-in from now on, also while the entries are read again and if that fails: another press changes this one.
       recent.events = [entry, ...recent.events.filter((e) => e.id !== entry.id)];
-      if (JSON.stringify(draft) === sent) dropDraft();
+      without(sent);
       toast(saved ? "Check-in updated" : "Checked in", "good");
+      if (left) return;
       letGo();
       drawCheckin();
       await reloadAll();
     },
   });
-  const n = ++seq, blank = !started;
+  const n = ++seq;
   let first;
   try { first = await Promise.all([loadList(), loadRecent(), loadMarks()]); } catch (err) { off(); throw err; }
-  recent ??= first[1];
-  // Begun before today's check-in was here: what wasn't touched is as it was saved.
-  if (!started) draft = null;
-  else if (blank && todays()) draft = { ...asSaved(todays()), ...Object.fromEntries(Object.entries(draft).filter(([, v]) => v)) };
+  if (!recent) cameIn(first[1]);
   drawCheckin();
   drawMonth();
   if (n === seq) { [res, , marks] = first; draw(); }         // else another period or kind was chosen meanwhile
-  return Object.assign(() => off(), { place: () => ({ limit, q }) });
+  return Object.assign(() => { left = true; off(); }, { place: () => ({ limit, q }) });
 }
+
+// The check-in being saved right now, by whose and which day it is: what of it was changed here, once it's saved. For the page being
+// left and opened again meanwhile: it isn't saved a second time.
+const saving = new Map();
 
 /** What a saved check-in says, as the card has it. */
 const asSaved = (e) => ({ mood: e.value, energy: e.metadata?.energy, stress: e.metadata?.stress, note: e.note || "" });

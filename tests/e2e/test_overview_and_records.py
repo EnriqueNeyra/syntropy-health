@@ -381,6 +381,23 @@ SQUEEZED = r"""() => {
 
 
 @pytest.mark.parametrize("percent", [100, 135, 200])
+def test_the_bell_is_seen_behind_its_count_at_any_text_size(browser, fresh_server, percent):
+    """The number grew over it, and at 150 % most of the bell was gone."""
+    if browser.browser_type.name != "chromium":
+        pytest.skip("Only Chrome's engine and an iPhone's follow a text size here")
+    c = seed(fresh_server, simulated=False)
+    s = Session(browser, fresh_server, width="phone", is_mobile=True, has_touch=True)
+    s.ctx.add_init_script(f"new MutationObserver(() => {{ if (document.documentElement) document.documentElement.style.webkitTextSizeAdjust = '{percent}%'; }}).observe(document, {{ childList: true }})")
+    page = s.open("#/overview")
+    over = page.evaluate("""() => { const count = [...document.querySelectorAll('.count-badge')].find((x) => x.parentElement.offsetParent); count.hidden = false; count.textContent = 12;
+      const bell = count.parentElement.querySelector('svg').getBoundingClientRect(), n = count.getBoundingClientRect();
+      return Math.max(0, bell.right - n.left) * Math.max(0, n.bottom - bell.top) / (bell.width * bell.height); }""")
+    assert over < .5, over
+    s.close()
+    c.close()
+
+
+@pytest.mark.parametrize("percent", [100, 135, 200])
 def test_no_word_is_cut_in_two_at_a_phones_larger_text(browser, fresh_server, percent):
     if browser.browser_type.name != "chromium":
         pytest.skip("Only Chrome's engine and an iPhone's follow a text size here")

@@ -453,6 +453,23 @@ def test_a_scan_being_deleted_says_so_and_stays_on_screen(open_scan):  # noqa: F
     s.errors[:] = [e for e in s.errors if "500" not in e]
 
 
+def test_a_page_left_while_its_scan_is_deleted_is_left(open_scan):  # noqa: F811
+    """"Deleting the scan…" lay over the next page, and then that page was taken away for Scans."""
+    s = open_scan("head")
+    page, held = s.page, []
+    page.route("**/api/scans/*", lambda r: held.append(r) if r.request.method == "DELETE" else r.continue_())
+    page.get_by_role("button", name="More").last.click()
+    page.get_by_role("menuitem", name="Delete this scan").click()
+    page.locator(".modal [data-yes]").click()
+    expect(page.locator("[role=status]:has-text('Deleting the scan…')")).to_be_visible()
+    page.evaluate("() => { location.hash = '#/journal'; }")
+    page.locator("#jr-checkin .jr-mood").first.wait_for()
+    expect(page.locator(".scan-dark")).to_have_count(0)
+    held[0].fulfill(json={"ok": True})
+    expect(page.locator(".toast")).to_contain_text("Scan deleted")
+    assert page.evaluate("location.hash").startswith("#/journal")
+
+
 @pytest.mark.parametrize("reading", ["slow", "fails"])
 def test_a_check_in_can_be_changed_again_right_after_its_saved(browser, fresh_server, reading):
     """What was pressed or typed while the entries were read again was lost, and if that failed the button stayed held for good."""
@@ -506,6 +523,111 @@ def test_a_check_in_can_be_begun_before_the_journal_is_here(browser, fresh_serve
     s.close()
 
 
+CHECK_IN = {"event_type": "check_in", "category": "stateOfMind", "name": "Check-in", "value": 1, "note": "Slept well", "details": {"energy": 3, "stress": 2}}
+
+
+def checkins(c):
+    return [e for e in c.get("/api/biometrics/events", params={"view": "journal", "days": 1}).json()["events"] if e["event_type"] == "check_in"]
+
+
+@pytest.mark.parametrize("away", ["another page", "reload", "changed elsewhere"])
+def test_a_check_in_begun_early_keeps_the_rest_of_todays(browser, fresh_server, away):
+    """Come back to, it held only what was picked: "Update check-in" then saved the day's energy, stress and note as empty."""
+    c = seed(fresh_server, simulated=False)
+    now = datetime.now(timezone.utc).isoformat()
+    first = None if away == "changed elsewhere" else c.post("/api/journal", json={**CHECK_IN, "start": now}).raise_for_status()
+    s = Session(browser, fresh_server)
+    page, held = s.page, []
+    page.route("**/api/biometrics/events**", lambda r: held.append(r) if first else r.continue_())
+    page.goto(f"{fresh_server.url}/#/journal")
+    page.locator(".jr-mood").nth(1).click()
+    expect(page.locator(".jr-mood").nth(1)).to_have_attribute("aria-checked", "true")
+    if not first:
+        c.post("/api/journal", json={**CHECK_IN, "start": now}).raise_for_status()       # on their phone, say
+    for r in held:
+        r.continue_()
+    page.unroute("**/api/biometrics/events**")
+    if away == "another page":
+        page.evaluate("() => { location.hash = '#/settings/general'; }")
+        page.locator("#view h1:has-text('Settings')").wait_for()
+        page.evaluate("() => { location.hash = '#/journal'; }")
+    else:
+        page.reload()
+    expect(page.locator("#jr-quick-note")).to_have_value("Slept well")
+    expect(page.locator(".jr-mood").nth(1)).to_have_attribute("aria-checked", "true")
+    page.click("[data-action='save-checkin']:has-text('Update check-in')")
+    expect(page.locator(".toast:has-text('Check-in updated')")).to_be_visible()
+    one, = checkins(c)
+    assert (one["note"], one["metadata"]) == ("Slept well", {"energy": 3, "stress": 2}) and one["value"] != 1
+    # What was saved isn't laid over a later one.
+    c.put(f"/api/journal/{one['id']}", json={**CHECK_IN, "start": now, "note": "Changed on the phone"}).raise_for_status()
+    page.reload()
+    expect(page.locator("#jr-quick-note")).to_have_value("Changed on the phone")
+    c.close()
+    s.close()
+
+
+@pytest.mark.parametrize("mood", [0, 1])
+def test_a_mood_and_a_note_from_before_the_journal_is_here_both_count(browser, fresh_server, mood):
+    """Neutral, which is 0, went back to the saved one; and the note took the place of the saved one, which nobody had seen."""
+    c = seed(fresh_server, simulated=False)
+    c.post("/api/journal", json={**CHECK_IN, "start": datetime.now(timezone.utc).isoformat()}).raise_for_status()
+    s = Session(browser, fresh_server)
+    page, held = s.page, []
+    page.route("**/api/biometrics/events**", lambda r: held.append(r))
+    page.goto(f"{fresh_server.url}/#/journal")
+    value = page.locator(".jr-mood").nth(2 if mood == 0 else 0).get_attribute("data-value")
+    page.click(f".jr-mood[data-value='{value}']")
+    page.locator("#jr-quick-note").press_sequentially("A long")
+    for r in held:
+        r.continue_()
+    page.unroute("**/api/biometrics/events**")
+    expect(page.locator("#jr-quick-note")).to_have_value("Slept well\nA long")
+    page.keyboard.type(" walk")
+    expect(page.locator("#jr-quick-note")).to_have_value("Slept well\nA long walk")
+    expect(page.locator(f".jr-mood[data-value='{value}']")).to_have_attribute("aria-checked", "true")
+    page.click("[data-action='save-checkin']")
+    expect(page.locator(".toast:has-text('Check-in updated')")).to_be_visible()
+    one, = checkins(c)
+    assert (one["value"], one["note"], one["metadata"]) == (float(value), "Slept well\nA long walk", {"energy": 3, "stress": 2})
+    c.close()
+    s.close()
+
+
+@pytest.mark.parametrize("meanwhile", ["changed", "left"])
+def test_a_check_in_changed_or_left_while_its_being_saved_is_saved_once(browser, fresh_server, meanwhile):
+    """The held button could be pressed again after another choice, and the day had two check-ins."""
+    c = seed(fresh_server, simulated=False)
+    s = Session(browser, fresh_server)
+    page, held = s.page, []
+    s.open("#/journal")
+    page.locator(".jr-mood").nth(3).click()
+    page.route("**/api/journal**", lambda r: held.append(r))
+    save = page.locator("[data-action='save-checkin']")
+    save.click()
+    expect(save).to_have_attribute("aria-busy", "true")
+    if meanwhile == "left":
+        page.evaluate("() => { location.hash = '#/settings/general'; }")
+        page.locator("#view h1:has-text('Settings')").wait_for()
+        page.evaluate("() => { location.hash = '#/journal'; }")
+        page.locator(".jr-mood").first.wait_for()
+    page.locator(".jr-mood").nth(1).click()
+    page.locator("#jr-quick-note").press_sequentially("Tired")
+    expect(save).to_be_disabled()
+    assert len(held) == 1
+    held[0].continue_()
+    page.unroute("**/api/journal**")
+    expect(save).to_have_text("Update check-in")
+    expect(save).to_be_enabled()
+    assert page.locator("#jr-quick-note").input_value() == "Tired"
+    save.click()
+    expect(page.locator(".toast:has-text('Check-in updated')")).to_be_visible()
+    one, = checkins(c)
+    assert one["note"] == "Tired" and one["value"] == float(page.locator(".jr-mood").nth(1).get_attribute("data-value"))
+    c.close()
+    s.close()
+
+
 def test_a_period_with_nothing_in_it_isnt_said_to_be_all_there_is(browser, fresh_server):
     c = seed(fresh_server, simulated=False)
     s = Session(browser, fresh_server)
@@ -517,6 +639,23 @@ def test_a_period_with_nothing_in_it_isnt_said_to_be_all_there_is(browser, fresh
     expect(s.page.locator("#jr-body")).to_contain_text("Nothing in this range")
     s.close()
     c.close()
+
+
+def test_workouts_kinds_have_their_place_from_the_start(browser, server):
+    """On a phone the menu came in with the list, a line above it, and moved it down."""
+    s = Session(browser, server, width="phone")
+    page, held = s.page, []
+    page.route("**/api/biometrics/**", lambda r: held.append(r))
+    page.goto(f"{server.url}/#/workouts")
+    menu = page.get_by_label("Kind of workout")
+    expect(menu).to_be_visible()
+    top = page.locator("#wk-body").bounding_box()["y"]
+    for r in held:
+        r.continue_()
+    page.unroute("**/api/biometrics/**")
+    expect(page.locator(".wk-row").first).to_be_visible()
+    assert menu.is_enabled() and abs(page.locator("#wk-body").bounding_box()["y"] - top) < 1
+    s.close()
 
 
 def test_a_page_whose_code_is_still_coming_isnt_empty(browser, server):

@@ -356,6 +356,10 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     });
   };
 
+  /** A unit that was filled in with a test goes with it when it becomes another one. One the person typed, or a report's, stays. */
+  const ownUnit = (r) => Boolean(r.unit) && r.unit !== r.filledUnit;
+  const fillUnit = (r, unit) => { r.unit = r.givenUnit = r.filledUnit = unit; };
+
   /** Which test each of these rows' names belongs with, so a result joins that test's history under its usual name. */
   const matchRows = async (which) => {
     const asked = which.filter((r) => String(r.test ?? "").trim());
@@ -365,8 +369,11 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     try {
       // By the name as printed while the box still shows the test that name was matched to: its unit may have been corrected since.
       out = await api("/api/labs/match", { method: "POST", keepCache: true, body: { profile_id: profile.id, tests: asked.map((r) => ({
-        test: r.printed && r.matched && sameText(r.test, r.matched) ? r.printed : r.test, unit: r.unit || null, value: String(r.value ?? "") || null })) } });
-    } catch { return; }
+        test: r.printed && r.matched && sameText(r.test, r.matched) ? r.printed : r.test, unit: (ownUnit(r) && r.unit) || null, value: String(r.value ?? "") || null })) } });
+    } catch {
+      for (const r of asked) if (!ownUnit(r) && !sameText(r.test, r.wasMatched)) fillUnit(r, "");       // another test's
+      return;
+    }
     asked.forEach((r, n) => {
       const found = out.tests[n];
       r.checked = true;
@@ -374,8 +381,9 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
       r.matched = found?.name || "";
       if (found) {
         r.test = found.name;
-        if (!r.unit && found.unit) r.unit = r.givenUnit = found.unit;
-      } else if (r.printed && sameText(r.test, r.wasMatched)) r.test = r.printed;     // no longer that test: back to what's printed
+      }
+      if (!r.unit || !ownUnit(r)) fillUnit(r, found?.unit || "");
+      if (!found && r.printed && sameText(r.test, r.wasMatched)) r.test = r.printed;     // no longer that test: back to what's printed
       r.wasMatched = r.matched;
     });
   };
@@ -536,19 +544,16 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     tiePicker();
     placePicker();
   };
-  /** A test chosen from the list: its usual name, its code (so the result joins that test's history) and, in an empty box, its unit. */
+  /** A test chosen from the list: its usual name, its code (so the result joins that test's history) and its unit, unless one was typed. */
   const pick = async (t) => {
     const input = picker.input;
     const tr = input.closest(".lab-row");
     closePicker();
     // Into the boxes at once: Enter also counts as leaving the box, and what it holds then is what gets looked up.
     input.value = t.name;
-    const unit = tr.querySelector("[data-k=unit]");
-    const given = !unit.value.trim() && t.unit;
-    if (given) unit.value = given;
     readRows();
     const row = rows[Number(tr.dataset.i)];
-    if (given) row.givenUnit = given;
+    if (!ownUnit(row)) { fillUnit(row, t.unit || ""); tr.querySelector("[data-k=unit]").value = row.unit; }
     Object.assign(row, { loinc: t.loinc, matched: t.name, wasMatched: t.name, checked: true, printed: sameText(row.printed, t.name) ? "" : row.printed });
     if (row.unsure) row.unsure = row.unsure.filter((u) => u !== "test");
     // On to the result at once: what's typed while the record is asked about this test is kept.
@@ -604,7 +609,11 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     if (!t) return;
     if (t.dataset.mode) { readRows(); mode = t.dataset.mode; failure = ""; drawRows(); layout(); }
     else if (t.hasAttribute("data-add")) { readRows(); rows.push({}); drawRows(); $$(".lab-row [data-k=test]", m.el).at(-1).focus(); }
-    else if (t.dataset.remove !== undefined) { readRows(); rows.splice(Number(t.dataset.remove), 1); if (!rows.length) rows.push({}); drawRows(); }
+    else if (t.dataset.remove !== undefined) {
+      readRows(); rows.splice(Number(t.dataset.remove), 1); if (!rows.length) rows.push({}); drawRows();
+      // The last one's button went with it: on to the one above.
+      if (!t.isConnected) $$("[data-remove]", m.el).at(-1).focus();
+    }
     else if (t.dataset.keep !== undefined) { readRows(); const r = rows[Number(t.dataset.keep)]; r.skip = !r.skip; r.kept = !r.skip; drawRows(); }
     else if (t.dataset.zoom) { if (t.dataset.zoom === "reset") setZoom(1); else stepZoom(t.dataset.zoom === "in" ? 1 : -1); }
     else if (t.dataset.read) {
@@ -654,6 +663,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     readRows();
     const row = rows[Number(tr.dataset.i)];
     if (k === "value") row.flag = "";
+    if (k === "unit") row.filledUnit = "";
     if (k === "ref_low" || k === "ref_high") row.ref_text = "";
     if (row.unsure) row.unsure = row.unsure.filter((u) => u !== k && !(u === "range" && (k === "ref_low" || k === "ref_high")));
     e.target.classList.remove("lab-unsure");

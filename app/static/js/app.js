@@ -817,12 +817,12 @@ function focusPage() {
 // How far down each address was, for coming Back to it. Not left to the browser: it would go to the next page's place before saying that
 // it's on its way there, which was taken for where the last one had been. And on a reload it's there before the page is.
 const scrollMemo = new Map();
-const PLACE = "syntropy-place";
-try {
-  const [hash, y] = JSON.parse(sessionStorage.getItem(PLACE)) || [];
-  if (hash === location.hash) scrollMemo.set(hash, y);
-} catch { /* storage is off */ }
-window.addEventListener("pagehide", () => { try { sessionStorage.setItem(PLACE, JSON.stringify([shownHash, pageScroller().scrollTop])); } catch { /* storage is off */ } });
+const PLACES = "syntropy-places";
+try { for (const [hash, y] of JSON.parse(sessionStorage.getItem(PLACES)) || []) scrollMemo.set(hash, y); } catch { /* storage is off */ }
+window.addEventListener("pagehide", () => {
+  scrollMemo.set(shownHash, pageScroller().scrollTop);
+  try { sessionStorage.setItem(PLACES, JSON.stringify([...scrollMemo].slice(-60))); } catch { /* storage is off */ }
+});
 let shownHash = null;
 let drawn = null;           // the page on screen, once it has all it shows
 let drawnAt = 0;

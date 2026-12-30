@@ -923,6 +923,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
   let marks = study.marks || [];
   let aiOn = Boolean(study.ai);
   let left = false;
+  let stopWaiting = () => {};
   let picture = null, ghost = null;   // the picture it was opened from, growing into the viewer; and while it's still over it
   let current = null;                 // the series on screen
   let vstate = { kind: null };        // what the viewer last said it shows
@@ -1522,7 +1523,9 @@ async function renderStudy({ el, state, params, navigate }, id) {
     const wait = curtain();
     wait.classList.add("clear");
     const slow = setTimeout(() => mount(wait, working("Deleting the scan…")), SLOW_TO_OPEN_MS);
-    try { await del(`/api/scans/${study.id}`); } catch (err) { el.inert = false; el.classList.remove("refreshing"); throw err; } finally { clearTimeout(slow); wait.remove(); }
+    stopWaiting = () => { clearTimeout(slow); wait.remove(); };         // also when the page is left meanwhile
+    try { await del(`/api/scans/${study.id}`); } catch (err) { el.inert = false; el.classList.remove("refreshing"); throw err; } finally { stopWaiting(); }
+    if (left) { toast("Scan deleted"); return; }
     // In the iPhone app this scan is a screen of its own, over the list: deleting it goes back to the list, read again.
     if (!(nativeNav && appBridge({ type: "changed" }) && appBridge({ type: "back" }))) location.replace("#/scans");       // Back isn't to a scan that's gone
   };
@@ -1712,6 +1715,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
   };
   return Object.assign(() => {
     left = true;
+    stopWaiting();
     stop();
     stopAsking();
     corners.disconnect();

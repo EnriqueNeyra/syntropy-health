@@ -498,6 +498,59 @@ def test_a_row_is_looked_up_also_when_one_above_it_is_removed_meanwhile(browser,
     c.close()
 
 
+def test_a_filled_in_unit_goes_with_its_test_and_a_typed_one_stays(browser, fresh_server):
+    """Another test chosen in the same row kept the first one's unit, and was saved in it."""
+    c, s, page = open_report_dialog(browser, fresh_server)
+    page.locator("[data-mode=type]").click()
+    page.wait_for_selector(".lab-modal[data-loaded], [data-loaded] .lab-row", state="attached")
+    name, value, unit = (page.locator(f".lab-row [data-k={k}]").first for k in ("test", "value", "unit"))
+
+    def choose(text):
+        name.fill(text)
+        page.locator("#lab-picker .lab-pick").first.wait_for()
+        name.press("ArrowDown")
+        name.press("Enter")
+        expect(value).to_be_focused()
+
+    choose("ferritin")
+    expect(unit).to_have_value("ng/mL")
+    value.press("Tab")          # through the unit's box, without typing in it
+    page.keyboard.press("Tab")
+    choose("glucose")
+    expect(unit).to_have_value("mg/dL")
+    # Typed in full rather than chosen, and then one that's nobody's.
+    with page.expect_response("**/api/labs/match"):
+        name.fill("ferritin")
+        name.press("Tab")
+    expect(unit).to_have_value("ng/mL")
+    with page.expect_response("**/api/labs/match"):
+        name.fill("Zonulin")
+        name.press("Tab")
+    expect(unit).to_have_value("")
+    # The person's own unit stays, whatever the test becomes.
+    choose("glucose")
+    with page.expect_response("**/api/labs/match"):
+        unit.fill("mmol/L")
+        unit.press("Tab")
+    choose("ferritin")
+    expect(unit).to_have_value("mmol/L")
+    s.close()
+    c.close()
+
+
+def test_removing_the_last_row_leaves_the_keyboard_on_the_one_above(browser, fresh_server):
+    c, s, page = open_report_dialog(browser, fresh_server)
+    page.locator("[data-mode=type]").click()
+    page.wait_for_selector(".lab-modal[data-loaded], [data-loaded] .lab-row", state="attached")
+    rows = page.locator(".lab-row").count()
+    page.locator("[data-remove]").last.focus()
+    page.keyboard.press("Enter")
+    expect(page.locator(".lab-row")).to_have_count(rows - 1)
+    assert page.evaluate("document.activeElement.dataset.remove") == str(rows - 2)
+    s.close()
+    c.close()
+
+
 def test_the_page_zooms_in_and_back_out(browser, fresh_server):
     c, s, page = open_report_dialog(browser, fresh_server, ("page 1.pdf", PAGE_ONE))
     page.wait_for_selector(".lab-page img")

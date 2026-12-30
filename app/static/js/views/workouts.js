@@ -257,7 +257,7 @@ export async function render({ el, params, state, was }) {
   };
 
   mount(el, html`<div class="page-head"><div><h1>Workouts</h1></div></div>
-    <div class="toolbar"><div id="wk-range">${rangePicker(range)}</div><div id="wk-type"></div></div>
+    <div class="toolbar"><div id="wk-range">${rangePicker(range)}</div><div id="wk-type"><select class="input toolbar-select" aria-label="Kind of workout" disabled><option>${type || "All workouts"}</option></select></div></div>
     <div id="wk-body">${loading(3)}</div>`);
   [res, tr] = await load();
   draw();

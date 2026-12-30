@@ -73,7 +73,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
   it can do without couldn't be loaded, and what you type in the next row while the last one is looked up stays, with the cursor where it was.
 - **Back takes you where you were:** the same place in the list, with the search, the filters and the period you had chosen, in Records, Timeline,
   Journal, Workouts, Trends and Scans. So does Forward, and loading the page again.
-- **What you press counts once, and shows that it's working.** On a slow server a lab result or a medicine could be saved twice, and many buttons
+- **What you press counts once, and shows that it's working.** On a slow server a lab result, a medicine or a check-in could be saved twice, and many buttons
   looked as if nothing had happened. Enter presses the main button in every dialog.
 - **A record corrected or deleted from another page is up to date there too.** A deleted result stayed listed behind it, and opening it gave an error.
 - **A model on another computer is the one you typed.** Changing its address and saving without checking it kept the old one and said it was connected.
@@ -86,6 +86,7 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - A button keeps its color while it saves instead of flashing, and can be read under the pointer. The keyboard stays on it.
 - A list of readings no longer opens with its date field selected, which brought up a phone's date picker.
 - **Typing in a unit that was filled in for you replaces it.** The two were put one after the other. It's filled in as people write it (mIU/L), and whole.
+  And when you choose another test in the same row, its unit comes with it: it kept the first test's.
 - A check-in can be filled in before the rest of the Journal is there, and a period with nothing in it no longer says that nothing was ever logged.
 - **In the phone apps, Trends' topics stay where they are.** The button that uploads a lab report is under them now; above, it moved them as it came and went.
 

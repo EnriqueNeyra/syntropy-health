@@ -225,7 +225,9 @@ svg.ic { width: 16px; height: 16px; flex: none; vertical-align: -3px; }
   background: #c81e1e; color: #fff; font-size: 9.5px; font-weight: 700; line-height: 1.58; text-align: center; border: 2px solid var(--bg);
   box-sizing: content-box; pointer-events: none;
 }
-[data-large-text] .count-badge { min-width: 21px; }
+/* The number grows with the text and the bell doesn't: it starts from the bell's middle, and leaves the rest of it to be seen. */
+[data-large-text] .count-badge { min-width: 21px; line-height: 1.25; top: auto; right: auto; left: 52%; bottom: 48%; transform: none; }
+[data-large-text] .alerts-btn { margin-right: 12px; }
 
 /* ---------- Popovers (alerts, profile menu, mobile "More") ---------- */
 .popover {

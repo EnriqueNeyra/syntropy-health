@@ -194,7 +194,7 @@ def test_overview_layout_is_saved_when_leaving_straight_away(browser, server):
 
 
 def test_back_and_forward_and_back_are_each_where_the_page_was_left(browser, server):
-    """Only the first Back was: after it, each page had the place of the one before it. And a reload keeps the place."""
+    """Only the first Back was: after it, each page had the place of the one before it. And a reload keeps the place, that page's and the others'."""
     s = Session(browser, server, width="phone")
     page = s.page
     down = "() => Math.round(document.scrollingElement.scrollTop)"
@@ -216,6 +216,10 @@ def test_back_and_forward_and_back_are_each_where_the_page_was_left(browser, ser
     s.settle()
     page.wait_for_timeout(400)
     assert page.evaluate(down) == left["sources"]
+    page.evaluate("() => history.forward()")
+    s.settle()
+    page.wait_for_timeout(250)
+    assert page.evaluate(down) == left["journal"]
     s.close()
 
 
