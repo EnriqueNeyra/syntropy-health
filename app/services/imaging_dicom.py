@@ -17,15 +17,13 @@ import re
 import struct
 import zlib
 from dataclasses import dataclass, field
-from typing import Any, BinaryIO, Callable, Iterable, Iterator, Optional
+from functools import lru_cache
+from typing import TYPE_CHECKING, Any, BinaryIO, Callable, Iterable, Iterator, Optional
 
 import numpy as np
 
-from app.services import gdcm_runtime  # noqa: F401 - before pydicom
-from pydicom import dcmread
-from pydicom.dataset import Dataset
-from pydicom.errors import InvalidDicomError
-from pydicom.uid import ExplicitVRLittleEndian, ImplicitVRLittleEndian
+if TYPE_CHECKING:
+    from pydicom.dataset import Dataset
 
 # Kinds of series. The viewer opens each in the view that fits it.
 VOLUME, SLAB, PROJECTION, CINE, LOCALIZER, DOCUMENT, DOSE, OTHER = "volume", "slab", "projection", "cine", "localizer", "document", "dose", "other"
@@ -94,23 +92,35 @@ def looks_like_dicom(head: bytes) -> bool:
     return (len(head) >= 132 and head[128:132] == b"DICM") or _bare(head)
 
 
+@lru_cache(maxsize=1)
+def _pydicom() -> Any:
+    """What reads the files, loaded with the first one: it takes 85 MB of memory, as much as everything else together, and
+    most servers never hold a scan."""
+    from app.services import gdcm_runtime  # noqa: F401 - before pydicom
+    import pydicom
+    import pydicom.uid
+    return pydicom
+
+
 def open_file(data: bytes) -> Dataset:
     """A whole DICOM file, pixels and all, ready to decode."""
+    library = _pydicom()
     if data[128:132] == b"DICM":
-        return dcmread(io.BytesIO(data))
-    ds = dcmread(io.BytesIO(data), force=True)
+        return library.dcmread(io.BytesIO(data))
+    ds = library.dcmread(io.BytesIO(data), force=True)
     if "TransferSyntaxUID" not in ds.file_meta:       # no header to say how it was written: as it was read
         implicit = ds.original_encoding[0] if ds.original_encoding[0] is not None else True
-        ds.file_meta.TransferSyntaxUID = ImplicitVRLittleEndian if implicit else ExplicitVRLittleEndian
+        ds.file_meta.TransferSyntaxUID = library.uid.ImplicitVRLittleEndian if implicit else library.uid.ExplicitVRLittleEndian
     return ds
 
 
 def read_header(source: BinaryIO, name: str = "", size: int = 0) -> Optional[Instance]:
     """The file's header without its pixels, or None when it isn't an image to keep (not DICOM, or the disc's index)."""
+    library = _pydicom()        # not below: a library that can't be loaded isn't a damaged file
     try:
         start = source.read(132)
         source.seek(0)
-        header = dcmread(source, stop_before_pixels=True, force=start[128:132] != b"DICM")
+        header = library.dcmread(source, stop_before_pixels=True, force=start[128:132] != b"DICM")
         # Values are read when first used, so one a scanner wrote wrong ("x8" for a number) would break whatever used it
         # later. Read them all now and drop the ones that don't make sense: the image is still kept.
         for tag in list(header.keys()):
@@ -121,7 +131,7 @@ def read_header(source: BinaryIO, name: str = "", size: int = 0) -> Optional[Ins
                         int(value) if element.VR == "IS" else float(value)
             except Exception:  # noqa: BLE001
                 del header[tag]
-    except (InvalidDicomError, Exception):      # a damaged file is one to leave out, whatever broke in it
+    except Exception:  # noqa: BLE001 - a damaged file is one to leave out, whatever broke in it
         return None
     header.buffer = None            # the bytes it was read from: held for every image of a disc, they add up to gigabytes
     if str(getattr(header.file_meta, "MediaStorageSOPClassUID", "")) == MEDIA_DIRECTORY:
@@ -147,7 +157,7 @@ def cut_short(ds: Dataset) -> bool:
 def _flattened(ds: Dataset, groups: list[Optional[Dataset]], frame: int) -> Dataset:
     """One frame's header, as if it were a file of its own: the file's own values, then what all frames share, then
     what this one says (where it lies, its scaling, its brightness)."""
-    header = Dataset()
+    header = _pydicom().Dataset()
     for element in ds:
         if element.keyword not in (PER_FRAME, SHARED):
             header.add(element)
@@ -879,7 +889,7 @@ def document(ds: Dataset) -> Optional[tuple[str, bytes]]:
 
 
 def _code(sequence: Any) -> str:
-    item = (sequence or [None])[0] if not isinstance(sequence, Dataset) else sequence
+    item = (sequence or [None])[0] if not isinstance(sequence, _pydicom().Dataset) else sequence
     return text(item, "CodeMeaning")[:200] if item is not None else ""
 
 
