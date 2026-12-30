@@ -359,7 +359,7 @@ def test_a_test_is_chosen_from_a_list_that_knows_what_labs_call_it(browser, fres
     assert page.locator(".modal.lab-modal").is_visible()
     # On a slow connection, the answer about the test just chosen comes while the next one is being typed: its list stays.
     held = []
-    page.route("**/api/labs/on-file", held.append)
+    page.route("**/api/labs/on-file", lambda route: held.append(route))
     second.fill("ferr")
     page.locator("#lab-picker .lab-pick", has_text="Ferritin").first.click()
     third.click()

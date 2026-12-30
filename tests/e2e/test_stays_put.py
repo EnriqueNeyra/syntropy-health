@@ -526,7 +526,7 @@ def test_what_a_list_is_narrowed_to_stays_and_does_not_keep_new_data_out(desk):
     """A filter typed in Trends counted as something being written: nothing on the page was updated any more."""
     page = desk.open("#/trends/labs")
     page.locator("#tr-filter").fill("chol")
-    page.locator("#tr-filter").press("Tab")
+    page.locator("#tr-filter").blur()
     listed = page.locator("#tr-list [data-action=pick]").count()
     page.evaluate(MARK)
     page.evaluate(REDRAW)
@@ -534,7 +534,7 @@ def test_what_a_list_is_narrowed_to_stays_and_does_not_keep_new_data_out(desk):
     assert page.locator("#tr-filter").input_value() == "chol" and page.locator("#tr-list [data-action=pick]").count() == listed
     desk.open("#/journal")
     page.locator("#jr-q").fill("head")
-    page.locator("#jr-q").press("Tab")
+    page.locator("#jr-q").blur()
     page.wait_for_timeout(400)
     page.evaluate(MARK)
     page.evaluate(REDRAW)
