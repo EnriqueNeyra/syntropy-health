@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote
 
-from scripts import land, phones, release, rollout
+from scripts import held, land, phones, release, rollout
 from scripts.issues.github import GitHub, Problem, when, who
 from scripts.issues.policy import OWNER
 from scripts.land import state
@@ -130,6 +130,9 @@ def not_yet(hub: GitHub, pull: dict, now: datetime) -> tuple[str, str]:
             return "nobody", f"what it brings was first proposed on {since:%d %B}, and is merged once that's {YOUNG.days} days ago"
     if pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
         return "owner", "its workflow left it for a person, because of what changed in where people sign in"
+    if who(pull) == OWNER and held.ALONE.fullmatch(pull["head"]["ref"]):
+        if why := held.why(hub.repository, pull, hub.call("GET", f"pulls/{pull['number']}/files?per_page=100")):
+            return "owner", why
     return "", ""
 
 

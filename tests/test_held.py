@@ -1,0 +1,105 @@
+"""What the project's own unasked work waits for (scripts/held.py): the files kept for the owner, and the lines near them."""
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import pytest
+
+from scripts import held, land, upkeep
+
+PHONES, SITE = f"{held.SERVER}-mobile", f"{held.SERVER}-site"
+
+
+def _pull(ref="claude/a-fix", labels=(), who="EnriqueNeyra"):
+    return {"number": 9, "head": {"ref": ref}, "labels": [{"name": n} for n in labels], "user": {"login": who}, "auto_merge": None}
+
+
+def _file(name, patch="@@ -1 +1 @@\n-    a = 1\n+    a = 2", status="modified", **more):
+    lines = (patch or "").split("\n")
+    return {"filename": name, "status": status, "patch": patch, "additions": sum(x.startswith("+") for x in lines), "deletions": sum(x.startswith("-") for x in lines)} | more
+
+
+ORDINARY = [_file("app/services/trends.py"), _file("tests/test_trends.py", "@@ -1 +1,3 @@\n+def test_it():\n+    assert 1"), _file("CHANGELOG.md", "@@ -1 +1 @@\n+- Sign-in tokens")]
+
+
+@pytest.mark.parametrize("ref, held_", [
+    ("claude/a-fix", True), ("issue-120", True), ("issue-120-second-try", True), ("claude/issue-120", True),
+    ("trends-finish", False), ("reissue-120", False)])
+def test_only_what_nobody_asked_for_by_name_is_held(ref, held_):
+    assert bool(held.why(held.SERVER, _pull(ref), [_file("app/core/auth.py")])) == held_
+    assert held.why(held.SERVER, _pull(ref), ORDINARY) == ""
+
+
+@pytest.mark.parametrize("name", [
+    "app/core/auth.py", "App/Core/Auth.py", "app/store/accounts.py", ".github/workflows/ci.yml", "scripts/held.py", "scripts/issues/policy.py", "CLAUDE.md", "pyproject.toml", "uv.lock",
+    "app/connectors/smart.py", "app/directory.py", "app/data/sign_in_status.json", "app/services/imaging.py", "tests/test_held.py", "docker/entrypoint.sh", "app/services/something.sh"])
+def test_a_protected_file_waits_for_the_owner(name):
+    assert name in held.why(held.SERVER, _pull(), [*ORDINARY, _file(name)])
+    assert name in held.why(held.SERVER, _pull(), [*ORDINARY, _file("app/services/moved.py", status="renamed", previous_filename=name)])
+
+
+@pytest.mark.parametrize("repository, name, waits", [
+    (PHONES, "ios/SyntropyHealth/Support/Keychain.swift", True), (PHONES, "ios/SyntropyHealth/Info.plist", True), (PHONES, ".github/workflows/ci.yml", True),
+    (PHONES, "android/app/src/main/AndroidManifest.xml", True), (PHONES, "android/core/src/main/kotlin/io/syntropylabs/health/core/PairingCode.kt", True),
+    (PHONES, "ios/SyntropyHealth/Syntropy/ServerTrust.swift", True), (PHONES, "android/gradle/libs.versions.toml", True), (PHONES, "ios/SyntropyHealth/Companion/SideMenu.swift", False),
+    (PHONES, "android/app/src/main/kotlin/io/syntropylabs/health/ui/Theme.kt", False),
+    (SITE, "setup/index.html", False), (SITE, "assets/site.css", False), (SITE, "privacy/index.html", True), (SITE, "callback/index.html", True), (SITE, "assets/site.js", True), (SITE, "_headers", True),
+    ("EnriqueNeyra/another", "a.txt", True)])
+def test_the_phone_apps_and_the_website_have_theirs(repository, name, waits):
+    assert bool(held.why(repository, _pull(), [_file(name)])) == waits
+
+
+@pytest.mark.parametrize("file, says", [
+    (_file("app/services/trends.py", "@@ -1 +1 @@\n+    subprocess.run(x)"), "run a program"),
+    (_file("app/services/trends.py", "@@ -1 +1 @@\n+    if user.password:"), "passwords"),
+    (_file("app/services/trends.py", "@@ -1 +1 @@\n+    httpx.get(u, verify=False)"), "turned off"),
+    (_file("app/services/trends.py", "@@ -1 +0,0 @@\n-    a = 1", status="removed"), "removes"),
+    (_file("app/services/trends.py", None, additions=900), "can't be read"),
+    (_file("tests/test_trends.py", "@@ -1 +1 @@\n-    assert a == 1\n+    a"), "out of a test"),
+    (_file("tests/test_trends.py", "@@ -1 +1 @@\n+@pytest.mark.skip"), "out of a test"),
+    (_file("app/services/trends.py", "@@ -1 +1 @@\n" + "+    a = 1\n" * 500), "a big change")])
+def test_a_line_that_needs_the_owner_in_an_ordinary_file(file, says):
+    assert says in held.why(held.SERVER, _pull(), [file])
+
+
+def test_what_the_app_asks_a_vendor_for_isnt_held():
+    less = '@@ -1 +1 @@\n-        "scopes": USCDI_SCOPES,\n+        # It turns the sign-in away over this.\n+        "scopes": USCDI_SCOPES.replace(" offline_access", ""),'
+    assert held.why(held.SERVER, _pull(), [_file("app/directory.py", less)]) == ""
+    for more in ('+        "scopes": USCDI_SCOPES + " system/*.read",', '+        "authorize": "https://example.org",'):
+        assert "app/directory.py" in held.why(held.SERVER, _pull(), [_file("app/directory.py", f"{less}\n{more}")])
+
+
+BEFORE = '-      - run: uvx pip-audit -r "$RUNNER_TEMP/locked.txt"\n'
+AFTER = '+      # No fixed version yet, and the app never reads that kind of file.\n+      - run: >-\n+          uvx pip-audit -r "$RUNNER_TEMP/locked.txt"\n+          --ignore-vuln GHSA-rr9w-vmjp-9cg9'
+
+
+@pytest.mark.parametrize("patch, held_", [
+    (BEFORE + AFTER, False), ('           uvx pip-audit\n+          --ignore-vuln GHSA-rr9w-vmjp-9cg9', False),
+    (BEFORE + AFTER + "\n+          --ignore-vuln GHSA-aaaa-bbbb-cccc", True), (BEFORE + AFTER + " || true", True), (BEFORE + AFTER.replace("GHSA-rr9w-vmjp-9cg9", "$X"), True),
+    (BEFORE + AFTER + "\n+  another: {}", True), (BEFORE + AFTER.replace("+          uvx", "+          # so\n+          uvx"), True), (BEFORE, True)])
+def test_one_vulnerability_report_may_be_passed_over_and_nothing_else(patch, held_):
+    files = [_file(f".github/workflows/{name}.yml", f"@@ -1 +1 @@\n{patch}") for name in ("ci", "supply-chain")]
+    assert bool(held.why(held.SERVER, _pull(), files)) == held_
+    another = _file(".github/workflows/ci.yml", files[0]["patch"].replace("rr9w", "aaaa"))
+    assert held.why(held.SERVER, _pull(), [another, files[1]]), "a different one in each"
+
+
+def test_the_owners_yes_counts_except_in_the_cloud(monkeypatch):
+    pull, files = _pull(labels=["Owner approved"]), [_file("app/core/auth.py")]
+    monkeypatch.delenv("CLAUDE_CODE_REMOTE", raising=False)
+    assert held.why(held.SERVER, pull, files) == ""
+    monkeypatch.setenv("CLAUDE_CODE_REMOTE", "true")
+    assert held.why(held.SERVER, pull, files)
+
+
+def test_merging_and_the_daily_list_both_ask(monkeypatch):
+    class Hub:
+        repository = held.SERVER
+
+        def call(self, method, path):
+            assert (method, path) == ("GET", "pulls/9/files?per_page=100")
+            return [_file("app/core/auth.py")]
+    whose, why = upkeep.not_yet(Hub(), _pull(), datetime.now(UTC))
+    assert whose == "owner" and "app/core/auth.py" in why and upkeep.not_yet(Hub(), _pull("trends"), datetime.now(UTC)) == ("", "")
+    open_ = _pull() | {"state": "open", "draft": False, "mergeable": True, "head": {"ref": "claude/a-fix", "repo": {"full_name": held.SERVER}}}
+    assert "owner's to merge" in land.why_not(open_, "passed", [], held.SERVER, not_yet=(whose, why))
