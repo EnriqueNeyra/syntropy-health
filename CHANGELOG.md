@@ -5,44 +5,32 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
-- **A page stays where you were when fresh data comes in.** It keeps its place, what you'd opened on it and where you were typing, and what
-  you tap meanwhile counts. An open scan isn't started over when you come back to the app, and stays when the server can't be reached.
-- Records, Timeline and Scans come back by themselves once the server can be reached again.
+- **A page you've opened before is there at once, and stays still.** It starts with what it showed last, for up to half an hour, and changes in
+  place if there's something new. It keeps where you were, what you'd opened on it and what you're typing, and waits while a dialog or a menu
+  is open. Charts don't blink, saving a setting doesn't send you back to the top, and an open scan isn't started over.
+- **A page always finishes loading, or says why it can't.** When the connection dropped or the server fell asleep, a page could wait for minutes
+  with nothing to see. It now asks again on a new connection, says within twenty seconds when the server can't be reached, and comes back by
+  itself once it can. A page that's already open stays as it was.
+- **The app opens faster.** The Mac app takes about two seconds instead of nearly five, and the Windows app half as long as before. On a phone or
+  another computer, the app's own files are kept after the first time (by a browser that trusts the server's certificate), and that first
+  time downloads a third as much. Away from home it makes the most difference.
+- **Pages no longer wait for what's being saved.** After a few minutes away, every part of a page waited for whatever was being saved at that
+  moment, such as a phone's upload, and failed when that took more than 15 seconds. Signing in still waits its turn.
+- **Overview doesn't wait for its slowest part.** One that's slow comes into its own place when it's ready, and one that can't be loaded says so
+  there instead of taking the page with it. A lab result you've marked as wrong no longer counts among those out of range.
+- **Less waiting between taps on a phone or another computer.** A paired device's connection is kept for a minute and a half instead of a few
+  seconds.
 - **Locking always clears the screen in Firefox.** Once you'd been asked "Leave site?" while files were on their way and had stayed, it signed
   you out and left your records showing.
-- On a phone, the bookmark beside a scan that isn't in 3D no longer sits on a line of its own.
-- Overview no longer counts a lab result you've marked as wrong among those out of range.
-- **The Mac app opens in about two seconds instead of nearly five.** Its window waited, hidden, for a sign that never came.
-- Settings' General, Security and AI pages arrive whole, where a part that came a moment later moved the rest down. On a phone or tablet,
-  small text buttons are easier to tap, and dates stay on one line in Prepare and in Ask's tables.
-- **What couldn't be loaded can be asked for again, wherever it happens.** Settings' panels, a comparison in Trends, a scan, a record and
-  Ask beside a scan only said what went wrong.
-- Every Copy button works in a browser that opened Syntropy Health at its home-network address. Prepare's "today" is right in the evening.
-- **Less waiting between taps on a phone or another computer.** A paired device's connection is kept for a minute and a half instead of
-  fifteen seconds, each page opens without working out the whole health summary for its alerts, and the headings' font comes with the page.
-- Settings' panels for updates and other devices stay in place when something is saved, and alerts that couldn't be loaded can be asked for
-  again.
-- **A page you've opened before is there at once.** It starts with what it showed last, for up to half an hour, and changes in place if
-  there's something new. Overview left open and come back to is up to date by itself.
-- **Overview doesn't wait for its slowest part.** Its sections are asked for together. One that's slow comes into its own place when it's
-  ready, and one that can't be loaded says so there, with a way to try again, instead of taking the page with it.
-- Fresh data waits while a dialog or a menu is open, or while Overview is being arranged.
-- **Pages stay still.** Saving a setting leaves you where you were instead of at the top, charts don't blink when a page updates, and
-  Sources changes only what's new while something is updating. Records and Timeline open what you tap as soon as the list is there.
-- **A page always finishes loading, or says why it can't.** When the connection drops or the server falls asleep, a page used to wait for
-  minutes with nothing to see. It now asks again on a new connection, says within twenty seconds when the server can't be reached, and
-  comes back by itself once it can.
-- **Fresh data no longer takes the page away.** While it's on its way the page you're looking at stays and can be used, and if it can't
-  be had, it stays as it was. What you're typing meanwhile is kept.
-- **The app opens faster, most of all away from home.** Its own files are kept after the first time (by a browser that trusts the server's
-  certificate), where each start used to ask the server about more than fifty of them, and a first start downloads a third as much.
-- **Pages no longer wait for what's being saved.** After a few minutes away, every part of a page waited for whatever was being saved at
-  that moment, such as a phone's upload, and the page failed when that took more than 15 seconds. Signing in still waits its turn.
-- **The server takes about 40% less memory when it starts, and starts sooner.** What reads scans is loaded with the first scan rather than
-  every time, and the first page no longer waits while the readings from your phone are counted.
 - **"What's changed" says what went up or down for people who weigh themselves now and then.** A weight or VO₂ max with few earlier values
   kept every measure's change from being shown.
-- **The Windows app opens faster.** Every start waited three seconds for answers from ports nobody was on.
+- **What couldn't be loaded can be asked for again, wherever it happens:** Settings' panels, the alerts, a comparison in Trends, a scan or a
+  record. Records and Timeline open what you tap as soon as the list is there.
+- **The server takes about 40% less memory when it starts, and starts sooner.** What reads scans is loaded with the first scan, and the first
+  page no longer waits while the readings from your phone are counted.
+- On a phone or tablet, small text buttons are easier to tap, dates stay on one line in Prepare and in Ask's tables, and the bookmark beside a
+  scan that isn't in 3D no longer sits on a line of its own.
+- Every Copy button works in a browser that opened Syntropy Health at its home-network address, and Prepare's "today" is right in the evening.
 - **A health system that won't let the app stay connected no longer turns the sign-in away.** The app asks again without that, and
   brings your records in once. This is what kept eClinicalWorks from connecting before 1.11.2, wherever else it may come up.
 - **A long upload finishes on a slow server.** Thousands of readings at once, such as an import or another app's export, could take
