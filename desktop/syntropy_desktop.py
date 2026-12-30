@@ -120,6 +120,9 @@ class SingleInstance:
     def signal_existing(self) -> bool:
         try:
             info = json.loads(self.file.read_text())
+            from app.core.ports import nobody_on
+            if nobody_on(info["port"]):         # written by the last copy, which has ended since
+                return False
             if sys.platform == "win32":
                 # This copy was just opened by the person, so Windows would let it come forward. The one already running may
                 # only once this one lets it: its window otherwise stayed behind the others, flashing in the taskbar.
@@ -155,6 +158,9 @@ class SingleInstance:
 # ---------------------------------------------------------------------------
 
 def _answering(family: int, address: str, port: int) -> bool:
+    from app.core.ports import nobody_on
+    if nobody_on(port):
+        return False
     try:
         with socket.socket(family, socket.SOCK_STREAM) as probe:
             probe.settimeout(0.5)
