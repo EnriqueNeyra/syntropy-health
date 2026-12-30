@@ -800,7 +800,7 @@ def _link_or_copy(source: Path, target: Path) -> None:
         shutil.copy2(source, target)
 
 
-def _add_scans(source: Path, target: Path, *, move: bool = False, missing: bool = False) -> None:
+def add_scans(source: Path, target: Path, *, move: bool = False, missing: bool = False) -> None:
     """The scans' files in ``source`` go in ``target`` as well, or only those ``missing`` there. A file is named after what's in
     it and with which key, so those of two databases can be in one folder: whichever database is here, all of its scans are."""
     source, target = source / "objects", target / "objects"
@@ -852,7 +852,7 @@ def _keep_whats_here(folder: Path) -> None:
     # Only where the key is beside the data anyway. Otherwise it stays in the system's store, with the keys it has replaced.
     if key.exists() and keystore.store_of_record() not in keystore.PROTECTED_STORES:
         shutil.copy2(key, folder / key.name)
-    _add_scans(config.data_dir() / imaging_objects.FOLDER, folder / imaging_objects.FOLDER)
+    add_scans(config.data_dir() / imaging_objects.FOLDER, folder / imaging_objects.FOLDER)
 
 
 def _database_files(path: Path) -> list[Path]:
@@ -997,20 +997,25 @@ def _no_longer_needed(aside: Path) -> None:
             aside.rmdir()       # only when it's empty
 
 
-def _encrypt_what_came_in(item: Staged) -> None:
-    """A database from before encryption, or from a plain zip, is encrypted before it takes the place of the one in use, with
-    the key it will have from then on. If it can't be, the next start tries again, as for any unencrypted database."""
-    database = item.folder / "syntropy.db"
-    key = None if security.explicit_source() else item.key
-    # Scans from a backup made unencrypted: files are always kept encrypted, whatever the database's setting.
-    scans = item.folder / imaging_objects.FOLDER
+def seal_scans(scans: Path, its_key: Optional[bytes]) -> None:
+    """Scans' files that came in a backup, under the key this server will have: ``its_key`` came with them."""
+    key = None if security.explicit_source() else its_key
+    # From a backup made unencrypted: files are always kept encrypted, whatever the database's setting.
     if (scans / "plain").is_dir():       # only then: asking for the key makes one where there's none
         imaging_objects.seal_plain_copies(scans / "plain", scans / "objects", key or security.master_key())
         shutil.rmtree(scans / "plain", ignore_errors=True)
     # Sealed with the key that came with the backup, on a server that keeps its own (SYNTROPY_SECRET_KEY or a key file):
     # sealed again with that one, or the scans would never open.
-    if key is None and item.key and imaging_objects.opens(scans / "objects", [security.master_key()]) is False:
-        imaging_objects.reseal(scans / "objects", security.master_key(), [item.key])
+    if key is None and its_key and imaging_objects.opens(scans / "objects", [security.master_key()]) is False:
+        imaging_objects.reseal(scans / "objects", security.master_key(), [its_key])
+
+
+def _encrypt_what_came_in(item: Staged) -> None:
+    """A database from before encryption, or from a plain zip, is encrypted before it takes the place of the one in use, with
+    the key it will have from then on. If it can't be, the next start tries again, as for any unencrypted database."""
+    database = item.folder / "syntropy.db"
+    key = None if security.explicit_source() else item.key
+    seal_scans(item.folder / imaging_objects.FOLDER, item.key)
     if db.is_encrypted(database) or not encryption.enabled():
         return
     try:
@@ -1043,7 +1048,7 @@ def _swap(item: Staged) -> tuple[Optional[Path], Optional[bytes]]:
     replaced = False
     try:
         # Beside those that are here, which go once a start finds that the database doesn't name them (imaging.sweep).
-        _add_scans(item.folder / scans.name, scans, move=True, missing=True)
+        add_scans(item.folder / scans.name, scans, move=True, missing=True)
         if item.key and not security.explicit_source():
             security.adopt_key(item.key)
         # One kept for reuse holds the files open on Windows. Elsewhere it would take the new database's log for its own.
@@ -1060,7 +1065,7 @@ def _swap(item: Staged) -> tuple[Optional[Path], Optional[bytes]]:
             _note_unfinished(aside, replaced=True)
         db.replace_file(restored, path)
         replaced = True
-        _add_scans(item.folder / scans.name, scans, move=True)      # the rest are here already, and may be damaged
+        add_scans(item.folder / scans.name, scans, move=True)      # the rest are here already, and may be damaged
         if aside and uploads.exists():
             db.replace_file(uploads, aside / "uploads")
         if (item.folder / "uploads").exists():
@@ -1138,7 +1143,7 @@ def _put_back(aside: Optional[Path], old_key: Optional[bytes] = None, replaced: 
     if key_problem and security.existing_key() != old_key:
         left.setdefault("the encryption key", (key_problem, [keystore.KEY_FILE]))
     part("the uploaded files", [], lambda: _put_uploads_back(aside, data / "uploads", used))
-    part("the scans", [imaging_objects.FOLDER], lambda: _add_scans(aside / imaging_objects.FOLDER, data / imaging_objects.FOLDER))
+    part("the scans", [imaging_objects.FOLDER], lambda: add_scans(aside / imaging_objects.FOLDER, data / imaging_objects.FOLDER))
     if left:
         return _whats_left(left, aside)
     with suppress(OSError):     # first: with only this left behind, the folder would say it's still needed
@@ -1302,6 +1307,7 @@ def _replace_whats_here(item: Staged, accept_key_problem: bool, actor: str, when
         if when_swapped:
             when_swapped()
         _settle(report, accept_key_problem, actor)
+        imaging.belong_here()
     except (db.StartupProblem, sqlite3.Error, OSError) as exc:
         log.exception("The restored database didn't open")
         if left := _put_back_alone(aside, old_key):

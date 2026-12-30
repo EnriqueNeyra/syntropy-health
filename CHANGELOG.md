@@ -46,6 +46,14 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - The number on the bell can be read in dark mode, a long test name isn't broken in the middle of a word, and a source's name has room on a
   small phone. The access log says who did something in words, and a visit summary is under Records in the menu.
 - A blood count's unit is written as people write it (×10⁶/µL) wherever it's shown, and the bell follows at once when you mark a result as wrong.
+- **Scans stay when a damaged database is set aside or replaced.** From the page the Mac or Windows app shows when it can't start, "Set It
+  Aside and Start Fresh" moved the database and then deleted every scan's pictures at the next start; restoring an older copy there deleted
+  those added since. They're now kept in the same folder as the database, and come back with it. So are those of a database someone
+  replaces with another by hand, and what can't be moved at that moment is never deleted. A zip restored there brings its scans too, and one from another
+  computer can be signed in to at once.
+- Choosing a database that was set aside brings its last changes too, which were left out if the app had been stopped while it was in use. It
+  opens after a backup from another computer has been restored there as well: this computer's key is kept beside the one that came with it.
+- A zip backup restored from that page can be one that holds its own key. It said the key wasn't on this computer.
 
 ## 1.11.2
 

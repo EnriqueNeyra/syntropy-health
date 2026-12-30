@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -335,3 +336,18 @@ def connect_institution(client: TestClient, institution_id: str, username: str =
     location = done.headers["location"]
     assert "connected=" in location, location
     return {"connection_id": location.split("connected=")[1], "location": location}
+
+
+@pytest.fixture
+def keychain_file(tmp_path, monkeypatch):
+    """A Mac keychain file of the test's own, never the login keychain."""
+    from app.core import keystore
+    if sys.platform != "darwin":
+        pytest.skip("the Mac's Keychain")
+    path = tmp_path.parent / f"{tmp_path.name}-test.keychain-db"
+    for args in (["create-keychain", "-p", "test", str(path)], ["unlock-keychain", "-p", "test", str(path)],
+                 ["set-keychain-settings", str(path)]):
+        subprocess.run([keystore.SECURITY_TOOL, *args], check=True, capture_output=True)
+    monkeypatch.setenv("SYNTROPY_KEYCHAIN_FILE", str(path))
+    yield path
+    subprocess.run([keystore.SECURITY_TOOL, "delete-keychain", str(path)], capture_output=True)
