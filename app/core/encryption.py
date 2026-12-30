@@ -527,7 +527,7 @@ def plain_copies(path: Optional[Path] = None) -> list[Path]:
     """Unencrypted copies of the database the app has kept beside it, from an earlier version or from just now."""
     path = path or config.db_path()
     parent = path.parent
-    places = [parent / db.PRE_UPGRADE_DIR, parent / db.PRE_RESTORE_DIR, *parent.glob("set-aside-*")]
+    places = [parent / db.PRE_UPGRADE_DIR, parent / db.PRE_RESTORE_DIR, *parent.glob(f"{db.SET_ASIDE}*")]
     found = []
     for place in places:
         for f in place.rglob("*.db") if place.is_dir() else []:

@@ -1011,14 +1011,14 @@ class DesktopApp:
         backup = Path(chosen[0] if isinstance(chosen, (list, tuple)) else chosen)
         if not self.window.create_confirmation_dialog(
                 "Restore this backup?", f"{APP_NAME} will start from {backup.name}, and anything added since it was made won't be "
-                                        "there. The current database is kept, in a folder beside it."):
+                                        "there. The current database and its scans are kept, in a folder beside it."):
             return
         if not self.stopped_for_recovery():
             return
         self.show_own_page(own_pages.working_page("Restoring your backup…", "It's copied and checked first, which takes a "
                                                   "while with a lot of data. Your current database isn't changed until that's done."))
         try:
-            aside = recovery.restore(backup, config.db_path())
+            aside = recovery.restore(backup, config.db_path(), say=lambda text: self.message("Your backup was restored", text))
         except recovery.RestoreRefused as exc:
             self.message("That backup wasn't restored", str(exc))
             self.start_again()
@@ -1032,8 +1032,8 @@ class DesktopApp:
 
         if not self.window.create_confirmation_dialog(
                 "Set the damaged database aside?", f"{APP_NAME} will start with no records, as if newly installed. The damaged "
-                                                   f"file isn't deleted: it moves to a folder in {self.data}, and repair tools or "
-                                                   "a backup may still recover it."):
+                                                   f"file isn't deleted: it moves to a folder in {self.data} with its scans, and "
+                                                   "repair tools or a backup may still recover it."):
             return
         if not self.stopped_for_recovery():
             return

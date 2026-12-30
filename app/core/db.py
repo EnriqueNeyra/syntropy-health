@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import calendar
 import errno
+import itertools
 import json
 import logging
 import os
@@ -40,6 +41,7 @@ _migrate_lock = threading.Lock()
 
 PRE_UPGRADE_DIR = "pre-upgrade"
 PRE_RESTORE_DIR = "pre-restore"
+SET_ASIDE = "set-aside-"        # and when: what was moved away so that a new database could start, or another take its place
 WAITING_COPY_PREFIXES = (".backup-download-", ".restore-")      # a backup ready to download, or checked and ready to restore
 PRE_UPGRADE_KEPT = 3            # versions; the newest copy of each
 _COPY_NAME = re.compile(r"^syntropy-v(\d+)-(\d{8}-\d{6})\.db$")
@@ -54,6 +56,16 @@ BUSY_TIMEOUT_MS = 15000     # how long a write waits for another to finish
 SQLITE_MAGIC = b"SQLite format 3\0"
 CIPHER_COMPATIBILITY = 4    # SQLCipher's page format: AES-256-CBC, HMAC-SHA512, 4096-byte pages
 CIPHER_PAGE = 4096
+
+
+def aside_folder(data: Path) -> Path:
+    """A new one each time: what an earlier one holds is never mixed with this, or removed with it."""
+    name = f"{SET_ASIDE}{time.strftime('%Y%m%d-%H%M%S')}"
+    folder = next(f for n in itertools.count(1) if not (f := data / (name if n == 1 else f"{name}-{n}")).exists())
+    folder.mkdir(parents=True)
+    if os.name != "nt":
+        folder.chmod(0o700)
+    return folder
 
 
 class StartupProblem(Exception):
