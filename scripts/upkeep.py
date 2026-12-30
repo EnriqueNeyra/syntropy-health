@@ -9,7 +9,8 @@ when it's new: since yesterday, so a daily look at this tells them of it once. "
 waits for the owner's yes has the label "needs owner".
 
 Whoever reads this may be able to merge, so it holds no words of anyone outside the project: what they wrote is named by its
-number and who they are. Nor does it send anyone to read what an update's own package says.
+number and who they are. A fault someone reported is a place to start looking, from lists of our own (scripts/issues/lead.py), and the
+fix is the project's own work, reviewed and tested like the rest. Nor does it send anyone to read what an update's own package says.
 
 Run in the cloud, where the two daily checks are, it also starts daily-check.yml, which does nothing: when that last ran is how the
 same list says on the owner's own computer that the checks have stopped.
@@ -28,8 +29,11 @@ from datetime import UTC, date, datetime, timedelta
 from urllib.parse import quote
 
 from scripts import held, land, phones, release, rollout
+from scripts.issues import lead
+from scripts.issues.followup import fixes, said_since
 from scripts.issues.github import GitHub, Problem, when, who
 from scripts.issues.policy import OWNER
+from scripts.issues.replies import BOT, UNREAD
 from scripts.land import state
 
 HERE = "EnriqueNeyra/syntropy-health"
@@ -254,6 +258,62 @@ def issues(found: list[dict], now: datetime) -> list[tuple[str, str]]:
             for i in found]
 
 
+def answers_unread(found: list[tuple[dict, list[dict]]], now: datetime) -> list[tuple[str, str]]:
+    """What people wrote under a fault that was fixed since: that it's still there, or something about security. Only the owner reads it,
+    and it's off the list once they wrote back, or after two weeks."""
+    out = []
+    for issue, comments in found:
+        owners_last = max((c["created_at"] for c in comments if who(c) == OWNER), default="")
+        if said_since(comments) or any(who(c) == BOT and UNREAD in (c.get("body") or "") and c["created_at"] > owners_last for c in comments):
+            out.append(("owner", f"{'(new) ' if now - when(issue['updated_at']) < NEW else ''}issue {issue['number']}, from {plain(who(issue))}, was fixed, and has something in it that hasn't been read"))
+    return out
+
+
+def leads(found: list[tuple[dict, list[dict]]], open_pulls: list[dict], now: datetime, gone: set[int] = frozenset()) -> list[tuple[str, str]]:
+    """Faults to find, the oldest first and one at a time: each is a day's work, and anyone can report twenty. `found` has each
+    issue and its comments, which only plain code reads. `gone` has those whose fix was merged and that nobody was told about yet."""
+    under_way = {fixes(p) for p in open_pulls}
+    out: list[tuple[str, str]] = []
+    for issue, comments in sorted(found, key=lambda pair: pair[0]["number"]):
+        number = issue["number"]
+        if {n["name"] for n in issue["labels"]} & {"hold", "needs owner"} or now - when(issue["updated_at"]) < SETTLED:
+            continue
+        if lead.unread(issue, comments):
+            out.append(("owner", f"{'(new) ' if now - when(issue['updated_at']) < NEW else ''}issue {number}, from {plain(who(issue))}, has something in it that hasn't been read"))
+            continue
+        if number in under_way or number in gone:
+            continue
+        start = lead.read(comments)
+        if any(whose == "session" for whose, _ in out):
+            out.append(("nobody", f"issue {number} waits for the one before it"))
+            continue
+        where = "; ".join(", ".join(start[k]) for k in ("area", "vendors", "errors", "files") if start.get(k)) or "no one part of the app"
+        if start.get("functions"):
+            where += f"; in {', '.join(start['functions'])}"
+        other = "Another fault, unless it's what makes those functions go wrong, isn't this one: say so in your report and leave it. " if start.get("functions") else ""
+        out.append(("session", f"issue {number} reports a fault. Where to start: {where}. That's all there is to go by, and it may be wrong: "
+                               f"don't open the issue. Find the cause in the code and, for a sign-in, at the vendor's own server without "
+                               f"signing in, and fix that on a branch named issue-{number}. {other}"
+                               f"Don't write that it fixes or closes the issue, which GitHub would then close. Its title is told to whoever "
+                               f"reported it, so say there what was wrong. What touches the files kept for the owner waits for them (scripts/held.py). "
+                               f"If you find nothing, or only another fault: python3 -m scripts.issues.lead {number} nothing"))
+    return out
+
+
+def gone_in(hub: GitHub, waiting: list[dict]) -> set[int]:
+    """Those whose own fix was merged after they were last given out. Whoever reported it is told a few times a day (followup.py), or
+    never while the automation is off, and it isn't work again meanwhile."""
+    if not waiting:
+        return set()
+    merged: dict[int, str] = {}
+    for pull in hub.call("GET", "pulls?state=closed&sort=updated&direction=desc&per_page=100"):
+        if pull["merged_at"] and pull["base"]["ref"] == "main" and (number := fixes(pull)):
+            merged[number] = max(merged.get(number, ""), pull["merged_at"])
+    def asked(number: int) -> str:      # noqa: E306
+        return max((e["created_at"] for e in hub.events(number) if e["event"] == "labeled" and e["label"]["name"] == lead.LABEL), default="")
+    return {i["number"] for i in waiting if i["number"] in merged and asked(i["number"]) < merged[i["number"]]}
+
+
 def issues_unread(failed: list[dict], now: datetime) -> list[tuple[str, str]]:
     """Every comment starts a run, so a green one says nothing about the red one before it. Red is a refused key above all."""
     lately = [r for r in failed if now - when(r["created_at"]) < NEW]
@@ -389,6 +449,11 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
             pull["since"] = waiting_since(pull, closed)
     out += pulls(found, now)
     out += issues(hub.issues(state="open", labels="needs owner"), now)
+    waiting = hub.issues(state="open", labels=lead.LABEL)
+    out += leads([(i, hub.comments(i["number"])) for i in waiting], found, now, gone_in(hub, waiting))
+    since = (now - timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    fixed = {i["number"]: i for label in ("fixed on main", "released") for i in hub.issues(state="all", labels=label, since=since) if "needs owner" not in {n["name"] for n in i["labels"]}}
+    out += answers_unread([(i, hub.comments(n)) for n, i in fixed.items()], now)
     if repository == f"{HERE}-site":
         out += site_behind(json.loads(_text(hub, "follows.json", main)))
     if repository == HERE:

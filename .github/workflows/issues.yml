@@ -171,6 +171,7 @@ jobs:
       contents: read
     outputs:
       made: ${{ steps.fix.outputs.made }}
+      gave_up: ${{ steps.fix.outputs.gave_up }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -307,6 +308,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           WRITER_TOKEN: ${{ steps.app.outputs.token }}
           RESULT: ${{ needs.read.outputs.result }}
+          GAVE_UP: ${{ needs.fix.outputs.gave_up }}
           CHECKED: ${{ needs.check.outputs.checked }}
           REVIEW: ${{ needs.review.outputs.review }}
           LEVEL: ${{ needs.look.outputs.level }}

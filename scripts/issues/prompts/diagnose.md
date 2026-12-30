@@ -18,6 +18,8 @@ it. Then fill in the form:
   protection, even if the report doesn't say so. It's then handled in private.
 - cause: what goes wrong and where, for a programmer, with file and function names.
 - files: the files a fix would change, tests included. Name every one it would need, even if it's a sensitive one.
+- functions: up to three functions that have the fault, each by its name alone, out of the files above in app/. Leave it empty
+  if the fault isn't in one, or if you're guessing.
 - plan: the smallest change that fixes it, and the test that would show it.
 - finding: one plain sentence for the person who reported it, saying what happens and why. Say only what you saw in the code.
   No file names, links, promises, dates, thanks, or anything about anyone's health. Leave it empty if you found

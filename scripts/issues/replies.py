@@ -8,6 +8,8 @@ import unicodedata
 
 MARK = "<!-- syntropy-issues:{} -->"      # how a later run finds these replies. Trusted only on this workflow's own comments
 BOT = "github-actions[bot]"
+UNREAD = "<!-- syntropy-unread -->"         # put on one that goes under something nobody has read yet
+TRYING = "I'm trying a fix now. If it works, I'll link it here."
 FOOT = "<sub>This is an automatic reply, written with AI, so it can be wrong. If it is, say so here.</sub>"
 REPORT_PRIVATELY = "https://github.com/EnriqueNeyra/syntropy-health/security/advisories/new"
 SETUP = "https://health.syntropylabs.io/setup/"
@@ -140,7 +142,7 @@ def answer(read: dict, found: dict | None, *, will_try: bool, picture: bool) -> 
             ["question", *([] if finding else ["needs owner"])]
     if verdict == "bug":
         return _reply("answer", f"Thanks for the report. {finding or 'I can see how this happens.'}",
-                      "I'm trying a fix now. If it works, I'll link it here." if will_try else "I've passed it on, with what I found.",
+                      TRYING if will_try else "I've passed it on, with what I found.",
                       remove_picture), ["bug", *([] if will_try else ["needs owner"])]
     return _reply("answer", "Thanks for the report. I couldn't tell what causes this from the code alone, so I've passed it on.",
                   remove_picture), ["needs owner"]
@@ -152,7 +154,7 @@ def looked_into(found: dict | None, *, will_try: bool) -> tuple[str, list[str]]:
     verdict = found["verdict"] if found else "unclear"
     kind = {"bug": ["bug"], "idea": ["enhancement"], "in-the-phone-app": ["bug", "phone app"], "not-a-bug": ["question"]}.get(verdict, [])
     if verdict == "bug" and will_try:
-        return _reply("answer", finding or "I can see how this happens.", "I'm trying a fix now. If it works, I'll link it here."), kind
+        return _reply("answer", finding or "I can see how this happens.", TRYING), kind
     return _reply("answer", finding or ("I can see how this happens." if verdict == "bug" else "I couldn't tell what causes this from the code alone."),
                   "I've passed it on, with what I found." if finding else "I've passed it on."), [*kind, "needs owner"]
 
@@ -173,6 +175,20 @@ def fix_not_made() -> str:
 
 def merged() -> str:
     return _reply("merged", "The fix is merged and goes out with the next version. I'll post here when it's out.")
+
+
+def looked_for(number: int, title: str) -> str:
+    """When whoever fixed it worked from a lead and never read the report, so it may be another fault than the one they had."""
+    what = said(" ".join(title.split())[:120].rstrip("."))
+    return _reply("merged", f"I looked for what causes this, and #{number} fixes what I found{f': {what}' if what else ''}. It goes out with the next version, "
+                            "and I'll post here when it's out.", "I can't be sure it's what you ran into, so once you have that version, tell me whether the problem is gone.")
+
+
+def another(number: int, title: str) -> str:
+    """When the fix isn't in what the reading of the report named, or the reading named nothing."""
+    what = said(" ".join(title.split())[:120].rstrip("."))
+    return _reply("merged", f"I looked for what causes this, and #{number} fixes what I found{f': {what}' if what else ''}. It goes out with the next version. "
+                            "I can't tell whether it's what you ran into, so I've passed this on.")
 
 
 def released(version: str) -> str:

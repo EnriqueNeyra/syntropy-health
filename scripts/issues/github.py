@@ -75,9 +75,16 @@ class GitHub:
 
     def comments(self, number: int) -> list[dict]:
         """All of them, up to a thousand, oldest first."""
+        return self._all(f"issues/{int(number)}/comments")
+
+    def events(self, number: int) -> list[dict]:
+        """What was done to an issue, such as a label put on it, up to a thousand, oldest first."""
+        return self._all(f"issues/{int(number)}/events")
+
+    def _all(self, path: str) -> list[dict]:
         found: list[dict] = []
         for page in range(1, 11):
-            got = self.call("GET", f"issues/{int(number)}/comments?per_page=100&page={page}")
+            got = self.call("GET", f"{path}?per_page=100&page={page}")
             found += got
             if len(got) < 100:
                 break
