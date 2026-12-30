@@ -3,8 +3,8 @@ name: Directory refresh
 # Every Monday, rebuilds the health-system directory (app/data/institutions/ and app/data/facilities.tsv) from each
 # vendor's published endpoint list (Epic, Oracle Health, eClinicalWorks, TruBridge, Greenway, ModMed, NextGen, Practice
 # Fusion and MEDHOST; scripts/refresh_directory.py), and opens or updates one pull request, "directory-refresh", when
-# anything changed. It merges by itself once checks pass, unless a person should look first: institutions were dropped, a
-# listing's sign-in moved to another host, a new listing is on a server its list never had, many addresses changed at once, or the
+# anything changed. It merges by itself once checks pass, unless a person should look first: a listing moved to or is new on a
+# server that isn't its vendor's own, two listings look mixed up, far more moved or were dropped than in a usual week, or the
 # sign-in check below didn't finish or was turned away.
 # Installed apps get the new directory with their next update.
 #

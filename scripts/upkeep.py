@@ -137,7 +137,7 @@ def not_yet(hub: GitHub, pull: dict, now: datetime) -> tuple[str, str]:
         if any(f["filename"] != "uv.lock" for f in files) and now - (since := proposed(hub, pull, files)) < YOUNG:
             return "nobody", f"what it brings was first proposed on {since:%d %B}, and is merged once that's {YOUNG.days} days ago"
     if pull["head"]["ref"] == "directory-refresh" and not pull["auto_merge"]:
-        return "owner", "its workflow left it for a person, because of what changed in where people sign in"
+        return "owner", "its workflow left it for a person, for the reason in its description: what changed in where people sign in, or a list that couldn't be read"
     if held.by_itself(hub, pull):
         if why := held.why(hub.repository, pull, hub.call("GET", f"pulls/{pull['number']}/files?per_page=100")):
             return "owner", why

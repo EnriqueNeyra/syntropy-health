@@ -65,7 +65,9 @@ STATUS_FILE = REPO_ROOT / "app" / "data" / "sign_in_status.json"
 MAX_PLACES = 8
 MIN_KEPT = 0.5          # a list that shrinks more than this is a broken feed, not a wave of closures
 MISSING_DAYS = 13       # a list that can't be downloaded fails the job at the third weekly try, not the first: see main()
-MOVES_FOR_REVIEW = 10   # same host, new path: routine in ones and twos, odd in bulk
+# Practices move among their vendor's servers and close every week: Practice Fusion moved up to 65 of its 3,600 a week that
+# autumn, and dropped up to 20. More than this share of one list, or than this many of the longest, and someone looks.
+MOVES_FOR_REVIEW, GONE_FOR_REVIEW, FEW_MOVED, FEW_GONE, MANY = 0.05, 0.02, 25, 10, 150
 # The servers a vendor runs, on names that only it can give out. For Epic that's its own hosting, where health systems move to
 # from servers of theirs; any other address in its list is a health system's own.
 OWN_SERVERS = {"epic.json": r"epicproxy\.et\d+\.epichosted\.com", "ecw.json": r"fhir4\.healow\.com", "greenway.json": r"fhir-api\.fhirprod\.aws\.greenwayhealth\.com", "medhost.json": r"fhir\.yourcareuniverse\.net",
@@ -824,7 +826,6 @@ def summarize(root: Path) -> dict[str, Any]:
     this reaches anyone, if they should."""
     review: list[str] = []
     rows = []
-    moved_same_host = 0
     for path in sorted((root / "app" / "data" / "institutions").glob("*.json")):
         if path.name == "curated.json":
             continue
@@ -835,26 +836,24 @@ def summarize(root: Path) -> dict[str, Any]:
         gone = set(old) - resolvable
         moved = [k for k in old if k in new and address_key(old[k]["fhir_base_url"]) != address_key(new[k]["fhir_base_url"])]
         rows.append((path.name, len(new), len(set(new) - set(old)), len(gone), len(moved)))
-        if gone:
-            review.append(f"{len(gone)} institutions in {path.name} are no longer published. A saved connection to one keeps "
-                          "its address, but the directory can't find it by id any more.")
-        for k in moved:
-            before, after = urlsplit(old[k]["fhir_base_url"]).hostname, urlsplit(new[k]["fhir_base_url"]).hostname
-            if before != after:
-                review.append(f"{new[k]['name']} moved from {before} to {after}: new connections will sign in there.")
-            else:
-                moved_same_host += 1
+        servers = re.compile(OWN_SERVERS.get(path.name, r"(?!)"))
+        for before, after in [(old[k], new[k]) for k in moved]:
+            if _host(before) != _host(after) and not servers.fullmatch(_host(after)):
+                review.append(f"{after['name']} moved from {_host(before)} to {_host(after)}, which isn't its vendor's own server: new connections would "
+                              "sign in there.")
         # On a server that thousands share, only the rest of the address says which practice it is.
         were = {address_key(i["fhir_base_url"]) for i in old.values()}
         review += [f"{new[k]['name']} ({k}) now has the address that another listing had: they may be mixed up." for k in moved if address_key(new[k]["fhir_base_url"]) in were]
-        # A new one on a server that nothing in the list was on, unless the vendor runs it.
-        hosts, servers = {_host(i) for i in old.values()}, OWN_SERVERS.get(path.name, r"(?!)")
-        for after in (new[k] for k in new if k not in old and _host(new[k]) not in hosts and not re.fullmatch(servers, _host(new[k]))):
+        # One on a server that nothing in the list was on, unless the vendor runs it: new, or an old one under another name.
+        hosts = {_host(i) for i in old.values()}
+        for after in (new[k] for k in new if k not in old and _host(new[k]) not in hosts and not servers.fullmatch(_host(new[k]))):
             review.append(f"{after['name']} is new, on {_host(after)}, which nothing in {path.name} was on: new connections would sign in there.")
+        for what, n, usual, share in ((f"institutions in {path.name} are no longer published", len(gone), FEW_GONE, GONE_FOR_REVIEW),
+                                      (f"listings in {path.name} have a new address", len(moved), FEW_MOVED, MOVES_FOR_REVIEW)):
+            if n > max(usual, min(MANY, share * len(old))):
+                review.append(f"{n} {what}, far more than in a usual week.")
     listed = subprocess.run(["git", "ls-tree", "--name-only", "HEAD", "app/data/institutions/"], cwd=root, capture_output=True, text=True, check=True).stdout.split()
     review += [f"{name} is gone, with everything in it." for name in listed if name.endswith(".json") and not (root / name).exists()]
-    if moved_same_host > MOVES_FOR_REVIEW:
-        review.append(f"{moved_same_host} listings have a new address on the same host, more than a usual week.")
     return {"rows": rows, "review": review}
 
 
