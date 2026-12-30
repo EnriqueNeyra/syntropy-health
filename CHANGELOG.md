@@ -3,6 +3,10 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
+## Unreleased
+
+- **The iPhone app opens a little sooner at home.**
+
 ## 1.12.0
 
 The whole app was gone over for speed, for things that jump, and for things that fail without a word.
