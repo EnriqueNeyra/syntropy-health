@@ -5,7 +5,7 @@ import { api, get } from "../api.js";
 import { barChart, lineChart, responsive, scatterChart } from "../charts.js";
 import { hoursText, metricUnit, metricValue } from "./overview.js";
 import { convert, displayUnit, feet, fmtMeasure } from "../units.js";
-import { fmtDate, fmtNum, fromTo, html, icon, minus, modal, mount, plural, signed, toast, isoDay } from "../ui.js";
+import { fmtDate, fmtNum, fromTo, html, icon, minus, modal, mount, plural, signed, toast, isoDay, askAgain } from "../ui.js";
 
 // Periods, the same words as Workouts and the Journal. "All" asks for ten years; the chart starts at the first day.
 export const ALL_DAYS = 3650;
@@ -346,7 +346,7 @@ export async function compareCard(host, profile, a, days, state, onChange) {
     let res;
     try {
       res = await get("/api/insights/compare", { profile: profile.id, a: a.key, b: state.b, days: Math.max(7, Math.min(days, 3650)), lag: state.lag || 0 });
-    } catch (err) { if (mine === gen) mount(body, html`<div class="banner bad small">${err.message}</div>`); return; }
+    } catch (err) { if (mine === gen) askAgain(body, err, draw, "small muted"); return; }
     if (mine !== gen) return;
     const fa = measureFormat(res.a), fb = measureFormat(res.b);
     mount(body, html`<p class="compare-summary">${describe(res)}</p>

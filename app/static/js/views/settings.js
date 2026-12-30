@@ -15,7 +15,7 @@ import { startAgain } from "../incoming.js";
 import { isSample, removeSample } from "../sample.js";
 import { sortable } from "../sortable.js";
 import {
-  $, busy, capitalize, confirmDialog, debounce, dropdown, fmtDate, fmtDateTime, fmtSince, html, icon, info, initials, loading, modal, mount, onAction, plural, raw, toast, whyNot, withInfo, copyText,
+  $, busy, capitalize, confirmDialog, debounce, dropdown, fmtDate, fmtDateTime, fmtSince, html, icon, info, initials, loading, modal, mount, onAction, plural, raw, toast, whyNot, withInfo, copyText, askAgain,
 } from "../ui.js";
 
 // Settings' pages, as the side navigation (or, on a phone, the list Settings opens as) groups them. Those marked owner
@@ -373,11 +373,12 @@ async function renderSecurity(body, { settings, redraw }) {
         <li>Each phone and AI app has its own access, which you can revoke.</li>
         <li>Every sign-in, update and export is in the <a href="#/settings/log">access log</a>.</li></ul></section>`);
   const netPanel = asBefore("net-panel", body);
-  networkStatus().then((net) => {
+  const askNet = () => networkStatus().then((net) => {
     if (isOwner()) renderNetworkPanel(netPanel, net, { onChange: () => redraw() });
     else mount(netPanel, net.on_network ? addressList(net)
       : html`<p class="set-none">Only the server's own computer can open it for now. ${ownerName()} can change that.</p>`);
-  }).catch((err) => mount(netPanel, html`<p class="set-none">${err.message} <button class="btn btn-sm" type="button" data-action="again">Try again</button></p>`));
+  }).catch((err) => askAgain(netPanel, err, askNet));
+  askNet();
   $("#browsers-on", body)?.addEventListener("change", async (e) => {
     try { await put("/api/screens/browsers", { enabled: e.target.checked }); toast(e.target.checked ? "Browsers can pair now" : "Browsers can't pair now", "good"); }
     catch (err) { e.target.checked = !e.target.checked; toast(err.message, "bad"); }
@@ -385,7 +386,6 @@ async function renderSecurity(body, { settings, redraw }) {
   return onAction(body, {
     "encrypt-choice": async ({ on }) => { await put("/api/settings/encryption/at-next-start", { on: Boolean(on) }); redraw(); },
     password: () => openPassword(on, redraw),
-    again: () => redraw(),
     "all-sessions": (_, button) => {
       const rows = document.createElement("div");
       mount(rows, html`${ordered.slice(SESSIONS_SHOWN).map(session)}`);

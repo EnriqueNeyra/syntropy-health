@@ -364,9 +364,7 @@ export async function openRecord(id, onChange) {
 /** A record as a page (#/_record/<id>): the iPhone app's record screen. Its heading becomes the screen's title. */
 export async function render({ el, parts }) {
   const id = decodeURIComponent(parts[0] || "");
-  let r;
-  try { r = await get(`/api/records/${encodeURIComponent(id)}`); }
-  catch (err) { mount(el, html`<div class="banner bad"><div class="grow"><b>This record couldn't be opened.</b><p>${err.message}</p></div></div>`); return; }
+  const r = await get(`/api/records/${encodeURIComponent(id)}`);
   const text = fullText(r), chart = historyOf(r);
   mount(el, html`<div class="page-head"><div><h1>${recordTitle(r)}</h1></div></div><div class="card record-page">${recordBody(r, text, chart)}</div>`);
   // After a delete the screen has nothing left to show: back to where it was opened from (which then redraws).

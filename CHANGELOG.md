@@ -5,6 +5,9 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **What couldn't be loaded can be asked for again, wherever it happens.** Settings' panels, a comparison in Trends, a scan, a record and
+  Ask beside a scan only said what went wrong.
+- Every Copy button works in a browser that opened Syntropy Health at its home-network address. Prepare's "today" is right in the evening.
 - **Less waiting between taps on a phone or another computer.** A paired device's connection is kept for a minute and a half instead of
   fifteen seconds, each page opens without working out the whole health summary for its alerts, and the headings' font comes with the page.
 - Settings' panels for updates and other devices stay in place when something is saved, and alerts that couldn't be loaded can be asked for

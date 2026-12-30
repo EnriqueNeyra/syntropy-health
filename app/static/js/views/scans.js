@@ -3,7 +3,7 @@
 // its series, the viewer, the radiologist's report and the person's own bookmarks.
 
 import { api, del, get, patch, post, put, signedOut, unreachableMessage } from "../api.js";
-import { busy, confirmDialog, dialogOpen, dropdown, EASE_OUT, emptyState, facts, fmtDate, html, icon, info, loadInto, markdown, modal, mount, onAction, plural, prefersStill, sourceName, toast, isoDay } from "../ui.js";
+import { busy, confirmDialog, dialogOpen, dropdown, EASE_OUT, emptyState, facts, fmtDate, html, icon, info, loadInto, markdown, modal, mount, onAction, plural, prefersStill, sourceName, toast, isoDay, askAgain } from "../ui.js";
 import { tellLeftOut } from "../backup.js";
 import { appBridge, haptic, nativeNav, setToolbar } from "../app.js";
 import { createViewer, pictureOf, PLANE_NAMES } from "../scan-viewer.js";
@@ -874,9 +874,9 @@ async function renderStudy({ el, state, params, navigate }, id) {
   let study;
   try { study = await get(`/api/scans/${encodeURIComponent(id)}`, undefined, { fresh: true }); }
   catch (err) {
-    const gone = err.status === 404;      // deleted, from another device or window
-    mount(el, html`<div class="banner ${gone ? "" : "bad"}"><div class="grow"><b>${gone ? "This scan has been deleted." : "This scan couldn't be opened."}</b>
-      ${gone ? "" : html`<p>${err.message}</p>`}<p><a href="#/scans" data-action="leave">Back to Scans</a></p></div></div>`);
+    if (err.status !== 404) throw err;
+    // Deleted, from another device or window.
+    mount(el, html`<div class="banner"><div class="grow"><b>This scan has been deleted.</b><p><a href="#/scans" data-action="leave">Back to Scans</a></p></div></div>`);
     // In the iPhone app this scan is a screen of its own, over the list: back is the list, and the list is read again.
     el.querySelector('[data-action="leave"]').addEventListener("click", (e) => {
       if (nativeNav && appBridge({ type: "changed" }) && appBridge({ type: "back" })) e.preventDefault();
@@ -1348,7 +1348,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
     if (!ask.cfg) {
       mount(box, html`<div class="scan-ask-wait"><div class="progress working"><div></div></div></div>`);
       try { ask.cfg = await get("/api/ai/config", { chat: true }, { fresh: true }); }
-      catch (err) { mount(box, html`<p class="scan-ask-note">${err.message}</p>`); return; }
+      catch (err) { askAgain(box, err, drawAsk, "scan-ask-note"); return; }
       if (!box.isConnected) return;
     }
     const cfg = ask.cfg;

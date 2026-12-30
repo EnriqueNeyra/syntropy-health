@@ -911,6 +911,12 @@ export function loadInto(el, draw, { lines = 3 } = {}) {
   });
 }
 
+/** For a part too small for all that: what went wrong, and a button that asks once more. */
+export function askAgain(el, err, again, look = "set-none") {
+  mount(el, html`<p class="${look}" role="alert">${err?.message || String(err)} <button class="btn btn-sm" type="button">Try again</button></p>`);
+  el.querySelector("button").addEventListener("click", (e) => busy(e.currentTarget, again));
+}
+
 export function debounce(fn, ms = 250) {
   let t;
   return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
