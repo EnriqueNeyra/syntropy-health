@@ -1,4 +1,5 @@
 // UI primitives: escaped templating, formatting, icons, toasts, modals, drawers.
+import { whenBack } from "./api.js";
 
 // ---------------------------------------------------------------- templating
 const RAW = Symbol("raw");
@@ -28,11 +29,19 @@ export function html(strings, ...values) {
 }
 
 /** How to find the focused control again after its part of the page is drawn afresh. */
-function focusKey(el) {
+export function focusKey(el) {
   if (el.id) return `#${CSS.escape(el.id)}`;
-  const attrs = ["data-action", "data-id", "data-field", "data-value", "data-i", "data-k", "data-mode", "name", "aria-label"]
+  const attrs = ["data-action", "data-id", "data-day", "data-field", "data-value", "data-i", "data-k", "data-mode", "name", "aria-label"]
     .filter((a) => el.hasAttribute(a)).map((a) => `[${a}="${CSS.escape(el.getAttribute(a))}"]`);
   return attrs.length ? el.localName + attrs.join("") : null;
+}
+
+/** What drawing adds, wherever it's drawn. */
+function finish(root) {
+  // Cards sit directly under the page's heading, whatever tag they're drawn with.
+  for (const h of root.querySelectorAll(".card-head h3")) h.setAttribute("aria-level", "2");
+  // A table wider than a phone scrolls in its own box, which the keyboard has to be able to reach.
+  for (const t of root.querySelectorAll(".table-wrap")) t.tabIndex = 0;
 }
 
 export function mount(el, content) {
@@ -40,14 +49,41 @@ export function mount(el, content) {
   const active = document.activeElement;
   const key = active && active !== el && el.contains(active) ? focusKey(active) : null;
   el.innerHTML = render(content);
-  // Cards sit directly under the page's heading, whatever tag they're drawn with.
-  for (const h of el.querySelectorAll(".card-head h3")) h.setAttribute("aria-level", "2");
-  // A table wider than a phone scrolls in its own box, which the keyboard has to be able to reach.
-  for (const t of el.querySelectorAll(".table-wrap")) t.tabIndex = 0;
+  finish(el);
   // Keyboard users stay where they were when a control redraws the section it's in.
   if (key) el.querySelector(key)?.focus({ preventScroll: true });
   return el;
 }
+
+/**
+ * Draws `content` into `el` by changing only what's different, for a page drawn again every moment while something updates. What
+ * stays the same is the same element: a spinner keeps turning, a press isn't cut off half way, and the keyboard stays where it
+ * is. An element with an id is followed when it moves. One with `data-own` is drawn by someone else, and left alone.
+ */
+export function remount(el, content) {
+  matchChildren(el, mount(el.cloneNode(false), content));
+  return el;
+}
+
+function matchChildren(now, next) {
+  let at = now.firstChild;
+  for (const want of [...next.childNodes]) {
+    let have = at;
+    if (want.id) have = [...now.children].find((c) => c.id === want.id) || null;
+    else while (have?.id && have.nodeType === 1) have = have.nextSibling;       // that one is someone's: it's looked for by name
+    if (!have || have.nodeName !== want.nodeName || (have.id || "") !== (want.id || "")) { now.insertBefore(want, at); continue; }
+    if (have !== at) now.insertBefore(have, at); else at = at.nextSibling;
+    if (want.nodeType !== 1) { if (have.nodeValue !== want.nodeValue) have.nodeValue = want.nodeValue; continue; }
+    if (want.hasAttribute("data-own")) continue;
+    for (const { name } of [...have.attributes]) if (!want.hasAttribute(name) && !IN_USE.has(name)) have.removeAttribute(name);
+    for (const { name, value } of want.attributes) if (have.getAttribute(name) !== value && !(IN_USE.has(name) && have.hasAttribute(name))) have.setAttribute(name, value);
+    matchChildren(have, want);
+  }
+  while (at) { const gone = at; at = at.nextSibling; gone.remove(); }
+}
+// Changed by using the page, not by drawing it: a menu that's open, and what markControls adds.
+const IN_USE = new Set(["aria-expanded", "open", "role", "tabindex"]);
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
@@ -62,7 +98,11 @@ export function unhandledActions() {
 
 /** Delegated click handling: <button data-action="name" data-id="..."> */
 export function onAction(root, handlers) {
-  for (const old of actionRoots) if (!old.root.isConnected) actionRoots.delete(old);     // pages drawn over without saying so
+  // Pages drawn over without saying so. One still being drawn isn't on screen yet either.
+  for (const old of actionRoots) {
+    if (old.root.isConnected) old.shown = true;
+    else if (old.shown) actionRoots.delete(old);
+  }
   const entry = { root, handlers };
   actionRoots.add(entry);
   const listener = async (ev) => {
@@ -136,6 +176,9 @@ export function parseDate(value) {
     : /^\d{4}$/.test(s) ? new Date(s + "-07-01T12:00:00") : new Date(s);
   return isNaN(d) ? null : d;
 }
+const twoDigits = (n) => String(n).padStart(2, "0");
+/** A date as YYYY-MM-DD where the person is. (toISOString() says it in UTC, which on an American evening is tomorrow.) */
+export const isoDay = (d = new Date()) => `${d.getFullYear()}-${twoDigits(d.getMonth() + 1)}-${twoDigits(d.getDate())}`;
 /** A date at the precision it was given: "Mar 1, 2024", "Jun 2015", "2015". Free text is shown as it was written. */
 export function fmtDate(value) {
   if (typeof value === "string" && /^\d{4}$/.test(value)) return value;
@@ -185,12 +228,15 @@ export function fmtNum(v, digits) {
 export const minus = (text, rounded) => text.replace("-", Number(rounded) === 0 ? "" : "−");
 /** "70–99", and "−8 to −4" where a dash would read as another minus. */
 export const fromTo = (low, high) => ([low, high].some((n) => /^\P{N}*−/u.test(n)) ? `${low} to ${high}` : `${low}–${high}`);     // some languages put a mark before the minus
-/** A number as a lab wrote it, with a real minus sign. */
-export const signed = (text) => String(text ?? "").replace(/^([<>≤≥]=?\s*)?-(?=[\d.])/, "$1−");
+/** A count's unit as people write it: "10*6/uL", the code for it, is ×10⁶/µL. */
+export const powers = (text) => String(text ?? "").replace(/(^|[^\w.]|\d(?=[xX×]))(?:[xX×]\s?)?10(?:[*^eE]|\()(\d{1,2})\)?\/(uL|L|mm3)\b/g,
+  (code, before, n, per) => `${before}${/\d/.test(before) ? " " : ""}×10${[...n].map((d) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]).join("")}/${{ uL: "µL", mm3: "mm³" }[per] || per}`);
+/** What a lab wrote, with a real minus sign and its unit as people write it. */
+export const signed = (text) => powers(text).replace(/^([<>≤≥]=?\s*)?-(?=[\d.])/, "$1−");
 /** A reference range as the server says it ("-8–-4 mmol/L"), written as the ranges on a chart are. */
 export function rangeSaid(text) {
   const m = String(text ?? "").match(/^(-?[\d.,]+)–(-?[\d.,]+)(?![\d–-])([^]*)$/);
-  return m ? `${fromTo(signed(m[1]), signed(m[2]))}${m[3]}` : signed(text);
+  return m ? `${fromTo(signed(m[1]), signed(m[2]))}${powers(m[3])}` : signed(text);
 }
 export function age(birthDate) {
   const d = parseDate(birthDate);
@@ -216,30 +262,11 @@ export function initials(name) {
 export function capitalize(s) { s = String(s || ""); return s.charAt(0).toUpperCase() + s.slice(1); }
 export function plural(n, word, pluralWord) { return `${fmtNum(n, 0)} ${n === 1 ? word : (pluralWord || word + "s")}`; }
 
-export function flagBadge(interp) {
-  if (!interp || interp === "normal") return "";
-  const map = { high: ["High", "bad"], critical_high: ["Critical high", "bad"], low: ["Low", "info"],
-                critical_low: ["Critical low", "bad"], abnormal: ["Abnormal", "warn"] };
-  const [label, cls] = map[interp] || [capitalize(interp), "warn"];
-  return html`<span class="badge ${cls}">${label}</span>`;
-}
-export function statusBadge(status) {
-  if (!status) return "";
-  const s = String(status).toLowerCase();
-  const cls = ["active", "final", "completed", "current", "finished", "in-progress"].includes(s) ? "good"
-    : ["resolved", "inactive", "stopped", "completed", "cancelled", "entered-in-error", "superseded"].includes(s) ? "" : "info";
-  return html`<span class="badge ${cls}">${capitalize(s.replace(/-/g, " "))}</span>`;
-}
 /** A result that may still change, or that did: anything but a plain final result says so wherever its value is shown. */
 export function resultStatus(status) {
   const s = String(status || "").toLowerCase();
   const label = { preliminary: "Preliminary", registered: "Preliminary", partial: "Partial", amended: "Amended", corrected: "Corrected", appended: "Amended" }[s];
   return label ? html`<span class="badge warn">${label}</span>` : "";
-}
-export function modeBadge(mode) {
-  if (mode === "simulated") return html`<span class="badge warn" title="Signs in through Syntropy's built-in EHR simulator">Simulated</span>`;
-  if (mode === "sandbox") return html`<span class="badge info">Vendor sandbox</span>`;
-  return "";
 }
 
 // ---------------------------------------------------------------- icons
@@ -421,7 +448,7 @@ export function markdown(text) {
       const rows = [];
       for (i += 2; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) rows.push(cells(lines[i]));
       out.push(`<div class="table-wrap"><table class="table md-table"><thead><tr>${head.map((c) => `<th>${c}</th>`).join("")}</tr></thead>`
-        + `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+        + `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td${/^\d.{0,13}$/.test(c) ? ' class="nowrap"' : ""}>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
       continue;
     }
     const heading = line.match(/^(#{1,4})\s+(.*)$/);
@@ -441,6 +468,31 @@ export function markdown(text) {
 /** What scrolls the page: the document, or in the Mac app the main column (so the sidebar stays put, as in Mac apps). */
 export function pageScroller() {
   return (document.documentElement.getAttribute("data-shell") === "mac" && document.querySelector(".main")) || document.scrollingElement;
+}
+/**
+ * Runs `change`, which draws what's in `within` again, and leaves the person where they were. What's at the top of the screen stays
+ * there (or what they're using, if that's in view), even when something above it came or went. And the page keeps its height until it's laid out: for a moment it's shorter
+ * than it's going to be, which had the browser go to its top. `within` is what stays; `change` may replace everything inside it.
+ */
+export function holdPlace(within, change) {
+  const scroller = pageScroller(), from = scroller.scrollTop;
+  if (!from || !within.isConnected) return change();
+  const at = (el) => el.getBoundingClientRect().top;
+  const marks = [];         // the first few with a name of their own: one of them may be gone afterwards
+  const find = (key) => $("#view")?.querySelector(key);
+  const used = document.activeElement !== document.body && within.contains(document.activeElement) ? [document.activeElement] : [];      // first of all
+  for (const el of [...used, ...$$("#view :is([data-id], [data-day], [id])")]) {
+    const top = at(el), key = el.offsetHeight && top >= 0 && top < window.innerHeight ? focusKey(el) : null;     // not a hidden one
+    if (key && find(key) === el) marks.push([key, top]);
+    if (marks.length === 5) break;
+  }
+  within.style.minHeight = `${within.offsetHeight}px`;
+  let out;
+  try { out = change(); } finally { within.style.minHeight = ""; }
+  const [key, top] = marks.find(([k]) => find(k)) || [];
+  const to = key ? scroller.scrollTop + at(find(key)) - top : from;
+  if (Math.abs(scroller.scrollTop - to) >= 1) scroller.scrollTop = to;
+  return out;
 }
 export function scrollToTop() {
   // In the iPhone app's companion mode the page sits in the app's scroll view, below its title bar: the app scrolls it.
@@ -473,7 +525,29 @@ export function toast(message, kind = "") {
   setTimeout(leave, kind === "bad" ? 7000 : 4000);
 }
 
-/** Removes an element after its closing animation (`.closing` in app.css), or straight away without one. */
+/** Copies from a click, and says so. Without https a browser has no clipboard to ask, and the apps' windows can refuse: the old way
+ * still works there. False when nothing would: `refused` is what's said then, or done instead. */
+export async function copyText(text, said = "Copied", refused = "Couldn't copy that. Select the text and copy it instead.") {
+  let done = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    done = true;
+  } catch {
+    const back = document.activeElement;
+    const box = Object.assign(document.createElement("textarea"), { value: text });
+    box.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+    document.body.appendChild(box);
+    box.select();
+    try { done = document.execCommand("copy"); } catch { /* said below */ }
+    box.remove();
+    back?.focus?.({ preventScroll: true });
+  }
+  if (done) { if (said) toast(said, "good"); }
+  else if (typeof refused === "function") refused();
+  else toast(refused, "bad");
+  return done;
+}
+
 export const prefersStill = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const EASE_OUT = "cubic-bezier(.2, .8, .2, 1)";
 // A touch past the mark and back, the way things settle on a phone's home screen.
@@ -507,6 +581,7 @@ export function easeHeight(el, change) {
   return out;
 }
 
+/** Removes an element after its closing animation (`.closing` in app.css), or straight away without one. */
 export function closeAnimated(el, done) {
   if (!el?.isConnected) { done?.(); return; }
   el.classList.add("closing");
@@ -686,19 +761,6 @@ export function modal({ title, body, footer = "", wide = false, drawer = false, 
     if (afterLeaving) afterLeaving.push(takeEntry);
     else takeEntry();
   }
-  // A link in a drawer to another page closes the drawer and goes there. Closing steps back off the drawer's own entry,
-  // which takes a moment: followed at once, the link's new page would be the one stepped back from.
-  if (entry) {
-    overlay.addEventListener("click", (e) => {
-      const a = e.target.closest?.("a[href^='#/']");
-      if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || a.target === "_blank") return;
-      e.preventDefault();
-      close();
-      const go = () => { location.hash = a.getAttribute("href"); };
-      if (afterLeaving) afterLeaving.push(go);
-      else go();
-    });
-  }
   document.addEventListener("keydown", onKey);
   openDialogs.add(close);
   tellAppAboutDialogs(true);
@@ -772,6 +834,9 @@ export function whyNot(title, err) {
 export function loading(lines = 3) {
   return html`<div class="stack">${Array.from({ length: lines }, () => html`<div class="skeleton" style="height:64px"></div>`)}</div>`;
 }
+
+/** A name that may go on to the next line after a slash ("Albumin/creatinine"), which browsers otherwise break inside a word. */
+export const breakable = (name) => String(name ?? "").replace(/(\p{L}\/)(?=\p{L})/gu, "$1\n").split("\n").map((part, i) => (i ? html`<wbr>${part}` : html`${part}`));
 
 export function emptyState(title, text, action = "") {
   return html`<div class="empty"><h3>${title}</h3><p>${text}</p>${action}</div>`;
@@ -873,13 +938,32 @@ export function loadInto(el, draw, { lines = 3 } = {}) {
   if (el.childElementCount && !el.querySelector(":scope > .stack > .skeleton, :scope > .page-error")) el.classList.add("refreshing");
   else mount(el, loading(lines));
   const settled = () => { if (el.dataset.loadSeq === seq) el.classList.remove("refreshing"); };
-  return Promise.resolve().then(draw).then(settled, (err) => {
+  const loaded = Promise.resolve().then(draw).then(settled, (err) => {
     settled();
     if (err?.name === "AbortError" || el.dataset.loadSeq !== seq) return;
+    const again = () => loadInto(el, draw, { lines });
+    const page = el.closest("main");
+    if (err?.status === 0) {
+      // Still part of a page being drawn: that's what can't be shown, or stays as it was.
+      if (page?.hasAttribute("aria-busy")) throw err;
+      whenBack(() => { if (el.isConnected && el.dataset.loadSeq === seq) again(); });
+    }
     mount(el, html`<div class="empty page-error" role="alert">${icon("alert")}<h3>This couldn't be loaded</h3>
       <p>${err?.message || String(err)}</p><button class="btn" type="button" data-retry>${icon("sync")}<span>Try again</span></button></div>`);
-    el.querySelector("[data-retry]").addEventListener("click", () => loadInto(el, draw, { lines }));
+    el.querySelector("[data-retry]").addEventListener("click", again);
   });
+  loaded.catch(() => {});      // for a page that doesn't wait for this part
+  return loaded;
+}
+
+/** Waits for what usually comes at once, so the page arrives whole and nothing moves down to make room. Not for long: when it's slow it
+ * comes into its own place later. */
+export const atOnce = (asked, ms = 400) => Promise.race([asked, new Promise((r) => { setTimeout(r, ms); })]);
+
+/** For a part too small for all that: what went wrong, and a button that asks once more. */
+export function askAgain(el, err, again, look = "set-none") {
+  mount(el, html`<p class="${look}" role="alert">${err?.message || String(err)} <button class="btn btn-sm" type="button">Try again</button></p>`);
+  el.querySelector("button").addEventListener("click", (e) => busy(e.currentTarget, again));
 }
 
 export function debounce(fn, ms = 250) {

@@ -1,13 +1,10 @@
 // A time range picker shared by Workouts and the Journal: preset spans plus a custom from/to, kept in the page's
 // address (so a range can be bookmarked or shared) and remembered per page for next time.
 
-import { html } from "./ui.js";
+import { html, isoDay } from "./ui.js";
 
 export const PRESETS = [["30", "30 days"], ["90", "90 days"], ["365", "1 year"], ["0", "All"], ["custom", "Custom"]];
 
-const pad = (n) => String(n).padStart(2, "0");
-/** A date as YYYY-MM-DD in local time. */
-export const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const validDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || "");
 
 /** The range from the address, else the last one used on this page, else `fallback` days. */

@@ -12,16 +12,118 @@ export function unreachableMessage() {
     : "Can't reach Syntropy Health. Check that the computer it runs on is on and connected, then try again.";
 }
 
-/** Whether the server answers at all. For what fails without saying why: a picture, or a script loaded when it's needed. */
-export async function reachable() {
-  try { await fetch("/api/status", { cache: "no-store", signal: AbortSignal.timeout?.(5000) }); return true; } catch { return false; }
+/** Whether the server answers at all. For what fails without saying why: a picture, or a script loaded when it's needed. Asked again
+ * each second until it does: a browser keeps up to six connections, and once a phone has changed networks they may all be dead. */
+export async function reachable(within = 5000) {
+  const stop = new AbortController();
+  const ends = setTimeout(() => stop.abort(), within);
+  const ask = () => fetch("/health", { cache: "no-store", signal: stop.signal });
+  let more = null;
+  const others = new Promise((found) => { more = setInterval(() => ask().then(found, () => {}), 1000); });
+  try { await Promise.race([ask(), others]); return true; } catch { return false; } finally { clearTimeout(ends); clearInterval(more); stop.abort(); }
+}
+
+/** Calls `fn` once the server answers again. Asks now and then, only while the page is being looked at, and at once when it comes
+ * back into view or onto a network. Returns what stops it. */
+export function whenBack(fn, every = 5000) {
+  let timer = null, asking = false, over = false;
+  const stop = () => {
+    over = true;
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", ask);
+    window.removeEventListener("online", ask);
+  };
+  async function ask() {
+    if (over || asking || document.hidden) return;
+    clearTimeout(timer);
+    asking = true;
+    const back = await reachable();
+    asking = false;
+    if (over) return;
+    if (back) { stop(); fn(); } else timer = setTimeout(ask, every);
+  }
+  timer = setTimeout(ask, every);
+  document.addEventListener("visibilitychange", ask);
+  window.addEventListener("online", ask);
+  return stop;
+}
+
+// Every read ends. A browser waits a minute or more on a connection that has gone silent (the computer with the server fell asleep,
+// the phone went from Wi-Fi to mobile data), and the page behind it never comes. So a read still waiting after CHECK_AFTER_MS has
+// the server asked whether it's there:
+// - No: it starts again, once, on a new connection (all six a browser opens may be silent). If that doesn't answer either, the
+//   server can't be reached, and the page says so.
+// - Yes: it's slow, or only this connection is silent. A second request goes alongside, and the first to answer counts. A slow
+//   server gets SLOW_MS.
+// One that breaks at once, as connections do that were open when a phone went to sleep, also starts again once.
+const CHECK_AFTER_MS = 5000, CHECK_MS = 4000, SECOND_TRY_MS = 8000, SLOW_MS = 60000, BREATH_MS = 300;
+let checking = null;        // one question, however many are waiting
+const serverThere = () => (checking ??= reachable(CHECK_MS).finally(() => { checking = null; }));
+
+const SILENT = new TypeError("The server didn't answer in time"), GONE = new TypeError("The server went away while saving");
+const GONE_AFTER = 2;       // times in a row without an answer at all: about twenty seconds
+/** The first of `tries` to succeed; SILENT is thrown after `ms`. When all have failed, what the first failed with is. */
+function within(ms, ...tries) {
+  let timer;
+  const late = new Promise((_, fail) => { timer = setTimeout(() => fail(SILENT), ms); });
+  return Promise.race([Promise.any(tries).catch((err) => { throw err.errors[0]; }), late]).finally(() => clearTimeout(timer));
+}
+
+/** `make(signal, begun)` is one try at a read, which says with `begun` that its answer is on its way. Resolves with what it does, or
+ * throws what fetch would when there's no reaching the server. */
+async function patient(make) {
+  const stops = [];
+  let coming = false;
+  const start = () => {
+    const stop = new AbortController();
+    stops.push(stop);
+    const done = make(stop.signal, () => { coming = true; });
+    done.catch(() => {});       // one that's given up on has nobody waiting for it
+    return done;
+  };
+  const first = start();
+  try {
+    try { return await within(CHECK_AFTER_MS, first); } catch (err) {
+      if (err !== SILENT) {
+        await new Promise((done) => { setTimeout(done, BREATH_MS); });
+        return await within(CHECK_AFTER_MS + SECOND_TRY_MS, start());
+      }
+    }
+    const there = await Promise.race([serverThere(), first.then((got) => [got], () => true)]);
+    if (Array.isArray(there)) return there[0];
+    if (there) return await (coming ? within(SLOW_MS, first) : within(SLOW_MS, first, start()));
+    stops[0].abort();
+    return await within(SECOND_TRY_MS, start());
+  } finally {
+    for (const stop of stops) stop.abort();     // what has answered has nothing left to stop
+  }
+}
+
+/** Something being saved, asked once, for as long as the server is there. A browser waits a minute or more on a connection that has gone
+ * silent, and the button that saves stays busy with it. */
+async function saved(ask) {
+  const stop = new AbortController(), done = ask(stop.signal).then(async (r) => [r, await r.text()]);
+  done.catch(() => {});
+  for (let gone = 0; ;) {
+    try { return await within(CHECK_AFTER_MS, done); } catch (err) { if (err !== SILENT) throw err; }
+    gone = await Promise.race([serverThere(), done.then(() => true, () => true)]) ? 0 : gone + 1;
+    if (gone === GONE_AFTER) { stop.abort(); throw GONE; }
+  }
+}
+
+/** A page's code, which the browser fetches by itself: it can't be asked for again while it waits, but the page can say so. */
+export async function codeArrives(loading) {
+  for (const since = Date.now(); ;) {
+    try { return await within(CHECK_AFTER_MS, loading); } catch (err) { if (err !== SILENT) throw err; }
+    if ((!(await serverThere()) && !(await serverThere())) || Date.now() - since > SLOW_MS) throw Object.assign(new ApiError(0, unreachableMessage(), null), { code: true });
+  }
 }
 
 const listeners = { unauthorized: [], changed: [] };
 export function onUnauthorized(fn) { listeners.unauthorized.push(fn); }
 /** For a page that calls fetch itself (Ask's streaming): the session has ended. */
 export function signedOut() { listeners.unauthorized.forEach((fn) => fn()); }
-/** Called after any change is saved (not bookkeeping), e.g. so the iPhone app can refresh its other screens. */
+/** `fn(sent, path)` after any change is saved (not bookkeeping), e.g. so the iPhone app can refresh its other screens. */
 export function onDataChanged(fn) { listeners.changed.push(fn); }
 
 /** A query string. A list gives its name once for each value; nothing, or nothing in it, is left out. */
@@ -43,16 +145,20 @@ export async function api(path, { method = "GET", body, query, form, raw = false
   let payload;
   if (form) payload = form;
   else if (body !== undefined) { headers["Content-Type"] = "application/json"; payload = JSON.stringify(body); }
-  let res;
+  const ask = (signal) => fetch(url, { method, headers, body: payload, credentials: "same-origin", signal });
+  let res, text;
   try {
-    res = await fetch(url, { method, headers, body: payload, credentials: "same-origin" });
+    // What changes something is asked once: it may have been done, and only its answer was lost.
+    if (raw || form) res = await ask();       // an upload may take all the connection there is
+    else if (method !== "GET") [res, text] = await saved(ask);
+    else [res, text] = await patient(async (signal, begun) => { const r = await ask(signal); begun(); return [r, await r.text()]; });
+    if (raw) return res;
+    text ??= await res.text();
   } catch (err) {
     if (err?.name === "AbortError") throw err;
-    throw new ApiError(0, unreachableMessage(), null);
+    throw new ApiError(0, err === GONE ? "The server stopped answering, so this may not have been saved. Check before trying again." : unreachableMessage(), null);
   }
-  if (raw) return res;
   let data = null;
-  const text = await res.text();
   if (text) { try { data = JSON.parse(text); } catch { data = { detail: text }; } }
   if (!res.ok) {
     const signedOut = res.status === 401 && !path.startsWith("/api/auth/");
@@ -64,7 +170,7 @@ export async function api(path, { method = "GET", body, query, form, raw = false
   if (method !== "GET" && !keepCache) {
     // Emptied again now it's done: anything asked for while the change was under way may have the old answer.
     cache.clear();
-    listeners.changed.forEach((fn) => fn());
+    listeners.changed.forEach((fn) => fn(body, path));
   }
   return data;
 }
@@ -73,18 +179,45 @@ export async function api(path, { method = "GET", body, query, form, raw = false
 // waiting on the network again. Any change (POST, PUT, PATCH, DELETE) empties it; pages that poll pass { fresh: true }.
 // Callers get their own copy, since pages adjust what they're given (unit conversions and the like).
 const CACHE_MS = 60000;
-const cache = new Map();
+// A page opened again after longer than that still starts with what it had, if that's no older than this (see `fromBefore`).
+const BEFORE_MS = 30 * 60000;
+const cache = new Map();        // what was asked: { at, promise, came: whether it has arrived, before: the one it's replacing, until then }
 
 const cacheKey = (path, query) => `${path}?${queryString(query)}`;
 
+let opening = null;
+/** From here until `news` is asked for, reads are answered with what the server said before, and it's asked again meanwhile. So a
+ * page seen earlier is there at once. `news()` says, once the server has answered, whether any of it is different now, and `err`
+ * is why it couldn't be asked. Kept in this page's memory only, and gone with any change saved. Not `on`: reads are as usual. */
+export function fromBefore(on = true) {
+  const asked = [], mine = { asked };
+  opening = on ? mine : null;
+  return async () => {
+    if (opening === mine) opening = null;
+    const all = await Promise.all(asked);
+    return { changed: all.some((a) => a === true), err: all.find((a) => a instanceof Error) || null };
+  };
+}
+
 export function get(path, query, { fresh = false } = {}) {
   const key = cacheKey(path, query);
-  const hit = cache.get(key);
-  if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.promise.then((d) => structuredClone(d));
-  const promise = api(path, { query });
-  cache.set(key, { at: Date.now(), promise });
-  promise.catch(() => cache.delete(key));
-  return promise.then((d) => structuredClone(d));
+  const own = (promise) => promise.then((d) => structuredClone(d));
+  let now = cache.get(key);
+  if (!now || fresh || Date.now() - now.at >= CACHE_MS) {
+    const was = now?.came ? now : now?.before, promise = api(path, { query });
+    now = { at: Date.now(), promise, came: false, before: was && Date.now() - was.at < BEFORE_MS ? was : null };
+    cache.set(key, now);
+    const mine = now;
+    promise.then(() => { mine.came = true; mine.before = null; }, (err) => {
+      if (cache.get(key) !== mine) return;
+      // Not reached: what it said before is still what's known, and the next one to ask tries again.
+      if (err?.status === 0 && mine.before) cache.set(key, mine.before); else cache.delete(key);
+    });
+  }
+  // Whoever asked for it (the bell, a page left before it came), a page being opened doesn't wait, and hears if it's different.
+  if (fresh || !opening || !now.before) return own(now.promise);
+  opening.asked.push(Promise.all([now.promise, now.before.promise]).then(([a, b]) => JSON.stringify(a) !== JSON.stringify(b), (err) => err));
+  return own(now.before.promise);
 }
 
 export function clearCache() { cache.clear(); }

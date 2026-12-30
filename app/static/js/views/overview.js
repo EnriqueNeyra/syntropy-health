@@ -9,8 +9,8 @@ import { inWords } from "./records.js";
 import { flagWord, isFlagged, splitUnit } from "./trend-tools.js";
 import { duration, openWorkout } from "./workouts.js";
 import {
-  $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, facts, fmtDate, fmtDateTime, fmtNum, fmtSince, html, icon, loading, modal, mount, onAction,
-  plural, prefersStill, rangeSaid, raw, recordDate, resultStatus, sourceName, toast,
+  $, $$, ageText, capitalize, confirmDialog, easeHeight, emptyState, facts, fmtDate, fmtDateTime, fmtNum, fmtSince, holdPlace, html, icon, loading, modal, mount, onAction,
+  plural, prefersStill, rangeSaid, raw, recordDate, resultStatus, sourceName, toast, isoDay,
 } from "../ui.js";
 import { displayUnit, fmtMeasure, recordValue, unitSystem } from "../units.js";
 
@@ -43,7 +43,7 @@ export function metricUnit(m) {
 /** One number: what it is, the latest value, and how the last month went. */
 export function tile(m, extra = "", goal = null) {
   // The date is only worth the space when the latest value isn't from today.
-  const today = new Date().toLocaleDateString("en-CA");
+  const today = isoDay();
   return html`<div class="card tile" ${extra}>
     <div class="k"><span class="truncate">${m.label}</span>${m.latest.day !== today ? html`<span class="faint">${fmtDate(m.latest.day).replace(/,? \d{4}$/, "")}</span>`
       : m.latest.partial ? html`<span class="faint">So far</span>` : ""}</div>
@@ -144,7 +144,7 @@ const lineFor = (code, title) => html`<span class="row-line" data-line="${code |
 /** The same line for a wearable number, whose last month is already here. */
 function metricLine(m) {
   if (!m?.spark) return "";
-  const day = (back) => new Date(Date.now() - back * 86400000).toLocaleDateString("en-CA");
+  const day = (back) => isoDay(new Date(Date.now() - back * 86400000));
   return html`<span class="row-line">${raw(listLine(m.spark.map((v, i) => [day(m.spark.length - 1 - i), v])))}</span>`;
 }
 
@@ -237,7 +237,7 @@ export const WIDGETS = [
         ${out.length ? html`<div class="list">${out.slice(0, LIST_MAX).map((l) => html`
           <div class="list-item clickable ${l.older ? "older" : ""}" data-action="lab" data-code="${l.code || ""}" data-title="${l.title}">
             <div class="grow"><div class="title">${l.title}</div>${facts(l.older ? `${fmtDate(l.effective_at)}, ${ageWords(l.effective_at)}` : fmtDate(l.effective_at), l.ref_text ? `Range ${rangeSaid(l.ref_text)}` : "")}
-              ${inWords(l.value_text || "") ? html`<div class="meta row-words">${l.value_text}</div>` : ""}</div>
+              ${inWords(l.value_text || "") ? html`<div class="meta row-words">${l.value_text}</div>` : ""}${l.override ? html`<div class="meta">You said: ${l.override.text}</div>` : ""}</div>
             ${inWords(l.value_text || "") ? "" : lineFor(l.code, l.title)}
             <div class="value">${inWords(l.value_text || "") ? "" : splitUnit(l.value_text)}<span class="out-of-range">${flagWord(l.interpretation)}</span>${resultStatus(l.status)}</div>
           </div>`)}</div>` : ""}
@@ -306,6 +306,9 @@ const BY_ID = new Map(WIDGETS.map((w) => [w.id, w]));
 // How wide an item is on the Overview's grid: a quarter, half, three quarters or all of it (half or all on a phone). Its height
 // is what its content needs, until the person drags a corner to give it a number of rows.
 const isMetric = (id) => id.startsWith("m:");
+const NOTHING_NEW = { groups: [], imported: [], older: 0 };
+// How long the page waits for a section after all the others are in.
+const PART_MS = 1200;
 const rowsOf = (v) => (Number.isInteger(v) && v >= 1 && v <= MAX_ROWS ? v : undefined);
 const MAX_ITEMS = 60;
 // What a new Overview shows, in order: what's new, the day's numbers, what's changed, what's on the medical record, and
@@ -358,49 +361,67 @@ export function reordered(layout, ids, id) {
 }
 
 // ------------------------------------------------------------------ page
-export async function render({ el, state, navigate }) {
+export async function render({ el, state, navigate, again, was, whenFree }) {
   mount(el, loading(4));
   const profile = state.profile;
   // The summary, sources, goals and the default numbers are needed whatever the layout, so they load alongside it.
   // So do the insights, the slowest to work out: most layouts show them, and waiting for the layout first held up the page.
   const early = { summary: get("/api/summary", { profile: profile.id }), conns: get("/api/connections", { profile: profile.id }),
-    bio: get("/api/biometrics/overview", { profile: profile.id, brief: true }),
-    goals: get("/api/goals", { profile: profile.id }).catch(() => ({ progress: [] })),
-    insights: loadInsights(profile.id).catch(() => ({ insights: [] })) };
-  const [saved, defaults, summary] = await Promise.all([get(`/api/profiles/${profile.id}/overview`).catch(() => ({ widgets: null })), early.bio, early.summary]);
+    bio: get("/api/biometrics/overview", { profile: profile.id, brief: true }) };
+  // The rest belongs to one section each, asked for once however often it's needed. One that can't be had says so in its own
+  // place, and one that's slow comes into it when it's ready: neither holds up the page.
+  const PARTS = {
+    goals: () => get("/api/goals", { profile: profile.id }),
+    insights: () => loadInsights(profile.id),
+    sleep: () => get("/api/biometrics/daily", { profile: profile.id, metric: "sleep_duration", days: 14 }),
+    workouts: () => get("/api/biometrics/workouts", { profile: profile.id, days: 30, limit: LIST_MAX }),
+    events: () => get("/api/biometrics/events", { profile: profile.id, view: "journal", days: 30, limit: 20 }),
+    newRecords: () => get("/api/new-records", { profile: profile.id }),
+  };
+  const parts = new Map();        // name: { state: "coming", "here" or "failed", done }
+  const part = (name) => {
+    if (!parts.has(name) || parts.get(name).state === "failed") {
+      const it = { state: "coming" };
+      it.done = PARTS[name]().then((got) => { data[name] = got; it.state = "here"; }, (err) => { it.state = "failed"; it.err = err; });
+      parts.set(name, it);
+    }
+    return parts.get(name);
+  };
+  const data = { allInsights: was?.allInsights };
+  part("goals");        // on the number tiles too
+  part("insights");
+  // Without it there's no page: how it starts out, in its place, would be saved over the person's own with the next change.
+  const asked = get(`/api/profiles/${profile.id}/overview`);
+  // Which sections there are is known before what's in the numbers.
+  asked.then(({ widgets }) => (widgets ? widgets.filter((w) => w.visible && BY_ID.has(w.id)) : WIDGETS.filter((w) => w.on))
+    .flatMap((w) => BY_ID.get(w.id).needs).filter((n) => PARTS[n]).forEach(part)).catch(() => {});
+  const [saved, defaults, summary] = await Promise.all([asked, early.bio, early.summary]);
   const hasRecords = Object.values(summary.counts || {}).some((n) => n > 0);
   // Without medical records, last night and the two weeks before it lead, with the other numbers beside them.
   const lastSleep = defaults.headline.find((h) => h.metric === "sleep_duration")?.latest?.day;
-  const sleepFirst = !hasRecords && Boolean(lastSleep) && lastSleep >= new Date(Date.now() - 12 * 86400000).toLocaleDateString("en-CA");
+  const sleepFirst = !hasRecords && Boolean(lastSleep) && lastSleep >= isoDay(new Date(Date.now() - 12 * 86400000));
   const startLayout = () => resolveLayout(null, firstTiles(defaults.headline, sleepFirst ? ["sleep_duration"] : []),
     { sleepFirst, alertFirst: (data.insights?.insights || []).some((i) => i.kind === "critical") });
-  const data = {};
   let layout = saved.widgets ? resolveLayout(saved.widgets, firstTiles(defaults.headline)) : startLayout();
   let stopCharts = [];
   let editing = false;
 
   const metricIds = () => layout.filter((w) => w.visible && isMetric(w.id)).map((w) => w.id.slice(2));
   const load = async () => {
-    const needs = new Set(layout.filter((w) => w.visible && !isMetric(w.id)).flatMap((w) => BY_ID.get(w.id).needs));
+    const needs = layout.filter((w) => w.visible && !isMetric(w.id)).flatMap((w) => BY_ID.get(w.id).needs).filter((n) => PARTS[n]);
     const wanted = metricIds();
     const have = new Set(defaults.headline.map((h) => h.metric));
-    const jobs = {
-      // Always loaded: the empty state and the line on how current it is depend on them.
-      summary: () => early.summary,
-      bio: () => (wanted.every((m) => have.has(m)) ? defaults
-        : get("/api/biometrics/overview", { profile: profile.id, brief: true, tiles: wanted.join(",") })),
-      conns: () => early.conns,
-      sleep: () => needs.has("sleep") ? get("/api/biometrics/daily", { profile: profile.id, metric: "sleep_duration", days: 14 }) : null,
-      workouts: () => needs.has("workouts") ? get("/api/biometrics/workouts", { profile: profile.id, days: 30, limit: LIST_MAX }) : null,
-      events: () => needs.has("events") ? get("/api/biometrics/events", { profile: profile.id, view: "journal", days: 30, limit: 20 }) : null,
-      insights: () => needs.has("insights") ? early.insights : null,
-      newRecords: () => needs.has("newRecords") ? get("/api/new-records", { profile: profile.id }) : null,
-      // Goals also show on the number tiles, so they load whenever there are any.
-      goals: () => early.goals,
-    };
-    const keys = Object.keys(jobs);
-    const results = await Promise.all(keys.map((k) => (data[k] && k !== "bio" ? data[k] : jobs[k]())));
-    keys.forEach((k, i) => { if (results[i]) data[k] = results[i]; });
+    const coming = needs.map(part);
+    // Always loaded: the empty state and the line on how current it is depend on them.
+    [data.summary, data.conns, data.bio] = await Promise.all([early.summary, early.conns, wanted.every((m) => have.has(m)) ? defaults
+      : get("/api/biometrics/overview", { profile: profile.id, brief: true, tiles: wanted.join(",") })]);
+    // Usually all are in by now, or nearly. Then the page comes whole. In the place of one that has them it always does.
+    const goals = part("goals").done, all = Promise.all([...coming.map((p) => p.done), goals]), after = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    await (again ? all : Promise.race([all, after(PART_MS)]));
+    // A goal is a line on its number's tile, which makes every row taller: quick to answer, so it's worth a little longer.
+    if (!again) await Promise.race([goals, after(2 * PART_MS)]);
+    const lost = again && was?.parts.find((n) => parts.get(n)?.state === "failed");
+    if (lost) throw parts.get(lost).err;
     data.connections = data.conns.connections;
     data.viewOnly = profile.access === "view";
     data.metrics = new Map([...defaults.headline, ...data.bio.headline].map((h) => [h.metric, h]));
@@ -415,6 +436,15 @@ export async function render({ el, state, navigate }) {
     }
     const def = BY_ID.get(w.id);
     if (def.records && !hasRecords) return null;
+    const lacking = def.needs.filter((n) => PARTS[n] && !data[n]);
+    if (lacking.length) {
+      const failed = lacking.some((n) => parts.get(n)?.state === "failed");
+      // Room is only kept for what's sure to fill it: a box that turns out empty is gone again, and all below it moves up.
+      if (!failed && !editing && !(w.id === "insights" || (w.id === "sleep" && data.metrics.has("sleep_duration")))) return null;
+      return section(def.title, failed
+        ? html`<div class="widget-none" role="status">This couldn't be loaded. <button class="btn btn-sm" data-action="again" data-id="${w.id}">Try again</button></div>`
+        : html`<div class="widget-none" role="status" aria-label="Loading"><div class="skeleton" style="height:64px"></div></div>`);
+    }
     const out = def.render(data);
     return out && out.value ? out : null;
   };
@@ -540,11 +570,12 @@ export async function render({ el, state, navigate }) {
     save();
     if (reload) await load();
     redraw();
+    follow();
   };
   // The same page drawn again in place: nothing moves that hasn't changed, and the charts don't draw themselves in again.
   const redraw = () => {
     document.documentElement.classList.add("no-intro");
-    glide(draw);
+    glide(() => holdPlace(el, draw));
   };
   /** `id` was moved: the page's sections are in the order `ids` now. */
   const reorder = (ids, id) => {
@@ -555,9 +586,22 @@ export async function render({ el, state, navigate }) {
   await load();
   if (!saved.widgets) layout = startLayout();      // now that what's changed is known: a critical result comes before the numbers
   draw();
-  // The bell's alerts come from the same summary and sources (other pages ask for them themselves). Not when another
-  // person was chosen while this page loaded: they'd be this person's, shown for the next.
-  if (profile.id === state.profile?.id) refreshAlerts(profile, state.status, { summary: data.summary, connections: data.connections });
+  let left = false;
+  /** Draws the page again as each part still on its way arrives, when nothing on it is being used. */
+  const follow = () => {
+    for (const it of parts.values()) {
+      if (it.state !== "coming" || it.followed) continue;
+      it.followed = true;
+      it.done.then(() => whenFree(() => {
+        if (left) return;
+        if (!customized) layout = startLayout();
+        redraw();
+      }));
+    }
+  };
+  follow();
+  // The bell's sources are this page's. Not when another person was chosen while it loaded: they'd be this person's, shown for the next.
+  if (profile.id === state.profile?.id) refreshAlerts(profile, state.status, data.connections);
 
   const off = onAction(el, {
     record: ({ id }) => openRecord(id),
@@ -579,8 +623,17 @@ export async function render({ el, state, navigate }) {
     },
     "seen-new": async () => {
       await api(`/api/new-records/seen?profile=${encodeURIComponent(profile.id)}`, { method: "POST" });
-      data.newRecords = null;
+      data.newRecords = NOTHING_NEW;
       redraw();
+    },
+    again: async ({ id }, button) => {
+      button.disabled = true;
+      await Promise.all(BY_ID.get(id).needs.filter((n) => PARTS[n]).map((n) => part(n).done));
+      if (left) return;
+      redraw();
+      // The keyboard goes on from what the button brought.
+      const item = $(`.dash-item[data-id="${CSS.escape(id)}"]`, el);
+      (item && $(".dash-inner > :first-child :is(a, button, [tabindex])", item))?.focus({ preventScroll: true });
     },
     edit: () => setEditing(true),
     done: async () => {
@@ -613,11 +666,13 @@ export async function render({ el, state, navigate }) {
       layout = startLayout();
       await load();
       redraw();
+      follow();
     },
   });
 
   const setEditing = (on) => {
     editing = on;
+    el.toggleAttribute("data-in-use", on);      // fresh data waits until it's arranged
     mount($("#dash-actions", el), headActions());
     const grid = $("#dash", el);
     grid?.classList.toggle("editing", on);
@@ -640,7 +695,9 @@ export async function render({ el, state, navigate }) {
     saved: save,
   });
   // Leaving straight after a change still saves it.
-  return () => { off(); stopArranging(); if (saveTimer) { clearTimeout(saveTimer); sendLayout(); } stopCharts.forEach((stop) => stop()); };
+  const leave = () => { left = true; off(); stopArranging(); if (saveTimer) { clearTimeout(saveTimer); sendLayout(); } stopCharts.forEach((stop) => stop()); };
+  const place = () => ({ allInsights: data.allInsights, parts: [...parts].filter(([, it]) => it.state === "here").map(([name]) => name) });
+  return Object.assign(leave, { place });
 }
 
 // ------------------------------------------------------------------ adding cards and numbers

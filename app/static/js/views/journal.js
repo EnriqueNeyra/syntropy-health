@@ -4,8 +4,8 @@
 // heart notifications) is in Trends; workouts have their own page.
 
 import { del, get, post, put } from "../api.js";
-import { setToolbar } from "../app.js";
-import { $, confirmDialog, debounce, emptyState, facts, fmtNum, html, icon, loadInto, loading, modal, mount, onAction, plural, raw, sourceName, toast } from "../ui.js";
+import { sayAddress, setToolbar } from "../app.js";
+import { $, confirmDialog, debounce, emptyState, facts, fmtNum, html, icon, loadInto, loading, modal, mount, onAction, plural, raw, sourceName, toast, isoDay } from "../ui.js";
 import { rangeHash, rangePhrase, rangePicker, rangeQuery, readRange, saveRange, wireRange } from "../range.js";
 
 const RANGE_KEY = "syntropy-journal-range";
@@ -70,9 +70,9 @@ const pad = (n) => String(n).padStart(2, "0");
 /** An ISO time as the value of a datetime-local field (local time). */
 function localInput(iso) {
   const d = iso ? new Date(iso) : new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${isoDay(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
-const dayKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const dayKey = (iso) => isoDay(new Date(iso));
 function dayLabel(iso) {
   const d = new Date(iso), today = new Date();
   const yesterday = new Date(); yesterday.setDate(today.getDate() - 1);
@@ -88,12 +88,12 @@ function checkinDetail(e) {
   return [d.energy && `Energy: ${labelFor(ENERGY, d.energy)}`, d.stress && `Stress: ${labelFor(STRESS, d.stress)}`];
 }
 
-export async function render({ el, params, state }) {
+export async function render({ el, params, state, was }) {
   const profile = state.profile;
   let range = readRange(params, RANGE_KEY, "90");
   let category = CATEGORY_LABELS[params.get("category")] ? params.get("category") : "";
-  let q = "";
-  let limit = PAGE;
+  let q = was?.q || "";
+  let limit = was?.limit || PAGE;
   let res = null;
   let recent = null;       // the last 30 days of check-ins and moods, for today's card and the strips
 
@@ -114,7 +114,7 @@ export async function render({ el, params, state }) {
 
   const syncAddress = () => {
     const parts = [rangeHash(range), category ? `category=${category}` : ""].filter(Boolean);
-    history.replaceState(null, "", `#/journal${parts.length ? `?${parts.join("&")}` : ""}`);
+    sayAddress(`#/journal${parts.length ? `?${parts.join("&")}` : ""}`);
   };
 
   // In the iPhone app, New entry is the title bar's +.
@@ -124,7 +124,7 @@ export async function render({ el, params, state }) {
     <div class="jr-top"><div class="card" id="jr-checkin">${loading(3)}</div><div class="card" id="jr-month">${loading(3)}</div></div>
     <div class="toolbar">
       <div id="jr-range"></div>
-      <div class="search toolbar-search">${icon("search")}<input class="input" id="jr-q" placeholder="Search the journal" aria-label="Search the journal"></div>
+      <div class="search toolbar-search">${icon("search")}<input class="input" id="jr-q" value="${q}" placeholder="Search the journal" aria-label="Search the journal" data-carries-over></div>
     </div>
     <div class="seg" id="jr-cats" role="group" aria-label="Show" style="margin-bottom:14px"></div>
     <div id="jr-body">${loading(3)}</div>`);
@@ -278,18 +278,21 @@ export async function render({ el, params, state }) {
       draw();
     });
   };
-  const reloadAll = async () => {
+  async function reloadAll() {      // the title bar's button has it before the page is drawn
     [res, recent, marks] = await Promise.all([loadList(), loadRecent(), loadMarks()]);
     draft = null;
     dropDraft();
     drawCheckin(); drawMonth(); draw();
-  };
+  }
   const onRange = wireRange(el, () => range, (r) => { range = r; limit = PAGE; saveRange(range, RANGE_KEY); drawControls(); return reload(); });
-  $("#jr-q", el).addEventListener("input", debounce((e) => { q = e.target.value.trim(); limit = PAGE; reload(); }, 250));
+  const box = $("#jr-q", el);
+  const search = () => { if (q !== box.value.trim()) { q = box.value.trim(); limit = PAGE; reload(); } };
+  box.addEventListener("input", debounce(search, 250));
+  box.addEventListener("change", search);        // left just after the last letter
   el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note" && draft) { draft.note = e.target.value; keepDraft(); drawSave(); } });
   const byId = (id) => res.events.find((e) => e.id === id);
 
-  return onAction(el, {
+  const off = onAction(el, {
     range: onRange,
     cat: ({ cat }) => { category = cat; limit = PAGE; return reload(); },
     more: () => { limit += PAGE; return reload(); },
@@ -324,6 +327,7 @@ export async function render({ el, params, state }) {
       } catch (err) { toast(err.message, "bad"); btn.disabled = false; }
     },
   });
+  return Object.assign(() => off(), { place: () => ({ limit, q }) });
 }
 
 /** The entry saved for a check-in. */

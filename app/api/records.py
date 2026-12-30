@@ -23,6 +23,12 @@ log = logging.getLogger("syntropy.records")
 router = APIRouter(prefix="/api", tags=["records"], dependencies=[Depends(auth.require_user)])
 
 
+@router.get("/summary/alerts")
+def summary_for_alerts(profile: Optional[str] = None) -> dict:
+    """The parts of the summary the alerts are made from. Every page asks for these when it opens, and the rest is a lot of work."""
+    return records.alert_facts(resolve_profile(profile)["id"])
+
+
 @router.get("/summary")
 def summary(profile: Optional[str] = None) -> dict:
     prof = resolve_profile(profile)
@@ -333,7 +339,9 @@ def _life_counts(profile_id: str, narrow: record_facets.Narrowing) -> tuple[dict
                 totals[row[key]] = totals.get(row[key], 0) + row["count"]
         return [{"value": v, "label": LIFE.get(v, v) if key == "type" else v, "count": n} for v, n in totals.items()]
 
-    extra = {"type": summed(dated, "type", by_type=False), "source": summed(dated, "source", by_source=False), "year": summed(counted, "year")}
+    kinds = summed(dated, "type", by_type=False)
+    kinds += [{"value": t, "label": LIFE[t], "count": 0} for t in narrow.type if t in LIFE and all(t != k["value"] for k in kinds)]
+    extra = {"type": kinds, "source": summed(dated, "source", by_source=False), "year": summed(counted, "year")}
     return extra, sum(i["count"] for i in summed(dated, "type"))
 
 

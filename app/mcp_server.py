@@ -29,7 +29,6 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from contextvars import ContextVar
 from typing import Any, Callable, Iterable, Optional
-from zoneinfo import ZoneInfo
 
 from app.core import config, settings
 from app.core.db import audit, close_readers, db, ensure_migrated, finite, is_busy, read
@@ -593,11 +592,7 @@ def _dated(args: dict[str, Any]) -> dict[str, Any]:
 
 def _local_times(row: dict[str, Any], prof: dict[str, Any]) -> dict[str, Any]:
     """Stored instants are UTC. Adds them in the person's own zone, since an evening event belongs to that evening."""
-    zone = prof.get("timezone") or settings.timezone_name()
-    try:
-        tz = ZoneInfo(zone)
-    except Exception:  # noqa: BLE001
-        return row
+    tz = settings.zone(prof.get("timezone"))
     for key, local in (("start_date", "start_local"), ("end_date", "end_local")):
         stamp = row.get(key)
         if isinstance(stamp, str) and "T" in stamp:
@@ -934,11 +929,8 @@ INSTRUCTIONS = (
 
 
 def _as_of() -> str:
-    tz = (_READ_PERSON.get() or {}).get("timezone") or settings.timezone_name()
-    try:
-        today = datetime.now(ZoneInfo(tz))
-    except Exception:  # noqa: BLE001
-        today = datetime.now().astimezone()
+    tz = settings.zone((_READ_PERSON.get() or {}).get("timezone"))
+    today = datetime.now(tz)
     return f"{today:%A, %Y-%m-%d} ({tz})"
 
 

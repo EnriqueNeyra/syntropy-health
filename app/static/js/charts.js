@@ -12,7 +12,7 @@
 //   person is gray: it says nothing about good or bad.
 // - The pointer only has to be near a value: a chart snaps to the closest one, by mouse, finger or the arrow keys.
 
-import { esc, fmtDate, fmtDateTime, fmtNum, parseDate } from "./ui.js";
+import { esc, fmtDate, fmtDateTime, fmtNum, parseDate, isoDay, powers } from "./ui.js";
 
 const TOP = 12, BOTTOM = 26;   // room above the plot, and for the dates under it
 const SIDE = 7;                // so the first and last points aren't cut by the edge of the plot
@@ -555,7 +555,7 @@ export function lineChart(container, series, opts = {}) {
   const all = lines.flatMap((s) => s.pts);
   if (!all.length) return nothing(container, "No data points yet.");
   const num = opts.num || ((v) => fmtNum(v, opts.digits ?? (v && Math.abs(v) < 0.1 ? 4 : undefined)));
-  const text = (v) => `${num(v)}${opts.unit ? ` ${opts.unit}` : ""}`;
+  const text = (v) => `${num(v)}${opts.unit ? ` ${powers(opts.unit)}` : ""}`;
   const band = opts.band && (opts.band.low != null || opts.band.high != null) ? opts.band : null;
   const spread = all.some((p) => p.low != null);
   const measured = extent(spread ? all.flatMap((p) => [p.low ?? p.v, p.high ?? p.v]) : all.map((p) => p.v));
@@ -716,7 +716,7 @@ function farValue(pts, f, num) {
  * point: { t, v, flag?, bound?, prefix?, label? }; opts: { label, num(v), unit, band: { low, high } }
  */
 export function rangeStrip(container, point, opts) {
-  const { low, high } = opts.band, text = `${point.prefix || ""}${opts.num(point.v)}${opts.unit ? ` ${opts.unit}` : ""}`;
+  const { low, high } = opts.band, text = `${point.prefix || ""}${opts.num(point.v)}${opts.unit ? ` ${powers(opts.unit)}` : ""}`;
   const f = { width: Math.max(container.clientWidth || 600, 240), height: 92, plot: { left: 0, top: 0 } };
   const known = [point.v, low, high].filter((v) => v != null);
   let [a, b] = extent(known);
@@ -733,15 +733,13 @@ export function rangeStrip(container, point, opts) {
     + `<path class="pt${point.flag ? " flag" : " open"}${point.bound ? " bound" : ""}" d="${mark(point, x(point.v), row, 6.5)}"/>${place1(point.v, `${point.prefix || ""}${opts.num(point.v)}`, row - 16, "far")}`;
   const row1 = { day: point.t, value: point.v, prefix: point.prefix, text };
   const wasOpen = tableOpen(container);
-  place(container, { f, label: summary(opts.label, [row1], (v) => `${opts.num(v)}${opts.unit ? ` ${opts.unit}` : ""}`), body,
+  place(container, { f, label: summary(opts.label, [row1], (v) => `${opts.num(v)}${opts.unit ? ` ${powers(opts.unit)}` : ""}`), body,
     keys: [["band", "Reference range"], ...(point.flag ? [["flag", "Out of range"]] : []), ...(point.bound ? [["bound", "A limit, like “<5”"]] : [])] });
   valuesTable(container, () => [row1], wasOpen);
   return { show() {} };
 }
 
 // ------------------------------------------------------------------ bars
-const pad2 = (n) => String(n).padStart(2, "0");
-const isoOf = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 const noon = (day) => new Date(`${String(day).slice(0, 10)}T12:00:00`);
 
 /** How far apart a run of days is: one a day, one a week, or one a month. */
@@ -758,8 +756,8 @@ function calendarSlots(points, range, every = rhythm(points.map((p) => p.day))) 
   const days = [...has.keys()].sort();
   const first = range && every === "day" && range[0] < days[0] ? range[0] : days[0], last = range && every === "day" && range[1] > days.at(-1) ? range[1] : days.at(-1);
   const slots = [];
-  for (const d = noon(first); isoOf(d) <= last && slots.length < 1500; every === "month" ? d.setMonth(d.getMonth() + 1) : d.setDate(d.getDate() + (every === "week" ? 7 : 1))) {
-    slots.push({ day: isoOf(d), t: d.getTime(), p: has.get(isoOf(d)) || null });
+  for (const d = noon(first); isoDay(d) <= last && slots.length < 1500; every === "month" ? d.setMonth(d.getMonth() + 1) : d.setDate(d.getDate() + (every === "week" ? 7 : 1))) {
+    slots.push({ day: isoDay(d), t: d.getTime(), p: has.get(isoDay(d)) || null });
   }
   // Days that don't keep to the rhythm (or years of them) are drawn one after another, as they come.
   return slots.filter((s) => s.p).length === points.length ? slots : points.map((p) => ({ day: p.day, t: noon(p.day).getTime(), p }));
@@ -785,7 +783,7 @@ function slotting(slots, f) {
 export function barChart(container, points, opts = {}) {
   const has = points.filter((p) => p.value != null);
   if (!has.length) return nothing(container, "No data for this range.");
-  const text = opts.format || ((v) => `${fmtNum(v, opts.digits)}${opts.unit ? ` ${opts.unit}` : ""}`);
+  const text = opts.format || ((v) => `${fmtNum(v, opts.digits)}${opts.unit ? ` ${powers(opts.unit)}` : ""}`);
   const bare = (v) => (opts.format ? opts.format(v) : fmtNum(v, opts.digits));
   const hi = Math.max(extent(has.map((p) => p.value))[1], opts.avg || 0, opts.goal || 0) * 1.06 || 1;
   const height = opts.height || 220, top = above(opts);

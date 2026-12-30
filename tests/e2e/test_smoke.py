@@ -18,7 +18,7 @@ AXE = os.environ.get("AXE_CORE_JS", "")
 
 def _no_dead_controls(page) -> None:
     """A control that names an action nothing on the page handles is shown, and does nothing when clicked."""
-    dead = page.evaluate("""async () => (await import('/static/js/ui.js')).unhandledActions().map((el) =>
+    dead = page.evaluate("""async () => (await appModule('ui.js')).unhandledActions().map((el) =>
         el.dataset.action + ': ' + (el.getAttribute('aria-label') || el.innerText || el.id || el.localName).trim().slice(0, 60))""")
     assert dead == [], f"Nothing handles these controls at {page.url}: {dead}"
 

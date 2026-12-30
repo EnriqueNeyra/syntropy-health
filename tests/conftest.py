@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -173,10 +174,11 @@ BACKGROUND = {"daily-rebuild", "data-fixes", "db-maintenance", "finish-deletes",
               "directory-index", "import", "scans-3d", "scheduled-backup"}
 
 
-def _background_finished(seconds: float = 30) -> None:
+def _background_finished(seconds: float = 30, but: str = "") -> None:
+    """`but`: one to leave running, as the upkeep is for as long as the server."""
     deadline = time.monotonic() + seconds
     # Looked for again after each has finished: one can start another (a scan's import begins making what 3D needs).
-    while running := [t for t in threading.enumerate() if t.name in BACKGROUND]:
+    while running := [t for t in threading.enumerate() if t.name in BACKGROUND and t.name != but]:
         for thread in running:
             thread.join(max(0.0, deadline - time.monotonic()))
         if time.monotonic() >= deadline:
@@ -334,3 +336,18 @@ def connect_institution(client: TestClient, institution_id: str, username: str =
     location = done.headers["location"]
     assert "connected=" in location, location
     return {"connection_id": location.split("connected=")[1], "location": location}
+
+
+@pytest.fixture
+def keychain_file(tmp_path, monkeypatch):
+    """A Mac keychain file of the test's own, never the login keychain."""
+    from app.core import keystore
+    if sys.platform != "darwin":
+        pytest.skip("the Mac's Keychain")
+    path = tmp_path.parent / f"{tmp_path.name}-test.keychain-db"
+    for args in (["create-keychain", "-p", "test", str(path)], ["unlock-keychain", "-p", "test", str(path)],
+                 ["set-keychain-settings", str(path)]):
+        subprocess.run([keystore.SECURITY_TOOL, *args], check=True, capture_output=True)
+    monkeypatch.setenv("SYNTROPY_KEYCHAIN_FILE", str(path))
+    yield path
+    subprocess.run([keystore.SECURITY_TOOL, "delete-keychain", str(path)], capture_output=True)

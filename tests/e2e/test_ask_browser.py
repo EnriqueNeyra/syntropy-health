@@ -17,7 +17,7 @@ import pytest
 from playwright import sync_api as playwright_api
 
 from app.services import ai, ai_local
-from tests.e2e.conftest import left_behind
+from tests.e2e.conftest import APP_MODULE, left_behind
 from tests.local_ai import LocalAI
 
 CSRF = {"X-Requested-With": "syntropy"}
@@ -134,6 +134,7 @@ def page(browser, app):
     base, api, _ = app
     context = browser.new_context(base_url=base, reduced_motion="reduce", viewport={"width": 1100, "height": 800})
     context.add_cookies([{"name": c.name, "value": c.value, "url": base} for c in api.cookies.jar])
+    context.add_init_script(APP_MODULE)
     page = context.new_page()
     page.errors = []
     page.on("pageerror", lambda e: None if left_behind(e) else page.errors.append(str(e)))
@@ -282,13 +283,13 @@ def test_a_wide_table_scrolls_on_a_phone_and_breaks_no_word(browser, app):
     page.goto("/#/ask?new=1")
     page.wait_for_selector("#chat-text")
     model.script.append({"text": "| Collected | Triglycerides | Cholesterol | Interpretation | Laboratory |\n|---|---|---|---|---|\n"
-                                 "| September | 142 mg/dL | 187 mg/dL | Borderline | Northside |\n\nhttps://example.org/" + "a" * 90})
+                                 "| 2026-09-14 | 142 mg/dL | 187 mg/dL | Borderline | Northside |\n\nhttps://example.org/" + "a" * 90})
     _ask(page)
     _finished(page)
     seen = page.evaluate("""() => {
       const wrap = document.querySelector(".msg-ai .table-wrap"), lines = (el) => {
         const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size; };
-      return { broken: [...wrap.querySelectorAll("th, td")].filter((c) => !/\\s/.test(c.textContent.trim()) && lines(c) > 1).map((c) => c.textContent),
+      return { broken: [...wrap.querySelectorAll("th, td")].filter((c) => lines(c) > 1).map((c) => c.textContent),
         scrolls: wrap.scrollWidth > wrap.clientWidth, page: document.documentElement.scrollWidth <= window.innerWidth + 1 };
     }""")
     assert seen == {"broken": [], "scrolls": True, "page": True}       # the long address still wraps, so only the table scrolls
@@ -371,7 +372,7 @@ def test_try_again_asks_about_a_server_that_turns_out_to_need_it(page, app, anot
     ("https://ai.example/v1", "host:ai.example"), ("https://ai.example:443/v1", "host:ai.example"), ("https://ai.example:8443/v1", "host:ai.example:8443"),
     ("https://bücher.example/v1", "host:xn--bcher-kva.example"), ("http://[::1]:4000/v1", "host:[::1]:4000"), ("https://[::1]/v1", "host:::1")])
 def test_the_page_and_the_server_name_an_address_alike(page, address, vendor):
-    assert page.evaluate("async (a) => (await import('/static/js/consent.js')).vendorKey('local', null, a)", address) == vendor
+    assert page.evaluate("async (a) => (await appModule('consent.js')).vendorKey('local', null, a)", address) == vendor
     assert ai._server_vendor("local", ai_local.normalize_base_url(address), None)[0] == vendor and ai.VENDOR_KEY.match(vendor)
 
 
@@ -849,7 +850,12 @@ def test_the_keyboard_stays_inside_the_panel_on_a_narrow_window(request, browser
 def test_copying_an_answer_a_table_and_a_code_block(browser, app):
     _, _, model = app
     context = _context(browser, app)
-    context.grant_permissions(["clipboard-read", "clipboard-write"] if browser.browser_type.name == "chromium" else ["clipboard-read"])
+    copied = "() => navigator.clipboard.readText()"
+    if browser.browser_type.name == "firefox":       # it lets nobody but a person read what's been copied, so what's handed over is looked at
+        context.add_init_script("const write = navigator.clipboard?.writeText; if (write) navigator.clipboard.writeText = function (text) { window.copied = text; return write.call(this, text); };")
+        copied = "() => window.copied"
+    else:
+        context.grant_permissions(["clipboard-read", "clipboard-write"] if browser.browser_type.name == "chromium" else ["clipboard-read"])
     page = _open(context)
     answer = f"Here:\n\n{TABLE}\n\nAnd:\n\n```\nDate,Steps\n2026-01-01,8000\n```"
     model.script.append({"text": answer})
@@ -857,15 +863,15 @@ def test_copying_an_answer_a_table_and_a_code_block(browser, app):
     _finished(page)
     page.locator('.msg-ai [data-tool="copy"]').click()
     page.wait_for_selector('.msg-ai [data-tool="copy"].did')
-    assert page.evaluate("() => navigator.clipboard.readText()").strip() == answer.strip()
+    assert page.evaluate(copied).strip() == answer.strip()
     page.locator(".md-block:has(table)").hover()
     page.locator(".md-block:has(table) .md-copy").click()
     page.wait_for_selector(".md-block:has(table) .md-copy.did")
-    assert page.evaluate("() => navigator.clipboard.readText()").splitlines()[1] == "A1c\t6.1 %"
+    assert page.evaluate(copied).splitlines()[1] == "A1c\t6.1 %"
     page.locator(".md-block:has(pre)").hover()
     page.locator(".md-block:has(pre) .md-copy").click()
     page.wait_for_selector(".md-block:has(pre) .md-copy.did")
-    assert page.evaluate("() => navigator.clipboard.readText()").strip() == "Date,Steps\n2026-01-01,8000"
+    assert page.evaluate(copied).strip() == "Date,Steps\n2026-01-01,8000"
     assert page.errors == []
     context.close()
 
@@ -1226,3 +1232,36 @@ def test_the_panel_and_tools_work_in_webkit(webkit, app, width, shell):
     page.wait_for_selector(".msg-ai:last-child .msg-foot.ready")
     assert page.errors == [] and page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth + 1")
     context.close()
+
+
+def test_conversations_that_cannot_be_had_are_not_taken_for_none(page, app):
+    """A chat list that couldn't be loaded opened an empty new conversation, as if there had never been one."""
+    app[2].script.append({"text": "Your labs are fine."})
+    _ask(page)
+    _finished(page)
+    page.evaluate("location.hash = '#/journal'")
+    page.wait_for_selector("#jr-checkin")
+    page.route("**/api/ai/chats?*", lambda route: route.fulfill(status=500, json={"detail": "It broke"}))
+    page.evaluate("location.hash = '#/ask'")
+    error = page.locator(".page-error")
+    playwright_api.expect(error).to_contain_text("It broke")
+    page.unroute("**/api/ai/chats?*")
+    error.get_by_role("button", name="Try again").click()
+    page.get_by_text("Your labs are fine.").wait_for()
+
+
+def test_a_conversation_that_cannot_be_opened_leaves_the_others_and_a_new_one(page, app):
+    app[2].script.append({"text": "Your labs are fine."})
+    _ask(page)
+    _finished(page)
+    page.evaluate("location.hash = '#/journal'")
+    page.wait_for_selector("#jr-checkin")
+    page.route("**/api/ai/chats/*", lambda route: route.fulfill(status=500, json={"detail": "It broke."}) if route.request.method == "GET" else route.fallback())
+    page.evaluate("location.hash = '#/ask'")
+    said = page.locator("[data-lost]")
+    playwright_api.expect(said).to_contain_text("Your last conversation couldn't be opened: It broke.")
+    assert page.locator(".page-error").count() == 0
+    page.unroute("**/api/ai/chats/*")
+    said.get_by_role("button", name="Try again").click()
+    page.get_by_text("Your labs are fine.").wait_for()
+    assert said.count() == 0

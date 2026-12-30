@@ -203,7 +203,7 @@ def test_the_body_s_labels_never_lie_on_each_other(open_scan):
     page = open_scan(width="phone").page
     page.wait_for_selector(".scan-figure")
     tops = page.evaluate("""async () => {
-      const { createFigure } = await import('/static/js/scan-figure.js');
+      const { createFigure } = await appModule('scan-figure.js');
       const box = document.createElement('div');
       box.className = 'scan-figure';
       box.style.cssText = 'position:fixed;inset:auto;left:0;top:0;width:330px;height:236px';
@@ -224,7 +224,7 @@ def test_the_body_s_labels_point_at_what_they_name(open_scan, width, height):
     page = open_scan().page
     page.wait_for_selector(".scan-figure")
     ends = page.evaluate("""async ([width, height]) => {
-      const { createFigure } = await import('/static/js/scan-figure.js');
+      const { createFigure } = await appModule('scan-figure.js');
       const box = document.createElement('div');
       box.className = 'scan-figure';
       box.style.cssText = `position:fixed;inset:auto;left:0;top:0;width:${width}px;height:${height}px`;
@@ -302,6 +302,8 @@ def test_a_scan_too_large_for_the_servers_memory_says_so_instead_of_3d(open_scan
     """And its slices are still there to go back to."""
     s = open_scan("CT")
     page = s.page
+    if "3D" not in _choices(page, "View"):
+        pytest.skip("This browser has no WebGL 2")
     why = "There isn't enough free memory for 3D on the computer Syntropy Health runs on. Close other programs there, then try again."
     page.route("**/api/scans/**/volume?level=3d*", lambda route: route.fulfill(status=503, json={"detail": why}))
     page.route("**/api/scans/**/mesh?*", lambda route: route.fulfill(status=503, json={"detail": why}))

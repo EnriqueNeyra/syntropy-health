@@ -149,6 +149,7 @@ def add_series(study: dict[str, Any], facts: dict[str, Any], objects: list[dict[
     series_id = replacing or new_id("ser")      # the same one still, for a page that has it open
     named = {"series_uid", "number", "modality", "kind", "name", "scanner_name", "plane", "images"}
     details = {k: v for k, v in facts.items() if k not in named and v not in (None, [], {})}
+    note_whose()
     before: list[str] = []
     study_id = study["id"]
     with db() as conn:
@@ -320,7 +321,8 @@ def sweep(candidates: Optional[Iterable[str]] = None) -> int:
             from app.services import backups
             if backups.unfinished():
                 return 0
-        names = list(candidates) if candidates is not None else list(imaging_objects.names())
+        not_ours = _not_ours()
+        names = [n for n in (candidates if candidates is not None else imaging_objects.names()) if n not in not_ours]
         if not names:
             return 0
         kept: set[str] = set()
@@ -371,26 +373,6 @@ def _until_removed() -> None:
         log.warning("%d files of deleted scans couldn't be removed. The next start tries again.", len(_left))
         _again_thread = None
         _left.clear()
-
-
-def objects_of_profile(profile_id: str) -> list[str]:
-    """The files a person's scans are kept in: what to sweep once the person's rows are gone."""
-    with read() as conn:
-        return [r[0] for r in conn.execute("SELECT DISTINCT o.object FROM imaging_objects o JOIN imaging_studies s ON s.id = o.study_id "
-                                           "WHERE s.profile_id = ?", (profile_id,))]
-
-
-def objects_of_connection(connection_id: str) -> list[str]:
-    with read() as conn:
-        return [r[0] for r in conn.execute("SELECT DISTINCT o.object FROM imaging_objects o JOIN imaging_studies s ON s.id = o.study_id "
-                                           "WHERE s.connection_id = ?", (connection_id,))]
-
-
-def bytes_for_profile(profile_id: str) -> int:
-    with read() as conn:
-        row = conn.execute("SELECT COALESCE(SUM(o.size), 0) FROM imaging_objects o JOIN imaging_studies s ON s.id = o.study_id WHERE s.profile_id = ?",
-                           (profile_id,)).fetchone()
-    return int(row[0])
 
 
 # ---------------------------------------------------------------- marks
@@ -459,16 +441,110 @@ def marks_of_profile(profile_id: str, since: Optional[float] = None, until: Opti
     return rows_to_dicts(rows, [*_MARK_JSON, "modalities_json"])
 
 
+_CALLED = "imaging.called"          # what this database calls itself, for the note of whose the scans are (imaging_objects.Whose)
+
+
+def _is_new(conn: Any) -> bool:
+    """Nobody has been in this database."""
+    return conn.execute("SELECT 1 FROM profiles UNION ALL SELECT 1 FROM audit_log WHERE action = 'profile.removed' LIMIT 1").fetchone() is None
+
+
+def _called(conn: Any) -> Optional[str]:
+    row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_CALLED,)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+def _call_it() -> str:
+    with read() as conn:
+        called = _called(conn)
+    if called:
+        return called
+    with db() as conn:
+        conn.execute("INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING",
+                     (_CALLED, json.dumps(new_id("store")), time.time()))
+        return _called(conn) or ""
+
+
+def _named(conn: Any) -> set[str]:
+    return {r[0] for r in conn.execute("SELECT DISTINCT object FROM imaging_objects")}
+
+
+def _not_ours() -> set[str]:
+    """Files in the store that aren't deleted from here: another database's, which may come back."""
+    noted = imaging_objects.whose()
+    with read() as conn:
+        settled = noted.readable and (noted.id == _called(conn) if noted.id else not _is_new(conn))
+    return set(noted.others) if settled else set(imaging_objects.names())
+
+
+def belong_here() -> None:
+    """After a restore: the scans here are the restored database's, whatever is put in its place before the next start."""
+    with store_lock:
+        imaging_objects.belongs_to(_call_it())
+
+
+def note_whose(coming: bool = False) -> None:
+    """That the scans here are this database's, from now on, and which of them aren't: those of the one that was here before, if
+    it was another. Before it has anyone in it, and so scans of its own, and before any come back (``coming``)."""
+    with store_lock:
+        noted, names = imaging_objects.whose(), set(imaging_objects.names())
+        if not names and not coming and not noted.id and noted.readable:
+            return
+        me = _call_it()
+        if noted.id == me:
+            return
+        with read() as conn:
+            named, new = _named(conn), _is_new(conn)
+        others = {name: owner for name, owner in noted.others.items() if name in names}
+        if noted.id:                    # those both have as well
+            others |= {name: noted.id for name in names if name not in others}
+        elif new or not noted.readable:
+            others |= {name: "" for name in names - named if name not in others}
+        imaging_objects.note_whose(imaging_objects.Whose(me, others))
+
+
+def _keep_others() -> None:
+    """The scans of a database that was here before go to a folder of their own. They were noted first, so what can't be moved now
+    stays whatever happens to it here. Call with store_lock held."""
+    noted = imaging_objects.whose()
+    if noted.others:
+        with read() as conn:
+            named = _named(conn)
+        noted.others = imaging_objects.set_aside(noted.others, named & set(noted.others), noted.id)
+        imaging_objects.note_whose(noted)
+
+
+def take_back_missing() -> None:
+    """A database that was set aside and is here again has its scans again too."""
+    if not (imaging_objects.places_kept() or imaging_objects.places_kept(aside=False)):
+        return
+    with read() as conn:
+        named, new = _named(conn), _is_new(conn)
+    if named:
+        note_whose(coming=True)
+    if found := imaging_objects.take_back(named, _call_it(), new):
+        log.warning("%d missing scan files were found in a copy kept beside the database", found)
+
+
 def at_start_up() -> None:
     """Nothing is importing when the server starts, so any file no row names is left from an import or a delete that
     was cut off. Skipped while the store is empty, which is every start for someone with no scans."""
-    if not alone.only_server():
+    alone_here = alone.only_server()
+    try:
+        with store_lock:
+            note_whose()
+            if alone_here:
+                _keep_others()
+    except OSError as exc:
+        log.warning("Scans from another database couldn't be set aside: %s", exc)
+    if not alone_here:
         return
     with db() as conn:              # one with no images, from when a study was kept before its first series was read and an import was cut off there
         conn.execute("DELETE FROM imaging_studies WHERE record_id IS NULL AND id NOT IN (SELECT study_id FROM imaging_series)")
     try:
         with store_lock:
             imaging_objects.clear_unfinished(0)
+            take_back_missing()
             sweep()
     except OSError:
         pass

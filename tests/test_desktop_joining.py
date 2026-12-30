@@ -552,18 +552,9 @@ def test_windows_protects_the_token(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def keychain(tmp_path, monkeypatch):
-    """A keychain file of the test's own, never the login keychain."""
-    if sys.platform != "darwin":
-        pytest.skip("the Mac's Keychain")
-    path = tmp_path.parent / f"{tmp_path.name}-pairing.keychain-db"
-    for args in (["create-keychain", "-p", "test", str(path)], ["unlock-keychain", "-p", "test", str(path)],
-                 ["set-keychain-settings", str(path)]):
-        subprocess.run([keystore.SECURITY_TOOL, *args], check=True, capture_output=True)
-    monkeypatch.setenv("SYNTROPY_KEYCHAIN_FILE", str(path))
+def keychain(keychain_file, monkeypatch):
     monkeypatch.setenv("SYNTROPY_KEY_STORE", keystore.KEYCHAIN)
-    yield path
-    subprocess.run([keystore.SECURITY_TOOL, "delete-keychain", str(path)], capture_output=True)
+    return keychain_file
 
 
 def test_the_keychain_keeps_the_token_without_disturbing_the_database_key(tmp_path, keychain):

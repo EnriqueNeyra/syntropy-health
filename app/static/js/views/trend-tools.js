@@ -5,7 +5,7 @@ import { api, get } from "../api.js";
 import { barChart, lineChart, responsive, scatterChart } from "../charts.js";
 import { hoursText, metricUnit, metricValue } from "./overview.js";
 import { convert, displayUnit, feet, fmtMeasure } from "../units.js";
-import { fmtDate, fmtNum, fromTo, html, icon, minus, modal, mount, plural, signed, toast } from "../ui.js";
+import { fmtDate, fmtNum, fromTo, html, icon, minus, modal, mount, plural, powers, signed, toast, isoDay, askAgain } from "../ui.js";
 
 // Periods, the same words as Workouts and the Journal. "All" asks for ten years; the chart starts at the first day.
 export const ALL_DAYS = 3650;
@@ -24,7 +24,7 @@ export function periodShown(days, start, end, first) {
   if (days <= 30 || !first || first <= start) return days === ALL_DAYS ? undefined : [start, end];
   const month = new Date(`${end}T12:00:00`);
   month.setDate(month.getDate() - 29);
-  return [[first, iso(month)].sort()[0], end];
+  return [[first, isoDay(month)].sort()[0], end];
 }
 
 // ------------------------------------------------------------------ the top of a chart's card
@@ -53,13 +53,13 @@ export const trendSection = (title, body, { beside = "", padded = false } = {}) 
   <div class="widget-head"><h2>${title}</h2>${beside}</div><div class="widget-panel ${padded ? "card-pad" : ""}">${body}</div></section>`;
 
 /** A value with its unit beside it, lighter. */
-export const amount = (value, unit) => (unit ? html`${value}${unit.startsWith("/") ? "" : " "}<small>${unit}</small>` : value);
+export const amount = (value, unit) => (unit ? html`${value}${unit.startsWith("/") ? "" : " "}<small>${powers(unit)}</small>` : value);
 /** How many of something, written the same way: "3 nights". */
 export const count = (n, word) => amount(fmtNum(n, 0), plural(n, word).replace(/^\S+\s/, ""));
 /** The same from text: "6.1 %", "14/min". A length in feet and inches, or hours and minutes, stays as it is. */
 export function splitUnit(text) {
   // A unit starts as units do, so "1.1", "1:80" and "2+" aren't cut into a number and the rest of it.
-  const m = String(text ?? "").match(/^([<>≤≥]?\s*[-−+]?[\d.,]*\d(?:\s*\/\s*[\d.,]*\d)?)\s*((?!.*\s\d|[eE][-+]?\d|\/\s*\d|(?:st|nd|rd|th)\b)[\p{L}×℃‰%/°#([{].*)$/u);
+  const m = powers(text).match(/^([<>≤≥]?\s*[-−+]?[\d.,]*\d(?:\s*\/\s*[\d.,]*\d)?)\s*((?!.*\s\d|[eE][-+]?\d|\/\s*\d|(?:st|nd|rd|th)\b)[\p{L}×℃‰%/°#([{].*)$/u);
   return m && !/^\d+m$/.test(text) ? amount(signed(m[1]), m[2]) : signed(text);
 }
 
@@ -126,18 +126,16 @@ export function resultFormat(s, category) {
 export const fact = (name, value, more) => html`<div><span>${name}</span><b>${value}</b>${more ? html`<em>${more}</em>` : ""}</div>`;
 
 // ------------------------------------------------------------------ weeks and months
-const pad = (n) => String(n).padStart(2, "0");
-const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 /** A day some days after another, as "2026-11-03". */
 function dayAfter(day, n) {
   const d = new Date(`${day}T12:00:00`);
   d.setDate(d.getDate() + n);
-  return iso(d);
+  return isoDay(d);
 }
 function weekStart(day) {
   const d = new Date(`${day}T12:00:00`);
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return iso(d);
+  return isoDay(d);
 }
 
 /**
@@ -348,7 +346,7 @@ export async function compareCard(host, profile, a, days, state, onChange) {
     let res;
     try {
       res = await get("/api/insights/compare", { profile: profile.id, a: a.key, b: state.b, days: Math.max(7, Math.min(days, 3650)), lag: state.lag || 0 });
-    } catch (err) { if (mine === gen) mount(body, html`<div class="banner bad small">${err.message}</div>`); return; }
+    } catch (err) { if (mine === gen) askAgain(body, err, draw, "small muted"); return; }
     if (mine !== gen) return;
     const fa = measureFormat(res.a), fb = measureFormat(res.b);
     mount(body, html`<p class="compare-summary">${describe(res)}</p>
