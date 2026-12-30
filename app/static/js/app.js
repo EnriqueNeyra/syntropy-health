@@ -252,7 +252,9 @@ export function openAddress(hash) {
 /** Shows another address in place of this one: redirects from old addresses, which must not open a new screen. */
 function redirect(hash) { history.replaceState(null, "", hash); route(); }
 
+let wanted = null;         // whom the phone app asked for, while this page still has to find out who that is
 export function setProfile(id) {
+  wanted = null;
   state.profileId = id;
   try { localStorage.setItem("syntropy-profile", id); } catch {}
   // First, so the bell is already empty of the last person's alerts when the shell is drawn for this one.
@@ -1248,7 +1250,18 @@ window.SyntropyShell = nativeNav ? {
   /** Shows a section in this page, which the app took from its ready screens. */
   visit(hash) { closePopover(); redirect(hash); },
   /** Another screen switched person, or the app's person menu did. */
-  setProfile(id) { if (id !== state.profileId && state.profiles.some((p) => p.id === id)) setProfile(id); },
+  async setProfile(id) {
+    if (id === state.profileId) { wanted = null; return; }
+    if (!state.profiles.some((p) => p.id === id)) {
+      // Added since this page was loaded. The app loads it again for that, but not one that's sending files: it went on with the last
+      // person's records under the new name.
+      wanted = id;
+      const people = await get("/api/profiles", null, { fresh: true }).then((r) => r.profiles, () => []);
+      if (wanted !== id || !people.some((p) => p.id === id)) return;
+      state.profiles = people;
+    }
+    setProfile(id);
+  },
   /** The phone's Back: closes what's open over the page, as Escape does. Says whether there was anything to close. */
   back() {
     const panel = window.matchMedia("(max-width: 1023px)").matches && document.querySelector(".ask-split[data-side='open']");
@@ -1258,7 +1271,7 @@ window.SyntropyShell = nativeNav ? {
     return true;
   },
   /** Something changed elsewhere: draw this section again from fresh data. */
-  refresh() { clearCache(); if (state.status) { route({ keepScroll: true }); refreshAlerts(state.profile, state.status); } },
+  refresh() { clearCache(); if (wanted) this.setProfile(wanted); else if (state.status) { route({ keepScroll: true }); refreshAlerts(state.profile, state.status); } },
   openAlerts() { openAlerts(null); },
   /** The accent was chosen on another screen or in the app's own Settings. */
   setAccent(id) { if (id !== currentAccent()) themeTransition(() => applyAccent(id)); },

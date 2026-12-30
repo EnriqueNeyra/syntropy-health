@@ -321,6 +321,29 @@ def test_the_person_before_is_not_left_under_the_name_of_the_next(app):
         page.evaluate("(id) => fetch(`/api/profiles/${id}`, { method: 'DELETE', headers: { 'X-Requested-With': 'syntropy' } })", other["id"])
 
 
+@pytest.mark.parametrize("away", [False, True])
+def test_someone_added_since_the_page_was_loaded_can_be_chosen(app, away):
+    """It didn't know them and did nothing. The app loads such a page again, but not one that's still sending files: that one showed the
+    last person's records under the new name."""
+    page = app.open("#/records")
+    page.evaluate("window.same = true")
+    other = page.evaluate("""async () => (await (await fetch('/api/profiles', { method: 'POST', headers: { 'X-Requested-With': 'syntropy', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Added since' }) })).json())""")
+    try:
+        app.gone = away
+        page.evaluate("(id) => { SyntropyShell.setProfile(id); SyntropyShell.refresh(); }", other["id"])
+        if away:
+            page.wait_for_timeout(300)
+            app.gone = False
+            app.refresh()           # as the app does once the server answers again
+        page.wait_for_function("(id) => window.__sent.filter((m) => m.type === 'profiles').at(-1).current === id", arg=other["id"])
+        sync_api.expect(page.locator("#view")).to_contain_text("No records yet")
+        assert page.evaluate("window.same")         # and what it was sending is still on its way
+    finally:
+        app.gone = False
+        page.evaluate("(id) => fetch(`/api/profiles/${id}`, { method: 'DELETE', headers: { 'X-Requested-With': 'syntropy' } })", other["id"])
+
+
 def test_a_page_that_cannot_be_had_is_not_the_one_before_under_its_address(app):
     page = app.open("#/records")
     app.gone = True
