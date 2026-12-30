@@ -5,11 +5,23 @@ name: Docker image refresh
 # security fixes, and :latest and :1.2 move to it. Its own tests have to pass with those versions first. :1.2.3 stays as
 # it was released, so a version number keeps meaning one thing; each refresh also gets its own :1.2.3-refreshed-DATE.
 # What's published is the packaging that was tested. :latest moves at the very end, and only if it's still that release's
-# (scripts/rollout.py says whose it is).
+# (scripts/rollout.py says whose it is). Before that the rebuilt image takes over the data of the one people have, and that one
+# opens it again (scripts/upgrade_trial.py).
+#
+# If a rebuild turns out wrong, :latest goes back to an earlier image of the same release, in a minute:
+#   gh workflow run docker-refresh.yml -f back_to=1.2.3                      as it was released
+#   gh workflow run docker-refresh.yml -f back_to=1.2.3-refreshed-20261229   as it was that week
+# The next Tuesday makes a new one from what main has then, so put right there what was wrong.
 on:
   schedule:
     - cron: "23 4 * * 2"
   workflow_dispatch:
+    inputs:
+      back_to:
+        description: "Move :latest back to this earlier image instead, like 1.2.3 or 1.2.3-refreshed-20261229"
+        default: ""
+
+run-name: ${{ inputs.back_to && format('Go back to {0}', inputs.back_to) || 'Docker image refresh' }}
 
 permissions:
   contents: read
@@ -26,7 +38,34 @@ env:
   PACKAGING: docker pyproject.toml uv.lock scripts/release_key.py
 
 jobs:
+  back:
+    if: inputs.back_to != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: back
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TO: ${{ inputs.back_to }}
+        run: python3 -m scripts.rollout back "$TO"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Move :latest and :1.2 back to it
+        env:
+          TO: ${{ steps.back.outputs.image }}
+        run: docker buildx imagetools create --tag "$IMAGE:latest" --tag "$IMAGE:$(cut -d. -f1,2 <<<"$TO")" "$IMAGE:$TO"
+
   check:
+    if: inputs.back_to == ''
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.latest.outputs.image }}
@@ -72,6 +111,13 @@ jobs:
           no-cache: true
           tags: syntropy-health:test
       - run: sh docker/smoke.sh syntropy-health:test
+      - name: It takes over the data of the image people have, and that one opens it again
+        run: |
+          git show "$MAIN:scripts/upgrade_trial.py" > "$RUNNER_TEMP/upgrade_trial.py"
+          docker pull --quiet "$IMAGE:latest"
+          python3 "$RUNNER_TEMP/upgrade_trial.py" --old "docker:$IMAGE:latest" --new docker:syntropy-health:test
+        env:
+          MAIN: ${{ steps.packaging.outputs.main }}
 
   publish:
     needs: check
