@@ -2,7 +2,7 @@
 import { get, put } from "../api.js";
 import { appBridge, nativeNav, setToolbar } from "../app.js";
 import { recordValue } from "../units.js";
-import { $, busy, capitalize, emptyState, facts, fmtDate, html, icon, loadInto, loading, mount, plural, rangeSaid, sourceName, toast } from "../ui.js";
+import { $, busy, capitalize, emptyState, facts, fmtDate, html, icon, loadInto, loading, mount, plural, rangeSaid, sourceName, toast, isoDay } from "../ui.js";
 import { flagWord, splitUnit } from "./trend-tools.js";
 
 // Said on the row only when it changes how the row reads: a visit that was cancelled, an allergy that's resolved.
@@ -55,7 +55,7 @@ export async function render({ el, state }) {
   mount(el, loading(3));
   const pid = state.profile.id;
   const [visits, prefs] = await Promise.all([get("/api/records", { profile: pid, category: "encounters", limit: 100 }), get("/api/report/preferences", { profile: pid })]);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = isoDay();
   const past = visits.items.filter((v) => v.effective_at && v.effective_at.slice(0, 10) <= today && String(v.status).toLowerCase() !== "planned");
   let questions = [...(prefs.questions || [])];
   const appPrint = setToolbar([{ id: "print", title: "Print or Save PDF", symbol: "printer", run: () => appBridge({ type: "print" }) }]);

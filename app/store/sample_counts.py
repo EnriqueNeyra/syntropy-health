@@ -2,7 +2,9 @@
 
 Counting ``biometric_samples`` takes about a second per million rows, and Sources, the alerts and every upload from the
 iPhone asked for it. The counts are taken once, kept up to date as samples arrive, and recounted in the background
-every few minutes so they never drift far. Deleting samples drops them, so the next request counts afresh.
+every few minutes so they never drift far. Deleting samples drops them, so the next request counts afresh. They're written
+down as the server stops, so the first page after a start (each time the Mac or Windows app is opened) doesn't wait for a
+count either.
 """
 
 from __future__ import annotations
@@ -10,14 +12,16 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from typing import Optional
+from typing import Any, Optional
 
+from app.core import settings
 from app.core.db import read
 from app.core.sqlite import sqlite3
 
 log = logging.getLogger("syntropy.sample_counts")
 
 RECOUNT_AFTER_S = 600
+_KEPT = "counts.samples"
 
 _lock = threading.Lock()
 _by_connection: Optional[dict[Optional[str], int]] = None
@@ -46,8 +50,47 @@ def _count() -> tuple[dict[Optional[str], int], dict[str, int]]:
     return by_connection, by_profile
 
 
+def _stand(conn: Any) -> list[int]:
+    """Changes when samples are stored or removed: new ones raise the highest rowid, and either has the days worked out again,
+    which raises the person's revision."""
+    return [conn.execute("SELECT MAX(rowid) FROM biometric_samples").fetchone()[0] or 0,
+            *conn.execute("SELECT COUNT(*), COALESCE(SUM(rev), 0) FROM daily_revisions").fetchone()]
+
+
+def keep() -> None:
+    """Writes the counts down for the next start."""
+    try:
+        with read() as conn:
+            stand = _stand(conn)
+        with _lock:
+            if _by_connection is None or _recounting:
+                return
+            counts = {"stand": stand, "by_connection": list(_by_connection.items()), "by_profile": dict(_by_profile)}
+        settings.note(_KEPT, counts)      # stopping doesn't wait for whatever else is writing
+    except Exception as exc:              # nor does the rest of it go undone, whatever this is: the next start counts, then
+        log.info("Couldn't write the sample counts down: %s", exc)
+
+
+def _recall() -> None:
+    """The counts from when the server last stopped, if nothing has changed since. They're counted again all the same."""
+    kept = settings.get(_KEPT)
+    if not kept:
+        return
+    with read() as conn:
+        if kept["stand"] != _stand(conn):
+            return
+    with _lock:
+        if _by_connection is None:
+            _store({connection: n for connection, n in kept["by_connection"]}, dict(kept["by_profile"]), at=0.0)
+
+
 def warm() -> None:
-    """Counts in the background when the server starts, so no request waits for it."""
+    """When the server starts: no request waits for a count."""
+    try:
+        _recall()
+    except Exception as exc:              # written by another version, say: a start never fails for it
+        log.warning("Couldn't read the sample counts at start-up: %s", exc)
+
     def count() -> None:
         try:
             _ensure()
@@ -56,9 +99,9 @@ def warm() -> None:
     threading.Thread(target=count, name="sample-count", daemon=True).start()
 
 
-def _store(by_connection: dict[Optional[str], int], by_profile: dict[str, int]) -> None:
+def _store(by_connection: dict[Optional[str], int], by_profile: dict[str, int], at: Optional[float] = None) -> None:
     global _by_connection, _by_profile, _counted_at
-    _by_connection, _by_profile, _counted_at = by_connection, by_profile, time.time()
+    _by_connection, _by_profile, _counted_at = by_connection, by_profile, time.time() if at is None else at
 
 
 def _recount_in_background() -> None:

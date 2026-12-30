@@ -1633,6 +1633,11 @@ def conflicting_people(profile_id: str, people: list[dict[str, Any]]) -> list[di
     return [*people, {"full_name": row["name"], "birth_date": row["birth_date"], "sources": ["this person's details"]}]
 
 
+def alert_facts(profile_id: str) -> dict[str, Any]:
+    """Two parts of `summary` for the bell, without the results the person says are wrong."""
+    return {"flagged_labs": flagged_labs(profile_id), "identity_conflict": conflicting_people(profile_id, distinct_people(identities(profile_id)))}
+
+
 def summary(profile_id: str, lab_rows: int = 12) -> dict[str, Any]:
     today = date.today()
     conds = list_records(profile_id, "conditions", limit=500)["items"]
@@ -1647,6 +1652,7 @@ def summary(profile_id: str, lab_rows: int = 12) -> dict[str, Any]:
     allergy_note = (f"No active allergies. {len(inactive_allergies)} marked inactive." if inactive_allergies and not allergies
                     else _no_known_note(allergy_rows) if "no-known-allergies" in statements
                     else "The records say allergies haven't been asked about." if "not-asked" in statements else None)
+    # What the person says is wrong is in here too, with their words: the summary for a visit shows both. Alerts leave it out (`flagged_labs`).
     latest_by_code = _latest_labs(list_records(profile_id, "labs", limit=SUMMARY_LABS)["items"])
     flagged = _out_of_range(latest_by_code, today)
     vitals_latest: "OrderedDict[str, dict[str, Any]]" = OrderedDict()

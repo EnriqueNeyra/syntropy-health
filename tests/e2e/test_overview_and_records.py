@@ -141,13 +141,15 @@ def test_numbers_side_by_side_are_one_panel(browser, fresh_server):
         page.set_viewport_size({"width": wide, "height": 800})
         # With reduced motion a change of size still takes an instant, and until then the number has its old one.
         steps.evaluate("async (v) => { getComputedStyle(v).fontSize; await Promise.all(v.getAnimations().map((a) => a.finished)); }")
-        assert steps.evaluate("(v) => getComputedStyle(v).fontSize") == ("28px" if wide == 390 else "25px"), wide
+        # By the tile's own width: each browser keeps its own amount of room for a scrollbar.
+        size, tile = steps.evaluate("(v) => [getComputedStyle(v).fontSize, v.closest('.dash-item').getBoundingClientRect().width]")
+        assert size == ("28px" if tile > 160 else "25px"), (wide, tile)
         one_line = steps.evaluate("(v) => { v.firstChild.data = '8,888'; const was = v.offsetHeight; v.firstChild.data = '28,888'; return [was, v.offsetHeight, v.closest('.dash-item').clientWidth]; }")
         assert one_line[0] == one_line[1], (wide, one_line)
     # They come first, then what's on record. With nothing but a wearable, the last night comes before them.
     shown = page.locator(".dash-item").evaluate_all("(items) => items.map((i) => i.dataset.id)")
     assert all(i.startswith("m:") for i in shown[:4]) and "labs" in shown[4:], shown
-    first = page.evaluate("""async () => (await import("/static/js/views/overview.js")).resolveLayout(null, ["step_count"], { sleepFirst: true }).filter((w) => w.visible).map((w) => w.id)""")
+    first = page.evaluate("""async () => (await appModule("views/overview.js")).resolveLayout(null, ["step_count"], { sleepFirst: true }).filter((w) => w.visible).map((w) => w.id)""")
     assert first[:3] == ["new", "sleep", "m:step_count"], first
     assert page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth") <= 1
     assert s.errors == []

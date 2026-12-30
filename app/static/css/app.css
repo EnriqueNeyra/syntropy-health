@@ -3,7 +3,7 @@
    No framework, no external assets. Tokens drive light & dark themes.
    ========================================================================== */
 
-@font-face { font-family: "Satoshi"; src: url("/static/fonts/Satoshi-Variable.woff2") format("woff2"); font-weight: 300 900; font-display: swap;
+@font-face { font-family: "Satoshi"; src: url("../fonts/Satoshi-Variable.woff2") format("woff2"); font-weight: 300 900; font-display: swap;
   /* All but the en dash, which is as long as an em dash here: a range ("70–99") takes the text face's. */
   unicode-range: U+0-2012, U+2014-FFFF; }
 
@@ -229,7 +229,7 @@ svg.ic { width: 16px; height: 16px; flex: none; vertical-align: -3px; }
 /* ---------- Popovers (alerts, profile menu, mobile "More") ---------- */
 .popover {
   position: fixed; z-index: 60; width: 360px; max-width: calc(100vw - 24px); max-height: min(560px, calc(100vh - 90px)); overflow-y: auto;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); animation: pop .12s ease;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg);
 }
 .popover.align-left { width: 260px; padding: 6px; }
 /* An "i" beside a label, and the tip it opens. */
@@ -534,13 +534,7 @@ label.btn:has(input[type="file"]):focus-within { outline: 2px solid var(--accent
 .grid { display: grid; gap: 16px; }
 .grid > * { min-width: 0; }
 .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-/* As many columns as fit: cards stay a readable width on wide screens instead of stretching. */
-.grid-auto { grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); }
 .tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-.summary-grid > .card { display: flex; flex-direction: column; }
-.summary-grid .card-foot { margin-top: auto; }
 
 /* ---------- Overview widgets ---------- */
 /* The Overview: a four-column grid packed like a masonry wall (see masonry() in dash-grid.js). Each item spans as
@@ -788,10 +782,10 @@ button.widget-rest { display: block; width: 100%; border: 0; border-top: 1px sol
 @media (hover: hover) { .btn:hover { background: var(--surface-2); text-decoration: none; } }
 .btn:disabled { opacity: .55; cursor: default; }
 /* A washed-out accent looks like a fault. A disabled main button is plainly grey. */
-.btn-primary:disabled, .btn-accent:disabled { background: var(--surface-3); border-color: var(--surface-3); color: var(--text-3); opacity: 1; }
+.btn-primary:disabled { background: var(--surface-3); border-color: var(--surface-3); color: var(--text-3); opacity: 1; }
 .btn svg { width: 15px; height: 15px; }
-.btn-primary, .btn-accent { background: var(--accent-fill); color: var(--on-accent); border-color: var(--accent-fill); }
-@media (hover: hover) { .btn-primary:hover, .btn-accent:hover { background: var(--accent-fill); filter: brightness(1.08); } }
+.btn-primary { background: var(--accent-fill); color: var(--on-accent); border-color: var(--accent-fill); }
+@media (hover: hover) { .btn-primary:hover { background: var(--accent-fill); filter: brightness(1.08); } }
 .btn-ghost { border-color: transparent; background: transparent; }
 @media (hover: hover) { .btn-ghost:hover { background: var(--surface-2); } }
 .btn-danger { color: var(--bad); }
@@ -816,9 +810,10 @@ select.input.input-sm { padding-right: 28px; }
 /* An empty date field says so, as the menus beside it do: WebKit on a Mac draws today's date in grey, Chrome "mm/dd/yyyy".
    A label over it, in its own colours, until it's focused or has a date. (Hiding the field's own text doesn't work: WebKit
    keeps a date field's inner parts as they were styled when the field fills in.) */
-.date-field { position: relative; display: block; }
+/* An empty one is only as wide as its own few letters in Safari: room for the words. */
+.date-field { position: relative; display: block; min-width: 136px; }
 .date-unset { display: none; position: absolute; inset: 1px; align-items: center; padding: 0 10px; border-radius: calc(var(--radius-sm) - 1px);
-  background: var(--surface); color: var(--text); pointer-events: none; }
+  background: var(--surface); color: var(--text); white-space: nowrap; pointer-events: none; }
 .date-field input[data-empty]:not(:focus) + .date-unset { display: flex; }
 .input[type="file"] { padding: 5px; color: var(--text-3); }
 .input::file-selector-button { margin-right: 10px; padding: 4px 10px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); color: var(--text); font: 600 12.5px var(--font-body); cursor: pointer; }
@@ -1019,12 +1014,11 @@ html.keyboard-up .modal { max-height: 100%; }
 :root[data-fold="horizontal"] .overlay { bottom: auto; height: var(--app-fold-start); box-shadow: 0 0 0 100vmax rgba(8, 8, 12, .55); }
 :root[data-fold="horizontal"].keyboard-up .overlay { height: min(var(--app-fold-start) - var(--viewport-top, 0px), var(--viewport-height, 100%)); }
 .drawer-overlay { justify-content: flex-end; padding: 0; }
-.drawer { background: var(--surface); height: 100vh; width: min(620px, 100vw); border-left: 1px solid var(--border); display: flex; flex-direction: column; animation: slide .18s ease; }
-@keyframes slide { from { transform: translateX(30px); opacity: .5; } }
+.drawer { background: var(--surface); height: 100vh; width: min(620px, 100vw); border-left: 1px solid var(--border); display: flex; flex-direction: column; }
 .toasts { position: fixed; bottom: 18px; right: 18px; z-index: 80; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 36px)); }
 /* The scans coming in, over the same corner of the page, so nothing on it moves as this comes and goes. */
 #scan-import { position: fixed; right: 18px; bottom: 18px; z-index: 40; width: min(380px, calc(100vw - 36px)); display: grid; gap: 8px; }
-.toast { background: var(--text); color: var(--bg); padding: 11px 14px; border-radius: 10px; box-shadow: var(--shadow-lg); font-size: 13px; animation: fade .2s ease; }
+.toast { background: var(--text); color: var(--bg); padding: 11px 14px; border-radius: 10px; box-shadow: var(--shadow-lg); font-size: 13px; }
 .toast.bad { background: var(--bad); color: #fff; }
 .toast.good { background: var(--good); color: #fff; }
 .kv { display: grid; grid-template-columns: minmax(110px, 30%) minmax(0, 1fr); gap: 9px 16px; margin: 0; font-size: 14px; line-height: 20px; }
@@ -1207,8 +1201,6 @@ pre.raw { background: var(--surface-2); border: 1px solid var(--border); border-
 .flag-high, .flag-critical_high { color: var(--bad); }
 .flag-low, .flag-critical_low { color: var(--info); }
 .flag-abnormal { color: var(--warn); }
-.src-avatar[style*="--c"] { color: color-mix(in srgb, var(--c) 60%, var(--text)); background: color-mix(in srgb, var(--c) 10%, var(--surface)); }
-.src-avatar { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; font-weight: 800; font-family: var(--font-brand); background: var(--surface-2); border: 1px solid var(--border); flex: none; font-size: 13px; }
 /* ---------- Sources and Settings: headings over flat panels of rows ---------- */
 .set-group, .src-group { margin: 0 0 30px; }
 :is(.set-group, .src-group) > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-height: 30px; margin-bottom: 8px; }
@@ -1234,9 +1226,10 @@ label.set-row, summary.set-row { cursor: pointer; }
 .set-control .input { min-height: 32px; padding-block: 5px; }
 .set-control :is(.segmented, .seg) button { padding-block: 3px; }
 @media (pointer: coarse) {
-  :is(.swatch, .src-notes .link-btn) { position: relative; }
+  :is(.swatch, .link-btn, .msg-tools .btn) { position: relative; }
   .swatch::before { content: ""; position: absolute; inset: -11px -4px; }
-  .src-notes .link-btn::before { content: ""; position: absolute; inset: -12px -8px; }
+  .link-btn::before { content: ""; position: absolute; inset: -11px -7px; }
+  .msg-tools .btn::after { content: ""; position: absolute; inset: -10px -1px; }
   .set-control .input { min-height: 40px; }
   .set-control :is(.segmented, .seg) button { padding-block: 7px; }
   /* Small to look at, big enough for a finger. */
@@ -1471,16 +1464,10 @@ html.keyboard-up .modal.dir-modal { height: 100%; }
 .progress > div { height: 100%; background: var(--accent); transition: width .3s; }
 
 /* ---------- Page sections ---------- */
-.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 10px; }
-.section-head h2 { font-size: 15px; color: var(--text-2); }
-.card-foot { display: flex; align-items: center; gap: 6px; padding: 10px 18px; border-top: 1px solid var(--border); font-size: 12.5px; font-weight: 600; color: var(--text-2); }
-.card-foot svg { width: 13px; height: 13px; color: var(--text-3); }
-@media (hover: hover) { .card-foot:hover { background: var(--surface-2); color: var(--text); text-decoration: none; border-radius: 0 0 var(--radius) var(--radius); } }
 .sync-note { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; color: var(--text-3); font-size: 13px; }
 @media (hover: hover) { .sync-note:hover { color: var(--text); } }
 .tile[data-action] { cursor: pointer; transition: border-color .12s; }
 @media (hover: hover) { .tile[data-action]:hover { border-color: var(--border-strong); } }
-.eyebrow { font-size: 12.5px; font-weight: 550; color: var(--text-3); margin-bottom: 3px; }
 /* One line, like .seg: on a phone, "7 days" broke over two lines; what doesn't fit scrolls sideways. */
 .segmented { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border);
   max-width: 100%; overflow-x: auto; scrollbar-width: none; }
@@ -1819,16 +1806,12 @@ html.keyboard-up .modal.dir-modal { height: 100%; }
 }
 
 /* ---------- Responsive ---------- */
-@media (max-width: 1080px) {
-  .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
 @media (max-width: 820px) {
   .app { grid-template-columns: minmax(0, 1fr); }
   .sidebar { display: none; }
   .topbar { padding: 10px 16px; }
   .content { padding: 16px 16px 90px; }
-  .grid-2, .grid-3, .grid-4 { grid-template-columns: minmax(0, 1fr); }
+  .grid-2 { grid-template-columns: minmax(0, 1fr); }
   .kv { grid-template-columns: minmax(min-content, 34%) minmax(0, 1fr); gap: 8px 14px; }
   .timeline-day { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .timeline-date { display: flex; justify-content: space-between; gap: 14px; }
@@ -2212,12 +2195,12 @@ html.keyboard-up[data-native-nav] .jr-form textarea { flex: none; height: 110px;
 [data-native-nav] .page-head .search { flex: 1 1 100%; min-width: 0 !important; }
 [data-native-nav] .page-head > .row.wrap:has(.search) > .btn { flex: 1 1 0; justify-content: center; }
 /* Filters as one row that scrolls sideways, as in the system's apps, rather than several rows of chips. */
-[data-native-nav] :is(#rec-cats, #jr-cats, #tl-filters) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+[data-native-nav] :is(#jr-cats, #tl-filters) { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
   margin-left: -16px; margin-right: -16px; padding: 0 16px; scroll-padding: 0 16px; }
 /* This one is a filled bar, so it keeps to the page's margins. */
 [data-native-nav] #jr-cats:not([hidden]) { display: flex; width: fit-content; max-width: 100%; margin-inline: 0; padding: 3px; }
-[data-native-nav] :is(#rec-cats, #jr-cats, #tl-filters)::-webkit-scrollbar { display: none; }
-[data-native-nav] :is(#rec-cats, #jr-cats, #tl-filters) > * { flex: none; }
+[data-native-nav] :is(#jr-cats, #tl-filters)::-webkit-scrollbar { display: none; }
+[data-native-nav] :is(#jr-cats, #tl-filters) > * { flex: none; }
 /* A record as its own screen. */
 .record-page { padding: 16px; }
 /* The app's alerts sheet: the list as one inset group. */
@@ -2349,7 +2332,7 @@ html.keyboard-up[data-native-nav] .jr-form textarea { flex: none; height: 110px;
 
 /* ---------- Desktop apps (theme.js sets data-shell) ----------
    App behaviour rather than web page behaviour: an arrow cursor on controls and no selecting the interface's labels. */
-:root[data-shell] :is(.btn, button, .nav a, .settings-nav a, .menu-item, .segmented button, .list-item.clickable, .swatch, .ai-choice, .ai-option) { cursor: default; }
+:root[data-shell] :is(.btn, button, .nav a, .settings-nav a, .menu-item, .segmented button, .list-item.clickable, .swatch, .ai-option) { cursor: default; }
 :root[data-shell] :is(.sidebar, .topbar, .btn, button, .nav, .settings-nav, .page-head h1, .label, .badge, .segmented, .nav-label, .set-title, .mobile-nav) {
   -webkit-user-select: none; user-select: none; }
 
@@ -2458,7 +2441,7 @@ html.keyboard-up[data-native-nav] .jr-form textarea { flex: none; height: 110px;
 
 /* A chart fades in, whether it's the first or the same one with other numbers: nothing to wait for before it can be read. */
 .chart svg.intro, .spark.intro { animation: appear .18s ease both; }
-:root.no-intro .spark.intro { animation: none; }
+:root.no-intro :is(.chart svg.intro, .spark.intro) { animation: none; }
 @keyframes appear { from { opacity: 0; } }
 
 /* Scrollbars follow the theme and stay out of the way (where the browser lets a page style them). */
@@ -2498,10 +2481,6 @@ a.insight-title:focus-visible { outline: 0; } a.insight-title:focus-visible::aft
 
 
 /* ---------- Ask, before an AI is connected ---------- */
-.ai-routes { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); margin: 16px auto 0; padding: 0; list-style: none; max-width: 820px; text-align: left; }
-.ai-routes li { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.ai-routes b { display: block; color: var(--text); }
-.ai-routes span { font-size: 12.5px; color: var(--text-3); }
 .onboard-note { display: flex; gap: 8px; align-items: flex-start; margin-top: 16px; color: var(--text-3); font-size: 12.5px; }
 .onboard-note svg { width: 15px; height: 15px; flex: none; margin-top: 2px; color: var(--good); }
 
@@ -2994,6 +2973,9 @@ html.keyboard-up .scan-sheet:has(.scan-ask-turn) { position: fixed; top: var(--v
   .scan-room-bar { gap: 8px 4px; padding-left: 8px; padding-right: 8px; min-height: 52px; flex-wrap: wrap; overflow: visible; }
   .scan-views { flex: 1 0 100%; display: flex; }                    /* a row of its own, over the looks and the buttons */
   .scan-views > button { flex: 1 1 auto; }
+  /* With the views, or else in a row of its own: beside the looks it left the last button on a line alone. */
+  .scan-views:has(+ .scan-flat) { flex: 1 0 auto; }
+  .scan-flat:first-child:has(+ .scan-seg) { flex: 1 0 100%; }
   .scan-room-bar .scan-room-btn span { display: none; }
   .scan-room-bar .scan-room-btn:has(> svg + span) { width: 36px; padding: 0; }
   .scan-corner { width: 52px; height: 90px; left: 10px; bottom: 26px; }

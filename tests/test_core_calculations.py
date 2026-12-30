@@ -205,6 +205,19 @@ def test_smallest_change_worth_mentioning(client, metric, step, raises):
     assert bool(insights._changes(pid)) is raises
 
 
+def test_a_weight_taken_now_and_then_can_change_without_taking_the_rest_along(client):
+    """Too few values for a usual range of its own. Asking for one's ends failed, and nothing at all was said to have changed."""
+    pid = _prof()
+    _daily(pid, "resting_heart_rate", _noisy(50, 0.1, 60) + _noisy(56, 0.1, 7))
+    weights = [None] * 98
+    for i in range(6, 98, 7):
+        weights[i] = 80 + (i % 3) * 0.1 + (4 if i > 76 else 0)
+    _daily(pid, "body_mass", weights, unit="kg")
+    said = {c["data"]["metric"]: c["data"] for c in insights._changes(pid)}
+    assert set(said) == {"resting_heart_rate", "body_mass"}
+    assert "low" in said["resting_heart_rate"] and "low" not in said["body_mass"]
+
+
 def test_a_change_needs_most_of_the_week_and_to_hold_a_second_day(client):
     pid = _prof()
     _daily(pid, "resting_heart_rate", _noisy(55, 0.3, 60) + [55, 55, 70, 70, 70, 70, 70], unit="bpm")

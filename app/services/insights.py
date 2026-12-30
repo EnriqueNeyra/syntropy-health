@@ -460,11 +460,6 @@ STALE_DAYS, SPARSE_STALE_DAYS = 3, 14
 # days behind it. Together these keep pure noise below 5% of runs across all ten measures (tests/test_insight_noise.py).
 CHANGE_ALPHA, CHANGE_FDR = 0.01, 0.05
 MOST_DAYS = 0.7
-# Health-record measurements worth checking before and after a medication's first order.
-MED_EFFECT_METRICS = ["resting_heart_rate", "blood_pressure_systolic", "blood_glucose", "body_mass", "hrv_rmssd",
-                      "sleep_duration"]
-MED_ALPHA, MED_FDR = 0.01, 0.05
-MED_MIN_DAYS = 14
 
 
 def _fmt(metric: str, v: float) -> str:
@@ -548,7 +543,9 @@ def _changes(profile_id: str) -> list[dict[str, Any]]:
             "text": (f"{label} was typically {_fmt(metric, typical)} over the last {recent_days} days, "
                      f"{'up' if up else 'down'} from your usual {_fmt(metric, usual)} (the {base_days} days before)."),
             "data": {"metric": metric, "unit": METRICS[metric][1], "recent": round(typical, 3), "usual": round(usual, 3),
-                     "days": recent_days, "low": round(band["low"], 3), "high": round(band["high"], 3), "source": source},
+                     "days": recent_days, "source": source,
+                     # Too few values for a range of one's own (a weight now and then): the change is said without it.
+                     **({"low": round(band["low"], 3), "high": round(band["high"], 3)} if band else {})},
             "link": f"#/trends?metric={metric}",
         }, p))
     keep = insight_stats.false_discoveries_removed([p for _, p in found], CHANGE_FDR)

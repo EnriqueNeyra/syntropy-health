@@ -321,7 +321,7 @@ def test_a_window_whose_contents_are_coming_opens_at_its_own_size(browser, serve
     """Add to Overview (and others) opened as a small box and grew once its list had come."""
     s = Session(browser, server)
     page = s.open("#/sources")
-    page.evaluate("""async () => { const { modal, loading, html } = await import('/static/js/ui.js');
+    page.evaluate("""async () => { const { modal, loading, html } = await appModule('ui.js');
       window.__sizes = new Set();
       const look = () => { const m = document.querySelector('.modal'); if (m && getComputedStyle(m).opacity > 0) window.__sizes.add(m.offsetHeight); requestAnimationFrame(look); }; look();
       window.__m = modal({ title: 'Test', body: loading(2) });
@@ -331,7 +331,7 @@ def test_a_window_whose_contents_are_coming_opens_at_its_own_size(browser, serve
     page.wait_for_timeout(300)
     assert len(page.evaluate("[...window.__sizes]")) == 1
     # One that takes long shows that it's coming.
-    page.evaluate("""async () => { const { modal, loading } = await import('/static/js/ui.js'); window.__m.close(); window.__late = modal({ title: 'Late', body: loading(2) }); }""")
+    page.evaluate("""async () => { const { modal, loading } = await appModule('ui.js'); window.__m.close(); window.__late = modal({ title: 'Late', body: loading(2) }); }""")
     page.locator(".modal .skeleton").first.wait_for(timeout=3000)
     assert s.errors == []
     s.close()

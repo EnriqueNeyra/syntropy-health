@@ -14,7 +14,7 @@ import time
 from typing import Any, Optional
 
 from app.core import config, security
-from app.core.db import db, read
+from app.core.db import db, note_if_free, read
 
 # Platforms that authenticate via SMART on FHIR. Each has a production and a sandbox client ID: one from Settings or the
 # environment (``env`` for production, ``sandbox_env`` for the vendor's sandbox), else Syntropy Health's own
@@ -105,6 +105,10 @@ def get(key: str, default: Any = None) -> Any:
     return value
 
 
+_PUT = ("INSERT INTO app_settings(key, value, updated_at) VALUES (?, ?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+
+
 def set(key: str, value: Any) -> None:  # noqa: A001 - mirrors dict API
     stored: Any = value
     if value is not None and _is_secret(key):
@@ -113,16 +117,12 @@ def set(key: str, value: Any) -> None:  # noqa: A001 - mirrors dict API
         if value is None:
             conn.execute("DELETE FROM app_settings WHERE key = ?", (key,))
         else:
-            conn.execute(
-                "INSERT INTO app_settings(key, value, updated_at) VALUES (?, ?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-                (key, json.dumps(stored), time.time()),
-            )
+            conn.execute(_PUT, (key, json.dumps(stored), time.time()))
 
 
-def delete_prefix(prefix: str) -> None:
-    with db() as conn:
-        delete_prefix_in(conn, prefix)
+def note(key: str, value: Any) -> bool:
+    """For what the app can do without, and no secret: left out (False) rather than waited for while something else is writing."""
+    return note_if_free(_PUT, (key, json.dumps(value), time.time()))
 
 
 def delete_prefix_in(conn: Any, prefix: str) -> None:

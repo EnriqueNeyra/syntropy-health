@@ -1,9 +1,8 @@
 // Ask's list of conversations: pinned ones, then by when they were last talked in, or what a search found. Saving a
 // conversation mustn't disturb it, so rows are kept and only what changed is touched: the list holds its scroll position,
 // and rows that move glide to their new place.
-import { debounce, esc, html, icon, mount, raw } from "./ui.js";
+import { debounce, esc, html, icon, mount, raw, prefersStill } from "./ui.js";
 
-const REDUCED_MOTION = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const MOVE = { duration: 180, easing: "cubic-bezier(.2, .8, .2, 1)" };
 
 /** Which heading a conversation goes under, by the day it was last talked in here. */
@@ -129,7 +128,7 @@ export function conversationList({ list, searchBox, chats, currentId, liveId, on
 
   const draw = ({ glide = true } = {}) => {
     const next = wanted();
-    const motion = glide && list.isConnected && !REDUCED_MOTION();
+    const motion = glide && list.isConnected && !prefersStill();
     const box = list.getBoundingClientRect();
     const seen = [...list.children].filter((n) => { const r = n.getBoundingClientRect(); return r.bottom > box.top && r.top < box.bottom; });
     const before = motion ? new Map(seen.map((n) => [n, n.getBoundingClientRect().top])) : null;

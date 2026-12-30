@@ -373,26 +373,6 @@ def _until_removed() -> None:
         _left.clear()
 
 
-def objects_of_profile(profile_id: str) -> list[str]:
-    """The files a person's scans are kept in: what to sweep once the person's rows are gone."""
-    with read() as conn:
-        return [r[0] for r in conn.execute("SELECT DISTINCT o.object FROM imaging_objects o JOIN imaging_studies s ON s.id = o.study_id "
-                                           "WHERE s.profile_id = ?", (profile_id,))]
-
-
-def objects_of_connection(connection_id: str) -> list[str]:
-    with read() as conn:
-        return [r[0] for r in conn.execute("SELECT DISTINCT o.object FROM imaging_objects o JOIN imaging_studies s ON s.id = o.study_id "
-                                           "WHERE s.connection_id = ?", (connection_id,))]
-
-
-def bytes_for_profile(profile_id: str) -> int:
-    with read() as conn:
-        row = conn.execute("SELECT COALESCE(SUM(o.size), 0) FROM imaging_objects o JOIN imaging_studies s ON s.id = o.study_id WHERE s.profile_id = ?",
-                           (profile_id,)).fetchone()
-    return int(row[0])
-
-
 # ---------------------------------------------------------------- marks
 
 _MARK_JSON = ["view_json"]

@@ -158,22 +158,30 @@ def test_an_x_ray_s_pictures_are_gone_through_by_swiping(browser, open_scan):
     _until(page, lambda: _count(page) == "1 / 4")
 
 
+def connected_again(s):
+    """What was still being tried reaches the server, and the browser's own notes on what didn't aren't faults."""
+    s.page.unroute_all(behavior="ignoreErrors")
+    s.page.wait_for_load_state("networkidle")
+    assert all("ERR_FAILED" in e for e in s.errors)
+    s.errors.clear()
+
+
 def test_a_picture_or_3d_that_never_reached_the_server_says_so(open_scan):
     """Not that the picture is broken, or that the scan has no 3D: both open once the server is back."""
     lost = "Can't reach Syntropy Health."
     s = open_scan("survey")
-    s.page.route("**/api/**", lambda route: route.abort())
+    s.page.route("**/*", lambda route: route.abort())
     s.page.keyboard.press("End")
     s.page.get_by_text(lost).first.wait_for()
-    assert all("ERR_FAILED" in e for e in s.errors)
-    s.errors.clear()
+    connected_again(s)
 
     s = open_scan("head")
+    if "3D" not in _choices(s.page, "View"):
+        pytest.skip("This browser has no WebGL 2")
     s.page.route("**/*", lambda route: route.abort())
     s.page.get_by_role("button", name="3D", exact=True).first.click()
     s.page.get_by_text(lost).first.wait_for()
-    assert all("ERR_FAILED" in e for e in s.errors)
-    s.errors.clear()
+    connected_again(s)
 
 
 def test_two_taps_on_a_slice_zoom_in_and_two_more_zoom_out(open_scan):
@@ -499,3 +507,56 @@ def test_the_report_beside_a_scan_is_chosen_in_its_details(browser, fresh_server
     assert not page.locator("[data-action=report]").count()
     s.close()
     c.close()
+
+
+def test_an_open_scan_stays_unless_there_is_something_new_to_show(open_scan, scans):
+    """Coming back to the app asks for fresh data. The scan began again each time, and with no network it was gone."""
+    s = open_scan("head")
+    page = s.page
+    again = "async () => (await import(document.querySelector('script[type=module]').src)).redrawPage()"
+    same = lambda: page.locator("#view[data-same] .scan-canvas, #view[data-same] .scan-count").count() > 0  # noqa: E731
+    page.evaluate("document.querySelector('#view').dataset.same = 'yes'")
+    page.keyboard.press("ArrowDown")
+    at = _count(page)
+    page.evaluate(again)
+    page.wait_for_timeout(600)
+    assert same() and _count(page) == at
+    page.click(".scan-room-bar [data-action=mark]")         # what was just done on it isn't news
+    page.click(".overlay [data-save]")
+    page.wait_for_selector(".scan-room-bar [data-action=mark][aria-pressed=true]")
+    page.evaluate(again)
+    page.wait_for_timeout(600)
+    assert same() and _count(page) == at
+    page.route("**/*", lambda route: route.abort() if "/api/" in route.request.url or "/health" in route.request.url else route.fallback())
+    page.evaluate(again)
+    page.locator(".toast").get_by_text("Can't reach Syntropy Health").wait_for()
+    assert same() and _count(page) == at
+    page.unroute("**/*")
+    said = page.evaluate("""async (id) => { const to = (path, body) => fetch(`/api/scans/${id}${path}`, { method: 'POST', body: JSON.stringify(body),
+      headers: { 'X-Requested-With': 'syntropy', 'Content-Type': 'application/json' } });
+      const { series_list: [first] } = await (await fetch(`/api/scans/${id}`)).json();
+      return (await to('/marks', { series_id: first.id, plane: 'axial', position: 3 })).status; }""", scans["head"])
+    assert said == 200
+    page.evaluate(again)
+    page.wait_for_selector("#view:not([data-same]):not([aria-busy]) .scan-count")
+    s.errors.clear()        # the requests that were turned away above
+
+
+@pytest.mark.parametrize("views", [True, False])
+def test_a_scan_thats_not_in_3d_keeps_its_buttons_together_on_a_phone(browser, server, scans, views):
+    """"Not in 3D" stood beside the looks and pushed the last button, the bookmark, onto a line alone."""
+    s = Session(browser, server, width="phone", has_touch=True)
+    page = s.page
+
+    def thin(route) -> None:
+        study = route.fetch().json()
+        for series in study["series_list"]:
+            series.update(three_d={}, **({} if views else {"kind": "stack", "slice_mm": 5}))
+        route.fulfill(json=study)
+    page.route(f"**/api/scans/{scans['chest']}*", thin)
+    s.open(f"#/scans/{scans['chest']}")
+    page.wait_for_function(f"() => ({BRIGHT})() > 1")
+    rows = page.locator("#scan-bar > :not(.grow)").evaluate_all("(parts) => parts.map((b) => { const r = b.getBoundingClientRect(); return [b.className, Math.round((r.top + r.height / 2) / 4)]; })")
+    assert page.locator(".scan-flat").is_visible() and page.locator(".scan-views").count() == views
+    assert len({at for _, at in rows}) == 2 and len({at for name, at in rows if "scan-flat" not in name and "scan-views" not in name}) == 1, rows
+    s.close()

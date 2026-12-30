@@ -3,7 +3,7 @@
 // its series, the viewer, the radiologist's report and the person's own bookmarks.
 
 import { api, del, get, patch, post, put, signedOut, unreachableMessage } from "../api.js";
-import { busy, confirmDialog, dialogOpen, dropdown, EASE_OUT, emptyState, facts, fmtDate, html, icon, info, loadInto, markdown, modal, mount, onAction, plural, prefersStill, sourceName, toast } from "../ui.js";
+import { busy, confirmDialog, dialogOpen, dropdown, EASE_OUT, emptyState, facts, fmtDate, html, icon, info, loadInto, markdown, modal, mount, onAction, plural, prefersStill, sourceName, toast, isoDay, askAgain } from "../ui.js";
 import { tellLeftOut } from "../backup.js";
 import { appBridge, haptic, nativeNav, setToolbar } from "../app.js";
 import { createViewer, pictureOf, PLANE_NAMES } from "../scan-viewer.js";
@@ -763,7 +763,7 @@ function send(path, form, onProgress) {
 /** Whose each study is, the part of the body and the side: suggested from the files, confirmed by the person. Files that
  * aren't DICOM don't say what kind of scan they are or when it was, so for those the person says. */
 function openCheck(studies, { areas, kinds }, state, { others = 0, after, asked = false, title = "Confirm the details", reports = [] } = {}) {
-  const today = new Date().toLocaleDateString("en-CA");   // YYYY-MM-DD in local time
+  const today = isoDay();
   const people = state.profiles.filter((p) => p.access === "manage");
   // The name in the files, when it isn't the person's these are filed under: said once if it's the same for all of them.
   const shared = studies.length > 1 && studies[0].other_name && studies.every((s) => s.other_name === studies[0].other_name) ? studies[0].other_name : "";
@@ -874,15 +874,18 @@ async function renderStudy({ el, state, params, navigate }, id) {
   let study;
   try { study = await get(`/api/scans/${encodeURIComponent(id)}`, undefined, { fresh: true }); }
   catch (err) {
-    const gone = err.status === 404;      // deleted, from another device or window
-    mount(el, html`<div class="banner ${gone ? "" : "bad"}"><div class="grow"><b>${gone ? "This scan has been deleted." : "This scan couldn't be opened."}</b>
-      ${gone ? "" : html`<p>${err.message}</p>`}<p><a href="#/scans" data-action="leave">Back to Scans</a></p></div></div>`);
+    if (err.status !== 404) throw err;
+    // Deleted, from another device or window.
+    mount(el, html`<div class="banner"><div class="grow"><b>This scan has been deleted.</b><p><a href="#/scans" data-action="leave">Back to Scans</a></p></div></div>`);
     // In the iPhone app this scan is a screen of its own, over the list: back is the list, and the list is read again.
     el.querySelector('[data-action="leave"]').addEventListener("click", (e) => {
       if (nativeNav && appBridge({ type: "changed" }) && appBridge({ type: "back" })) e.preventDefault();
     });
     return undefined;
   }
+  // Its bookmarks are compared apart, and what's made of it the first time it's opened isn't news either.
+  const MADE = ["marks", "meshes", "poster", "turntable"];
+  const without = (s) => JSON.stringify(s, (k, v) => (MADE.includes(k) ? undefined : v)), came = without(study);
   const owner = state.profiles.find((p) => p.id === study.profile_id);
   const canChange = owner?.access === "manage";
   const shown = study.series_list.filter((s) => s.shown && (s.volume || s.pictures.length || s.model || s.video));
@@ -1348,7 +1351,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
     if (!ask.cfg) {
       mount(box, html`<div class="scan-ask-wait"><div class="progress working"><div></div></div></div>`);
       try { ask.cfg = await get("/api/ai/config", { chat: true }, { fresh: true }); }
-      catch (err) { mount(box, html`<p class="scan-ask-note">${err.message}</p>`); return; }
+      catch (err) { askAgain(box, err, drawAsk, "scan-ask-note"); return; }
       if (!box.isConnected) return;
     }
     const cfg = ask.cfg;
@@ -1695,7 +1698,13 @@ async function renderStudy({ el, state, params, navigate }, id) {
   else if (seriesAsked || first) open(seriesAsked || first, params?.get("view") === "3d" ? { mode: "3d" } : undefined);
   if (study.report && wide() && localStorage.getItem(PANEL_KEY) === "report") openPanel("report");
 
-  return () => {
+  // `first`: there's one dark room, and a phone hasn't the memory for two sets of pictures. This one goes before it's drawn again, which
+  // is only when this says that there's something else to show.
+  const unchanged = async () => {
+    const now = await get(`/api/scans/${encodeURIComponent(id)}`, undefined, { fresh: true });
+    return without(now) === came && JSON.stringify(now.marks || []) === JSON.stringify(marks);       // a bookmark just made here is no news
+  };
+  return Object.assign(() => {
     left = true;
     stop();
     stopAsking();
@@ -1710,7 +1719,7 @@ async function renderStudy({ el, state, params, navigate }, id) {
     PHONE.removeEventListener("change", relayout);
     TIGHT.removeEventListener("change", drawBar);
     if (filled && document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  };
+  }, { first: unchanged });
 }
 
 /** A report's text with the lines it was wrapped at joined up again, so it fits the panel. A blank line, a heading

@@ -11,7 +11,7 @@ from tests.e2e.test_bridge import STAND_IN, UA
 
 # Draws with the app's own charts.js on the page that's open. `day(n)` is n days before the last.
 SETUP = """async () => {
-  window.C = await import('/static/js/charts.js');
+  window.C = await appModule('charts.js');
   const box = document.createElement('div');
   box.id = 'drawn'; box.style.cssText = 'position:fixed;inset:0;z-index:99;padding:40px;overflow:auto;background:var(--surface)';
   box.innerHTML = '<div id="chart" style="width:700px"></div>';
@@ -79,10 +79,8 @@ def test_a_chart_clicked_has_no_ring_and_one_reached_by_key_has_the_app_s(board)
     board.locator("#chart > svg").click()
     assert board.evaluate(outline) == ["svg", "none"]
     board.keyboard.press("ArrowLeft")
-    board.evaluate("document.activeElement.blur()")
-    board.keyboard.press("Tab")
-    while board.evaluate("document.activeElement.tagName") != "svg":
-        board.keyboard.press("Tab")
+    board.keyboard.press("Tab")             # on to the next, and back
+    board.keyboard.press("Shift+Tab")
     assert board.evaluate(outline) == ["svg", "solid"]
 
 
@@ -350,7 +348,9 @@ def test_labs_that_take_turns_have_each_limit_written_once(board, wide):
 def test_the_range_says_its_limits_and_no_two_numbers_sit_on_each_other(board):
     board.evaluate("line([{ t: day(400), v: 5.6 }, { t: day(5), v: 6.1, flag: true }], { band: { low: 4, high: 5.6 }, num: (v) => v.toFixed(1), places: 1 })")
     texts = board.evaluate("""() => [...document.querySelectorAll('#chart .axis text')].map((t) => {
-      const b = t.getBoundingClientRect(), s = t.ownerSVGElement.getBoundingClientRect();
+      // The characters alone: to Firefox, the edge that keeps them readable over a line is part of an element's box.
+      const o = t.getExtentOfChar(0), z = t.getExtentOfChar(t.getNumberOfChars() - 1), m = t.getScreenCTM(), s = t.ownerSVGElement.getBoundingClientRect();
+      const b = { left: o.x * m.a + m.e, right: (z.x + z.width) * m.a + m.e, top: o.y * m.d + m.f, bottom: (o.y + o.height) * m.d + m.f };
       return { text: t.textContent, strong: t.classList.contains('strong'), left: b.left, right: b.right, top: b.top, bottom: b.bottom, inside: b.left >= s.left - 1 && b.right <= s.right + 1 }; })""")
     assert {"5.6", "4.0"} <= {t["text"] for t in texts}
     assert all(t["inside"] for t in texts)
@@ -428,7 +428,7 @@ def test_what_a_chart_says_is_read_out_as_the_arrows_move(board):
 def test_a_result_without_a_unit_is_never_cut_to_make_one(board):
     """INR 1.1 was listed as "1 .1", with the end of it small and gray like a unit."""
     shown = board.evaluate("""async (texts) => {
-      const { splitUnit } = await import('/static/js/views/trend-tools.js'), { mount } = await import('/static/js/ui.js');
+      const { splitUnit } = await appModule('views/trend-tools.js'), { mount } = await appModule('ui.js');
       const box = document.createElement('div');
       return texts.map((text) => { mount(box, splitUnit(text)); return [box.textContent, box.querySelector('small')?.textContent ?? null]; });
     }""", list(UNITS))

@@ -5,7 +5,7 @@ import { api, get } from "../api.js";
 import { barChart, lineChart, responsive, scatterChart } from "../charts.js";
 import { hoursText, metricUnit, metricValue } from "./overview.js";
 import { convert, displayUnit, feet, fmtMeasure } from "../units.js";
-import { fmtDate, fmtNum, fromTo, html, icon, minus, modal, mount, plural, signed, toast } from "../ui.js";
+import { fmtDate, fmtNum, fromTo, html, icon, minus, modal, mount, plural, signed, toast, isoDay, askAgain } from "../ui.js";
 
 // Periods, the same words as Workouts and the Journal. "All" asks for ten years; the chart starts at the first day.
 export const ALL_DAYS = 3650;
@@ -24,7 +24,7 @@ export function periodShown(days, start, end, first) {
   if (days <= 30 || !first || first <= start) return days === ALL_DAYS ? undefined : [start, end];
   const month = new Date(`${end}T12:00:00`);
   month.setDate(month.getDate() - 29);
-  return [[first, iso(month)].sort()[0], end];
+  return [[first, isoDay(month)].sort()[0], end];
 }
 
 // ------------------------------------------------------------------ the top of a chart's card
@@ -126,18 +126,16 @@ export function resultFormat(s, category) {
 export const fact = (name, value, more) => html`<div><span>${name}</span><b>${value}</b>${more ? html`<em>${more}</em>` : ""}</div>`;
 
 // ------------------------------------------------------------------ weeks and months
-const pad = (n) => String(n).padStart(2, "0");
-const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 /** A day some days after another, as "2026-11-03". */
 function dayAfter(day, n) {
   const d = new Date(`${day}T12:00:00`);
   d.setDate(d.getDate() + n);
-  return iso(d);
+  return isoDay(d);
 }
 function weekStart(day) {
   const d = new Date(`${day}T12:00:00`);
   d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return iso(d);
+  return isoDay(d);
 }
 
 /**
@@ -348,7 +346,7 @@ export async function compareCard(host, profile, a, days, state, onChange) {
     let res;
     try {
       res = await get("/api/insights/compare", { profile: profile.id, a: a.key, b: state.b, days: Math.max(7, Math.min(days, 3650)), lag: state.lag || 0 });
-    } catch (err) { if (mine === gen) mount(body, html`<div class="banner bad small">${err.message}</div>`); return; }
+    } catch (err) { if (mine === gen) askAgain(body, err, draw, "small muted"); return; }
     if (mine !== gen) return;
     const fa = measureFormat(res.a), fb = measureFormat(res.b);
     mount(body, html`<p class="compare-summary">${describe(res)}</p>

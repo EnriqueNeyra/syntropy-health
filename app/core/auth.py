@@ -28,7 +28,7 @@ from fastapi import HTTPException, Request, status
 from starlette.concurrency import run_in_threadpool
 
 from app.core import config, context, security, settings
-from app.core.db import audit, db, read
+from app.core.db import audit, db, note_if_free, read
 from app.services import network
 from app.store import accounts
 
@@ -343,15 +343,10 @@ def _session(token: Optional[str]) -> Optional[dict]:
     if not row or row["expires_at"] < now:
         return None
     if not row["device_id"] and now - row["created_at"] > SESSION_MAX_AGE:
-        with db() as conn:
-            conn.execute("DELETE FROM user_sessions WHERE token_hash = ?", (h,))
+        note_if_free("DELETE FROM user_sessions WHERE token_hash = ?", (h,))      # over either way: tidied up when nothing's in the way
         return None
     if now - row["last_seen_at"] > 300:  # sliding expiration, throttled writes
-        with db() as conn:
-            conn.execute(
-                "UPDATE user_sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?",
-                (now, now + SESSION_TTL, h),
-            )
+        note_if_free("UPDATE user_sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?", (now, now + SESSION_TTL, h))
     return dict(row)
 
 
@@ -528,8 +523,7 @@ def device_from_token(token: Optional[str]) -> Optional[dict]:
     # When it was last heard from (Sources shows it), without a write on each of a sync's many requests.
     now = time.time()
     if now - (device.get("last_seen_at") or 0) > DEVICE_SEEN_EVERY_S:
-        with db() as conn:
-            conn.execute("UPDATE devices SET last_seen_at = ? WHERE id = ?", (now, device["id"]))
+        note_if_free("UPDATE devices SET last_seen_at = ? WHERE id = ?", (now, device["id"]))
         device["last_seen_at"] = now
     return device
 

@@ -23,7 +23,8 @@ export function filesFor(profile) {
 const scansGoing = new Set();         // discs and folders on their way from Scans, which sends its own
 const scansLost = new Set();          // those whose session ended first
 const unsent = () => scansGoing.size + [...queues.values()].flatMap((q) => q.rows()).filter((r) => ["waiting", "sending"].includes(r.state)).length;
-window.addEventListener("beforeunload", (e) => { if (unsent()) e.preventDefault(); });
+let asked = false;
+window.addEventListener("beforeunload", (e) => { if (unsent()) { asked = true; e.preventDefault(); } });
 /** Scans: one more to send, from the moment it's added. `wanted` is false once the session it came in has ended: it's never sent
  * then, and `lost` says the server found that out. `done` is called when it's there, or with what went wrong. */
 export function scansUnsent() {
@@ -55,7 +56,13 @@ export function stopFiles() {
   tellApp();
 }
 /** Reloads because someone is signed out, or may no longer see the same things: at once, with nothing asked. */
-export function startAgain() { stopFiles(); location.reload(); }
+export function startAgain() { stopFiles(); reload(); }
+/** The app's own reloads. Once someone has been asked and stayed, Firefox does nothing at a page's reload(), and a page that was
+ * locked would stay on the screen: it goes to its own address then, which an empty "?" makes another one. */
+export function reload() {
+  if (!asked) location.reload();
+  else location.replace(location.pathname + (location.href.split("#")[0].endsWith("?") ? "" : "?") + location.hash);
+}
 /** Signed in after all, or again: how it went is said now, to the one whose files they were. */
 export function tellFiles() {
   for (const q of queues.values()) q.tell();

@@ -17,14 +17,13 @@ from typing import AsyncIterator, Optional
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from app.api import (agents, assistant, backups, biometrics, connections, data, desktop, directory, documents, feedback, insights, labs, profiles, records, settings,
                      system)
 from app.api import scans, screens
 from app.core import auth, config, data_fixes, db, encryption, keystore, maintenance, security, settings as instance_settings
-from app.core import private_files, tls
+from app.core import private_files, tls, web_files
 from app.core.uploads import DecompressUploads
 from app.services import backups as backups_service, imaging as imaging_service, imaging_again, imports, network, renormalize, scheduler, updates, wearable_fixes  # noqa: F401 - imaging_again, renormalize and wearable_fixes register data fixes
 from app.services import door as door_module
@@ -241,6 +240,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await scheduler.stop()
     await updates.stop()
     await asyncio.to_thread(data_fixes.stop)
+    await asyncio.to_thread(sample_counts.keep)
     await asyncio.to_thread(maintenance.stop)
 
 
@@ -307,10 +307,9 @@ def create_app() -> FastAPI:
         if path.startswith("/api/") and "cache-control" not in response.headers:
             response.headers["Cache-Control"] = "no-store"
         elif path.startswith("/static/") and "cache-control" not in response.headers:
-            # Unversioned ES modules: revalidate every load (a cheap 304) so an upgrade never mixes old and new
-            # scripts. Fonts never change and can be cached for good.
-            response.headers["Cache-Control"] = ("public, max-age=31536000, immutable" if path.startswith("/static/fonts/")
-                                                 else "no-cache")
+            # Asked for by its plain name, a file is asked about each time, so an upgrade never mixes old and new scripts. The
+            # page itself names them where they can be kept (see app.core.web_files). Fonts never change.
+            response.headers["Cache-Control"] = web_files.FOR_GOOD if path.startswith("/static/fonts/") else "no-cache"
         return response
 
     app.add_middleware(DecompressUploads)
@@ -321,7 +320,8 @@ def create_app() -> FastAPI:
     app.include_router(agents.mcp_router)
     app.include_router(profiles.accounts_router)
     app.include_router(simulator.router, dependencies=[Depends(simulator.developers_only)])
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    files = web_files.WebFiles(STATIC_DIR)
+    app.mount("/static", files, name="static")
 
     @app.post("/unlock", include_in_schema=False)
     async def unlock(request: Request) -> Response:
@@ -361,8 +361,8 @@ def create_app() -> FastAPI:
         return JSONResponse(app.openapi())
 
     @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
-    async def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+    def index() -> Response:
+        return HTMLResponse(files.page(), headers={"Cache-Control": "no-cache"})
 
     @app.get("/privacy", include_in_schema=False)
     async def privacy() -> Response:
@@ -403,7 +403,7 @@ def create_app() -> FastAPI:
         if request.url.path.startswith(("/api/", "/sim/", "/static/")) or "/.well-known/" in request.url.path:
             detail = getattr(exc, "detail", "Not found")
             return JSONResponse({"detail": detail}, status_code=404)
-        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+        return HTMLResponse(await asyncio.to_thread(files.page), headers={"Cache-Control": "no-cache"})
 
     return app
 

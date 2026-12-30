@@ -5,6 +5,33 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **A page you've opened before is there at once, and stays still.** It starts with what it showed last, for up to half an hour, and changes in
+  place if there's something new. It keeps where you were, what you'd opened on it and what you're typing, and waits while a dialog or a menu
+  is open. Charts don't blink, saving a setting doesn't send you back to the top, and an open scan isn't started over.
+- **A page always finishes loading, or says why it can't.** When the connection dropped or the server fell asleep, a page could wait for minutes
+  with nothing to see. It now asks again on a new connection, says within twenty seconds when the server can't be reached, and comes back by
+  itself once it can. A page that's already open stays as it was.
+- **The app opens faster.** The Mac app takes about two seconds instead of nearly five, and the Windows app half as long as before. On a phone or
+  another computer, the app's own files are kept after the first time (by a browser that trusts the server's certificate), and that first
+  time downloads a third as much. Away from home it makes the most difference.
+- **Pages no longer wait for what's being saved.** After a few minutes away, every part of a page waited for whatever was being saved at that
+  moment, such as a phone's upload, and failed when that took more than 15 seconds. Signing in still waits its turn.
+- **Overview doesn't wait for its slowest part.** One that's slow comes into its own place when it's ready, and one that can't be loaded says so
+  there instead of taking the page with it.
+- A lab result you've marked as wrong is no longer an alert, and says so on Overview.
+- **Less waiting between taps on a phone or another computer.** A paired device's connection is kept for a minute and a half instead of a few
+  seconds.
+- **Locking always clears the screen in Firefox.** Once you'd been asked "Leave site?" while files were on their way and had stayed, it signed
+  you out and left your records showing.
+- **"What's changed" says what went up or down for people who weigh themselves now and then.** A weight or VO₂ max with few earlier values
+  kept every measure's change from being shown.
+- **What couldn't be loaded can be asked for again, wherever it happens:** Settings' panels, the alerts, a comparison in Trends, a scan or a
+  record. Records and Timeline open what you tap as soon as the list is there.
+- **The server takes about 40% less memory when it starts, and starts sooner.** What reads scans is loaded with the first scan, and the first
+  page no longer waits while the readings from your phone are counted.
+- On a phone or tablet, small text buttons are easier to tap, dates stay on one line in Prepare and in Ask's tables, and the bookmark beside a
+  scan that isn't in 3D no longer sits on a line of its own.
+- Every Copy button works in a browser that opened Syntropy Health at its home-network address, and Prepare's "today" is right in the evening.
 - **A health system that won't let the app stay connected no longer turns the sign-in away.** The app asks again without that, and
   brings your records in once. This is what kept eClinicalWorks from connecting before 1.11.2, wherever else it may come up.
 - **A long upload finishes on a slow server.** Thousands of readings at once, such as an import or another app's export, could take

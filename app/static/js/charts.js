@@ -12,7 +12,7 @@
 //   person is gray: it says nothing about good or bad.
 // - The pointer only has to be near a value: a chart snaps to the closest one, by mouse, finger or the arrow keys.
 
-import { esc, fmtDate, fmtDateTime, fmtNum, parseDate } from "./ui.js";
+import { esc, fmtDate, fmtDateTime, fmtNum, parseDate, isoDay } from "./ui.js";
 
 const TOP = 12, BOTTOM = 26;   // room above the plot, and for the dates under it
 const SIDE = 7;                // so the first and last points aren't cut by the edge of the plot
@@ -740,8 +740,6 @@ export function rangeStrip(container, point, opts) {
 }
 
 // ------------------------------------------------------------------ bars
-const pad2 = (n) => String(n).padStart(2, "0");
-const isoOf = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 const noon = (day) => new Date(`${String(day).slice(0, 10)}T12:00:00`);
 
 /** How far apart a run of days is: one a day, one a week, or one a month. */
@@ -758,8 +756,8 @@ function calendarSlots(points, range, every = rhythm(points.map((p) => p.day))) 
   const days = [...has.keys()].sort();
   const first = range && every === "day" && range[0] < days[0] ? range[0] : days[0], last = range && every === "day" && range[1] > days.at(-1) ? range[1] : days.at(-1);
   const slots = [];
-  for (const d = noon(first); isoOf(d) <= last && slots.length < 1500; every === "month" ? d.setMonth(d.getMonth() + 1) : d.setDate(d.getDate() + (every === "week" ? 7 : 1))) {
-    slots.push({ day: isoOf(d), t: d.getTime(), p: has.get(isoOf(d)) || null });
+  for (const d = noon(first); isoDay(d) <= last && slots.length < 1500; every === "month" ? d.setMonth(d.getMonth() + 1) : d.setDate(d.getDate() + (every === "week" ? 7 : 1))) {
+    slots.push({ day: isoDay(d), t: d.getTime(), p: has.get(isoDay(d)) || null });
   }
   // Days that don't keep to the rhythm (or years of them) are drawn one after another, as they come.
   return slots.filter((s) => s.p).length === points.length ? slots : points.map((p) => ({ day: p.day, t: noon(p.day).getTime(), p }));

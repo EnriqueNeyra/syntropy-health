@@ -1,10 +1,9 @@
 // Add a document: a PDF, photo or scan kept as it is (a dentist's records, a letter, an X-ray), named and dated by the person.
 // Nothing is taken out of it as results: a lab report goes through lab-entry.js, where each value is checked beside the page.
 import { api, get } from "../api.js";
-import { $, fieldsChanged, html, icon, modal, mount, toast } from "../ui.js";
+import { $, fieldsChanged, html, icon, modal, mount, toast, isoDay } from "../ui.js";
 import { cannotPickFiles, REPORT_FILES } from "./lab-entry.js";
 
-const today = () => new Date().toLocaleDateString("en-CA");   // YYYY-MM-DD in local time
 
 /** A name to start from: the file's, without its ending. "haynie_dental-records.pdf" is "haynie dental records". */
 export const nameFromFile = (name) => String(name || "").replace(/\.[a-z0-9]{2,5}$/i, "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
@@ -35,7 +34,7 @@ export async function openDocumentEntry(profile, onSaved, { file: given = null, 
     <label class="field"><span class="label">Name</span>
       <input class="input" name="title" required maxlength="200" placeholder="e.g. Cleaning and X-rays"></label>
     <div class="grid grid-2">
-      <label class="field"><span class="label">Date of the visit or document</span><input class="input" type="date" name="date" required max="${today()}"></label>
+      <label class="field"><span class="label">Date of the visit or document</span><input class="input" type="date" name="date" required max="${isoDay()}"></label>
       <label class="field"><span class="label">What it is</span><select class="input" name="kind" required><option value="">Choose…</option></select></label>
     </div>
     <label class="field"><span class="label">Who it's from (optional)</span>
