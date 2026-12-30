@@ -11,7 +11,7 @@ from tests.e2e.test_bridge import STAND_IN, UA
 
 # Draws with the app's own charts.js on the page that's open. `day(n)` is n days before the last.
 SETUP = """async () => {
-  window.C = await import('/static/js/charts.js');
+  window.C = await appModule('charts.js');
   const box = document.createElement('div');
   box.id = 'drawn'; box.style.cssText = 'position:fixed;inset:0;z-index:99;padding:40px;overflow:auto;background:var(--surface)';
   box.innerHTML = '<div id="chart" style="width:700px"></div>';
@@ -427,7 +427,7 @@ def test_what_a_chart_says_is_read_out_as_the_arrows_move(board):
 def test_a_result_without_a_unit_is_never_cut_to_make_one(board):
     """INR 1.1 was listed as "1 .1", with the end of it small and gray like a unit."""
     shown = board.evaluate("""async (texts) => {
-      const { splitUnit } = await import('/static/js/views/trend-tools.js'), { mount } = await import('/static/js/ui.js');
+      const { splitUnit } = await appModule('views/trend-tools.js'), { mount } = await appModule('ui.js');
       const box = document.createElement('div');
       return texts.map((text) => { mount(box, splitUnit(text)); return [box.textContent, box.querySelector('small')?.textContent ?? null]; });
     }""", list(UNITS))

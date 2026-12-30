@@ -371,7 +371,7 @@ def test_try_again_asks_about_a_server_that_turns_out_to_need_it(page, app, anot
     ("https://ai.example/v1", "host:ai.example"), ("https://ai.example:443/v1", "host:ai.example"), ("https://ai.example:8443/v1", "host:ai.example:8443"),
     ("https://bücher.example/v1", "host:xn--bcher-kva.example"), ("http://[::1]:4000/v1", "host:[::1]:4000"), ("https://[::1]/v1", "host:::1")])
 def test_the_page_and_the_server_name_an_address_alike(page, address, vendor):
-    assert page.evaluate("async (a) => (await import('/static/js/consent.js')).vendorKey('local', null, a)", address) == vendor
+    assert page.evaluate("async (a) => (await appModule('consent.js')).vendorKey('local', null, a)", address) == vendor
     assert ai._server_vendor("local", ai_local.normalize_base_url(address), None)[0] == vendor and ai.VENDOR_KEY.match(vendor)
 
 
