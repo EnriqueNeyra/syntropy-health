@@ -609,3 +609,21 @@ def test_the_last_letter_of_a_search_is_not_lost(desk, where, box):
     page.evaluate(REDRAW)
     page.wait_for_selector(AGAIN)
     assert page.locator(box).input_value() == "chol"
+
+
+def test_goals_a_little_late_come_with_their_numbers(session):
+    """A goal is a line on its number's tile. Coming after the page it made the tiles taller, and moved all below them."""
+    page = session.open("#/journal")
+    page.evaluate("""async () => { const { put } = await appModule('api.js'); await put('/api/goals', { metric: 'step_count', target: 5000 }); }""")
+
+    def slowly(route) -> None:
+        page.wait_for_timeout(1600)
+        route.continue_()
+    page.route("**/api/goals?*", slowly)
+    page.evaluate("""() => { window.__goals = []; const look = () => { if (document.querySelector('#dash .tile')) window.__goals.push(document.querySelectorAll('.tile-goal').length);
+      requestAnimationFrame(look); }; look(); }""")
+    page.evaluate("location.hash = '#/overview'")
+    page.wait_for_selector("#dash .tile")
+    page.wait_for_timeout(1000)
+    seen = page.evaluate("window.__goals")
+    assert seen[-1] > 0 and len(set(seen)) == 1
