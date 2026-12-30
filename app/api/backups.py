@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from app.api import waiting
 from app.core import auth, config, context, db, maintenance
 from app.core.sqlite import sqlite3
 from app.services import backup_file, backup_schedule, backups
@@ -42,13 +43,17 @@ def backup_status() -> dict:
 
 
 @router.post("/backups", dependencies=[owner])
-def make_backup(req: BackupRequest, request: Request) -> dict:
+def make_backup(req: BackupRequest, request: Request) -> Any:
     """Makes the file. The browser then fetches it from the address in the answer. A phone's screens are open with its token,
     without a password, which is fine for what the phone's owner sees. A backup is every person on the server, and the
     passphrase is whatever the person holding the phone chooses, so that takes the password (counted like a sign-in, so
     the phone can't guess at it)."""
     auth.confirm_from_phone(request, context.principal(), req.password,
                             "A backup holds everyone's records. Enter your password to make one from this phone.")
+    return waiting.when_done(request, lambda: _made(req), "backup")
+
+
+def _made(req: BackupRequest) -> dict:
     try:
         return backups.prepare_download(req.passphrase, req.unencrypted)
     except backups.BackupProblem as exc:
@@ -101,12 +106,15 @@ def stop_schedule() -> dict:
 
 
 @router.post("/backups/schedule/run", dependencies=[owner])
-def run_schedule(request: Request, req: Optional[PasswordRequest] = None) -> dict:
+def run_schedule(request: Request, req: Optional[PasswordRequest] = None) -> Any:
     """One now, to see that it works. Waits for it: a failure comes back in the answer."""
     auth.confirm_from_phone(request, context.principal(), req.password if req else None,
                             "A backup holds everyone's records. Enter your password to make one from this phone.")
-    backup_schedule.run_now()
-    return status_of()
+
+    def run() -> dict:
+        backup_schedule.run_now()
+        return status_of()
+    return waiting.when_done(request, run, "scheduled backup")
 
 
 @router.get("/export/backup", dependencies=[owner])

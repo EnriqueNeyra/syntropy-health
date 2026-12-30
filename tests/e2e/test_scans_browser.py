@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 
 import pytest
+from playwright.sync_api import expect
 
 from tests import dicom_phantom as phantom
 from tests.e2e.conftest import PASSWORD, Session, seed
@@ -361,6 +362,24 @@ def test_a_disc_a_restart_cut_off_is_said_when_a_later_one_came_in(open_scan):
     page.wait_for_selector(".scan-tile")
     page.wait_for_timeout(300)
     assert cut["error"] not in page.locator("#view").inner_text()
+
+
+@pytest.mark.parametrize("where", ["settings", "the dialog that deletes everything"])
+def test_a_download_that_stopped_partway_says_so_on_the_page(browser, server, where):
+    s = Session(browser, server)
+    page = s.open("#/settings/data")
+    page.route("**/api/export/archive*", lambda r: r.fulfill(status=200, headers={"Content-Disposition": "attachment; filename=all.zip"}, body="PK"))
+    page.route("**/api/export/left-out/*", lambda r: r.fulfill(json={"made": False, "left_out": None, "stopped": True}))
+    link = page.locator("#view a[href*='/export/archive']")
+    if where != "settings":
+        page.click("[data-action=wipe]")
+        link = page.locator(".modal a[href*='/export/archive']")
+    with page.expect_download():
+        link.click()
+    said = page.get_by_role("dialog", name="The download didn't finish")
+    said.locator("[data-ok]").click()
+    expect(said).to_have_count(0)
+    s.close()
 
 
 def test_a_download_missing_a_damaged_file_says_so_on_the_page(browser, tmp_path):

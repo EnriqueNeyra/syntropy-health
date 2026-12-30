@@ -399,16 +399,16 @@ def test_a_rebuild_cut_off_by_a_restart_finishes_at_the_next_start(client):
         assert c.execute("SELECT COUNT(*) FROM daily_rebuilds").fetchone()[0] == 0
 
 
-def test_a_zone_change_that_fails_partway_is_finished_by_trying_again(client, monkeypatch):
+def test_a_zone_change_that_fails_partway_is_finished_later(client, monkeypatch):
     profile = _profile(client)
     _set_zone(client, "America/New_York")
     biometrics.insert_samples(profile, None, [_s("z1", value=5000, start="2026-01-11T02:00:00Z")])     # the 10th in New York, the 11th in Tokyo
     assert "2026-01-10" in _daily_all(profile)
     with monkeypatch.context() as m:
         m.setattr(biometrics, "run_queued_rebuilds", lambda: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")))
-        with pytest.raises(sqlite3.OperationalError):
-            client.put("/api/settings/general", json={"timezone": "Asia/Tokyo"})
-    assert client.put("/api/settings/general", json={"timezone": "Asia/Tokyo"}).status_code == 200
+        assert client.put("/api/settings/general", json={"timezone": "Asia/Tokyo"}).status_code == 200
+    assert "2026-01-10" in _daily_all(profile)          # still queued: the next change, or the next start, works it out
+    biometrics.resume_rebuilds(wait=10)
     assert "2026-01-11" in _daily_all(profile) and "2026-01-10" not in _daily_all(profile)
 
 
@@ -1433,6 +1433,7 @@ def test_an_interrupted_import_says_so_and_leaves_no_upload_behind(client):
     upload.write_bytes(b"x" * 100)
     imports._jobs.clear()       # what a restart does
     imports.recover_at_start_up()
+    imports.sweep_uploads()
     assert not upload.exists()
     stored = imports.get_job(job)
     assert stored["status"] == "interrupted" and "Import the file again" in stored["error"]

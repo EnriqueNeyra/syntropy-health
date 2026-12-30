@@ -541,6 +541,7 @@ function openWipe(p, redraw) {
       <div class="field"><label class="label" for="wipe-confirm">Type DELETE to go ahead</label><input class="input" id="wipe-confirm" autocomplete="off"></div>
       ${confirmsWithPassword() ? phonePasswordField("wipe-pass") : ""}`,
     footer: html`<button class="btn" data-cancel>Cancel</button><button class="btn btn-danger" data-yes>Delete permanently</button>` });
+  tellLeftOut($('a[href*="/export/archive"]', m.el));
   m.el.querySelector("[data-cancel]").addEventListener("click", m.close);
   m.el.querySelector("[data-yes]").addEventListener("click", async (e) => {
     if ($("#wipe-confirm", m.el).value.trim() !== "DELETE") return toast("Type DELETE to go ahead.", "bad");

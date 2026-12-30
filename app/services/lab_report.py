@@ -16,8 +16,9 @@ import sys
 import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import date
-from typing import Any, NamedTuple, Optional
+from typing import Any, Iterator, NamedTuple, Optional, Sequence
 
 from app.services import ocr
 from app.services.ocr import Line, OcrError, Word, install_advice, tesseract_path  # noqa: F401 - part of this module's answers
@@ -186,26 +187,56 @@ def _heic_to_jpeg(data: bytes) -> bytes:
     return buf.getvalue()
 
 
-def _open_images(data: bytes, kind: str) -> list[Any]:
-    """The pages of an image file, upright: phone photos are often stored sideways, and a scanner's TIFF can hold many pages."""
-    from PIL import Image, ImageOps, ImageSequence
+class _Pages:
+    """The pages of an image file, upright: phone photos are often stored sideways, and a scanner's TIFF can hold many pages. Each is
+    opened when it's asked for, and forgotten with whoever asked: thirty at print resolution are a gigabyte."""
 
-    try:
-        img = Image.open(io.BytesIO(_heic_to_jpeg(data) if kind == "image/heic" else data), formats=IMAGE_FORMATS)
-        pages, pixels = [], 0
-        # The pages kept, and no others, are decoded, each after its size (from the file's header) is known to fit with the rest.
-        for frame in itertools.islice(ImageSequence.Iterator(img), MAX_PAGES):
-            pixels += frame.width * frame.height
-            if pixels > MAX_PIXELS:
-                raise ReportError(TOO_LARGE)
-            pages.append(ImageOps.exif_transpose(frame.convert("RGB")))
-        return pages
-    except ReportError:
-        raise
-    except Image.DecompressionBombError as exc:
-        raise ReportError(TOO_LARGE) from exc
-    except Exception as exc:  # noqa: BLE001 - unusual and damaged files
-        raise ReportError("Couldn't open that image. Save it as JPEG or PNG and try again.") from exc
+    def __init__(self, data: bytes, kind: str):
+        from PIL import ImageSequence
+
+        self.data = _heic_to_jpeg(data) if kind == "image/heic" else data
+        self.count = 0
+        with self._open() as img:
+            pixels = 0
+            # The size, from the file's header, is known to fit before a page is decoded.
+            for frame in itertools.islice(ImageSequence.Iterator(img), MAX_PAGES):
+                pixels += frame.width * frame.height
+                if pixels > MAX_PIXELS:
+                    raise ReportError(TOO_LARGE)
+                self.count += 1
+        self.first = self[0]        # says at once that a file isn't a picture, or is damaged
+
+    @contextmanager
+    def _open(self) -> Iterator[Any]:
+        from PIL import Image
+
+        try:
+            with Image.open(io.BytesIO(self.data), formats=IMAGE_FORMATS) as img:
+                yield img
+        except ReportError:
+            raise
+        except Image.DecompressionBombError as exc:
+            raise ReportError(TOO_LARGE) from exc
+        except Exception as exc:  # noqa: BLE001 - unusual and damaged files
+            raise ReportError("Couldn't open that image. Save it as JPEG or PNG and try again.") from exc
+
+    def __len__(self) -> int:
+        return self.count
+
+    def __getitem__(self, number: int) -> Any:
+        if not 0 <= number < self.count:
+            raise IndexError(number)
+        if number == 0 and (first := self.__dict__.pop("first", None)) is not None:
+            return first
+        from PIL import ImageOps
+
+        with self._open() as img:
+            img.seek(number)
+            return ImageOps.exif_transpose(img.convert("L" if img.mode in ("1", "L") else "RGB"))       # a third of the room, for a scan in black and white
+
+
+def _open_images(data: bytes, kind: str) -> Sequence[Any]:
+    return _Pages(data, kind)       # type: ignore[return-value]
 
 
 def _page_total(images: list[Any], data: bytes) -> int:

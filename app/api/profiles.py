@@ -13,7 +13,6 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.api.deps import check_access, deleting_for_good, phone_origin, resolve_profile
 from app.core import auth, context, settings, tls
-from app.core.db import db
 from app.services import network, sample_data
 from app.services.qr import pairing_qr
 from app.store import accounts, biometrics, connections, profiles, records
@@ -97,7 +96,7 @@ def _person_at_a_glance(prof: dict[str, Any]) -> dict[str, Any]:
     key = records.seen_key(pid, principal.account_id if principal else None)
     mark = settings.get(key)
     if mark is None:    # counting starts here, or someone never opened would go on looking as if nothing had arrived
-        settings.set(key, time.time())
+        settings.note(key, time.time())
     arrived = records.new_since(pid, float(mark)) if mark is not None else None
     flagged = [l for l in records.flagged_labs(pid) if not l.get("older")]
     now = time.time()
@@ -156,15 +155,11 @@ def update_profile(profile_id: str, req: ProfilePatch) -> dict:
         raise HTTPException(400, "Unknown time zone.")
     if fields.get("name") and accounts.for_profile(profile_id) and accounts.name_taken(fields["name"], profile_id):
         raise HTTPException(409, f"Someone else here already signs in as {fields['name']}. Choose a different name.")
-    moved = "timezone" in fields and fields["timezone"] != (profiles.get_profile(profile_id) or {}).get("timezone")
-    if moved:       # queued first, so a kill partway is finished at the next start
-        with db() as conn:
-            biometrics.queue_rebuild(conn, profile_id)
-    prof = profiles.update_profile(profile_id, **fields)
-    if not prof:
-        raise HTTPException(404, "Profile not found")
-    if moved:
-        biometrics.run_queued_rebuilds()
+    with biometrics.days_worked_out_again(lambda: "timezone" in fields and fields["timezone"] != (profiles.get_profile(profile_id) or {}).get("timezone"),
+                                          lambda conn: biometrics.queue_rebuild(conn, profile_id)):
+        prof = profiles.update_profile(profile_id, **fields)
+        if not prof:
+            raise HTTPException(404, "Profile not found")
     return prof
 
 
@@ -188,7 +183,7 @@ def delete_profile(profile_id: str, request: Request, req: Optional[ConfirmReque
         check_access(profile_id, "manage")
     if len(profiles.list_profiles()) <= 1:
         raise HTTPException(400, "At least one profile must remain.")
-    with deleting_for_good():
+    with deleting_for_good(profile_id):
         auth.confirm_from_phone(request, principal, req.password if req else None,
                                 "Removing someone deletes all of their data. Enter your password to do it from this phone.")
         profiles.delete_profile(profile_id)
@@ -330,7 +325,7 @@ def delete_my_account(req: ConfirmRequest, request: Request, response: Response,
     account = accounts.get(principal.account_id)
     if not account:
         raise HTTPException(400, "No account to delete.")
-    with deleting_for_good():
+    with deleting_for_good(account["profile_id"]):
         auth.confirm_password(request, account["id"], req.password)
         _can_be_removed(account)
         if len(profiles.list_profiles()) <= 1:
@@ -429,7 +424,6 @@ def add_alert_state(profile_id: str, req: AlertState) -> dict:
         ids = [i[:300] for i in ids if isinstance(i, str) and i]
         if not ids:
             continue
-        new = set(ids)
-        current = [i for i in _alert_ids(profile_id, kind) if i not in new]
-        settings.set(_alerts_key(profile_id, kind), (current + ids)[-ALERT_IDS_KEPT:])
+        settings.change(_alerts_key(profile_id, kind),
+                        lambda had, ids=ids: ([i for i in had or [] if i not in ids] + ids)[-ALERT_IDS_KEPT:])
     return _alert_state(profile_id)

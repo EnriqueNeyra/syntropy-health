@@ -327,6 +327,7 @@ def _ports() -> list[int]:
 
 class Door:
     def __init__(self) -> None:
+        self._reopen_at: Optional[str] = None       # closed for a new certificate, and to be opened again here
         self.app: Optional[ASGIApp] = None
         self.loop: Optional[asyncio.AbstractEventLoop] = None
         self.server: Any = None
@@ -361,7 +362,9 @@ class Door:
             if self.port is not None and self.host == host:
                 return self.port
             await self._close()
-            return await self._open(host)
+            port = await self._open(host)
+            self._reopen_at = None
+            return port
 
     async def _open(self, host: str) -> int:
         from app.core import tls
@@ -418,6 +421,7 @@ class Door:
         if self._lock is None:
             return
         async with self._lock:
+            self._reopen_at = None
             await self._close()
 
     async def _close(self) -> None:
@@ -438,15 +442,17 @@ class Door:
         so nothing changes for a paired device but a moment's reconnecting)."""
         from app.core import tls
         while True:
-            await asyncio.sleep(12 * 3600)
+            await asyncio.sleep(60 if self._reopen_at else 12 * 3600)
             try:
                 if self.port is not None and await asyncio.to_thread(tls.renewal_due):
-                    host = self.host
-                    assert self._lock is not None and host is not None
-                    async with self._lock:
+                    self._reopen_at = self.host
+                assert self._lock is not None
+                async with self._lock:
+                    if (host := self._reopen_at) is not None:       # not since turned off
                         await self._close()
                         await self._open(host)
-            except Exception:  # noqa: BLE001 - tried again in half a day
+                        self._reopen_at = None
+            except Exception:  # noqa: BLE001 - tried again in a minute, since nobody can connect until it's open
                 log.exception("Couldn't renew the certificate for other devices")
 
     async def stop(self) -> None:

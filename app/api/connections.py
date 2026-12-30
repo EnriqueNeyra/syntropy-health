@@ -199,7 +199,7 @@ def rename(connection_id: str, req: RenameRequest) -> dict:
 @router.delete("/api/connections/{connection_id}", dependencies=[user])
 def remove(connection_id: str, background: BackgroundTasks, delete_data: bool = False) -> dict:
     conn = _mine(connection_id)
-    with deleting_for_good() if delete_data else nullcontext():
+    with deleting_for_good(conn["profile_id"]) if delete_data else nullcontext():
         if sync.is_running(connection_id):
             raise HTTPException(409, "This source is syncing right now. Try again in a minute.")
         if conn["kind"] == "device":

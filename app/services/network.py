@@ -692,6 +692,7 @@ class Advertiser:
         except ImportError:
             log.info("zeroconf isn't installed; %s.local won't be announced", LOCAL_NAME)
             return
+        failed: Optional[str] = None
         while not self._stop.is_set():
             addr = primary_address()
             if addr != self.address:
@@ -702,9 +703,11 @@ class Advertiser:
                             if self.zc is None:
                                 self.zc = Zeroconf(ip_version=IPVersion.V4Only)
                             self._register(addr, port)
-                        except Exception:  # noqa: BLE001 - never take the server down over a name
-                            log.exception("Couldn't announce %s.local", LOCAL_NAME)
-                    self.address = addr
+                        except Exception:  # noqa: BLE001 - never take the server down over a name. The network may not be up yet
+                            if addr != failed:
+                                log.exception("Couldn't announce %s.local. Trying again every half minute", LOCAL_NAME)
+                            failed = addr
+                    self.address = addr if self.name or not addr else None
             self._stop.wait(30)
 
     def _register(self, addr: str, port: int) -> None:

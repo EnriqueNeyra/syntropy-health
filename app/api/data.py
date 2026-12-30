@@ -14,12 +14,13 @@ from typing import Any, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from app.api import waiting
 from app.api.deps import check_access, deleting_for_good, resolve_profile
 from app.core import auth, context, private_files, settings
 from app.core.db import audit, db, new_id
+from app.core.streamed import Streamed
 from app.services import exports, imports, visit_prep
 from app.store import accounts, activity, biometrics, connections, profiles, records
 
@@ -150,14 +151,14 @@ def _person(prof: dict[str, Any]) -> str:
 
 
 @router.get("/export/fhir")
-def export_fhir(profile: Optional[str] = None) -> StreamingResponse:
+def export_fhir(profile: Optional[str] = None) -> Streamed:
     auth.refuse_if_limited(context.principal())      # as for anything that passes someone's data on (auth.require_whole_account)
     prof = resolve_profile(profile)
     with db() as conn:
         audit(conn, "user", "export.fhir", None, prof["id"])
     filename = f"syntropy-{_person(prof)}-fhir-{_stamp()}.json"
-    return StreamingResponse(exports.bundle_stream(prof["id"]), media_type="application/fhir+json",
-                             headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    return Streamed(exports.bundle_stream(prof["id"]), media_type="application/fhir+json",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @router.get("/export/ips")
@@ -173,7 +174,7 @@ def export_patient_summary(profile: Optional[str] = None) -> Response:
 
 
 @router.get("/export/csv")
-def export_csv(kind: str = "records", profile: Optional[str] = None) -> StreamingResponse:
+def export_csv(kind: str = "records", profile: Optional[str] = None) -> Streamed:
     auth.refuse_if_limited(context.principal())
     prof = resolve_profile(profile)
     if kind not in exports.CSV_KINDS:
@@ -181,8 +182,8 @@ def export_csv(kind: str = "records", profile: Optional[str] = None) -> Streamin
     data = exports.csv_bytes(kind, prof["id"])
     with db() as conn:
         audit(conn, "user", f"export.csv.{kind}", None, prof["id"])
-    return StreamingResponse(iter([data]), media_type="text/csv",
-                             headers={"Content-Disposition": f'attachment; filename="syntropy-{_person(prof)}-{kind}-{_stamp()}.csv"'})
+    return Streamed(iter([data]), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="syntropy-{_person(prof)}-{kind}-{_stamp()}.csv"'})
 
 
 @router.get("/export/left-out/{ask}")
@@ -192,19 +193,35 @@ def left_out(ask: str) -> dict:
 
 
 @router.get("/export/archive")
-def export_archive(background: BackgroundTasks, profile: Optional[str] = None, ask: Optional[str] = Query(None, max_length=64)) -> StreamingResponse:
+def export_archive(background: BackgroundTasks, profile: Optional[str] = None, ask: Optional[str] = Query(None, max_length=64)) -> Streamed:
     """Everything kept about one person, for whoever manages them. Their chats are per account: this account's come along."""
     prof = resolve_profile(profile, "manage")
     principal = context.principal()
     auth.refuse_if_limited(principal)        # it holds this account's conversations
-    built = exports.build_archive(prof, principal.account_id if principal else None)
+    built, whose = exports.begin_archive(), principal.account_id if principal else None
+
+    def make() -> None:
+        try:
+            with exports.being_made(prof["id"]):
+                exports.build_archive(prof, whose, built)
+        except private_files.Unwanted:      # nobody is there to be told
+            raise
+        except BaseException:
+            exports.note_failed(ask)
+            raise
+        exports.note_made(ask, built.left_out)
+
+    done = waiting.in_background(make, "archive")
+    headers = {"Content-Disposition": f'attachment; filename="syntropy-{_person(prof)}-archive-{_stamp()}.zip"'}
+    ready = waiting.finished(done, 2)
+    if ready:
+        done.result()
     with db() as conn:
         audit(conn, "user", "export.archive", None, prof["id"])
-    exports.note_made(ask, built.left_out)
+    if not ready:       # years of records take minutes: the download starts now, and grows as it's made
+        return Streamed(exports.as_its_made(built, done), media_type="application/zip", headers=headers)
     background.add_task(shutil.rmtree, built.folder, ignore_errors=True)
-    filename = f"syntropy-{_person(prof)}-archive-{_stamp()}.zip"
-    return StreamingResponse(private_files.stream(built.file), media_type="application/zip",
-                             headers={"Content-Disposition": f'attachment; filename="{filename}"', "Content-Length": str(built.file.size)})
+    return Streamed(private_files.stream(built.file), media_type="application/zip", headers={**headers, "Content-Length": str(built.file.size)})
 
 
 class ConfirmRequest(BaseModel):
@@ -221,7 +238,7 @@ def wipe_profile_data(profile_id: str, request: Request, req: Optional[ConfirmRe
     account = accounts.for_profile(prof["id"])
     if principal and account and account["id"] != principal.account_id:
         raise HTTPException(403, f"Only {prof['name']} can delete all of their own data.")
-    with deleting_for_good():
+    with deleting_for_good(prof["id"]):
         auth.confirm_from_phone(request, principal, req.password if req else None,
                                 "This deletes all of their data for good. Enter your password to do it from this phone.")
         profiles.delete_all_data(prof["id"])

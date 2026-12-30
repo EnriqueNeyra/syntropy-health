@@ -12,7 +12,7 @@ import logging
 import re
 import threading
 from contextlib import asynccontextmanager
-from typing import AsyncIterator, Optional
+from typing import AsyncIterator
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
@@ -21,9 +21,9 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 
 from app.api import (agents, assistant, backups, biometrics, connections, data, desktop, directory, documents, feedback, insights, labs, profiles, records, settings,
                      system)
-from app.api import scans, screens
+from app.api import failures, scans, screens
 from app.core import auth, config, data_fixes, db, encryption, keystore, maintenance, security, settings as instance_settings
-from app.core import own_page, private_files, tls, web_files
+from app.core import broken_off, own_page, private_files, tls, web_files
 from app.core.uploads import DecompressUploads
 from app.services import backups as backups_service, imaging as imaging_service, imaging_again, imports, network, renormalize, scheduler, updates, wearable_fixes  # noqa: F401 - imaging_again, renormalize and wearable_fixes register data fixes
 from app.services import door as door_module
@@ -131,28 +131,6 @@ def finish_deletes_held_back() -> None:
         _finish_deletes()
 
 
-def _database_trouble(exc: Exception) -> Optional[tuple[int, str]]:
-    """When a request failed because of the database rather than a bug: the status, and what to say."""
-    if not isinstance(exc, sqlite3.DatabaseError):
-        return None
-    if db.is_damage(exc):
-        maintenance.note_damage(str(exc))
-        return 500, ("Syntropy Health found damage in its database file, so this couldn't be read. Keep your older backups: "
-                     "they may be the last good copies.")
-    if not isinstance(exc, sqlite3.OperationalError):
-        return None
-    code = db.error_code(exc)
-    if db.is_busy(exc) or "locked" in str(exc):
-        return 503, "The database is busy with a long task. Try again in a minute."
-    if code == sqlite3.SQLITE_FULL:
-        return 503, "The disk is full, so this couldn't be saved. Free up some space and try again."
-    if code == sqlite3.SQLITE_READONLY:
-        return 503, "Syntropy Health can't write to its database. Check the data folder's permissions."
-    if code in (sqlite3.SQLITE_CANTOPEN, sqlite3.SQLITE_IOERR):
-        return 503, "Syntropy Health can't get to its database. Check that the data folder is there and its disk is connected."
-    return None
-
-
 def _unlock_form(said: str = "") -> str:
     return f"""<form method="post" action="/unlock">{own_page.said(said)}<label for="pw">The Syntropy Health password of this server's owner can bring the key back:</label>
 <input id="pw" name="password" type="password" autocomplete="current-password"{own_page.wrong(said)} autofocus required><button class="main">Unlock</button></form>"""
@@ -247,6 +225,8 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    app.add_middleware(broken_off.NoteFailures)
+
     @app.middleware("http")
     async def local_names_without_password(request: Request, call_next):
         # Without a password, the API answers only to its own names: otherwise a web page could use DNS rebinding to read
@@ -303,6 +283,7 @@ def create_app() -> FastAPI:
         return response
 
     app.add_middleware(DecompressUploads)
+    app.add_middleware(broken_off.BreakOff)
 
     for module in (system, profiles, directory, settings, connections, records, biometrics, insights, data, backups, labs, documents, assistant, agents,
                    desktop, screens, scans, feedback):
@@ -378,11 +359,8 @@ def create_app() -> FastAPI:
         # A bug, not something the person did: keep the details in the server log, and give the page a sentence it can
         # show rather than a bare "Internal Server Error".
         log.exception("Unhandled error on %s %s", request.method, request.url.path)
-        known = _database_trouble(exc)
-        if known:
-            return JSONResponse({"detail": known[1]}, status_code=known[0], headers={"Cache-Control": "no-store"})
-        return JSONResponse({"detail": "Something went wrong on the server. Try again; if it keeps happening, the server "
-                                       "log has the details."}, status_code=500, headers={"Cache-Control": "no-store"})
+        status, answer = failures.said(exc)
+        return JSONResponse(answer, status_code=status, headers={"Cache-Control": "no-store"})
 
     @app.exception_handler(tls.Unreadable)
     async def door_key_unreadable(request: Request, exc: tls.Unreadable) -> JSONResponse:

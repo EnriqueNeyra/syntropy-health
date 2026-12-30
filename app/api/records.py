@@ -17,7 +17,7 @@ from app.connectors import fhir_normalize
 from app.core import auth, context, settings
 from app.core.db import audit, db, new_id
 from app.services import insights, lab_report
-from app.store import imaging, activity, connections, record_facets, record_files, record_overrides, records, search
+from app.store import imaging, activity, biometrics, connections, record_facets, record_files, record_overrides, records, search
 
 log = logging.getLogger("syntropy.records")
 router = APIRouter(prefix="/api", tags=["records"], dependencies=[Depends(auth.require_user)])
@@ -151,7 +151,7 @@ def new_records(profile: Optional[str] = None) -> dict:
     mark = settings.get(_seen_key(prof["id"]))
     if mark is None:
         mark = time.time()
-        settings.set(_seen_key(prof["id"]), mark)
+        settings.note(_seen_key(prof["id"]), mark)       # a page is waiting for this: left for the next time while something else is written
     return records.new_since(prof["id"], float(mark))
 
 
@@ -296,25 +296,23 @@ MOMENT_MAX = 1000        # the most items one moment can add to a page
 EVERYTHING_LIFE = {"journal", "signals"}
 
 
-def _life_items(profile_id: str, kinds: set[str], before: Optional[str], narrow: record_facets.Narrowing, limit: int,
-                inclusive: bool = False) -> list[dict]:
+def _life_items(profile_id: str, kinds: set[str], narrow: record_facets.Narrowing, limit: int, before: Optional[str] = None,
+                at: Optional[str] = None) -> list[dict]:
     out: list[dict] = []
-    end = activity.earlier_end(profile_id, before, narrow.until)
-    chosen = {"start": narrow.since, "end": end, "limit": limit, "search": (narrow.q or "").strip() or None, "sources": list(narrow.source)}
+    chosen = {"start": narrow.since, "end": narrow.until, "before": before, "at": at, "limit": limit, "search": (narrow.q or "").strip() or None,
+              "sources": list(narrow.source)}
     if "workouts" in kinds:
         for w in activity.list_workouts(profile_id, None, **chosen):
             out.append({"id": w["id"], "kind": "workout", "category": "workouts", "title": w["name"], "effective_at": w["start_date"],
                         "source_name": w["source_name"], "duration_s": w["duration_s"], "distance_m": w["distance_m"]})
     for kind, cats in LIFE_EVENTS.items():
         for cat in cats if kind in kinds else []:
-            for e in activity.list_events(profile_id, None, category=cat, view=None, **chosen):
-                if e["event_type"] in activity.NOT_JOURNAL_TYPES:
-                    continue
+            for e in activity.list_events(profile_id, None, category=cat, view="timeline", **chosen):
                 out.append({"id": e["id"], "kind": "signal" if kind == "signals" else "journal", "category": e["category"], "event_type": e["event_type"],
                             "title": e["name"], "effective_at": e["start_date"], "value": e["value"],
                             "value_label": e["value_label"], "note": e["note"], "manual": e["manual"],
                             "source_name": e["source_name"]})
-    return [i for i in out if not before or i["effective_at"] < before or (inclusive and i["effective_at"] == before)]
+    return out
 
 
 def _life_counts(profile_id: str, narrow: record_facets.Narrowing) -> tuple[dict[str, list[dict]], int]:
@@ -322,14 +320,15 @@ def _life_counts(profile_id: str, narrow: record_facets.Narrowing) -> tuple[dict
     if narrow.records_only:
         return {}, 0
     words = (narrow.q or "").strip() or None
-    counted = [{"type": kind, **c} for kind, cats in LIFE_EVENTS.items() for c in activity.event_counts(profile_id, cats, words)]
-    dated = [{"type": kind, **c} for kind, cats in LIFE_EVENTS.items()
-             for c in activity.event_counts(profile_id, cats, words, narrow.since, narrow.until)] if narrow.since or narrow.until else counted
-    for start, end, into in ((None, None, counted), (narrow.since, narrow.until, dated)):
-        if into is dated and dated is counted:
-            break
-        into.extend({"type": "workouts", "source": w["source_name"], "year": w["start_date"][:4], "count": 1}
-                    for w in activity.list_workouts(profile_id, None, 100_000, start=start, end=end, search=words))
+    tz = biometrics._tz(profile_id)
+
+    def between(since: Optional[str], until: Optional[str]) -> list[dict]:
+        return [{"type": kind, **c} for kind, cats in LIFE_EVENTS.items() for c in activity.event_counts(profile_id, cats, words, since, until)] + [
+            {"type": "workouts", "source": w["source_name"], "year": activity.local_year(w["start_date"], tz), "count": 1}
+            for w in activity.list_workouts(profile_id, None, 100_000, start=since, end=until, search=words)]
+
+    counted = between(None, None)
+    dated = between(narrow.since, narrow.until) if narrow.since or narrow.until else counted
     types = set(narrow.type) if narrow.type else EVERYTHING_LIFE
 
     def summed(rows: list[dict], key: str, *, by_type: bool = True, by_source: bool = True) -> list[dict]:
@@ -356,15 +355,15 @@ def timeline(profile: Optional[str] = None, before: Optional[str] = None, catego
     clinical = [c for c in cats if c not in LIFE]
     ids = record_facets.matching_ids(prof["id"], narrow, timeline=True) if clinical or not cats else None
 
-    def collect(until: Optional[str], n: int, inclusive: bool = False) -> list[dict]:
-        items = (records.timeline(prof["id"], categories=clinical or None, limit=n, before=until, q=narrow.q, inclusive=inclusive, ids=ids,
+    def collect(n: int, before: Optional[str] = None, at: Optional[str] = None) -> list[dict]:
+        items = (records.timeline(prof["id"], categories=clinical or None, limit=n, before=at or before, q=narrow.q, inclusive=bool(at), ids=ids,
                                   since=narrow.since, until=narrow.until) if clinical or not cats else [])
         if life:
-            items += _life_items(prof["id"], life, until, narrow, n, inclusive)
+            items += _life_items(prof["id"], life, narrow, n, before, at)
         items.sort(key=lambda i: i.get("effective_at") or "", reverse=True)
         return items
 
-    items = collect(before, limit)
+    items = collect(limit, before)
     if len(items) < limit:
         undated = [] if narrow.since or narrow.until or cats and not clinical else records.timeline_undated(
             prof["id"], categories=clinical or None, q=narrow.q, ids=ids)
@@ -373,7 +372,7 @@ def timeline(profile: Optional[str] = None, before: Optional[str] = None, catego
     # (a lab panel's results share one): cut at the count alone, the rest of them were never shown.
     boundary = items[limit - 1].get("effective_at") or ""
     page = [i for i in items if (i.get("effective_at") or "") > boundary]
-    page += [i for i in collect(boundary, MOMENT_MAX, inclusive=True) if i.get("effective_at") == boundary]
+    page += [i for i in collect(MOMENT_MAX, at=boundary) if i.get("effective_at") == boundary]
     return {"items": _for_a_list(page, narrow.q), "next_before": boundary or None}
 
 

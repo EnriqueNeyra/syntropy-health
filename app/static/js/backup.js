@@ -249,7 +249,7 @@ export function openRestoreDialog({ needsPassword = false } = {}) {
 
 // ------------------------------------------------------------------ what a download couldn't hold
 /** A download says nothing to the page it's started from, so the page asks once it's made, and says which scan had files
-    too damaged to go in. */
+    too damaged to go in, or that it stopped partway. */
 export function tellLeftOut(link) {
   link.addEventListener("click", async () => {
     const ask = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -259,9 +259,10 @@ export function tellLeftOut(link) {
     for (let tries = 0; tries < 900 && link.isConnected; tries++) {
       await new Promise((r) => setTimeout(r, 2000));
       const r = await get(`/api/export/left-out/${ask}`, undefined, { fresh: true }).catch(() => null);
-      if (!r?.made) continue;
-      if (r.left_out) {
-        const m = modal({ title: "The download isn't complete", body: html`<p>${r.left_out}</p>`, footer: html`<button class="btn" data-ok>Close</button>` });
+      if (!r?.made && !r?.stopped) continue;
+      if (r.left_out || r.stopped) {
+        const m = modal({ title: r.stopped ? "The download didn't finish" : "The download isn't complete",
+          body: html`<p>${r.left_out || "Something went wrong on the server, so there's no file, or one that can't be opened. Try again; the server's log has the details."}</p>`, footer: html`<button class="btn" data-ok>Close</button>` });
         $("[data-ok]", m.el).addEventListener("click", m.close);
       }
       return;

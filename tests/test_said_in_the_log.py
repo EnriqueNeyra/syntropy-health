@@ -6,8 +6,9 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from app.core import settings
+from app.core.db import db
 from app.services import ai
-from app.store import biometrics, sample_counts
+from app.store import biometrics, profiles, sample_counts
 
 
 @pytest.fixture(autouse=True)
@@ -15,10 +16,12 @@ def nothing_said_yet(monkeypatch):
     monkeypatch.setattr(settings, "_unknown_zones", [])
 
 
-def test_a_zone_this_computer_does_not_know_gives_way_to_the_servers(monkeypatch, caplog):
+def test_a_zone_this_computer_does_not_know_gives_way_to_the_servers(client, monkeypatch, caplog):
     monkeypatch.setattr(settings, "timezone_name", lambda: "America/Denver")
-    monkeypatch.setattr(biometrics, "_profile_zone", lambda profile_id: "Mars/Olympus_Mons")
-    assert biometrics._tz("somebody") == biometrics._tz("somebody") == ZoneInfo("America/Denver")
+    somebody = profiles.default_profile()["id"]
+    with db() as conn:
+        conn.execute("UPDATE profiles SET timezone = 'Mars/Olympus_Mons' WHERE id = ?", (somebody,))
+    assert biometrics._tz(somebody) == biometrics._tz(somebody) == ZoneInfo("America/Denver")
     assert [r.message for r in caplog.records].count("This computer doesn't know the time zone 'Mars/Olympus_Mons': days are told by another one") == 1
 
 

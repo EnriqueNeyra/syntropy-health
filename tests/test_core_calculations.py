@@ -283,7 +283,7 @@ def test_a_goal_with_few_days_says_nothing(client):
 
 def test_order_is_what_the_lab_marked_critical_then_attention_then_the_rest(client, monkeypatch):
     def fake(kind, tone):
-        return lambda _p: [{"id": kind, "kind": kind, "tone": tone, "data": {}}]
+        return lambda _p, **_known: [{"id": kind, "kind": kind, "tone": tone, "data": {}}]
     with monkeypatch.context() as patch:
         patch.setattr(insights, "_critical_labs", fake("critical", "attention"))
         patch.setattr(insights, "_goal_notes", fake("goal", "good"))

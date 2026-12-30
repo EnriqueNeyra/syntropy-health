@@ -43,13 +43,12 @@ MIN_USUAL_WEEK_LOAD = 60
 MIN_USUAL_WEEKS_TRAINED = 3
 
 
-def _age(birth: Optional[str]) -> Optional[int]:
+def _age(birth: Optional[str], today: date) -> Optional[int]:
     try:
         b = date.fromisoformat(str(birth)[:10])
     except (TypeError, ValueError):
         return None
-    t = date.today()
-    return t.year - b.year - ((t.month, t.day) < (b.month, b.day))
+    return today.year - b.year - ((today.month, today.day) < (b.month, b.day))
 
 
 def _max_hr_key(profile_id: str) -> str:
@@ -71,7 +70,7 @@ def max_heart_rate(profile_id: str) -> dict[str, Any]:
     rows = activity.list_workouts(profile_id, 365, limit=100_000, dedupe=False)
     # Folded first, since a workout two sources recorded is still one workout, whichever of them has the peak.
     recorded = activity.dedupe_workouts([w for w in rows if w["max_hr"] and w["max_hr"] < 230])
-    age = _age((profiles.get_profile(profile_id) or {}).get("birth_date"))
+    age = _age((profiles.get_profile(profile_id) or {}).get("birth_date"), profiles.today(profile_id))
     estimate = 220 - age if age else None
     # An optical sensor spike lasts one workout, so the second-highest peak is the highest that happened twice.
     peaks = sorted((w["max_hr"] for w in recorded if estimate is None or w["max_hr"] <= estimate + MAX_HR_ABOVE_ESTIMATE), reverse=True)

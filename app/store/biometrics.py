@@ -21,21 +21,24 @@ from __future__ import annotations
 import bisect
 import copy
 import json
+import logging
 import math
 import re
 import secrets
 import threading
 import time
-from calendar import monthrange
-from collections import defaultdict
+from collections import Counter, defaultdict
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone, tzinfo
-from typing import Any, Callable, Iterable, Optional
+from typing import Any, Callable, Iterable, Iterator, Optional
 from zoneinfo import ZoneInfo
 
 from app.core import settings
 from app.core.db import db, discard_pre_upgrade_copies, read, dumps, new_id, rows_to_dicts, write_in_batches
 from app.store import profiles, sample_counts
 from app.store.metric_registry import (METRICS, TIME_WEIGHT_MAX_S, TIME_WEIGHTED, in_plausible_range, to_canonical)
+
+log = logging.getLogger("syntropy.biometrics")
 
 # Raw sample metric -> daily metric (sleep stages from HealthKit / rings).
 SLEEP_MAP = {
@@ -96,15 +99,7 @@ DAY_LABEL_MAX_DAYS = 3
 REBUILD_MARGIN_BEFORE, REBUILD_MARGIN_AFTER = 2, 3
 
 
-def _profile_zone(profile_id: str) -> Optional[str]:
-    with read() as conn:
-        row = conn.execute("SELECT timezone FROM profiles WHERE id = ?", (profile_id,)).fetchone()
-    return row[0] if row else None
-
-
-def _tz(profile_id: Optional[str] = None) -> ZoneInfo:
-    """A person's home time zone, or without one (or without a person) the server's."""
-    return settings.zone(_profile_zone(profile_id) if profile_id else None)
+_tz = profiles.zone
 
 
 def zone_at(offset: Optional[int], tz: tzinfo) -> tzinfo:
@@ -359,10 +354,10 @@ def _family(conn: Any, columns: str, profile_id: str, prefix: str) -> list[Any]:
 
 
 def _remove_samples(conn: Any, profile_id: str, ids: Iterable[str], prefixes: Iterable[str], affected: set[str],
-                    changed: set[str], tz: tzinfo) -> int:
+                    changed: set[str], tz: tzinfo, gone: Optional[Counter] = None) -> int:
     """Removes readings, noting which days to work out again. A prefix is an id's family: what Oura's one sleep period or
     Health Connect's one record became. It's a range on the primary key, so ``_`` and ``%`` in an id mean nothing, and
-    the id@person forms (see ``own_row``) come along."""
+    the id@person forms (see ``own_row``) come along. ``gone`` counts them by source."""
     rows: list[Any] = []
     for item in ids:
         where, own = _own_ids(item, profile_id)
@@ -377,6 +372,8 @@ def _remove_samples(conn: Any, profile_id: str, ids: Iterable[str], prefixes: It
         affected |= _stored_row_days(row, tz)
         changed.add(row["metric_type"])
         conn.execute("DELETE FROM biometric_samples WHERE rowid = ?", (row["rowid"],))
+        if gone is not None:
+            gone[row["connection_id"]] += 1
     return len(removed)
 
 
@@ -481,23 +478,49 @@ def _removed_reading(metric: str, start: str, end: str, source: str, value: floa
     return _REMOVED_READING + json.dumps([metric, start, end, source, value, _id_path(sample_id)], separators=(",", ":"))
 
 
-def _tombstones(conn: Any, profile_id: str, as_of: Optional[float]) -> tuple[set[str], dict[tuple[str, str, str, str], list[tuple[float, str]]]]:
-    """The ids the person removed (as _plain_id gives them), and what the removed readings were:
+def _tombstones(conn: Any, profile_id: str, as_of: Optional[float], arriving: list[dict[str, Any]]) -> tuple[
+        set[str], dict[tuple[str, str, str, str], list[tuple[float, str]]]]:
+    """Of the readings arriving, the ids the person removed (as _plain_id gives them), and what the removed readings were:
     {(metric, start, end, source): [(value, path)]}. A phone names a record it deleted, or is about to send again, without its
-    parts: an archive from before then (``as_of``) doesn't bring them back, so for one the ids have what theirs start with."""
+    parts: an archive from before then (``as_of``) doesn't bring them back, so for one the ids have what theirs start with.
+
+    Only what could match is looked for: all the deletions of a person who clears out a noisy sensor's were read for every batch,
+    0.4 seconds with 200,000 of them, while other saves waited."""
     ids: set[str] = set()
     readings: dict[tuple[str, str, str, str], list[tuple[float, str]]] = defaultdict(list)
-    for item, deleted_at in conn.execute("SELECT sample_id, deleted_at FROM sample_tombstones WHERE profile_id = ?", (profile_id,)):
-        if item.startswith(_REMOVED_READING):
+    if not conn.execute("SELECT 1 FROM sample_tombstones WHERE profile_id = ? LIMIT 1", (profile_id,)).fetchone():
+        return ids, readings
+    asked: set[str] = set()
+    for item in {str(s["id"]) for s in arriving}:
+        plain = _plain_id(item, profile_id)
+        asked |= {item, plain}
+        if record := record_of(plain):
+            asked |= {record, record[:-1], record[:-1].removeprefix("hc-")}
+    names = list(asked)
+    for k in range(0, len(names), 500):
+        some = names[k:k + 500]
+        # By its id as it came, and by those of a row that shared it with someone else's (own_row). CROSS: looked up for each of these,
+        # never the other way around, which reads every deletion.
+        for item, deleted_at in conn.execute(f"WITH asked(id) AS (VALUES {','.join(['(?)'] * len(some))}) "
+                                             "SELECT t.sample_id, t.deleted_at FROM asked CROSS JOIN sample_tombstones t WHERE t.profile_id = ? AND t.sample_id = asked.id "
+                                             "UNION SELECT t.sample_id, t.deleted_at FROM asked CROSS JOIN sample_tombstones t WHERE t.profile_id = ? "
+                                             "AND t.sample_id >= asked.id || ? AND t.sample_id < asked.id || ?",
+                                             (*some, profile_id, profile_id, f"@{profile_id}", f"@{_prefix_end(profile_id)}")):
+            ids.add(_plain_id(item, profile_id))
+            if as_of is not None and deleted_at > as_of:
+                ids.add(f"{_hc_record(item)}-")
+    wanted = {(s["metric_type"], s["start_date"], s["end_date"], s.get("source_name") or "Unknown") for s in arriving}
+    first = conn.execute("SELECT 1 FROM sample_tombstones WHERE profile_id = ? AND sample_id >= ? AND sample_id < ? LIMIT 1",
+                         (profile_id, _REMOVED_READING, _prefix_end(_REMOVED_READING))).fetchone()
+    for key in wanted if first else ():
+        start = _REMOVED_READING + json.dumps(key, separators=(",", ":"))[:-1] + ","
+        for (item,) in conn.execute("SELECT sample_id FROM sample_tombstones WHERE profile_id = ? AND sample_id >= ? AND sample_id < ?",
+                                    (profile_id, start, _prefix_end(start))):
             try:
-                metric, start, end, source, value, path = json.loads(item[len(_REMOVED_READING):])
-                readings[(metric, start, end, source)].append((float(value), path))
-                continue
+                *_, value, path = json.loads(item[len(_REMOVED_READING):])
+                readings[key].append((float(value), path))
             except (ValueError, TypeError):
                 pass
-        ids.add(_plain_id(item, profile_id))
-        if as_of is not None and deleted_at > as_of:
-            ids.add(f"{_hc_record(item)}-")
     return ids, readings
 
 
@@ -512,6 +535,8 @@ def _was_removed(readings: dict[tuple[str, str, str, str], list[tuple[float, str
 # how long they take), or this many readings. A day costs reading all there is of it and of the days either side.
 DAYS_PER_WRITE = 60
 READINGS_PER_WRITE = 5000
+BETWEEN_WRITES = 0.05       # someone is waiting for the upload, and whatever else in this server has something to save goes first anyway
+WRITE_SECONDS = 0.5         # twice what other work takes at a time: a day that's split over two transactions is worked out in both
 
 
 def _most_readings(most_days: int) -> int:
@@ -609,7 +634,7 @@ def insert_samples(
         affected: set[str] = set()
         changed: set[str] = set()
         check_source(conn, profile_id, connection_id)
-        removed_ids, removed_readings = _tombstones(conn, profile_id, as_of)
+        removed_ids, removed_readings = _tombstones(conn, profile_id, as_of, [r[0] for r in readings])
 
         def is_removed(item_id: str) -> bool:
             plain = _plain_id(item_id, profile_id)
@@ -713,7 +738,7 @@ def insert_samples(
         return at if at < total else None
 
     try:
-        write_in_batches(step, cursor=0, size=DAYS_PER_WRITE)
+        write_in_batches(step, cursor=0, size=DAYS_PER_WRITE, pace="readings", pause=BETWEEN_WRITES, target=WRITE_SECONDS)
     except BaseException:
         if partly_stored:
             sample_counts.forget()
@@ -795,12 +820,12 @@ def delete_sample(profile_id: str, sample_id: str) -> bool:
     orders = source_orders()
     affected: set[str] = set()
     changed: set[str] = set()
+    gone: Counter = Counter()
     with db() as conn:
         where, own = _own_ids(sample_id, profile_id)
         found = conn.execute("SELECT id, metric_type, start_date, end_date, source_name, value FROM biometric_samples "
                              f"WHERE {where}", own).fetchall()
-        n = _remove_samples(conn, profile_id, [sample_id], (), affected, changed, tz)
-        if not n:
+        if not _remove_samples(conn, profile_id, [sample_id], (), affected, changed, tz, gone):
             return False
         now = time.time()
         was = (_removed_reading(r["metric_type"], r["start_date"], r["end_date"], r["source_name"] or "Unknown", r["value"], r["id"])
@@ -811,7 +836,8 @@ def delete_sample(profile_id: str, sample_id: str) -> bool:
         if affected:
             _rollup(conn, profile_id, sorted(affected), changed, tz, orders)
         mark_daily_changed(conn, profile_id)
-    sample_counts.forget()
+    for connection_id, n in gone.items():
+        sample_counts.added(profile_id, connection_id, -n)
     return True
 
 
@@ -842,6 +868,7 @@ def delete_from_phone(profile_id: str, items: Iterable[dict[str, Any]]) -> int:
     orders = source_orders()
     total = 0
     partly_done = False
+    gone: Counter = Counter()
     now = time.time()
     found = [(i["id"], i.get("kind") or "sample") for i in items if isinstance(i.get("id"), str) and i["id"]]
     if not found:
@@ -860,7 +887,7 @@ def delete_from_phone(profile_id: str, items: Iterable[dict[str, Any]]) -> int:
             item_id, kind = found[at]
             at += 1
             if kind == "sample":
-                total += _remove_samples(conn, profile_id, [item_id, _hc_record(item_id)], [f"{_hc_record(item_id)}-"], affected, changed, tz)
+                total += _remove_samples(conn, profile_id, [item_id, _hc_record(item_id)], [f"{_hc_record(item_id)}-"], affected, changed, tz, gone)
                 conn.execute("INSERT OR REPLACE INTO sample_tombstones(profile_id, sample_id, deleted_at) VALUES (?, ?, ?)",
                              (profile_id, item_id, now))
             elif kind in ("workout", "event"):
@@ -873,13 +900,13 @@ def delete_from_phone(profile_id: str, items: Iterable[dict[str, Any]]) -> int:
         return at if at < len(found) else None
 
     try:
-        write_in_batches(step, cursor=0, size=DAYS_PER_WRITE)
+        write_in_batches(step, cursor=0, size=DAYS_PER_WRITE, pace="readings", pause=BETWEEN_WRITES, target=WRITE_SECONDS)
     except BaseException:
         if partly_done:
             sample_counts.forget()
         raise
-    if total:
-        sample_counts.forget()
+    for connection_id, n in gone.items():
+        sample_counts.added(profile_id, connection_id, -n)
     return total
 
 
@@ -1141,8 +1168,9 @@ def _rebuild_range(conn: Any, profile_id: str, tz: tzinfo) -> Optional[tuple[str
 
 
 def rebuild_step(conn: Any, cursor: Any = None, size: int = 0) -> Any:
-    """One month of the oldest queued rebuild; a step for ``write_in_batches``. A month at a time keeps memory small (one
-    month's readings, not years of them) and gives the write lock back: other writes have a 15 second limit on waiting."""
+    """One month of the oldest queued rebuild, the newest month first, which is what someone is looking at; a step for
+    ``write_in_batches``. A month at a time keeps memory small (one month's readings, not years of them) and gives the write lock
+    back: other writes have a 15 second limit on waiting."""
     row = conn.execute("SELECT * FROM daily_rebuilds ORDER BY requested_at, profile_id LIMIT 1").fetchone()
     if not row:
         return None
@@ -1156,17 +1184,15 @@ def rebuild_step(conn: Any, cursor: Any = None, size: int = 0) -> Any:
             mark_daily_changed(conn, profile_id)
             return (cursor or 0) + 1
         next_day, last_day = span
-    first = date.fromisoformat(next_day)
-    end_of_month = first.replace(day=monthrange(first.year, first.month)[1])
-    stop = min(end_of_month, date.fromisoformat(last_day))
-    days = [(first + timedelta(days=i)).isoformat() for i in range((stop - first).days + 1)]
+    last = date.fromisoformat(last_day)
+    start = max(last.replace(day=1), date.fromisoformat(next_day))
+    days = [(start + timedelta(days=i)).isoformat() for i in range((last - start).days + 1)]
     _rollup(conn, profile_id, days, None, tz, source_orders())
-    following = stop + timedelta(days=1)
-    if following > date.fromisoformat(last_day):
+    if start.isoformat() <= next_day:
         conn.execute("DELETE FROM daily_rebuilds WHERE profile_id = ?", (profile_id,))
     else:
         conn.execute("UPDATE daily_rebuilds SET next_day = ?, last_day = ? WHERE profile_id = ?",
-                     (following.isoformat(), last_day, profile_id))
+                     (next_day, (start - timedelta(days=1)).isoformat(), profile_id))
     return (cursor or 0) + 1
 
 
@@ -1176,12 +1202,57 @@ def run_queued_rebuilds() -> None:
     write_in_batches(rebuild_step)
 
 
-def resume_rebuilds() -> None:
-    """At start-up: what a kill interrupted carries on in the background, without holding up the server's start."""
+_changing_days = threading.Lock()
+
+
+@contextmanager
+def days_worked_out_again(moved: Callable[[], bool], queue: Callable[[Any], None]) -> Iterator[None]:
+    """Around a change that every day depends on: a time zone, or which device comes first. ``moved`` says whether it is one,
+    asked once the change before it is saved. Queued before it, so a kill in between is picked up at the next start, and once
+    more after it: what was still being worked out for the change before this one may have done its newest months by then."""
+    with _changing_days:
+        again = moved()
+        if again:
+            with db() as conn:
+                queue(conn)
+        yield
+        if again:
+            with db() as conn:
+                queue(conn)
+    if again:
+        resume_rebuilds(REBUILD_WAIT_S)
+
+
+_rebuilding: Optional[threading.Thread] = None
+
+
+def resume_stopped_rebuilds() -> None:
+    """From the scheduler: one that ended in an error, such as a disk that was away for a moment, goes on."""
+    if not (_rebuilding and _rebuilding.is_alive()):
+        resume_rebuilds()
+
+
+def resume_rebuilds(wait: float = 0) -> None:
+    """What's queued is worked out in the background. At start-up that's what a kill interrupted. After a change of time zone or
+    of which device comes first, years of readings take minutes on a small server, so whoever made it waits ``wait`` seconds at
+    most: long enough for a year or two, and for the newest months of any record."""
     with read() as conn:
         pending = conn.execute("SELECT 1 FROM daily_rebuilds LIMIT 1").fetchone()
     if pending:
-        threading.Thread(target=run_queued_rebuilds, name="daily-rebuild", daemon=True).start()
+        global _rebuilding
+        _rebuilding = thread = threading.Thread(target=_rebuild_queued, name="daily-rebuild", daemon=True)
+        thread.start()
+        thread.join(wait)
+
+
+REBUILD_WAIT_S = 2.0
+
+
+def _rebuild_queued() -> None:
+    try:
+        run_queued_rebuilds()
+    except Exception as exc:  # noqa: BLE001 - it's still queued (resume_stopped_rebuilds)
+        log.error("Working out the daily figures again stopped, and is tried again in a few minutes: %s", type(exc).__name__)
 
 
 def queue_all_rebuilds(conn: Any) -> None:
@@ -1426,16 +1497,17 @@ def set_source_orders(orders: dict[str, list[str]]) -> dict[str, list[str]]:
         if sorted(order) != sorted(SOURCE_KINDS):
             raise ValueError(f"The order for {group} must list each of: {', '.join(SOURCE_KINDS)}.")
         clean[group] = order
-    before = source_orders()
-    moved = any(before[group] != order for group, order in clean.items())
-    if moved:
-        with db() as conn:
-            for (profile_id,) in conn.execute("SELECT DISTINCT profile_id FROM biometric_daily WHERE source_name = ?",
-                                              (MERGED_SOURCE,)).fetchall():
-                queue_rebuild(conn, profile_id)
-    settings.set("biometrics.source_order", {**(settings.get("biometrics.source_order") or {}), **clean})
-    if moved:
-        run_queued_rebuilds()
+
+    def moved() -> bool:
+        before = source_orders()
+        return any(before[group] != order for group, order in clean.items())
+
+    def everyone_with_two_devices(conn: Any) -> None:
+        for (profile_id,) in conn.execute("SELECT DISTINCT profile_id FROM biometric_daily WHERE source_name = ?", (MERGED_SOURCE,)).fetchall():
+            queue_rebuild(conn, profile_id)
+
+    with days_worked_out_again(moved, everyone_with_two_devices):
+        settings.set("biometrics.source_order", {**(settings.get("biometrics.source_order") or {}), **clean})
     return source_orders()
 
 

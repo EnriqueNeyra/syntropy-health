@@ -265,7 +265,8 @@ def test_only_the_pages_read_of_a_long_tiff_are_decoded(decoded):
     from app.services import lab_report
 
     pages = lab_report._open_images(_tiff(200), "image/tiff")
-    assert len(pages) == lab_report.MAX_PAGES and decoded[0] == lab_report.MAX_PAGES
+    assert len(pages) == lab_report.MAX_PAGES and decoded[0] == 1         # to see that it's a picture
+    assert len(list(pages)) == lab_report.MAX_PAGES and decoded[0] == lab_report.MAX_PAGES
 
 
 def test_pages_declaring_more_pixels_than_can_be_kept_are_refused_before_decoding(decoded, monkeypatch):
@@ -274,7 +275,7 @@ def test_pages_declaring_more_pixels_than_can_be_kept_are_refused_before_decodin
     monkeypatch.setattr(lab_report, "MAX_PIXELS", 3_500_000)
     with pytest.raises(lab_report.ReportError, match="too large"):
         lab_report._open_images(_tiff(5), "image/tiff")
-    assert decoded[0] == 3
+    assert decoded[0] == 0
 
 
 def test_a_heic_declaring_too_many_pixels_is_refused_before_decoding(monkeypatch):

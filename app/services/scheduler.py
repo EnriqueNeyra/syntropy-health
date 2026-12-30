@@ -16,6 +16,7 @@ from typing import Optional
 from app.core import settings
 from app.core.db import db
 from app.services import backup_schedule, restored_access, sync
+from app.store import biometrics
 
 log = logging.getLogger("syntropy.scheduler")
 
@@ -56,6 +57,7 @@ async def run_once() -> list[str]:
     await asyncio.to_thread(backup_schedule.start_if_due)
     from app import main
     await asyncio.to_thread(main.finish_deletes_held_back)
+    await asyncio.to_thread(biometrics.resume_stopped_rebuilds)
     global last_tick_at
     last_tick_at = time.time()
     return synced

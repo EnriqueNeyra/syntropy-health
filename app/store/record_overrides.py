@@ -71,16 +71,31 @@ def clear(profile_id: str, rec: dict[str, Any]) -> None:
         conn.execute("DELETE FROM record_overrides WHERE profile_id = ? AND dedup_key = ?", (profile_id, key_for(rec)))
 
 
+def _visits_by_their_old_key(conn: Any, profile_id: str) -> dict[str, str]:
+    """Up to 1.11.2 a visit was known by its time as its source wrote it, and is now by the moment that is. An archive made
+    then has what was said about it under the old key."""
+    rows = conn.execute("SELECT dedup_key, json_extract(raw_json, '$.period.start') AS began FROM clinical_records "
+                        "WHERE profile_id = ? AND category = 'encounters' AND dedup_key LIKE 'enc|%'", (profile_id,)).fetchall()
+    keys = {r["dedup_key"] for r in rows}
+    old = {f"{r['dedup_key'].rpartition('|')[0]}|{str(r['began'] or '')[:16]}": r["dedup_key"] for r in rows}
+    return {was: now for was, now in old.items() if was not in keys}
+
+
 def bring_in(profile_id: str, rows: Iterable[dict[str, Any]]) -> int:
     """From an archive. What's here already stays."""
     added = 0
     with db() as conn:
+        visits: Optional[dict[str, str]] = None
         for r in rows:
             if not (isinstance(r, dict) and isinstance(r.get("dedup_key"), str)) or (r.get("state") and r["state"] not in STATES):
                 continue
+            key = r["dedup_key"]
+            if key.startswith("enc|"):
+                visits = _visits_by_their_old_key(conn, profile_id) if visits is None else visits
+                key = visits.get(key, key)
             added += conn.execute("""INSERT OR IGNORE INTO record_overrides(profile_id, dedup_key, state, note, title, category, set_by, set_at)
                                      VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                                  (profile_id, r["dedup_key"], r.get("state"), r.get("note"), r.get("title"), r.get("category"), r.get("set_by"),
+                                  (profile_id, key, r.get("state"), r.get("note"), r.get("title"), r.get("category"), r.get("set_by"),
                                    float(r.get("set_at") or time.time()))).rowcount
     return added
 

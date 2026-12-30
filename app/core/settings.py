@@ -12,7 +12,7 @@ import logging
 import re
 import secrets
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
 from app.core import config, security
@@ -122,6 +122,16 @@ def set(key: str, value: Any) -> None:  # noqa: A001 - mirrors dict API
             conn.execute("DELETE FROM app_settings WHERE key = ?", (key,))
         else:
             conn.execute(_PUT, (key, json.dumps(stored), time.time()))
+
+
+def change(key: str, make: Callable[[Any], Any]) -> Any:
+    """What ``make`` turns it into, read and written in one step: two devices changing one list at the same moment both count.
+    Not for secrets."""
+    with db() as conn:
+        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
+        value = make(json.loads(row["value"]) if row else None)
+        conn.execute(_PUT, (key, json.dumps(value), time.time()))
+    return value
 
 
 def note(key: str, value: Any) -> bool:

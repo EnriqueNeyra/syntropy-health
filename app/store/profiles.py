@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import logging
 import time
+from datetime import date, datetime
 from typing import Any, Optional
+from zoneinfo import ZoneInfo
 
 from app.core import db as db_batches, security, settings
 from app.core.db import audit, db, discard_pre_upgrade_copies, note_deleted, read, new_id, row_to_dict, rows_to_dicts
@@ -17,6 +19,21 @@ RELATIONSHIPS = ("self", "partner", "child", "parent", "sibling", "other")
 SAMPLE = "sample"       # not one of the choices: a made-up person holding sample data (app.services.sample_data)
 SAMPLE_COLOR = "#64748b"
 PALETTE = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6", "#14b8a6", "#ef4444"]
+
+
+def zone(profile_id: Optional[str] = None) -> ZoneInfo:
+    """A person's home time zone, or without one (or without a person) the server's."""
+    if not profile_id:
+        return settings.zone()
+    with read() as conn:
+        row = conn.execute("SELECT timezone FROM profiles WHERE id = ?", (profile_id,)).fetchone()
+    return settings.zone(row[0] if row else None)
+
+
+def today(profile_id: Optional[str] = None) -> date:
+    """The day it is where they are. The computer's own can be another: one that runs in Docker keeps UTC, where every evening in
+    America is already tomorrow."""
+    return datetime.now(zone(profile_id)).date()
 
 
 def list_profiles() -> list[dict[str, Any]]:

@@ -13,7 +13,6 @@ from app import directory
 from app.connectors import smart
 from app.connectors import wearable_common
 from app.core import auth, config, context, encryption, settings
-from app.core.db import db
 from app.store import accounts, biometrics
 
 # Anyone signed in can read these; changing them (they affect everyone on the server) is for owners. Units are each
@@ -230,13 +229,9 @@ def update_general(req: GeneralPatch, request: Request) -> dict:
     if req.timezone is not None:
         if req.timezone and req.timezone not in available_timezones():
             raise HTTPException(400, "Unknown time zone.")
-        if (req.timezone or config.timezone_name()) != settings.timezone_name():
-            # Days are grouped in the new zone: every rollup is recomputed, which can take a while with years of data. Queued
-            # first, so a kill partway is finished at the next start; running it again after a failure is harmless.
-            with db() as conn:
-                biometrics.queue_all_rebuilds(conn)
-        settings.set("display.timezone", req.timezone or None)
-        biometrics.run_queued_rebuilds()
+        # Days are grouped in the new zone: every rollup is recomputed, which can take a while with years of data.
+        with biometrics.days_worked_out_again(lambda: (req.timezone or config.timezone_name()) != settings.timezone_name(), biometrics.queue_all_rebuilds):
+            settings.set("display.timezone", req.timezone or None)
     return _snapshot()
 
 

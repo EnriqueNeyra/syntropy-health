@@ -88,6 +88,29 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - A filter pressed straight after typing a search opens, and a chart that was out of sight isn't drawn for nothing.
 - **A browser taken off the paired ones is asked for a new code.** It was asked for a password that couldn't let it in. That page, and the ones for a server
   that can't start or a question on the way back from a health system, look like the rest of the app.
+- **A backup, or a file with everything, gets through on a slow computer.** Each was made whole before anything was sent, which could take longer than
+  a browser waits. A backup is also made in half the time, and a file with everything stops being made once its download is cancelled.
+- **A download that stops partway says so.** Half of a file with everything, or of a scan's original files, looked like a finished download. And what's
+  still being downloaded can't be deleted until it's all in the file.
+- **Changing your time zone answers in seconds.** The page waited while every day of every year was worked out again. That now goes on behind it,
+  the newest days first.
+- **"Today" is your day, not the computer's.** With the server in Docker, every evening in America counted as tomorrow: a prescription good through
+  today had run out, and tonight's visit was no longer coming up.
+- **Timeline doesn't stop early.** With medicines renewed every month, what's older than a page of renewals was left out without a word. With only
+  workouts or check-ins chosen, it ended after the second page.
+- A year in the filters is the one its records are listed under. Something from the evening of December 31 was counted in the next year, and choosing
+  that showed nothing. A prescription renewed every year is offered under each of them, and Timeline's kinds include Workouts from the start.
+- A visit that two sources write in different time zones is shown once. A workout done while away is on the same day in Compare as in Training.
+- **Phones and other computers can connect again by themselves** after a certificate that couldn't be renewed at first, and the name
+  syntropyhealth.local comes back once the network is there. Both needed a restart.
+- The server starts even when a file left from an upload can't be deleted, such as one a virus scanner has open.
+- **What you save while a phone is sending its data goes in next.** On a slow computer it waited for several of the phone's uploads by turns, for
+  up to eight seconds, and so did signing in and the first look at a person. Everything that's saved now goes in the order it was asked for, and an
+  upload lets others in every half second.
+- What's changed, Workouts, results and scans with many images open faster, a phone's upload doesn't slow down with every reading you've ever deleted, and
+  nothing waits while the database takes stock of itself.
+- A scan can be deleted, and a backup started, while a large one is brought in. A long lab report saved as one picture file no longer fills a small
+  computer's memory. A change made on two devices at once no longer loses one of them.
 - Search works the same everywhere: every word counts, in any order, and an x clears it. Where nothing is found, one button clears the filters.
 - A page that was following an update, or a source being updated, goes on when the server is away for a moment.
 - Splits are in minutes and seconds, and counts read "1,200 of 14,000". With less motion chosen, a spinner fades instead of standing still.

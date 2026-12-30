@@ -16,6 +16,7 @@ Looking after the database file while the server runs, on one background thread:
 from __future__ import annotations
 
 import logging
+import re
 import shutil
 import threading
 import time
@@ -316,7 +317,12 @@ def details() -> dict[str, Any]:
 # The thread
 # ---------------------------------------------------------------------------
 
+_ANALYZE = re.compile(r"""ANALYZE\s+(?:"main"|main)\.["'`]?([^"'`]+)["'`]?""")
+
+
 def _optimize(path: Path) -> None:
+    """The database's statistics, which it finds its way by, for each table that has none or has grown a lot. One index at a time, as
+    each is read in full to count its rows, holding up every save: all in one go took 12 seconds with 1.9 million readings."""
     try:
         conn = db.open_connection(path, timeout=2.0)
     except sqlite3.Error as exc:
@@ -324,7 +330,13 @@ def _optimize(path: Path) -> None:
         return
     try:
         conn.execute("PRAGMA analysis_limit = 400")      # a sample, so it takes milliseconds on any size of table
-        conn.execute("PRAGMA optimize = 0x10002")        # every table, not only those this connection has read
+        due = [r[0] for r in conn.execute("PRAGMA optimize = 0x10003")]      # what it would do, for every table: nothing is done yet
+        for table in [m[1] for sql in due if (m := _ANALYZE.match(sql))]:
+            indexes = [r[1] for r in conn.execute("SELECT * FROM pragma_index_list(?)", (table,))]
+            for name in indexes or [table]:
+                conn.execute('ANALYZE "main"."{}"'.format(name.replace('"', '""')))
+                if _stop.wait(0.2):
+                    return
     except sqlite3.Error as exc:
         log.info("Skipped updating the database's statistics: %s", exc)
     finally:

@@ -65,13 +65,15 @@ def check_access(profile_id: Optional[str], level: Optional[str] = None) -> None
 
 
 @contextmanager
-def deleting_for_good() -> Iterator[None]:
+def deleting_for_good(profile_id: str) -> Iterator[None]:
     """Around the whole of any delete of someone's data. It clears the copies kept on this computer too
     (db.discard_pre_upgrade_copies), and after a restore that didn't finish, one of them has the only records from before it.
     Left out of the clearing, it would bring back whoever is being deleted, so the restore is dealt with first. Nor does a
     delete carry on in what a restore brings in."""
-    from app.services import backups
+    from app.services import backups, exports
 
+    if exports.is_being_made(profile_id):
+        raise HTTPException(409, "Everything about this person is still being downloaded. Delete it once the download is finished, so nothing is missing from the file.")
     with db.not_during_a_restore():
         if problems := backups.problems():
             principal = context.principal()

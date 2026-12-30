@@ -23,6 +23,7 @@ from xml.parsers import expat
 from app.connectors import fhir_normalize, note_text
 from app.connectors.apple_health import _implausible, find_export
 from app.core.uploads import MAX_INFLATED, UNREADABLE_ZIP
+from app.store import profiles
 
 MAX_DOCUMENT = MAX_INFLATED
 MAX_DEPTH = 100
@@ -450,7 +451,7 @@ def _medication(ctx: _Document, sec: _Section, entry: ET.Element) -> list[dict[s
     period = _some(start=start, end=end)
     if sa.get("moodCode") == "EVN":
         # A stated end that has passed: nothing in the document says it's still being taken, whatever its status code.
-        if status == "active" and end and end[:10] < date.today().isoformat():
+        if status == "active" and end and end[:10] < profiles.today().isoformat():
             base["status"] = "completed"
         return [{"resourceType": "MedicationStatement", **base,
                  **_some(effectivePeriod=period, dateAsserted=ctx.date, dosage=[dose] if dose else None,

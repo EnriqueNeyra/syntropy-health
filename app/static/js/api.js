@@ -197,12 +197,13 @@ export async function api(path, { method = "GET", body, query, form, keepCache =
   }
   let data = null;
   if (text) { try { data = JSON.parse(text); } catch { data = { detail: text }; } }
-  if (!res.ok) {
-    const signedOut = res.status === 401 && !path.startsWith("/api/auth/");
+  const status = data?.failed || res.status;      // work that took minutes says inside that it failed (app/api/waiting.py)
+  if (!res.ok || data?.failed) {
+    const signedOut = status === 401 && !path.startsWith("/api/auth/");
     if (signedOut) listeners.unauthorized.forEach((fn) => fn());
     let msg = signedOut ? SIGNED_OUT : data && data.detail;
     if (Array.isArray(msg)) msg = msg.map((d) => String(d.msg || "").replace(/^Value error, /, "")).join("; ");
-    throw new ApiError(res.status, msg || `Request failed (${res.status})`, data);
+    throw new ApiError(status, msg || `Request failed (${status})`, data);
   }
   if (method !== "GET" && !keepCache) {
     // Emptied again now it's done: anything asked for while the change was under way may have the old answer.

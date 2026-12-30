@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
 from app.core.db import db, finite, note_deleted, read, dumps, row_to_dict, rows_to_dicts
-from app.store.biometrics import EARLIEST_YEAR, _tz as local_tz, check_source, item_offset, own_row, parse_ts, source_kind, source_kinds, to_utc_iso
+from app.store.biometrics import EARLIEST_YEAR, _tz as local_tz, check_source, item_offset, local_day, own_row, parse_ts, source_kind, source_kinds, to_utc_iso
 from app.core.sqlite import sqlite3
 
 WORKOUT_FIELDS = (
@@ -48,9 +48,11 @@ def _window(days: Optional[int], start: Optional[str], end: Optional[str], profi
     return (bound(start, "00:00:00") if start else _since(days)), (bound(end, "23:59:59") if end else None)
 
 
-def earlier_end(profile_id: str, *ends: Optional[str]) -> Optional[str]:
-    """Whichever of these ends comes first, each a date or a time as a list takes it."""
-    return min((bound for end in ends if end and (bound := _window(None, None, end, profile_id)[1])), default=None)
+def _a_day_from(moment: str, days: int) -> Optional[str]:
+    try:
+        return (parse_ts(moment) + timedelta(days=days)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (ValueError, OverflowError):
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -230,14 +232,23 @@ def insert_events(profile_id: str, connection_id: Optional[str], events: Iterabl
 
 def list_workouts(profile_id: str, days: Optional[int] = 90, limit: int = 200, dedupe: bool = True,
                   start: Optional[str] = None, end: Optional[str] = None, name: Optional[str] = None,
-                  search: Optional[str] = None, sources: Optional[list[str]] = None) -> list[dict[str, Any]]:
+                  search: Optional[str] = None, sources: Optional[list[str]] = None, before: Optional[str] = None,
+                  at: Optional[str] = None) -> list[dict[str, Any]]:
+    """``before`` and ``at``: only what started before, or exactly at, this moment, for a page of a longer list."""
     q = ["SELECT id, activity_type, name, start_date, end_date, duration_s, active_energy_kcal, total_energy_kcal,",
        "distance_m, step_count, avg_hr, max_hr, min_hr, elevation_ascent_m, elevation_descent_m, temperature_c, humidity_pct,",
        "device_name, indoor, source_name, tz_offset_min,",
-         "route_json IS NOT NULL AS has_route, heart_rate_json IS NOT NULL AS has_heart_rate",
+         # typeof() reads only the row's header: IS NOT NULL read every saved route in full, 87 MB for 1,000 workouts.
+         "typeof(route_json) != 'null' AS has_route, typeof(heart_rate_json) != 'null' AS has_heart_rate",
          "FROM workouts WHERE profile_id = ?"]
     params: list[Any] = [profile_id]
     lo, hi = _window(days, start, end, profile_id)
+    # What another device recorded of the same session is a little earlier or later: read along, so a session at the edge of a page
+    # is folded into one there too, and isn't on the next page again.
+    if near := before or at:
+        hi = min(filter(None, (hi, _a_day_from(near, 1))), default=None)
+    if at:
+        lo = max(filter(None, (lo, _a_day_from(at, -1))), default=None)
     if lo:
         q.append("AND start_date >= ?")
         params.append(lo)
@@ -266,6 +277,8 @@ def list_workouts(profile_id: str, days: Optional[int] = 90, limit: int = 200, d
         if not dedupe:
             return rows
         sessions = dedupe_workouts(rows, source_kinds(profile_id))
+        if before or at:
+            sessions = [w for w in sessions if (w["start_date"] < before if before else w["start_date"] == at)]
         # However many sources recorded each session. One more than asked for, as the last may be missing some of its sources.
         if len(rows) < fetched or len(sessions) > limit:
             return sessions[:limit]
@@ -371,6 +384,8 @@ def _view_filter(view: Optional[str]) -> tuple[str, list[Any]]:
     if view == "journal":
         return (f"AND category IN ({','.join('?' * len(JOURNAL_CATEGORIES))}) "
                 f"AND event_type NOT IN ({','.join('?' * len(NOT_JOURNAL_TYPES))})", [*JOURNAL_CATEGORIES, *NOT_JOURNAL_TYPES])
+    if view == "timeline":
+        return f"AND event_type NOT IN ({','.join('?' * len(NOT_JOURNAL_TYPES))})", list(NOT_JOURNAL_TYPES)
     if view == "signals":
         return f"AND category IN ({','.join('?' * len(SIGNAL_CATEGORIES))})", list(SIGNAL_CATEGORIES)
     return "", []
@@ -394,9 +409,22 @@ def event_counts(profile_id: str, categories: list[str], search: Optional[str] =
         clause, found = _says(search)
         where.append(clause)
         params.extend(found)
+    # Around New Year the time decides which year it is where they are, and everywhere else the year is the one it's stored in.
     with read() as conn:
-        return rows_to_dicts(conn.execute(f"SELECT {_EVENT_SOURCE} AS source, substr(start_date, 1, 4) AS year, COUNT(*) AS count "
-                                          f"FROM health_events WHERE {' AND '.join(where)} GROUP BY 1, 2", params).fetchall())
+        rows = conn.execute(f"SELECT {_EVENT_SOURCE} AS source, CASE WHEN substr(start_date, 6, 5) IN ('12-31', '01-01') THEN start_date "
+                            f"ELSE substr(start_date, 1, 4) END AS at, COUNT(*) AS count FROM health_events WHERE {' AND '.join(where)} GROUP BY 1, 2",
+                            params).fetchall()
+    tz = local_tz(profile_id)
+    counts: dict[tuple[Any, str], int] = {}
+    for r in rows:
+        key = (r["source"], local_year(r["at"], tz))
+        counts[key] = counts.get(key, 0) + r["count"]
+    return [{"source": source, "year": year, "count": n} for (source, year), n in counts.items()]
+
+
+def local_year(start: str, tz: Any) -> str:
+    """The year an entry or a workout is listed under, as the lists' own bounds (_window) count it."""
+    return local_day(start, tz)[:4] if start[5:10] in ("12-31", "01-01") else start[:4]
 
 
 def _says(search: str) -> tuple[str, list[str]]:
@@ -409,7 +437,8 @@ def _says(search: str) -> tuple[str, list[str]]:
 def list_events(profile_id: str, days: Optional[int] = 90, event_type: Optional[str] = None,
                 category: Optional[str] = None, limit: int = 500, hide_routine: bool = False,
                 start: Optional[str] = None, end: Optional[str] = None, search: Optional[str] = None,
-                manual: Optional[bool] = None, view: Optional[str] = None, sources: Optional[list[str]] = None) -> list[dict[str, Any]]:
+                manual: Optional[bool] = None, view: Optional[str] = None, sources: Optional[list[str]] = None,
+                before: Optional[str] = None, at: Optional[str] = None) -> list[dict[str, Any]]:
     q = ["SELECT id, event_type, category, name, start_date, end_date, value, value_label, source_name, metadata_json,",
          "note, manual FROM health_events WHERE profile_id = ?"]
     params: list[Any] = [profile_id]
@@ -420,6 +449,10 @@ def list_events(profile_id: str, days: Optional[int] = 90, event_type: Optional[
     if hi:
         q.append("AND start_date <= ?")
         params.append(hi)
+    for clause, moment in (("AND start_date < ?", before), ("AND start_date = ?", at)):
+        if moment:
+            q.append(clause)
+            params.append(moment)
     if manual is not None:
         q.append("AND manual = ?")
         params.append(int(manual))

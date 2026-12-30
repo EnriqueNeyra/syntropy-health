@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 import uuid
+from collections import deque
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Optional
@@ -303,8 +304,46 @@ def wait_until_idle(seconds: float) -> bool:
 
 
 # Who has the write lock through db(), by database file. SQLite only says that someone does.
-_writing: dict[str, tuple[threading.Thread, float]] = {}
+_writing: dict[str, tuple[threading.Thread, float, bool]] = {}
 _writing_lock = threading.Lock()
+
+
+class _Turns:
+    """Whoever asks first writes first. SQLite only has each waiting write try again every 100 ms or so, whoever was there before: against
+    an upload that saves batch after batch, one write waited eight seconds on a slow computer. Only an order: the lock itself is
+    SQLite's, which other processes and the few writes outside db() take as before, and so does a write whose turn didn't come in time."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._waiting: deque[threading.Event] = deque()
+        self._taken = False
+
+    def take(self, seconds: float) -> bool:
+        with self._lock:
+            if not self._taken:
+                self._taken = True
+                return True
+            if seconds <= 0:
+                return False
+            mine = threading.Event()
+            self._waiting.append(mine)
+        if mine.wait(seconds):
+            return True
+        with self._lock:
+            if mine.is_set():       # it came just now
+                return True
+            self._waiting.remove(mine)
+            return False
+
+    def give(self) -> None:
+        with self._lock:
+            if self._waiting:
+                self._waiting.popleft().set()
+            else:
+                self._taken = False
+
+
+_turns: dict[str, _Turns] = {}
 
 
 def _where(thread: threading.Thread) -> str:
@@ -319,19 +358,31 @@ def _where(thread: threading.Thread) -> str:
     return " < ".join(lines) or "somewhere outside the app's own code"
 
 
-def _take_write_lock(conn: sqlite3.Connection, path: Path, quiet: bool = False) -> tuple[threading.Thread, float]:
-    """BEGIN IMMEDIATE, noting who has the lock; _let_go takes the note away. If it gives up, the log says how long it
-    waited and who has the lock: the error alone never led to the cause of one. ``quiet`` for a write that may be left out."""
+def _take_write_lock(conn: sqlite3.Connection, path: Path, wait_ms: Optional[int] = None) -> tuple[threading.Thread, float, bool]:
+    """BEGIN IMMEDIATE when it's this write's turn, noting who has the lock; _let_go takes the note away and lets the next one go. If it
+    gives up, the log says how long it waited and who has the lock: the error alone never led to the cause of one. With ``wait_ms``,
+    for a write that may be left out, it doesn't."""
     started = time.monotonic()
     before = _writing.get(str(path))
+    most = BUSY_TIMEOUT_MS if wait_ms is None else wait_ms
+    turns = _turns.setdefault(str(path), _Turns())
+    turn = turns.take(most / 1000)
     try:
+        # What the wait for the turn has left. Never nothing at all, as what took the lock may be about to let go of it.
+        left = most - int((time.monotonic() - started) * 1000)
+        conn.execute(f"PRAGMA busy_timeout = {max(left, min(most, 100))}")
         conn.execute("BEGIN IMMEDIATE")
-    except sqlite3.OperationalError as exc:
+    except BaseException as exc:
+        if turn:
+            turns.give()
+        if not isinstance(exc, sqlite3.OperationalError):
+            raise
+        quiet = wait_ms is not None
         if is_busy(exc) and not quiet:
             now = time.monotonic()
             holder = _writing.get(str(path))
             if holder:
-                thread, since = holder
+                thread, since, _ = holder
                 who = (f"{thread.name} has held it for {now - since:.1f} s"
                        f"{'' if holder is before else ', and another write had it before that'}. It's at {_where(thread)}")
             else:
@@ -339,16 +390,18 @@ def _take_write_lock(conn: sqlite3.Connection, path: Path, quiet: bool = False) 
                        f"{', though one did when the wait began' if before else ''}: a checkpoint, maintenance or another process may")
             log.warning("Gave up writing after waiting %.1f s for the database's write lock: %s", now - started, who)
         raise
-    note = (threading.current_thread(), time.monotonic())
+    note = (threading.current_thread(), time.monotonic(), turn)
     with _writing_lock:
         _writing[str(path)] = note
     return note
 
 
-def _let_go(path: Path, note: tuple[threading.Thread, float]) -> None:
+def _let_go(path: Path, note: tuple[threading.Thread, float, bool]) -> None:
     with _writing_lock:
         if _writing.get(str(path)) is note:      # else the next writer has the lock already, and has said so
             _writing.pop(str(path), None)
+    if note[2]:
+        _turns[str(path)].give()
 
 
 @contextmanager
@@ -371,9 +424,7 @@ def db(*, wait_ms: Optional[int] = None) -> Iterator[sqlite3.Connection]:
         raise
     note = None
     try:
-        if wait_ms is not None:
-            conn.execute(f"PRAGMA busy_timeout = {int(wait_ms)}")
-        note = _take_write_lock(conn, path, quiet=wait_ms is not None)
+        note = _take_write_lock(conn, path, wait_ms=wait_ms)
         yield conn
         conn.execute("COMMIT")
         big = conn.total_changes >= _BIG_WRITE
@@ -448,8 +499,12 @@ def _make_private(path: Path) -> None:
 
 def ensure_migrated(path: Optional[Path] = None) -> None:
     path = path or config.db_path()
+    if str(path) in _migrated_paths:        # first as it's asked for: finding where it really is takes longer than a short read
+        return
     key = str(path.resolve())
     if key in _migrated_paths:
+        if path.is_absolute():
+            _migrated_paths.add(str(path))
         return
     with _migrate_lock:
         if key in _migrated_paths:
@@ -860,30 +915,41 @@ def _split_sql(script: str) -> list[str]:
 
 BATCH_TARGET_SECONDS = 0.25
 BATCH_MAX = 100_000
+_pace: dict[str, int] = {}      # for work that comes again and again, the size its last batch ended up with
 
 
 def write_in_batches(step: Callable[[sqlite3.Connection, Any, int], Any], *, cursor: Any = None, size: int = 1000,
-                     pause: Optional[float] = None, should_stop: Optional[Callable[[], bool]] = None) -> Any:
+                     pause: Optional[float] = None, should_stop: Optional[Callable[[], bool]] = None, pace: str = "",
+                     target: Optional[float] = None) -> Any:
     """The one way to rewrite a lot of rows: each batch is its own transaction, sized to hold the write lock for a
     fraction of a second, with a gap after it so phone uploads and page saves get their turn. Never on the event loop.
 
     ``step(conn, cursor, size)`` does up to ``size`` rows in the open transaction and returns where to carry on next, or
     ``None`` when there's nothing left. ``size`` adapts to how long batches take. A batch that raises is rolled back and
     the exception comes out here, so what earlier batches did stays done: make steps safe to run again from their cursor.
-    Returns ``None`` when finished, or the cursor to resume from if ``should_stop`` ended it first."""
+    Returns ``None`` when finished, or the cursor to resume from if ``should_stop`` ended it first.
+
+    ``pace`` names work that comes in pieces, such as a phone's upload: each starts with what the last one learned. One that's a
+    single batch never got to use it, and on a slow computer every upload of a first sync kept the lock for over three seconds.
+    ``target`` is how long a batch should take, where more of them cost more."""
+    target = target or BATCH_TARGET_SECONDS
+    size = min(size, _pace.get(pace, size))
     while not (should_stop and should_stop()):
         with db() as conn:
             started = time.monotonic()      # waiting for the lock doesn't count
             cursor = step(conn, cursor, size)
         held = time.monotonic() - started
+        if held > 2 * target:
+            size = max(1, int(size * target / held))
+        elif held < target / 2:
+            size = min(BATCH_MAX, size * 2)
+        if pace:
+            _pace[pace] = size
         if cursor is None:
             return None
-        if held > 2 * BATCH_TARGET_SECONDS:
-            size = max(1, int(size * BATCH_TARGET_SECONDS / held))
-        elif held < BATCH_TARGET_SECONDS / 2:
-            size = min(BATCH_MAX, size * 2)
         checkpoint_if_large()
-        # A writer waiting on SQLite's busy handler retries every 100 ms or so, and needs to find the lock free.
+        # What waits for its turn has gone in between already. Another process tries again every 100 ms or so, and needs to find the lock
+        # free; and pages being read meanwhile get the processor.
         time.sleep(pause if pause is not None else max(0.12, held / 2))
     return cursor
 
@@ -957,9 +1023,10 @@ def probe(path: Path) -> dict[str, Any]:
     write in progress is "busy", not a failure. BEGIN IMMEDIATE alone isn't enough, since on a read-only file SQLite
     quietly makes it a read. The statement that matches no rows writes no pages, so this leaves the disk alone."""
     out: dict[str, Any] = {"journal_mode": None, "schema_version": None, "database": "ok"}
-    conn = open_connection(path, timeout=0.2)
+    wait = 0 if _writing.get(str(path)) else 200       # this server is writing right now: that says it
+    conn = open_connection(path, timeout=wait / 1000)
     try:
-        conn.execute("PRAGMA busy_timeout = 200")
+        conn.execute(f"PRAGMA busy_timeout = {wait}")
         out["journal_mode"] = conn.execute("PRAGMA journal_mode").fetchone()[0]
         out["schema_version"] = conn.execute("PRAGMA user_version").fetchone()[0]
         conn.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()

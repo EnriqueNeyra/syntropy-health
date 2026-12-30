@@ -18,7 +18,7 @@ import secrets
 import tempfile
 import threading
 from pathlib import Path
-from typing import Any, BinaryIO, Iterator, Optional
+from typing import Any, BinaryIO, Callable, Iterator, Optional
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -34,6 +34,10 @@ class Damaged(OSError):
     """A chunk doesn't check out. The disk's fault, or someone changing the file."""
 
 
+class Unwanted(OSError):
+    pass
+
+
 class PrivateFile(io.RawIOBase):
     """Written once, start to finish, then read in any order, like a temporary file. ``streaming`` is for ZipFile, which then
     writes as it goes rather than coming back to fill in sizes."""
@@ -47,6 +51,7 @@ class PrivateFile(io.RawIOBase):
         self._written = 0 if size is None else size
         self._finished = size is not None
         self._streaming = streaming
+        self.unwanted = False       # nobody is there for it any more: the next write ends it
         self._chunks = 0
         self._position = 0
         self._cached: tuple[int, bytes] = (-1, b"")
@@ -65,6 +70,8 @@ class PrivateFile(io.RawIOBase):
     def write(self, data: Any) -> int:
         if self._finished:
             raise OSError("A private file is written once, then read.")
+        if self.unwanted:
+            raise Unwanted("Whoever asked for this file has gone.")
         view = bytes(data)
         self._pending += view
         self._written += len(view)
@@ -75,6 +82,8 @@ class PrivateFile(io.RawIOBase):
 
     def _seal(self, plain: bytes) -> None:
         self._backing().write(self._cipher.encrypt(self._chunks.to_bytes(12, "big"), plain, None))
+        if self._streaming:
+            self._backing().flush()     # for whoever reads it as it's written (follow)
         self._chunks += 1
 
     def finish(self) -> None:
@@ -204,3 +213,18 @@ def stream(file: PrivateFile, block: int = CHUNK) -> Iterator[bytes]:
             yield data
     finally:
         file.close()
+
+
+def follow(file: PrivateFile, path: Path, wait: Callable[[], None]) -> Iterator[bytes]:
+    """What's in the file at this path, as another thread writes it. ``wait`` is called when there's nothing new yet, and raises
+    if there won't be."""
+    with open(path, "rb") as fh:
+        index = 0
+        while True:
+            finished = file._finished       # asked first: what's written after this is found the next time around
+            while index < file._chunks:
+                yield file._cipher.decrypt(index.to_bytes(12, "big"), fh.read(CHUNK + _TAG), None)
+                index += 1
+            if finished:
+                return
+            wait()

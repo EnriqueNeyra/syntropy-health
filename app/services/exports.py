@@ -23,9 +23,12 @@ import math
 import re
 import shutil
 import tempfile
+import threading
 import time
 import uuid
 import zipfile
+from concurrent.futures import Future
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator, Optional
@@ -860,12 +863,20 @@ class BuiltArchive:
     left_out: Optional[str] = None      # which scans had files too damaged to go in, for the person
 
 
-def build_archive(profile: dict[str, Any], account_id: Optional[str]) -> BuiltArchive:
-    """On disk, encrypted with a key only this process has, in a folder of its own that the caller removes (and a crash leaves
-    for clean_leftovers). A chat belongs to the account that had it, so only this account's are in here."""
-    profile_id = profile["id"]
+_ARCHIVE_FILE = "archive.zip.encrypted"
+
+
+def begin_archive() -> BuiltArchive:
+    """Where one goes: on disk, encrypted with a key only this process has, in a folder of its own that the caller removes (and a
+    crash leaves for clean_leftovers)."""
     folder = Path(tempfile.mkdtemp(dir=config.data_dir(), prefix=".backup-work-"))
-    target = private_files.create(folder / "archive.zip.encrypted", streaming=True)
+    return BuiltArchive(private_files.create(folder / _ARCHIVE_FILE, streaming=True), folder)
+
+
+def build_archive(profile: dict[str, Any], account_id: Optional[str], built: Optional[BuiltArchive] = None) -> BuiltArchive:
+    """A chat belongs to the account that had it, so only this account's are in here."""
+    built = built or begin_archive()
+    profile_id, target = profile["id"], built.file
     date, made = time.strftime("%Y-%m-%d"), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())       # as of the start: what comes in meanwhile may not be in it
     counts: dict[str, int] = {}
     try:
@@ -901,26 +912,71 @@ def build_archive(profile: dict[str, Any], account_id: Optional[str]) -> BuiltAr
                        + (f"\n{left_out}\n" if left_out else ""))
     except BaseException:
         target.close()
-        shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(built.folder, ignore_errors=True)
         raise
     target.finish()
-    return BuiltArchive(target, folder, left_out)
+    built.left_out = left_out
+    return built
 
 
-_made: dict[str, Optional[str]] = {}
+def as_its_made(built: BuiltArchive, done: Future) -> Iterator[bytes]:
+    """The archive to a browser from its first piece on, so the download starts at once. If nobody is there for the rest of it,
+    making it stops too."""
+    def wait() -> None:
+        if done.done():
+            done.result()       # raises what stopped it, and the connection breaks off (core/broken_off.py)
+        time.sleep(0.05)
+    try:
+        yield from private_files.follow(built.file, built.folder / _ARCHIVE_FILE, wait)
+    finally:
+        built.file.unwanted = True
+        if done.done():             # else what's making it does this, at its next write
+            built.file.close()
+            shutil.rmtree(built.folder, ignore_errors=True)
+
+
+_made: dict[str, dict[str, Any]] = {}
+_making: collections.Counter[str] = collections.Counter()
+_making_lock = threading.Lock()
+
+
+@contextmanager
+def being_made(profile_id: str) -> Iterator[None]:
+    with _making_lock:
+        _making[profile_id] += 1
+    try:
+        yield
+    finally:
+        with _making_lock:
+            _making[profile_id] -= 1
+
+
+def is_being_made(profile_id: str) -> bool:
+    """Whether everything about this person is on its way into a file. Deleting any of it then would leave it out of a file
+    that looks whole, and it's the copy they were told to take first."""
+    return _making[profile_id] > 0
 
 
 def note_made(ask: Optional[str], left_out: Optional[str]) -> None:
     """A download says nothing to the page it was started from. So the page puts a word of its own in the address, and asks
     with it, once the file is made, what was left out."""
+    _note(ask, {"made": True, "left_out": left_out})
+
+
+def note_failed(ask: Optional[str]) -> None:
+    """It stopped partway. What the browser has by then can't be opened, and not every browser says so."""
+    _note(ask, {"made": False, "left_out": None, "stopped": True})
+
+
+def _note(ask: Optional[str], how: dict[str, Any]) -> None:
     if ask:
-        _made[ask] = left_out
+        _made[ask] = how
         while len(_made) > 200:
             _made.pop(next(iter(_made)), None)
 
 
 def what_was_left_out(ask: str) -> dict[str, Any]:
-    return {"made": ask in _made, "left_out": _made.get(ask)}
+    return _made.get(ask) or {"made": False, "left_out": None}
 
 
 # ---------------------------------------------------------------------------

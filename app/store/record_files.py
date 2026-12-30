@@ -256,7 +256,7 @@ def get(file_id: str) -> Optional[dict[str, Any]]:
 def all_for_profile(profile_id: str) -> Iterable[dict[str, Any]]:
     """One at a time, each with its bytes: they can be large, so they're never all held at once."""
     with read() as conn:
-        ids = [r[0] for r in conn.execute("SELECT id FROM record_files WHERE profile_id = ? AND data IS NOT NULL ORDER BY stored_at", (profile_id,))]
+        ids = [r[0] for r in conn.execute("SELECT id FROM record_files WHERE profile_id = ? AND typeof(data) != 'null' ORDER BY stored_at", (profile_id,))]
     for file_id in ids:
         found = get(file_id)
         if found:

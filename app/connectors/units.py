@@ -12,6 +12,7 @@ are apples to apples. A unit with no known factor for that analyte stays as it w
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Callable, Optional, Union
 
 UCUM = "http://unitsofmeasure.org"
@@ -45,6 +46,7 @@ _SAME_UNIT = {
 _SPELLINGS = {spelled: key for key, spellings in _SAME_UNIT.items() for spelled in spellings}
 
 
+@lru_cache(maxsize=4096)       # a record has a few dozen units, and one page asks for them thousands of times
 def unit_key(unit: Optional[str]) -> str:
     """One spelling for each unit, for telling whether two results can share an axis. "" for no unit at all."""
     if not unit:

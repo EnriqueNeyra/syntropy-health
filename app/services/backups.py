@@ -241,7 +241,8 @@ def _write_zip(out: Any, data: Path, snapshot: Path, manifest: dict[str, Any], k
     """Returns the names of the scans' files that went in."""
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as z:
         z.writestr("manifest.json", json.dumps(manifest, indent=2))
-        z.write(snapshot, "syntropy.db")
+        # An encrypted one can't get smaller: trying took most of the time, minutes on a small computer.
+        z.write(snapshot, "syntropy.db", zipfile.ZIP_STORED if db.is_encrypted(snapshot) else None)
         if key:
             z.writestr("secret.key", security.key_as_file(key))
         uploads = data / "uploads"

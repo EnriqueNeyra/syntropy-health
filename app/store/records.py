@@ -15,7 +15,7 @@ from app.connectors import fhir_normalize, units
 from app.connectors.fhir_normalize import partial_pressure
 from app.core import data_fixes, settings
 from app.core.db import audit, db, finite, note_deleted, read, dumps, row_to_dict, rows_to_dicts, write_in_batches
-from app.store import lab_catalog, record_overrides, search
+from app.store import lab_catalog, profiles, record_overrides, search
 
 CATEGORIES = [
     "conditions", "medications", "allergies", "labs", "vitals", "immunizations", "encounters",
@@ -533,7 +533,7 @@ def condition_class(rec: dict[str, Any], today: Optional[date] = None) -> str:
     "unknown" (no status stated), "visit" (a diagnosis made at a visit) and "inactive"."""
     if _said_wrong(rec):
         return "corrected"
-    today = today or date.today()
+    today = today or profiles.today()
     status = (rec.get("status") or "").lower()
     verification = ((rec.get("details") or {}).get("verification") or "").lower()
     if status in INACTIVE_CONDITION_STATUSES or _ended(rec, today):
@@ -693,6 +693,17 @@ def _on_the_clock(value: str) -> str:
     """A bound as the time on the person's clock, to compare with a time a source gave without an offset."""
     moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
     return (moment.astimezone(settings.zone()).replace(tzinfo=None) if moment.tzinfo else moment).isoformat(timespec="seconds")
+
+
+def local_year(value: str) -> str:
+    """The year it's listed under, as the bounds below count days: a time with an offset on the person's clock, and a date, or a
+    time without one, as it's written."""
+    if value[5:10] in ("12-31", "01-01") and len(value) > 10:
+        try:
+            return _on_the_clock(value)[:4]
+        except ValueError:
+            pass
+    return value[:4]
 
 
 def _parse_bound(value: Optional[str]) -> tuple[Optional[date], bool]:
@@ -962,7 +973,7 @@ def new_since(profile_id: str, mark: float) -> dict[str, Any]:
         # A document that reached a record already known: one on a new record arrives with it.
         documents = rows_to_dicts(conn.execute(
             f"SELECT DISTINCT {columns} FROM record_files f JOIN clinical_records r ON r.connection_id = f.connection_id AND r.resource_type = f.resource_type "
-            "AND r.resource_id = f.resource_id WHERE f.profile_id = ? AND f.stored_at > ? AND f.data IS NOT NULL AND r.first_seen_at <= ? "
+            "AND r.resource_id = f.resource_id WHERE f.profile_id = ? AND f.stored_at > ? AND typeof(f.data) != 'null' AND r.first_seen_at <= ? "
             "ORDER BY coalesce(r.effective_at, '') DESC", (profile_id, mark, mark)).fetchall())
     # What the person has said is wrong or isn't them is on record, but it isn't news about them.
     said = record_overrides.for_profile(profile_id)
@@ -1107,10 +1118,10 @@ DATED_IN_WORDS = ("(category IN ('immunizations', 'procedures') AND effective_at
                   f"AND {NOT_PREPARATION})")
 
 
-def on_the_timeline() -> tuple[str, list[Any]]:
+def on_the_timeline(profile_id: Optional[str] = None) -> tuple[str, list[Any]]:
     """What hasn't happened yet isn't history: a planned visit is under Upcoming on the Overview, and in Records."""
     return (f"(effective_at IS NOT NULL AND NOT (category = 'encounters' AND (lower(coalesce(status, '')) = 'planned' OR effective_at > ?)) "
-            f"AND {NOT_PREPARATION})", [(date.today() + timedelta(days=2)).isoformat()])
+            f"AND {NOT_PREPARATION})", [(profiles.today(profile_id) + timedelta(days=2)).isoformat()])
 
 
 def timeline_undated(profile_id: str, *, categories: Optional[list[str]] = None, q: Optional[str] = None,
@@ -1156,7 +1167,7 @@ def timeline(profile_id: str, *, categories: Optional[list[str]] = None, limit: 
         wanted += f" OR (category = 'reports' AND {TIMELINE_REPORT_KINDS[name]})"
     for clause in added:
         wanted += f" OR ({clause})"
-    happened, today = on_the_timeline()
+    happened, today = on_the_timeline(profile_id)
     where = [f"({wanted})", "profile_id = ?", happened, f"NOT {BESIDE_ITS_REPORT}"]
     params: list[Any] = [*cats, profile_id, *today]
     if ids is not None:
@@ -1173,13 +1184,21 @@ def timeline(profile_id: str, *, categories: Optional[list[str]] = None, limit: 
         clause, values = search.where(q, profile_id)
         where.append(clause)
         params.extend(values)
-    with read() as conn:
-        rows = _load(conn.execute(
-            f"SELECT {LIST_COLUMNS} FROM clinical_records WHERE {' AND '.join(where)} "
-            "ORDER BY effective_at DESC LIMIT ?",
-            (*params, limit * 3),
-        ).fetchall())
-    shown = _dedupe(without_report_text(rows))[:limit]
+    fetched = limit * 3        # headroom for the copies folded away below
+    while True:
+        with read() as conn:
+            rows = _load(conn.execute(
+                f"SELECT {LIST_COLUMNS} FROM clinical_records WHERE {' AND '.join(where)} "
+                "ORDER BY effective_at DESC LIMIT ?",
+                (*params, fetched),
+            ).fetchall())
+        shown = _dedupe(without_report_text(rows))
+        # However many copies there are of each: a prescription renewed every month for years is one entry. A page that came
+        # out short was taken for the last one, and everything older was never shown.
+        if len(rows) < fetched or len(shown) > limit:
+            break
+        fetched *= 2
+    shown = shown[:limit]
     record_overrides.attach(profile_id, shown)
     return shown
 
@@ -1442,7 +1461,7 @@ def _latest_labs(labs: list[dict[str, Any]]) -> "OrderedDict[str, dict[str, Any]
 def _out_of_range(latest_by_code: dict[str, dict[str, Any]], today: Optional[date] = None) -> list[dict[str, Any]]:
     """Latest results that are flagged: critical first, then recent ones, then those old enough to be marked ``older``.
     Each group stays newest first."""
-    cutoff = ((today or date.today()) - timedelta(days=OLDER_RESULT_DAYS)).isoformat()
+    cutoff = ((today or profiles.today()) - timedelta(days=OLDER_RESULT_DAYS)).isoformat()
     flagged = [l for l in latest_by_code.values() if (l.get("interpretation") or "") in ABNORMAL]
     for lab in flagged:
         if str(lab.get("effective_at") or "")[:10] < cutoff:
@@ -1541,7 +1560,7 @@ def medication_tier(med: dict[str, Any], today: Optional[date] = None) -> tuple[
 
 
 def _source_tier(med: dict[str, Any], today: Optional[date] = None) -> tuple[Optional[str], Optional[str]]:
-    today = today or date.today()
+    today = today or profiles.today()
     details = med.get("details") or {}
     status = (med.get("status") or "").lower()
     intent = (details.get("intent") or "").lower()
@@ -1627,11 +1646,11 @@ def conflicting_people(profile_id: str, people: list[dict[str, Any]]) -> list[di
 
 def alert_facts(profile_id: str) -> dict[str, Any]:
     """Two parts of `summary` for the bell, without the results the person says are wrong."""
-    return {"flagged_labs": flagged_labs(profile_id), "identity_conflict": conflicting_people(profile_id, distinct_people(identities(profile_id)))}
+    return {"flagged_labs": flagged_labs(profile_id, profiles.today(profile_id)), "identity_conflict": conflicting_people(profile_id, distinct_people(identities(profile_id)))}
 
 
 def summary(profile_id: str, lab_rows: int = 12) -> dict[str, Any]:
-    today = date.today()
+    today = profiles.today(profile_id)
     conds = list_records(profile_id, "conditions", limit=500)["items"]
     by_class: dict[str, list[dict[str, Any]]] = {"active": [], "unconfirmed": [], "unknown": [], "visit": [], "inactive": [], "corrected": []}
     for c in conds:
