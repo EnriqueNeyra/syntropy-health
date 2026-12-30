@@ -667,6 +667,44 @@ def test_a_page_left_open_saves_onto_what_a_phone_did_since(browser, fresh_serve
     s.close()
 
 
+@pytest.mark.parametrize("how", ["begun meanwhile", "left and gone on with"])
+def test_a_note_typed_while_its_being_saved_goes_under_the_phones_too(browser, fresh_server, how):
+    c = seed(fresh_server, simulated=False)
+    now = datetime.now(timezone.utc).isoformat()
+    s = Session(browser, fresh_server)
+    page = s.open("#/journal")
+    page.locator("#jr-checkin .jr-mood").first.wait_for()
+    page.wait_for_timeout(300)
+    page.locator(".jr-mood").nth(3).click()
+    note = page.locator("#jr-quick-note")
+    if how != "begun meanwhile":
+        note.fill("Walked")
+    phones = c.post("/api/journal", json={**CHECK_IN, "start": now, "note": "Took ibuprofen at 9"}).raise_for_status().json()
+    held = []
+    page.route(f"**/api/journal/{phones['id']}*", lambda r: held.append(r) if r.request.method == "PUT" and not held else r.continue_())
+    with page.expect_request(lambda r: r.method == "PUT"):
+        page.click("[data-action='save-checkin']")
+    if how == "begun meanwhile":
+        note.fill("Walked to work")
+    else:
+        page.evaluate("() => { location.hash = '#/timeline'; }")
+        page.locator("#tl-q").wait_for()
+        page.evaluate("() => { location.hash = '#/journal'; }")
+        note.wait_for()
+        note.fill("Walked to work")
+    with page.expect_response(lambda r: r.request.method == "PUT"):
+        held[0].continue_()
+    says = "Took ibuprofen at 9\nWalked to work" if how == "begun meanwhile" else "Took ibuprofen at 9\nWalked\nto work"
+    expect(note).to_have_value(says)
+    page.click("[data-action='save-checkin']")
+    expect(page.locator("[data-action='save-checkin']")).to_be_disabled()
+    page.wait_for_timeout(300)
+    one, = checkins(c)
+    assert one["note"] == says
+    c.close()
+    s.close()
+
+
 @pytest.mark.parametrize("on_the_phone", ["wrote a note", "added to the note", "changed the mood"])
 def test_a_note_typed_here_goes_under_what_a_phone_wrote_since(browser, fresh_server, on_the_phone):
     """It took its place, unseen."""

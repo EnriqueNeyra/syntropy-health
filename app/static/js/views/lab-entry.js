@@ -728,12 +728,15 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     try { await doing; } finally { frame.inert = false; }
     return !closed.signal.aborted;
   };
+  /** Another page was opened meanwhile. (Someone who discarded them was told already.) */
+  const notSaved = (startedAt) => { if (location.hash !== startedAt) toast("The lab results weren't saved: the page was left before that.", "bad"); };
   const save = async () => {
+    const startedAt = location.hash;
     closePicker();
     // A box still being typed in counts as left. On an iPhone, pressing the button doesn't take the focus out of it.
     const typing = document.activeElement;
     if (m.el.contains(typing) && typing.matches("input, textarea, select")) typing.blur();
-    if (!(await waitFor(Promise.all([ready, ...looking])))) return;
+    if (!(await waitFor(Promise.all([ready, ...looking])))) return notSaved(startedAt);
     readRows();
     const dateBox = $("#lab-date", m.el);
     if (dateBox && !dateBox.reportValidity()) return;
@@ -752,7 +755,7 @@ export async function openLabEntry(profile, onSaved, { file: given = null, files
     }
     // A name that couldn't be looked up when its box was left. Never saved with the code of what it was called before.
     const unknown = rows.filter((r, i) => !checks[i].empty && !leftOut(r) && (!r.checked || !sameText(r.test, r.lookedUp)));
-    if (unknown.length && !(await waitFor(matchRows(unknown, { then: drawRows })))) return;
+    if (unknown.length && !(await waitFor(matchRows(unknown, { then: drawRows })))) return notSaved(startedAt);
     const results = rows.flatMap((r, i) => {
       if (checks[i].empty || leftOut(r)) return [];
       const v = String(r.value).trim();
