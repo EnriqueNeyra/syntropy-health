@@ -83,7 +83,7 @@ async def test_files_that_change_get_a_new_address_and_the_old_one_is_no_longer_
     app.mount("/static", files)
     before = _named(files.page())
     assert files.page() == files.page()
-    (root / "js" / "ui.js").write_text((root / "js" / "ui.js").read_text(encoding="utf-8") + "\n// new\n", encoding="utf-8")
+    (root / "js" / "ui.js").write_bytes((root / "js" / "ui.js").read_bytes() + b"\n// new\n")
     after = _named(files.page())
     assert set(before).isdisjoint(after)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://here") as here:
