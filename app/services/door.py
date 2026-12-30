@@ -170,8 +170,13 @@ def gate(app: ASGIApp) -> ASGIApp:
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1008})
             return
+        connection = scope
         scope = {**scope, "headers": [(k, v) for k, v in scope["headers"] if k not in PROXY_HEADERS], SCOPE_MARK: True}
-        if (scope["method"], scope["path"]) in PAIRING or await run_in_threadpool(paired, Headers(scope=scope), scope["path"]):
+        if (scope["method"], scope["path"]) in PAIRING:
+            await app(scope, receive, send)
+            return
+        if await run_in_threadpool(paired, Headers(scope=scope), scope["path"]):
+            connection[KNOWN] = True
             await app(scope, receive, send)
             return
         if _wants_a_page(scope):
@@ -203,6 +208,10 @@ def _listener_class() -> type:
 # Anyone on the network can connect to the door, so a connection that isn't getting anywhere isn't kept: without these, a
 # few hundred idle ones (a Mac gives an app 256 open files) stopped the whole server, this computer's own page included.
 FIRST_REQUEST_S = 15        # to finish sending a request's headers, from connecting or from the last answer
+# From the last answer to a paired device. Reading a page takes longer than 15 seconds, and the next tap would start with a new
+# secure connection: two more trips to the server, which away from home is a wait one can feel.
+KNOWN_IDLE_S = 90
+KNOWN = "syntropy.paired"
 BODY_STALL_S = 30           # between pieces of a request's body
 MAX_CONNECTIONS = 256
 MAX_PER_ADDRESS = 64        # a household behind one address (Docker Desktop shows every device as one) still fits
@@ -258,7 +267,8 @@ def _protocol_class() -> type:
                 return
             cycle = self.cycle
             if cycle is None or cycle.response_complete:
-                self._waiting = self.loop.call_later(FIRST_REQUEST_S, self._give_up, None)
+                known = cycle is not None and bool((self.scope or {}).get(KNOWN))
+                self._waiting = self.loop.call_later(KNOWN_IDLE_S if known else FIRST_REQUEST_S, self._give_up, None)
             elif cycle.more_body:
                 self._waiting = self.loop.call_later(BODY_STALL_S, self._give_up, cycle)
 

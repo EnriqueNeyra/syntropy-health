@@ -384,9 +384,10 @@ def _tls(port: int) -> ssl.SSLSocket:
     return ctx.wrap_socket(socket.create_connection(("127.0.0.1", port), timeout=5))
 
 
-def _ask(conn: ssl.SSLSocket, path: str = "/api/wearables/pair") -> int:
+def _ask(conn: ssl.SSLSocket, path: str = "/api/wearables/pair", token: str = "") -> int:
     """One request on a kept-open connection, its whole answer read; the status."""
-    conn.sendall(f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+    known = f"X-Syntropy-Device-Token: {token}\r\n" if token else ""
+    conn.sendall(f"GET {path} HTTP/1.1\r\nHost: x\r\n{known}\r\n".encode())
     data = b""
     while b"\r\n\r\n" not in data:
         piece = conn.recv(65536)
@@ -422,6 +423,23 @@ def test_a_connection_that_sends_nothing_is_closed(real_door, monkeypatch):
     polite = _tls(real_door.port)
     assert _ask(polite) == 200 and _ask(polite) == 200
     polite.close()
+
+
+def test_only_a_paired_devices_connection_waits_for_its_next_tap(real_door, client, monkeypatch):
+    monkeypatch.setattr(door_module, "FIRST_REQUEST_S", 0.4)
+    monkeypatch.setattr(door_module, "KNOWN_IDLE_S", 2)
+    monkeypatch.setattr(network, "home_addresses", lambda: ["192.168.1.10"])
+    made = client.post("/api/devices/pairing-code", json={}).json()
+    token = client.post("/api/devices/pair", json={"code": made["code"], "device_name": "iPhone"}).json()["device_token"]
+    phone, stranger, refused = (_tls(real_door.port) for _ in range(3))
+    assert _ask(phone, "/api/wearables/summary", token) == 200
+    assert _ask(stranger) == 200 and _ask(refused, "/api/wearables/summary", "made-up") == 401
+    assert _closed_by_server(stranger, 1.2) and _closed_by_server(refused, 1.2)
+    assert _ask(phone, "/api/wearables/summary", token) == 200         # still there
+    # Having been let in once doesn't hold it for what comes after without the token, nor for good.
+    assert _ask(phone) == 200 and _closed_by_server(phone, 1.2)
+    phone = _tls(real_door.port)
+    assert _ask(phone, "/api/wearables/summary", token) == 200 and _closed_by_server(phone, 4)
 
 
 def test_a_request_whose_body_stops_coming_is_closed(real_door, monkeypatch):

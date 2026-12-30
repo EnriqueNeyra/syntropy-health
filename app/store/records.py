@@ -1633,6 +1633,11 @@ def conflicting_people(profile_id: str, people: list[dict[str, Any]]) -> list[di
     return [*people, {"full_name": row["name"], "birth_date": row["birth_date"], "sources": ["this person's details"]}]
 
 
+def alert_facts(profile_id: str) -> dict[str, Any]:
+    """Two parts of `summary`, the same as there."""
+    return {"flagged_labs": flagged_labs(profile_id), "identity_conflict": conflicting_people(profile_id, distinct_people(identities(profile_id)))}
+
+
 def summary(profile_id: str, lab_rows: int = 12) -> dict[str, Any]:
     today = date.today()
     conds = list_records(profile_id, "conditions", limit=500)["items"]

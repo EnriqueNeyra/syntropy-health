@@ -265,7 +265,8 @@ export async function render({ el, params, state }) {
   const reload = async () => {
     syncAddress();
     const n = ++seq;
-    const next = await load();
+    let next;
+    try { next = await load(); } catch (err) { if (n === seq) toast(err.message, "bad"); return; }
     if (n !== seq) return;   // a newer choice is already loading
     [res, tr] = next;
     document.documentElement.classList.add("no-intro");       // the same page with other numbers, not a new one

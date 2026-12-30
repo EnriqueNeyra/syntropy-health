@@ -724,19 +724,6 @@ export function modal({ title, body, footer = "", wide = false, drawer = false, 
     if (afterLeaving) afterLeaving.push(takeEntry);
     else takeEntry();
   }
-  // A link in a drawer to another page closes the drawer and goes there. Closing steps back off the drawer's own entry,
-  // which takes a moment: followed at once, the link's new page would be the one stepped back from.
-  if (entry) {
-    overlay.addEventListener("click", (e) => {
-      const a = e.target.closest?.("a[href^='#/']");
-      if (!a || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || a.target === "_blank") return;
-      e.preventDefault();
-      close();
-      const go = () => { location.hash = a.getAttribute("href"); };
-      if (afterLeaving) afterLeaving.push(go);
-      else go();
-    });
-  }
   document.addEventListener("keydown", onKey);
   openDialogs.add(close);
   tellAppAboutDialogs(true);

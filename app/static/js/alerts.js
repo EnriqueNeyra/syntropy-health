@@ -160,16 +160,18 @@ function switchTo(id) {
   listeners.forEach((fn) => fn());
 }
 
+let again = null;           // asks for them once more, when they couldn't be had
 /** Recomputes the alerts. Pass data a page already fetched to avoid asking for it twice. */
 export async function refreshAlerts(profile, status, data = null) {
   // A page still loading for the person switched away from has nothing to say about the one on screen now.
   if (!profile || profile.id !== onScreen()) return;
   switchTo(profile.id);
   const turn = ++asked;
+  again = () => { answer = null; listeners.forEach((fn) => fn()); refreshAlerts(profile, status); };
   let next = null;
   try {
     const [summary, connections, marks] = await Promise.all([
-      data ? data.summary : get("/api/summary", { profile: profile.id }),
+      data ? data.summary : get("/api/summary/alerts", { profile: profile.id }),
       data ? data.connections : get("/api/connections", { profile: profile.id }).then((r) => r.connections),
       loadState(profile.id),
     ]);
@@ -211,7 +213,8 @@ export function dismiss(id) {
 function nothingToShow() {
   const said = profileId === onScreen() ? answer : null;
   if (said === null) return html`<div class="empty small" role="status">Loading…</div>`;
-  if (!said) return html`<div class="empty small" role="status">Your alerts couldn't be loaded.</div>`;
+  if (!said) return html`<div class="empty small" role="status"><p>Your alerts couldn't be loaded.</p>
+    <button class="btn btn-sm" type="button" data-alerts-again>Try again</button></div>`;
   return html`<div class="empty small"><span class="alert-icon good" style="margin:0 auto 8px">${icon("check")}</span>
     <b>You're all caught up.</b></div>`;
 }
@@ -234,4 +237,5 @@ export function renderPanel(el) {
       ${other.map(item)}
       ${labs.length ? html`<div class="popover-label">Out-of-range results</div>${labs.map(item)}` : ""}
     </div>`);
+  el.querySelector("[data-alerts-again]")?.addEventListener("click", () => again?.());
 }

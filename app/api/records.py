@@ -23,6 +23,12 @@ log = logging.getLogger("syntropy.records")
 router = APIRouter(prefix="/api", tags=["records"], dependencies=[Depends(auth.require_user)])
 
 
+@router.get("/summary/alerts")
+def summary_for_alerts(profile: Optional[str] = None) -> dict:
+    """The parts of the summary the alerts are made from. Every page asks for these when it opens, and the rest is a lot of work."""
+    return records.alert_facts(resolve_profile(profile)["id"])
+
+
 @router.get("/summary")
 def summary(profile: Optional[str] = None) -> dict:
     prof = resolve_profile(profile)

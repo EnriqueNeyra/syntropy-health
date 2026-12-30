@@ -5,6 +5,10 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **Less waiting between taps on a phone or another computer.** A paired device's connection is kept for a minute and a half instead of
+  fifteen seconds, each page opens without working out the whole health summary for its alerts, and the headings' font comes with the page.
+- Settings' panels for updates and other devices stay in place when something is saved, and alerts that couldn't be loaded can be asked for
+  again.
 - **A page you've opened before is there at once.** It starts with what it showed last, for up to half an hour, and changes in place if
   there's something new. Overview left open and come back to is up to date by itself.
 - **Overview doesn't wait for its slowest part.** Its sections are asked for together. One that's slow comes into its own place when it's

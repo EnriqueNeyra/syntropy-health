@@ -226,6 +226,34 @@ def test_insights_read_only_what_they_need_from_labs(client, monkeypatch):
     assert [l["title"] for l in records.summary(prof)["flagged_labs"]] == [l["title"] for l in records.flagged_labs(prof)] == ["A1c"]
 
 
+# What the bell's list is made from (static/js/alerts.js, `collect`).
+SAID_IN_ALERTS = ("id", "title", "code", "interpretation", "value_text", "ref_text", "effective_at", "status", "older")
+
+
+def test_the_alerts_are_made_from_the_summarys_own_facts(client, monkeypatch):
+    from app.store import connections, records
+
+    prof = client.get("/api/status").json()["profiles"][0]["id"]
+    first, second = (connections.create(prof, "import", "manual", name)["id"] for name in ("Lab", "Clinic"))
+
+    def lab(code, day, value, flag):
+        return {"resource_type": "Observation", "resource_id": f"{code}-{day}", "category": "labs", "title": f"Test {code}", "code": code,
+                "code_system": "http://loinc.org", "effective_at": f"{day}T00:00:00Z", "value_num": value, "value_text": str(value),
+                "ref_text": "1 to 5", "interpretation": flag, "status": "final", "dedup_key": f"{code}-{day}"}
+    records.upsert_records(prof, first, "Lab", [lab("a", "2026-12-01", 9, "high"), lab("b", "2026-12-01", 3, "normal"), lab("c", "2009-01-05", 7, "high"),
+                                                lab("d", "2026-12-02", 40, "critical_high")])
+    for source, name in ((first, "Alex Rivera"), (second, "Sam Rivera")):
+        records.upsert_records(prof, source, "Lab", [{"resource_type": "Patient", "resource_id": name, "category": "demographics", "title": name,
+                                                      "details": {"full_name": name, "birth_date": "1980-02-03"}, "dedup_key": name}])
+    whole = client.get("/api/summary").json()
+    with monkeypatch.context() as patch:
+        patch.setattr(records, "summary", lambda *_: pytest.fail("the whole summary isn't needed"))
+        facts = client.get("/api/summary/alerts").json()
+    assert len(whole["flagged_labs"]) == 3
+    assert [[l.get(k) for k in SAID_IN_ALERTS] for l in facts["flagged_labs"]] == [[l.get(k) for k in SAID_IN_ALERTS] for l in whole["flagged_labs"]]
+    assert facts["identity_conflict"] == whole["identity_conflict"]
+
+
 @pytest.mark.parametrize("said, shown", [
     ("Base excess was -3.2 mmol/L, up from -9.0, below the reference range (-8–-4)", "Base excess was −3.2 mmol/L, up from −9.0, below the reference range (−8 to −4)"),
     ("within the range (-2–2 mmol/L)", "within the range (−2 to 2 mmol/L)"),

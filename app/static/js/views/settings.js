@@ -152,6 +152,13 @@ export async function render({ el, parts, state, navigate }) {
 }
 
 // ------------------------------------------------------------------ General
+/** A panel that's asked for by itself, still saying what it did while the page is drawn again around it. */
+function asBefore(id, body) {
+  const now = $(`#${id}`, body), was = $(`#view #${id}`);
+  if (now && was && was !== now && was.childElementCount) now.replaceChildren(...was.cloneNode(true).childNodes);
+  return now;
+}
+
 async function renderGeneral(body, { settings, redraw, at }) {
   const { timezones } = await get("/api/settings/timezones");
   const pref = themePreference();
@@ -195,7 +202,7 @@ async function renderGeneral(body, { settings, redraw, at }) {
         ? "Your records stay on this computer and in your backups. Keeping them secure and backed up is up to you. Syntropy Health doesn't give medical advice."
         : "Your records stay on the computer that runs Syntropy Health, kept by whoever runs it. Syntropy Health doesn't give medical advice."}
         <a href="${TERMS_URL}" target="_blank" rel="noopener">Terms</a> <a href="${PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a>` })}`);
-  const updPanel = $("#upd-panel", body);
+  const updPanel = asBefore("upd-panel", body);
   if (updPanel) {
     renderUpdates(updPanel, { askPassword: () => askPassword("Install the update?", "Syntropy Health restarts to install it.", { confirmLabel: "Install and restart" }) }).then(() => { if (at === "updates") reveal(updPanel.closest("section")); });
   }
@@ -371,13 +378,12 @@ async function renderSecurity(body, { settings, redraw }) {
         <li>Saved sign-ins are encrypted a second time inside the database.</li>
         <li>Each phone and AI app has its own access, which you can revoke.</li>
         <li>Every sign-in, update and export is in the <a href="#/settings/log">access log</a>.</li></ul></section>`);
+  const netPanel = asBefore("net-panel", body);
   networkStatus().then((net) => {
-    const panel = $("#net-panel", body);
-    if (!panel) return;
-    if (isOwner()) renderNetworkPanel(panel, net, { onChange: () => redraw() });
-    else mount(panel, net.on_network ? addressList(net)
+    if (isOwner()) renderNetworkPanel(netPanel, net, { onChange: () => redraw() });
+    else mount(netPanel, net.on_network ? addressList(net)
       : html`<p class="set-none">Only the server's own computer can open it for now. ${ownerName()} can change that.</p>`);
-  }).catch((err) => mount($("#net-panel", body), html`<p class="set-none">${err.message}</p>`));
+  }).catch((err) => mount(netPanel, html`<p class="set-none">${err.message} <button class="btn btn-sm" type="button" data-action="again">Try again</button></p>`));
   $("#browsers-on", body)?.addEventListener("change", async (e) => {
     try { await put("/api/screens/browsers", { enabled: e.target.checked }); toast(e.target.checked ? "Browsers can pair now" : "Browsers can't pair now", "good"); }
     catch (err) { e.target.checked = !e.target.checked; toast(err.message, "bad"); }
@@ -385,6 +391,7 @@ async function renderSecurity(body, { settings, redraw }) {
   return onAction(body, {
     "encrypt-choice": async ({ on }) => { await put("/api/settings/encryption/at-next-start", { on: Boolean(on) }); redraw(); },
     password: () => openPassword(on, redraw),
+    again: () => redraw(),
     "all-sessions": (_, button) => {
       const rows = document.createElement("div");
       mount(rows, html`${ordered.slice(SESSIONS_SHOWN).map(session)}`);

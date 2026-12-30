@@ -122,3 +122,42 @@ def test_the_keyboard_stays_where_it_is_when_the_page_is_drawn_again(session):
     page.evaluate(AGAIN)
     page.wait_for_selector("#view:not([data-old]):not([aria-busy])")
     assert page.evaluate("document.activeElement.matches('[data-sort]')")
+
+
+@pytest.mark.parametrize("tab, panel, asks", [("general", "#upd-panel", "**/api/system/updates*"), ("security", "#net-panel", "**/api/system/network*")])
+def test_a_settings_panel_stays_while_the_page_is_drawn_again_around_it(session, tab, panel, asks):
+    page = session.open(f"#/settings/{tab}")
+    page.wait_for_selector(f"{panel} :not(.skeleton)")
+    said, tall = page.locator(panel).inner_text(), page.locator(panel).bounding_box()["height"]
+    held = []
+    page.route(asks, lambda route: held.append(route))
+    page.evaluate("document.querySelector('#view').dataset.old = 'yes'")
+    page.evaluate(AGAIN)
+    page.wait_for_selector("#view:not([data-old]):not([aria-busy])")
+    assert held and page.locator(panel).inner_text() == said and page.locator(panel).bounding_box()["height"] == tall
+    for route in held:
+        route.fallback()
+    session.settle()
+    assert page.locator(panel).inner_text() == said
+
+
+def test_alerts_that_could_not_be_had_can_be_asked_for_again(session):
+    page = session.page
+    page.route("**/api/profiles/*/alerts", lambda route: route.fulfill(status=500, json={"detail": "No."}))
+    session.open("#/settings")
+    page.locator(".alerts-btn:visible").first.click()
+    panel = page.locator(".popover-body")
+    panel.get_by_text("Your alerts couldn't be loaded.").wait_for()
+    page.unroute("**/api/profiles/*/alerts")
+    panel.get_by_role("button", name="Try again").click()
+    panel.get_by_text("Your alerts couldn't be loaded.").wait_for(state="detached")
+    assert "Loading" not in panel.inner_text() or panel.get_by_text("Loading…").wait_for(state="detached") is None
+    session.errors.clear()      # the browser itself notes the 500
+
+
+def test_the_bell_does_not_ask_for_the_whole_summary(session):
+    """Every page asks for the alerts as it opens, on a phone each of its screens does, and the summary is the heaviest thing there is."""
+    asked: list[str] = []
+    session.page.on("request", lambda r: asked.append(r.url) if "/api/summary" in r.url else None)
+    session.open("#/settings")
+    assert [url.split("?")[0].rsplit("/api/", 1)[1] for url in asked] == ["summary/alerts"]
