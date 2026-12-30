@@ -159,18 +159,40 @@ export async function api(path, { method = "GET", body, query, form, raw = false
 // waiting on the network again. Any change (POST, PUT, PATCH, DELETE) empties it; pages that poll pass { fresh: true }.
 // Callers get their own copy, since pages adjust what they're given (unit conversions and the like).
 const CACHE_MS = 60000;
-const cache = new Map();
+// A page opened again after longer than that still starts with what it had, if that's no older than this (see `fromBefore`).
+const BEFORE_MS = 30 * 60000;
+const cache = new Map();        // what was asked: { at, promise, came: whether it has arrived, before: the answer it's replacing }
 
 const cacheKey = (path, query) => `${path}?${queryString(query)}`;
 
+let opening = null;
+/** From here until `news` is asked for, reads are answered with what the server said before, and it's asked again meanwhile. So a
+ * page seen earlier is there at once. `news()` says, once the server has answered, whether any of it is different now, and `err`
+ * is why it couldn't be asked. Kept in this page's memory only, and gone with any change saved. Not `on`: reads are as usual. */
+export function fromBefore(on = true) {
+  const asked = [], mine = { asked };
+  opening = on ? mine : null;
+  return async () => {
+    if (opening === mine) opening = null;
+    const all = await Promise.all(asked);
+    return { changed: all.some((a) => a === true), err: all.find((a) => a instanceof Error) || null };
+  };
+}
+
 export function get(path, query, { fresh = false } = {}) {
   const key = cacheKey(path, query);
-  const hit = cache.get(key);
-  if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.promise.then((d) => structuredClone(d));
+  const hit = cache.get(key), age = hit ? Date.now() - hit.at : Infinity;
+  const own = (promise) => promise.then((d) => structuredClone(d));
+  if (!fresh && age < CACHE_MS) return own((opening && hit.before) || hit.promise);
   const promise = api(path, { query });
-  cache.set(key, { at: Date.now(), promise });
-  promise.catch(() => cache.delete(key));
-  return promise.then((d) => structuredClone(d));
+  const now = { at: Date.now(), promise, came: false, before: null };
+  cache.set(key, now);
+  promise.then(() => { now.came = true; }, () => { if (cache.get(key) === now) cache.delete(key); });
+  if (fresh || !opening || !hit?.came || age > BEFORE_MS) return own(promise);
+  now.before = hit.promise;
+  opening.asked.push(Promise.all([promise, hit.promise]).then(([a, b]) => JSON.stringify(a) !== JSON.stringify(b), (err) => err)
+    .finally(() => { now.before = null; }));
+  return own(hit.promise);
 }
 
 export function clearCache() { cache.clear(); }

@@ -5,6 +5,11 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+- **A page you've opened before is there at once.** It starts with what it showed last, for up to half an hour, and changes in place if
+  there's something new. Overview left open and come back to is up to date by itself.
+- **Overview doesn't wait for its slowest part.** Its sections are asked for together. One that's slow comes into its own place when it's
+  ready, and one that can't be loaded says so there, with a way to try again, instead of taking the page with it.
+- Fresh data waits while a dialog or a menu is open, or while Overview is being arranged.
 - **Pages stay still.** Saving a setting leaves you where you were instead of at the top, charts don't blink when a page updates, and
   Sources changes only what's new while something is updating. Records and Timeline open what you tap as soon as the list is there.
 - **A page always finishes loading, or says why it can't.** When the connection drops or the server falls asleep, a page used to wait for

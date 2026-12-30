@@ -1,9 +1,9 @@
 // Application shell: session bootstrap, hash router, navigation and profile switching.
 
-import { api, clearCache, codeArrives, get, onDataChanged, onUnauthorized, post, put, unreachableMessage, whenBack } from "./api.js";
+import { api, clearCache, codeArrives, fromBefore, get, onDataChanged, onUnauthorized, post, put, reachable, unreachableMessage, whenBack } from "./api.js";
 import { alertsFollow, markAllSeen, onAlertsChange, refreshAlerts, renderPanel, dismiss, unreadCount } from "./alerts.js";
 import {
-  $, $$, appMenuChosen, busy, closeAnimated, closeDialogs, dropdown, focusKey, holdDialogs, html, icon, initials, loading, modal, mount, onAction,
+  $, $$, appMenuChosen, busy, closeAnimated, closeDialogs, dialogOpen, dropdown, focusKey, holdDialogs, html, icon, initials, loading, modal, mount, onAction,
   pageScroller, scrollToTop, toast, esc, wordmark, SIGNED_OUT,
 } from "./ui.js";
 import { renderOnboarding, renderPasswordGate, renderSetup, renderTermsGate } from "./onboarding.js";
@@ -760,6 +760,7 @@ function markActive(current) {
 // only a page that takes much longer swaps in its placeholder.
 const PROGRESS_AFTER_MS = 300;
 const PLACEHOLDER_AFTER_MS = 700;
+const ENTERED_MS = 250;         // a page has come in, and its charts with it
 
 function setLoading(on) {
   let bar = document.getElementById("route-progress");
@@ -785,6 +786,8 @@ function focusPage() {
 const scrollMemo = new Map();
 let shownHash = null;
 let drawn = null;           // the page on screen, once it has all it shows
+let drawnAt = 0;
+let typed = false;          // whether anything has been typed or chosen on it since, or since it began to be drawn again
 let stopWaiting = null;     // asking whether the server is back, for a page it couldn't answer
 
 /** Draws the current address. `keepScroll` redraws in place (fresh data) without going back to the top: the page that's there stays, and
@@ -820,10 +823,11 @@ async function route(opts) {
   ownAddress = null;
   stopWaiting?.();
   stopWaiting = null;
-  closePopover();
+  if (!standing) closePopover();
   // A dialog left open (Back, a link inside it, the address changed) would cover the next page.
   if (!keepScroll) closeDialogs();
   markActive(name);
+  const news = fromBefore(!keepScroll);
   const simulated = hasSimulated(name);
   if (shownHash && shownHash !== location.hash) scrollMemo.set(shownHash, pageScroller().scrollTop);
   const within = Boolean(shownHash) && shownHash !== location.hash;
@@ -853,9 +857,9 @@ async function route(opts) {
   // Fresh data drawn in place (keepScroll) doesn't replay the charts' intro.
   document.documentElement.classList.toggle("no-intro", keepScroll);
   shownRoute = name;
-  let shown = false, reached = 0, kept = false, typed = false;
-  // What's typed or chosen on the page meanwhile isn't thrown away for fresh data.
-  if (standing) for (const type of ["input", "change"]) drawn.addEventListener(type, () => { typed = true; }, { once: true });
+  let shown = false, reached = 0, kept = false, failed = false;
+  typed = false;
+  for (const type of ["input", "change"]) next.addEventListener(type, () => { typed = true; });
   const show = () => {
     if (shown || seq !== renderSeq) return;
     shown = true;
@@ -884,17 +888,21 @@ async function route(opts) {
     if (seq !== renderSeq) { try { done?.(); } catch {} return; }
     // The line above the page comes with it: later, it would push the page down.
     await Promise.race([simulated, new Promise((r) => { setTimeout(r, 1000); })]);
+    if (standing) await letUp();
     if (seq !== renderSeq) { try { done?.(); } catch {} return; }
-    if (typed) {
+    // What's typed or chosen on the page meanwhile isn't thrown away for fresh data, and what's open over it is finished with first.
+    if (standing && (typed || inUse())) {
       kept = true;
       putBack(before);
       try { done?.(); } catch {}
+      if (!typed) stopWaiting = whenFree(() => route({ keepScroll: true }));
       return;
     }
     letGo();
     cleanup = done;
   } catch (err) {
     console.error(err);
+    failed = true;
     if (seq === renderSeq) {
       const gone = err?.status === 403 || err?.status === 404;
       kept = standing && !gone;
@@ -921,7 +929,7 @@ async function route(opts) {
     const page = kept ? $("#view") : next;
     if (seq === renderSeq) {
       page.removeAttribute("aria-busy");
-      if (!next.querySelector(".page-error")) drawn = page;
+      if (!next.querySelector(".page-error")) { drawn = page; if (!kept) drawnAt = Date.now(); }
     }
     // Unless the page put focus somewhere itself, or a dialog is open over it.
     if (newSection && !nativeNav && seq === renderSeq && !next.contains(document.activeElement) && !document.querySelector(".overlay")) focusPage();
@@ -936,7 +944,35 @@ async function route(opts) {
       }
       appBridge({ type: "page", route: name, hash: location.hash || "#/overview", title, label: def.label });
     }
+    if (seq === renderSeq) catchUp(seq, news, failed);
   }
+}
+
+/** A page opened with what it had before is drawn again, in place, if the server has something else to say now. */
+async function catchUp(seq, news, failed) {
+  const [{ changed, err }] = await Promise.all([news(), new Promise((r) => { setTimeout(r, ENTERED_MS); })]);
+  if (failed || typed || seq !== renderSeq) return;
+  if (err?.status === 0) {
+    toast(err.message, "bad");
+    stopWaiting = whenBack(() => route({ keepScroll: true }));
+  } else if (changed || err) route({ keepScroll: true });
+}
+
+/** Whether something is under way that drawing the page again would cut off: a dialog, a menu of the page's, or the page being arranged. */
+const inUse = () => dialogOpen() || Boolean($("#view")?.hasAttribute("data-in-use")) || $$(".popover").some((p) => p !== openPopover?.el);
+
+/** Calls `fn` once it isn't. Returns what stops it. */
+function whenFree(fn) {
+  const timer = setInterval(() => { if (!inUse()) { clearInterval(timer); fn(); } }, 250);
+  return () => clearInterval(timer);
+}
+
+// What's being pressed stays until it's let go of: replaced half way, it wouldn't answer.
+let pressedAt = 0;
+document.addEventListener("pointerdown", () => { pressedAt = Date.now(); }, true);
+for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, () => { setTimeout(() => { pressedAt = 0; }, 50); }, true);
+async function letUp() {
+  while (pressedAt && Date.now() - pressedAt < 3000) await new Promise((r) => { setTimeout(r, 50); });
 }
 
 /** The page on screen stays after all: what the one meant to replace it had set is its own again. */
@@ -1345,9 +1381,20 @@ async function boot() {
     if (document.hidden || !state.status?.authenticated) return;
     refreshAlerts(state.profile, state.status);
     followLayout();
+    freshen();
   });
-  // Fetch the other sections' code in the background so the first visit to each doesn't wait for it.
-  setTimeout(() => Object.values(ROUTES).forEach((r) => r.load().catch(() => {})), 1500);
+  // Fetch the other sections' code in the background so the first visit to each doesn't wait for it. In the phone apps each section
+  // has a screen of its own, and all of them would fetch everything.
+  if (!nativeNav) setTimeout(() => Object.values(ROUTES).forEach((r) => r.load().catch(() => {})), 1500);
+}
+/** Overview, left open and come back to, is how things are now. (The phone apps ask for theirs by themselves.) */
+async function freshen() {
+  const page = drawn;
+  const due = () => page && page === drawn && !typed && !inUse() && parseHash().route === "overview" && Date.now() - drawnAt > 60000;
+  if (nativeNav || !due()) return;
+  // A computer just woken isn't on its network yet, which is nothing to complain of.
+  if (await reachable()) { if (due()) route({ keepScroll: true }); }
+  else if (due()) { stopWaiting?.(); stopWaiting = whenBack(() => route({ keepScroll: true })); }
 }
 let started = false;
 let heldFor = null;       // whose dialogs are waiting behind the sign-in screen
