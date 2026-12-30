@@ -226,7 +226,7 @@ def test_the_mac_app_leaves_it_to_the_sheet(opened, portal, server):
 
 def test_the_mac_window_gives_the_page_its_button_back_once(opened):
     page = opened(MAC_UA)
-    page.evaluate("""import('/static/js/sign-in.js').then((m) => {
+    page.evaluate("""appModule('sign-in.js').then((m) => {
       window.restored = 0;
       m.leaveForSignIn('#/sources', () => { window.restored++; });
     })""")

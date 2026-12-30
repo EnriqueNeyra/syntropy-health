@@ -95,7 +95,7 @@ def test_a_link_to_another_section_asks_the_app_to_open_it(app):
 def test_a_confirmation_goes_to_the_app_and_comes_back(app):
     page = app.page
     result = page.evaluate("""async () => {
-      const { confirmDialog } = await import('/static/js/ui.js');
+      const { confirmDialog } = await appModule('ui.js');
       const answer = confirmDialog('Remove?', 'Gone for good.', { confirmLabel: 'Remove', danger: true });
       const sent = window.__sent.filter((m) => m.type === 'confirm').at(-1);
       window.SyntropyConfirm.resolve(sent.id, true);
@@ -108,7 +108,7 @@ def test_a_confirmation_goes_to_the_app_and_comes_back(app):
 def test_a_menu_goes_to_the_app_and_comes_back(app):
     page = app.page
     result = page.evaluate("""async () => {
-      const { dropdown } = await import('/static/js/ui.js');
+      const { dropdown } = await appModule('ui.js');
       window.__chosen = null;
       dropdown(document.body, [{ label: 'One', run: () => { window.__chosen = 1; } }]);
       const sent = window.__sent.filter((m) => m.type === 'menu').at(-1);
@@ -133,7 +133,7 @@ def test_every_script_loads(session):
     js = ROOT / "app" / "static" / "js"
     for path in sorted(js.rglob("*.js")):
         rel = path.relative_to(js).as_posix()
-        page.evaluate("(p) => import(p)", f"/static/js/{rel}")
+        page.evaluate("(name) => appModule(name)", rel)
     assert session.errors == []
 
 

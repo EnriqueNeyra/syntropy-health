@@ -12,7 +12,7 @@ from tests.e2e.test_smoke import AXE, SETTINGS, _axe
 
 USUAL = ["overview", "ask", "trends", "scans", "workouts", "journal", "timeline", "records", "sources", "settings"]
 MAC = "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) SyntropyHealthDesktop/1.9 (Mac)"
-MODULE = "/static/js/sidebar.js"
+MODULE = "sidebar.js"
 NAV = [["top", None, ["overview", "ask"]], ["health", "Your health", ["trends", "workouts", "journal"]], ["manage", "Manage", ["sources", "settings"]]]
 
 
@@ -78,7 +78,7 @@ def saved(page, act):
 # ---------------------------------------------------------------- what an arrangement means
 def arranged(page, saved, moved=None):
     return page.evaluate("""async ([nav, saved, moved, module]) => {
-      const { arranged } = await import(module);
+      const { arranged } = await appModule(module);
       const { groups, hidden } = arranged(nav, saved, moved || {});
       return [groups.map((g) => g.keys), [...hidden]];
     }""", [NAV, saved, moved, MODULE])
@@ -116,7 +116,7 @@ def test_scans_has_a_place_for_those_who_arranged_theirs_before_it_existed(open_
 def test_only_an_order_that_differs_is_kept(open_session):
     page = open_session().open()
     kept = page.evaluate("""async ([nav, module]) => {
-      const { arranged, packed } = await import(module);
+      const { arranged, packed } = await appModule(module);
       return [packed(nav, arranged(nav, null)), packed(nav, arranged(nav, { hidden: ["ask"] })), packed(nav, arranged(nav, { groups: { top: ["ask", "overview"] } }))];
     }""", [NAV, MODULE])
     assert kept[0] == {"groups": {}, "hidden": []} and kept[1] == {"groups": {}, "hidden": ["ask"]}

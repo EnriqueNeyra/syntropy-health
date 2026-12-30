@@ -110,7 +110,7 @@ def test_moving_one_section_moves_nothing_that_isnt_shown(session):
     """`drawn` is what's on the page, in its new order; the rest of the layout is empty or removed, and stays where it was."""
     page = session.open("#/overview")
     after = lambda full, drawn, moved: page.evaluate("""async ([full, drawn, moved]) =>
-      (await import('/static/js/views/overview.js')).reordered([...full].map((id) => ({ id })), [...drawn], moved).map((w) => w.id).join('')""", [full, drawn, moved])  # noqa: E731
+      (await appModule('views/overview.js')).reordered([...full].map((id) => ({ id })), [...drawn], moved).map((w) => w.id).join('')""", [full, drawn, moved])  # noqa: E731
     # Capitals are drawn, small letters aren't.
     assert after("nABxCDEy", "BACDE", "A") == "nBAxCDEy"         # just past the one it went by
     assert after("nABxCDEy", "ACDEB", "B") == "nAxCDEBy"         # to the end, and x stays between A and C

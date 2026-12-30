@@ -139,6 +139,8 @@ class Session:
         # Safari's engine asks about the page's own pictures too (blob:), which are in the browser already.
         self.ctx.route(lambda url: not url.startswith((server.url, f"blob:{server.url}/")),
                        lambda route: (self.errors.append(f"left the server: {route.request.url}"), route.abort()))
+        # `appModule('ui.js')` in a page: one of the app's own scripts, the very copy that's running. Its address has a version in it.
+        self.ctx.add_init_script("window.appModule = (name) => import(document.querySelector('script[type=module]').src.replace(/app\\.js$/, name));")
         self.page = self.ctx.new_page()
         self.page.on("pageerror", lambda e: None if left_behind(e) else self.errors.append(f"page error: {e}"))
         self.page.on("console", lambda m: self.errors.append(f"console: {m.text}") if m.type == "error" else None)
