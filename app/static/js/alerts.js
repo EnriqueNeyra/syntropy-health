@@ -161,8 +161,8 @@ function switchTo(id) {
 }
 
 let again = null;           // asks for them once more, when they couldn't be had
-/** Recomputes the alerts. Pass data a page already fetched to avoid asking for it twice. */
-export async function refreshAlerts(profile, status, data = null) {
+/** Recomputes the alerts. `known`: the sources, from a page that has just asked for them. */
+export async function refreshAlerts(profile, status, known = null) {
   // A page still loading for the person switched away from has nothing to say about the one on screen now.
   if (!profile || profile.id !== onScreen()) return;
   switchTo(profile.id);
@@ -171,8 +171,8 @@ export async function refreshAlerts(profile, status, data = null) {
   let next = null;
   try {
     const [summary, connections, marks] = await Promise.all([
-      data ? data.summary : get("/api/summary/alerts", { profile: profile.id }),
-      data ? data.connections : get("/api/connections", { profile: profile.id }).then((r) => r.connections),
+      get("/api/summary/alerts", { profile: profile.id }),
+      known || get("/api/connections", { profile: profile.id }).then((r) => r.connections),
       loadState(profile.id),
     ]);
     next = { marks, list: collect({ profile, summary, connections, status }) };

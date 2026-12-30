@@ -236,8 +236,8 @@ export const WIDGETS = [
       return section("Lab results", html`<div class="widget-lead"><b>${lead[0]}</b><span>${lead[1]}</span>${rest.length ? html`<em>${rest.join(", ")}</em>` : ""}</div>
         ${out.length ? html`<div class="list">${out.slice(0, LIST_MAX).map((l) => html`
           <div class="list-item clickable ${l.older ? "older" : ""}" data-action="lab" data-code="${l.code || ""}" data-title="${l.title}">
-            <div class="grow"><div class="title">${l.title}</div>${facts(l.older ? `${fmtDate(l.effective_at)}, ${ageWords(l.effective_at)}` : fmtDate(l.effective_at), l.ref_text ? `Range ${rangeSaid(l.ref_text)}` : "", l.override?.words)}
-              ${inWords(l.value_text || "") ? html`<div class="meta row-words">${l.value_text}</div>` : ""}</div>
+            <div class="grow"><div class="title">${l.title}</div>${facts(l.older ? `${fmtDate(l.effective_at)}, ${ageWords(l.effective_at)}` : fmtDate(l.effective_at), l.ref_text ? `Range ${rangeSaid(l.ref_text)}` : "")}
+              ${inWords(l.value_text || "") ? html`<div class="meta row-words">${l.value_text}</div>` : ""}${l.override ? html`<div class="meta">You said: ${l.override.text}</div>` : ""}</div>
             ${inWords(l.value_text || "") ? "" : lineFor(l.code, l.title)}
             <div class="value">${inWords(l.value_text || "") ? "" : splitUnit(l.value_text)}<span class="out-of-range">${flagWord(l.interpretation)}</span>${resultStatus(l.status)}</div>
           </div>`)}</div>` : ""}
@@ -598,9 +598,8 @@ export async function render({ el, state, navigate, again, was, whenFree }) {
     }
   };
   follow();
-  // The bell's alerts come from the same summary and sources (other pages ask for them themselves). Not when another
-  // person was chosen while this page loaded: they'd be this person's, shown for the next.
-  if (profile.id === state.profile?.id) refreshAlerts(profile, state.status, { summary: data.summary, connections: data.connections });
+  // The bell's sources are this page's. Not when another person was chosen while it loaded: they'd be this person's, shown for the next.
+  if (profile.id === state.profile?.id) refreshAlerts(profile, state.status, data.connections);
 
   const off = onAction(el, {
     record: ({ id }) => openRecord(id),

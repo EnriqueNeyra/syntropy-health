@@ -3,10 +3,11 @@ writing. And nothing old stays without the page finding out."""
 from __future__ import annotations
 
 import re
+from datetime import date
 
 import pytest
 
-from tests.e2e.conftest import PASSWORD, Server, Session, sync_api
+from tests.e2e.conftest import PASSWORD, Server, Session, seed, sync_api
 from tests.e2e.test_bridge import STAND_IN, UA, _sent
 from tests.e2e.test_from_before import AGAIN, MARK, READY, Answers, go, later, more_labs
 
@@ -572,3 +573,39 @@ def test_the_other_pages_code_does_not_take_every_connection(s):
     started.append(True)
     page.wait_for_timeout(2500)
     assert 0 < len(asked) < 6, asked
+
+
+def test_a_result_said_to_be_wrong_is_no_alert_on_any_page(browser, fresh_server):
+    """Overview's bell was made from the summary, which has it with the person's words."""
+    c = seed(fresh_server, simulated=False)
+    high = {"test": "Glucose", "loinc": "2345-7", "value": 250, "unit": "mg/dL", "ref_low": 70, "ref_high": 99, "flag": "H"}
+    assert c.post("/api/labs", json={"collected": date.today().isoformat(), "results": [high]}).status_code == 200
+    wrong = next(lab["id"] for lab in c.get("/api/summary/alerts").json()["flagged_labs"] if lab.get("value_num") == 250)
+    in_bell = """async (id) => { const { renderPanel } = await appModule('alerts.js'), list = document.createElement('div'); renderPanel(list);
+      return Boolean(list.querySelector(`[data-dismiss="lab:${id}"]`)); }"""
+    s = Session(browser, fresh_server)
+    try:
+        page = s.open("#/overview")
+        page.wait_for_timeout(600)
+        assert page.evaluate(in_bell, wrong)
+        assert c.put(f"/api/records/{wrong}/override", json={"state": "wrong"}).status_code == 200
+        for where in ("#/journal", "#/overview"):
+            page.reload()
+            s.open(where)
+            page.wait_for_timeout(600)
+            assert not page.evaluate(in_bell, wrong), where
+        page.locator(".dash-item[data-id=labs]").get_by_text("You said: Wrong or not this person").first.wait_for()
+    finally:
+        s.close()
+        c.close()
+
+
+@pytest.mark.parametrize("where, box", [("journal", "#jr-q"), ("records", "#rec-q"), ("timeline", "#tl-q")])
+def test_the_last_letter_of_a_search_is_not_lost(desk, where, box):
+    page = desk.open(f"#/{where}")
+    page.evaluate(MARK)
+    page.locator(box).fill("chol")
+    page.locator(box).blur()
+    page.evaluate(REDRAW)
+    page.wait_for_selector(AGAIN)
+    assert page.locator(box).input_value() == "chol"

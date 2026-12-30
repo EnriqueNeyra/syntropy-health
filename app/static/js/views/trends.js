@@ -242,8 +242,9 @@ export async function render({ el, parts, params, state, navigate, was }) {
   }
   let filter = was?.filter || "";
   let days = savedDays();
-  let source = was?.source || "";
-  let unitChoice = was?.unitChoice || 0;
+  const shown = was?.key === selected?.key ? was : null;       // how its chart was set, before the page was drawn again
+  let source = shown?.source || "";
+  let unitChoice = shown?.unitChoice || 0;
   let clinicalDays = was?.clinicalDays || 0;
   let showMarkers = markersOn();
   // Comparing the chosen measure with another (kept in the address, so a link from an insight opens it).
@@ -695,5 +696,5 @@ export async function render({ el, parts, params, state, navigate, was }) {
   });
   if (location.hash === asked) address();        // not if a link asked for another chart while this one was being drawn
   return Object.assign(() => { off(); turns.removeEventListener("change", layout); if (stopResize) stopResize(); },
-    { place: () => ({ filter, source, unitChoice, clinicalDays }) });
+    { place: () => ({ filter, key: selected?.key, source, unitChoice, clinicalDays }) });
 }

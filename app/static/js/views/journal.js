@@ -285,7 +285,10 @@ export async function render({ el, params, state, was }) {
     drawCheckin(); drawMonth(); draw();
   }
   const onRange = wireRange(el, () => range, (r) => { range = r; limit = PAGE; saveRange(range, RANGE_KEY); drawControls(); return reload(); });
-  $("#jr-q", el).addEventListener("input", debounce((e) => { q = e.target.value.trim(); limit = PAGE; reload(); }, 250));
+  const box = $("#jr-q", el);
+  const search = () => { if (q !== box.value.trim()) { q = box.value.trim(); limit = PAGE; reload(); } };
+  box.addEventListener("input", debounce(search, 250));
+  box.addEventListener("change", search);        // left just after the last letter
   el.addEventListener("input", (e) => { if (e.target.id === "jr-quick-note" && draft) { draft.note = e.target.value; keepDraft(); drawSave(); } });
   const byId = (id) => res.events.find((e) => e.id === id);
 

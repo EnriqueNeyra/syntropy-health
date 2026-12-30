@@ -883,7 +883,9 @@ async function renderStudy({ el, state, params, navigate }, id) {
     });
     return undefined;
   }
-  const without = (s) => JSON.stringify({ ...s, marks: null }), came = without(study);
+  // Its bookmarks are compared apart, and what's made of it the first time it's opened isn't news either.
+  const MADE = ["marks", "meshes", "poster", "turntable"];
+  const without = (s) => JSON.stringify(s, (k, v) => (MADE.includes(k) ? undefined : v)), came = without(study);
   const owner = state.profiles.find((p) => p.id === study.profile_id);
   const canChange = owner?.access === "manage";
   const shown = study.series_list.filter((s) => s.shown && (s.volume || s.pictures.length || s.model || s.video));

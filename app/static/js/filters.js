@@ -291,7 +291,9 @@ export function filterBar({ el, profile, view, params, types = [], searchId, pla
   $(".filters-all", el).addEventListener("click", openSheet);
   $(".filters-clear", el).addEventListener("click", () => { open?.close(); clearAll(); $(".filter:not([hidden]) button", el)?.focus({ preventScroll: true }); });
   $("[data-sort]", el)?.addEventListener("change", (e) => { chosen.sort = e.target.value; onChange(); });
-  const typed = debounce(() => { if (chosen.q !== search.value.trim()) { chosen.q = search.value.trim(); changed(); } }, 220);
+  const searched = () => { if (chosen.q !== search.value.trim()) { chosen.q = search.value.trim(); changed(); } };
+  const typed = debounce(searched, 220);
+  search.addEventListener("change", searched);        // left just after the last letter
   search.addEventListener("input", () => { clearSearch.hidden = !search.value; typed(); });
   search.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && search.value) { e.stopPropagation(); clearSearch.click(); }
