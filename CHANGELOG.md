@@ -79,6 +79,8 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 - **A model on another computer is the one you typed.** Changing its address and saving without checking it kept the old one and said it was connected.
 - **A scan whose pictures can't be loaded has Try again,** says that it's opening or being deleted on a slow server, and asks before deleting a
   bookmark. A download that has stopped coming says so, and an archive you import tells you how it went on any page.
+- **A browser taken off the paired ones is asked for a new code.** It was asked for a password that couldn't let it in. That page, and the ones for a server
+  that can't start or a question on the way back from a health system, look like the rest of the app.
 - Search works the same everywhere: every word counts, in any order, and an x clears it. Where nothing is found, one button clears the filters.
 - A page that was following an update, or a source being updated, goes on when the server is away for a moment.
 - Splits are in minutes and seconds, and counts read "1,200 of 14,000". With less motion chosen, a spinner fades instead of standing still.

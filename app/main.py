@@ -23,7 +23,7 @@ from app.api import (agents, assistant, backups, biometrics, connections, data, 
                      system)
 from app.api import scans, screens
 from app.core import auth, config, data_fixes, db, encryption, keystore, maintenance, security, settings as instance_settings
-from app.core import private_files, tls, web_files
+from app.core import own_page, private_files, tls, web_files
 from app.core.uploads import DecompressUploads
 from app.services import backups as backups_service, imaging as imaging_service, imaging_again, imports, network, renormalize, scheduler, updates, wearable_fixes  # noqa: F401 - imaging_again, renormalize and wearable_fixes register data fixes
 from app.services import door as door_module
@@ -154,23 +154,16 @@ def _database_trouble(exc: Exception) -> Optional[tuple[int, str]]:
 
 
 def _unlock_form(said: str = "") -> str:
-    warning = f'<p role="alert"><strong>{html.escape(said)}</strong></p>' if said else ""
-    return f"""{warning}<form method="post" action="/unlock"><p><label for="pw">The Syntropy Health password of this server's owner can bring the key back:</label></p>
-<p><input id="pw" name="password" type="password" autocomplete="current-password" autofocus required style="font:inherit;padding:.4rem;width:100%;box-sizing:border-box"></p>
-<p><button type="submit" style="font:inherit;padding:.4rem 1rem">Unlock</button></p></form>"""
+    return f"""<form method="post" action="/unlock">{own_page.said(said)}<label for="pw">The Syntropy Health password of this server's owner can bring the key back:</label>
+<input id="pw" name="password" type="password" autocomplete="current-password" autofocus required><button class="main">Unlock</button></form>"""
 
 
 def _problem_page(problem: str, here: bool, extra: str = "") -> str:
     try:
-        folder = f"<p>Your data folder is {html.escape(str(config.data_dir()))}.</p>" if here else ""
+        folder = f'<p class="small">Your data folder is {html.escape(str(config.data_dir()))}.</p>' if here else ""
     except OSError:
         folder = ""
-    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{config.APP_NAME} can't start</title><style>:root{{color-scheme:light dark}}
-body{{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:36rem;margin:0 auto;padding:12vh 16px;overflow-wrap:anywhere}}
-h1{{font-size:1.3rem;margin:0 0 .75rem}}</style></head>
-<body><h1>{config.APP_NAME} can't start</h1><p>{html.escape(problem)}</p>
-{extra}{folder}</body></html>"""
+    return own_page.page(f"{config.APP_NAME} can't start", f"<p>{html.escape(problem)}</p>{extra}{folder}")
 
 
 def _can_unlock(app: FastAPI, here: bool) -> bool:
@@ -286,10 +279,7 @@ def create_app() -> FastAPI:
                 f"over HTTPS (port 8443 unless it says otherwise). {network.how_to_name_this_proxy(request)}")
         if request.url.path.startswith("/api/") or request.url.path in ("/mcp", "/health"):
             return JSONResponse({"detail": said}, status_code=403, headers={"Cache-Control": "no-store"})
-        return HTMLResponse(f"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>{config.APP_NAME}</title></head>"
-                            f"<body style=\"font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:12vh auto;padding:0 16px\">"
-                            f"<h1 style=\"font-size:1.25rem\">Not from here</h1><p>{html.escape(said)}</p></body></html>",
-                            status_code=403, headers={"Cache-Control": "no-store"})
+        return HTMLResponse(own_page.page("Not from here", f"<p>{html.escape(said)}</p>", tab=config.APP_NAME), status_code=403, headers={"Cache-Control": "no-store"})
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

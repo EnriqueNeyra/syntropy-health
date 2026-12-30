@@ -669,3 +669,17 @@ def test_a_page_whose_code_is_still_coming_isnt_empty(browser, server):
     expect(page.locator("#view h1")).to_have_text("Scans")
     expect(page.locator("#view .skeleton")).to_have_count(0)
     s.close()
+
+
+@pytest.mark.parametrize("where", ["browser", "desktop app"])
+def test_a_browser_taken_off_the_paired_ones_is_asked_for_a_code(browser, server, where):
+    """It was asked for the password, which couldn't let it in, and then sent to where phones are paired."""
+    more = {"user_agent": "Mozilla/5.0 (Macintosh) Safari/605.1.15 SyntropyHealthDesktop/9.9.9 (Mac)"} if where == "desktop app" else {}
+    s = Session(browser, server, **more)
+    page = s.open("#/journal")
+    page.route("**/api/**", lambda r: r.fulfill(status=401, json={"detail": "This device isn't paired with this server.", "unpaired": True}))
+    page.route(f"{server.url}/", lambda r: r.fulfill(content_type="text/html", body="<h1>Pair this browser</h1>"))
+    page.evaluate("() => { location.hash = '#/records'; }")
+    expect(page.locator("h1")).to_have_text("Pair this browser" if where == "browser" else "Unlock")      # the desktop app has a page of its own
+    s.errors[:] = [e for e in s.errors if "401" not in e]
+    s.close()

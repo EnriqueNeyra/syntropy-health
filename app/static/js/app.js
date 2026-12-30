@@ -1599,7 +1599,11 @@ onUnauthorized(async () => {
   signingIn = true;
   clearCache();
   const was = state.status?.account?.id ?? null;
-  try { state.status = await get("/api/status", undefined, { fresh: true }); } catch { state.status = null; }
+  let unpaired = false;
+  try { state.status = await get("/api/status", undefined, { fresh: true }); } catch (err) { state.status = null; unpaired = Boolean(err.body?.unpaired); }
+  // This browser was removed from the paired ones: a password doesn't get it back in, and what the server sends it now is the page
+  // that takes a code. The Mac, Windows and phone apps have their own.
+  if (unpaired && !embedded && !document.documentElement.hasAttribute("data-shell")) { location.reload(); return undefined; }
   signingIn = false;
   if (state.status?.authenticated) return tellFiles();
   stopFiles();
