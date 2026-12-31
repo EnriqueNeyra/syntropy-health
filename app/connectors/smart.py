@@ -40,6 +40,8 @@ ROUND_PAGES = 25                # how many pages a query gets before the others 
 PAGE_SIZE = 100
 # What a search asks beyond which records: how many to a page, and the newest first. healow answers 400 to a search with either.
 NICETIES = ("_count", "_sort")
+# The name a vendor's server has in its own links, where it isn't the one it's asked at. healow's say http://fhir4.eclinicalworks.com.
+ALSO_CALLED = {"fhir4.healow.com": "fhir4.eclinicalworks.com"}
 SYNC_TIME_BUDGET = 20 * 60      # one sync's share of the source; a longer history carries on at the next one
 MAX_RESOURCES_PER_SYNC = 20_000     # they're all held in memory until they're stored
 OUTAGE_QUERIES = 3              # this many queries in a row failing means the server is down: stop asking
@@ -824,7 +826,7 @@ class FhirClient:
         """An attachment and its type, by the same rule as a note's text. Raises BinaryTooLarge for one that's over the limit."""
         target = url if url.startswith("http") else f"{self.base}/{url.lstrip('/')}"
         try:
-            if not self.simulated and not _same_server(target, self.base):
+            if not (target := self._here(target) or ""):
                 return None     # an attachment elsewhere never gets this source's access token (as with paging links)
             resp = await self._get(_CappedClient(client, max_bytes), target, headers={"Accept": accept})    # type: ignore[arg-type]
         except BlockedAddress as exc:
@@ -848,6 +850,17 @@ class FhirClient:
                 pass
             return None
         return ctype, resp.content
+
+    def _here(self, url: str) -> Optional[str]:
+        """An address a source gives for one of its own pages or files, on the server this sync asks: the token goes nowhere else. One
+        under a name in ALSO_CALLED is asked for at the server's own. None for anything else."""
+        if self.simulated or _same_server(url, self.base):
+            return url
+        try:
+            link, base = httpx.URL(url), httpx.URL(self.base)
+        except httpx.InvalidURL:
+            return None
+        return str(base.copy_with(raw_path=link.raw_path)) if link.host == ALSO_CALLED.get(base.host) else None
 
     def _left_out_after(self, resp: httpx.Response, asked: dict[str, str]) -> set[str]:
         """What to ask a refused search again without. A server that refuses one of NICETIES usually says which, and then no later
@@ -941,7 +954,8 @@ class FhirClient:
                 except (ValueError, httpx.InvalidURL):
                     return _Search(results, "error:invalid-json", place, suppressed)
                 # Never follow paging links to a different host with our bearer token, and never round in circles.
-                if (not self.simulated and not _same_server(nxt, self.base)) or nxt in walked:
+                nxt = self._here(nxt)
+                if nxt is None or nxt in walked:
                     return _Search(results, "truncated", None, suppressed)
                 walked.add(nxt)
             url, current = nxt, None
@@ -1183,7 +1197,7 @@ class FhirClient:
                 continue
             ref = reference.get("reference") or ""
             # This request carries the access token, so only ever a Medication id on this server, never a URL the data supplied.
-            if ref.startswith("http") and not _same_server(ref, self.base):
+            if ref.startswith("http") and not self._here(ref):
                 continue
             kind, _, mid = ref.rpartition("/")
             if kind.rsplit("/", 1)[-1] == "Medication" and _FHIR_ID.fullmatch(mid) and mid not in have and mid not in wanted:

@@ -1006,6 +1006,30 @@ def test_relative_paging_links_are_followed(client, fake):
     assert status == "ok" and [r["id"] for r in found] == ["1", "2"]
 
 
+def test_healow_is_asked_at_its_own_address_whatever_its_links_call_it(client, fake):
+    """healow's links say http://fhir4.eclinicalworks.com. The rest of a long list, and the text of a note, are at the practice's own
+    address too, and that's the only one that ever gets the sign-in."""
+    alias, own = "http://fhir4.eclinicalworks.com/fhir/r4/ABCDEF", "https://fhir4.healow.com/fhir/r4/ABCDEF"
+    fhir = smart.FhirClient(own, {"access_token": "t"}, "p1")
+
+    def handler(request):
+        assert str(request.url).startswith(own + "/")
+        if "/Binary/" in str(request.url):
+            return httpx.Response(200, text="The note.", headers={"content-type": "text/plain"})
+        more = [] if "page=2" in str(request.url) else [{"relation": "next", "url": f"{alias}/Goal?patient=p1&page=2"}]
+        return httpx.Response(200, json={"resourceType": "Bundle", "link": more, "entry": [{"resource": {"resourceType": "Goal", "id": str(len(more))}}]})
+    fake.handler = handler
+
+    async def go():
+        async with smart.http_client() as http:
+            return await fhir.search_all(http, "Goal", {}), await fhir.read_binary_text(http, f"{alias}/Binary/7")
+    (goals, status), note = asyncio.run(go())
+    assert status == "ok" and [g["id"] for g in goals] == ["1", "0"] and note == ("text/plain", b"The note.")
+    for elsewhere in ("https://fhir4.eclinicalworks.com.example/fhir/r4/ABCDEF/Goal", "https://fhir4.eclinicalworks.com@evil.example/x", "https://evil.example/fhir/r4/ABCDEF/Goal", "not a link"):
+        assert fhir._here(elsewhere) is None, elsewhere
+    assert smart.FhirClient(BASE_URL, {"access_token": "t"}, "p1")._here(f"{alias}/Goal") is None, "only healow is called that"
+
+
 def test_a_next_link_going_round_in_circles_stops(client, fake):
     fhir = smart.FhirClient(BASE_URL, {"access_token": "t"}, "p1")
     fake.handler = lambda r: httpx.Response(200, json={"resourceType": "Bundle", "link": [{"relation": "next", "url": f"{BASE_URL}/Goal?page=2"}],
