@@ -573,7 +573,8 @@ def test_a_cancelled_download_stops_being_made(client, pid, monkeypatch):
     try:
         with _over_a_connection(client) as browser:
             with browser.stream("GET", "/api/export/archive") as answer:
-                next(answer.iter_bytes())
+                arriving = answer.iter_bytes()     # kept: once it's gone the connection closes, and the download is cancelled
+                next(arriving)
                 assert client.delete(f"/api/profiles/{pid}/data").status_code == 409
             for _ in range(100):
                 if not exports.is_being_made(pid):
