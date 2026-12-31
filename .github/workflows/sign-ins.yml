@@ -2,6 +2,7 @@ name: Sign-ins
 
 # Whether each vendor still takes the app's own sign-in request: a dozen health systems each of Epic, Oracle Health,
 # eClinicalWorks and athenahealth, picked anew each time (scripts/check_sign_in.py). It stops at the sign-in page, so nobody signs in.
+# A few of them are asked for records too, as a sync asks, to see that the question itself isn't refused.
 #   every day        a vendor can change its rules at any time, and this is how that's noticed. The weekly directory.yml goes
 #                    through all of them, for the warnings in the app
 #   before a release desktop.yml runs it on the tagged version, and nothing is published if a vendor turns that away
@@ -48,7 +49,7 @@ jobs:
           said=0
           uv run --frozen --no-sync python scripts/check_sign_in.py --sample 12 || said=$?
           if [ "$said" = 3 ] && [ "$DAILY" != true ]; then
-            echo "::warning::Nobody could sign in at any of one vendor's servers that were tried. It didn't turn the app away, so this goes on."
+            echo "::warning::Nobody could sign in at any of one vendor's servers that were tried, or it refuses one kind of record. It didn't turn the app away, so this goes on."
             said=0
           fi
           exit "$said"

@@ -463,14 +463,50 @@ def test_a_sample_says_whether_each_vendor_lets_the_app_in(monkeypatch, capsys):
         return [check.Result(said.get(p, "ok"), "said", base, names, platform=p)
                 for base, (p, names) in servers.items()]
     monkeypatch.setattr(check, "check_all", found)
+    refused: dict = {}
+
+    async def asked(servers):
+        return refused
+    monkeypatch.setattr(check, "ask_for_records", asked)
     run = ["--sample", "12", "--no-browser"]
     assert check.main(run) == 0
+    refused["healow"] = ["Device"]
+    assert check.main(run) == 3 and "healow refuses searches" in capsys.readouterr().err, "someone should look, and a release can go out"
+    refused["healow"] = [q for q in check.smart.QUERY_NAMES if q not in ("Patient", *check.smart.OPTIONAL_QUERIES)]
+    assert check.main(run) == 1, "people would sign in and get nothing"
+    refused.clear()
     said["healow"] = "rejected"
     assert check.main(run) == 1 and "healow: 12 of 12" in capsys.readouterr().err
     said["healow"], said["athena"] = "ok", "unreachable"      # down, which nobody here can put right
     assert check.main(run) == 3 and "athena: 1 unreachable" in capsys.readouterr().err
     said["healow"] = "rejected"
     assert check.main(run) == 1
+
+
+def test_a_vendor_that_refuses_what_a_sync_asks_is_noticed(monkeypatch):
+    """healow answered 400 to all of them, before it looked at who was asking, and this check only ever went as far as the sign-in."""
+    from scripts import check_sign_in as check
+    asked = []
+
+    def server(refuses):
+        def handle(request: httpx.Request) -> httpx.Response:
+            assert "authorization" not in request.headers
+            asked.append(request.url)
+            no = [p for p in request.url.params if p in refuses] or request.url.path.rsplit("/", 1)[1] in refuses
+            return httpx.Response(400, text=f"Unsupported query parameter(s): {no}") if no else httpx.Response(401)
+        return httpx.MockTransport(handle)
+    assert asyncio.run(check.searches_refused(BASE, server(()))) == []
+    assert asyncio.run(check.searches_refused(BASE, server(("_count", "_sort")))) == [], "the app asks again without them"
+    assert asyncio.run(check.searches_refused(BASE, server(("Device",)))) == ["Device"]
+    assert len(asyncio.run(check.searches_refused(BASE, server(("patient", "beneficiary"))))) > 10
+    down = httpx.MockTransport(lambda _: httpx.Response(500))
+    monkeypatch.setattr(check.smart, "RETRY_ATTEMPTS", 1)
+    assert asyncio.run(check.searches_refused(BASE, down)) is None, "nobody answered, so nothing is known"
+    # One practice's trouble isn't the vendor's rule.
+    one = {"https://a.example.org/r4": ("healow", ["A"]), "https://b.example.org/r4": ("healow", ["B"])}
+    def only_a(request: httpx.Request) -> httpx.Response:      # noqa: E306
+        return httpx.Response(400 if request.url.host == "a.example.org" and "Device" in request.url.path else 401)
+    assert asyncio.run(check.ask_for_records(one, httpx.MockTransport(only_a))) == {}
 
 
 def test_a_server_in_trouble_isnt_a_vendor_that_turns_the_app_away():

@@ -59,6 +59,9 @@ ASSERTION_MAX_TTL = 300
 _used_codes: dict[str, float] = {}
 _used_assertions: dict[str, float] = {}
 
+# healow turns a search away over any parameter it doesn't know, _count and _sort among them (asked at real practices on 2026-12-31).
+# "_offset" is this simulator's own way to page.
+HEALOW_TAKES = {"patient", "category", "clinical-status", "status", "intent", "date", "encounter", "page", "_id", "_include", "_offset"}
 SEARCH_PARAMS_PATIENT = ("patient", "subject", "beneficiary")
 SUPPORTED_TYPES = (
     "Patient", "Observation", "Condition", "MedicationRequest", "Medication", "AllergyIntolerance", "Immunization",
@@ -84,6 +87,7 @@ class Faults:
     extra_resources: list[dict[str, Any]] = field(default_factory=list)     # any other shape a server might send
     oldest_first: bool = False          # paged oldest first, unless asked otherwise
     reject_sort: bool = False           # a 400 for a search with _sort
+    reject_count: Optional[str] = None  # a 400 for a search with _count, saying this
     empty_when_sorted: bool = False     # an empty answer for a search with _sort
     requests: deque[str] = field(default_factory=lambda: deque(maxlen=20_000))     # what was asked, in order
     _used_refresh: set[str] = field(default_factory=set)
@@ -515,6 +519,10 @@ async def fhir_search(platform: str, tenant: str, rtype: str, request: Request) 
     fault = faults.take(rtype, qp.get("category"), int(qp.get("_offset", 0)), read=False)
     if fault:
         return _faulty_answer(fault)
+    if platform == "healow" and (refused := sorted(set(qp) - HEALOW_TAKES)):
+        return _outcome(400, "processing", f"Unsupported query parameter(s): {', '.join(refused)}. These parameters are not allowed.")
+    if faults.reject_count and qp.get("_count"):
+        return _outcome(400, "invalid", faults.reject_count)
     if faults.reject_sort and qp.get("_sort"):
         return _outcome(400, "not-supported", "_sort is not supported.")
     if faults.empty_when_sorted and qp.get("_sort"):

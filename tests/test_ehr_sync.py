@@ -746,6 +746,49 @@ def test_a_server_refusing_the_sort_is_asked_plainly_and_that_is_remembered(clie
     assert not [r for r in sim.faults.requests if "_sort" in r and "category=laboratory" in r]
 
 
+def test_healow_takes_no_page_size_or_order_and_still_gives_its_records(client):
+    """healow answers 400 to any search with _count or _sort. Every search had one, so a sign-in there brought in nothing, as a success."""
+    made = connect_institution(client, "ecw-hicicd")["connection_id"]
+    run = client.get(f"/api/connections/{made}").json()["last_run"]
+    queries = run["stats"]["queries"]
+    assert run["status"] == "success" and "unsupported" not in queries.values(), queries
+    assert {"ok"} == {queries[q] for q in ("Observation?category=laboratory", "Condition", "MedicationRequest", "Encounter")}
+    assert _stored(made) > 20
+    assert len([r for r in sim.faults.requests if "_count" in r]) == 1 and len([r for r in sim.faults.requests if "_sort" in r]) == 1, "told once is enough"
+
+
+def test_a_refusal_that_doesnt_say_why_is_asked_once_more_without_the_page_size(client):
+    sim.faults.reject_count = "Bad request."
+    cid = connect_institution(client, BANNER)["connection_id"]
+    run = client.get(f"/api/connections/{cid}").json()["last_run"]
+    assert run["status"] == "success" and run["stats"]["queries"]["Observation?category=laboratory"] == "ok" and _labs(client)
+    assert len([r for r in sim.faults.requests if "_count" in r]) == 1
+
+
+def test_a_server_that_takes_the_page_size_isnt_asked_twice_about_something_else(client):
+    sim.faults.answers.append({"type": "Device", "status": 400})
+    connect_institution(client, BANNER)
+    assert len([r for r in sim.faults.requests if r.startswith("Device?")]) == 1
+
+
+def test_a_source_that_refuses_every_search_isnt_a_success(client):
+    for rtype in {rtype for rtype, _ in smart.QUERY_PLAN}:
+        sim.faults.answers.append({"type": rtype, "status": 400})
+    cid = connect_institution(client, BANNER)["connection_id"]
+    conn = connections.get(cid)
+    assert conn["last_sync_status"] == "error" and conn["status"] == "error" and "refused every request" in conn["last_error"]
+
+
+def test_a_source_that_starts_refusing_every_search_keeps_what_it_gave(client):
+    cid = connect_institution(client, BANNER)["connection_id"]
+    before = _stored(cid)
+    for rtype in {rtype for rtype, _ in smart.QUERY_PLAN}:
+        sim.faults.answers.append({"type": rtype, "status": 400})
+    for _ in range(3):
+        assert "refused every request" in _sync(client, cid)["error"]
+    assert _stored(cid) == before
+
+
 def test_a_server_answering_nothing_to_the_sort_still_gets_its_records_read(client):
     sim.faults.empty_when_sorted = True
     cid = connect_institution(client, BANNER)["connection_id"]

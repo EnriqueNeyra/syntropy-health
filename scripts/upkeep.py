@@ -269,9 +269,10 @@ def answers_unread(found: list[tuple[dict, list[dict]]], now: datetime) -> list[
     return out
 
 
-def leads(found: list[tuple[dict, list[dict]]], open_pulls: list[dict], now: datetime, gone: set[int] = frozenset()) -> list[tuple[str, str]]:
+def leads(found: list[tuple[dict, list[dict]]], open_pulls: list[dict], now: datetime, gone: set[int] = frozenset(), phones_: bool = False) -> list[tuple[str, str]]:
     """Faults to find, the oldest first and one at a time: each is a day's work, and anyone can report twenty. `found` has each
-    issue and its comments, which only plain code reads. `gone` has those whose fix was merged and that nobody was told about yet."""
+    issue and its comments, which only plain code reads. `gone` has those whose fix was merged and that nobody was told about yet. For the phone apps
+    that's the owner's to say (`phones_`): what's merged there isn't what people have until a store lets it through."""
     under_way = {fixes(p) for p in open_pulls}
     out: list[tuple[str, str]] = []
     for issue, comments in sorted(found, key=lambda pair: pair[0]["number"]):
@@ -281,6 +282,8 @@ def leads(found: list[tuple[dict, list[dict]]], open_pulls: list[dict], now: dat
         if lead.unread(issue, comments):
             out.append(("owner", f"{'(new) ' if now - when(issue['updated_at']) < NEW else ''}issue {number}, from {plain(who(issue))}, has something in it that hasn't been read"))
             continue
+        if number in gone and phones_:
+            out.append(("owner", f"issue {number}: a fix is merged in the phone apps. Whoever reported it isn't told by itself: say so there once a version has it, and take off the label \"{lead.LABEL}\""))
         if number in under_way or number in gone:
             continue
         start = lead.read(comments)
@@ -291,7 +294,8 @@ def leads(found: list[tuple[dict, list[dict]]], open_pulls: list[dict], now: dat
         if start.get("functions"):
             where += f"; in {', '.join(start['functions'])}"
         other = "Another fault, unless it's what makes those functions go wrong, isn't this one: say so in your report and leave it. " if start.get("functions") else ""
-        out.append(("session", f"issue {number} reports a fault. Where to start: {where}. That's all there is to go by, and it may be wrong: "
+        where += ", in the iPhone or Android app" if phones_ else ""
+        out.append(("session", f"issue {number} {'in ' + HERE + ' ' if phones_ else ''}reports a fault. Where to start: {where}. That's all there is to go by, and it may be wrong: "
                                f"don't open the issue. Find the cause in the code and, for a sign-in, at the vendor's own server without "
                                f"signing in, and fix that on a branch named issue-{number}. {other}"
                                f"Don't write that it fixes or closes the issue, which GitHub would then close. Its title is told to whoever "
@@ -300,9 +304,9 @@ def leads(found: list[tuple[dict, list[dict]]], open_pulls: list[dict], now: dat
     return out
 
 
-def gone_in(hub: GitHub, waiting: list[dict]) -> set[int]:
+def gone_in(hub: GitHub, waiting: list[dict], theirs: GitHub | None = None) -> set[int]:
     """Those whose own fix was merged after they were last given out. Whoever reported it is told a few times a day (followup.py), or
-    never while the automation is off, and it isn't work again meanwhile."""
+    never while the automation is off, and it isn't work again meanwhile. `theirs` is where the issues are, when the fixes are merged somewhere else."""
     if not waiting:
         return set()
     merged: dict[int, str] = {}
@@ -310,7 +314,7 @@ def gone_in(hub: GitHub, waiting: list[dict]) -> set[int]:
         if pull["merged_at"] and pull["base"]["ref"] == "main" and (number := fixes(pull)):
             merged[number] = max(merged.get(number, ""), pull["merged_at"])
     def asked(number: int) -> str:      # noqa: E306
-        return max((e["created_at"] for e in hub.events(number) if e["event"] == "labeled" and e["label"]["name"] == lead.LABEL), default="")
+        return max((e["created_at"] for e in (theirs or hub).events(number) if e["event"] == "labeled" and e["label"]["name"] == lead.LABEL), default="")
     return {i["number"] for i in waiting if i["number"] in merged and asked(i["number"]) < merged[i["number"]]}
 
 
@@ -449,8 +453,11 @@ def look(repository: str, now: datetime) -> list[tuple[str, str]]:
             pull["since"] = waiting_since(pull, closed)
     out += pulls(found, now)
     out += issues(hub.issues(state="open", labels="needs owner"), now)
-    waiting = hub.issues(state="open", labels=lead.LABEL)
-    out += leads([(i, hub.comments(i["number"])) for i in waiting], found, now, gone_in(hub, waiting))
+    if repository in (HERE, PHONES):
+        # People report what's wrong in the phone apps in the server's repository, the public one. Each check gets those it can fix.
+        reports = GitHub(HERE) if repository == PHONES else hub
+        waiting = [i for i in reports.issues(state="open", labels=lead.LABEL) if ("phone app" in {n["name"] for n in i["labels"]}) == (repository == PHONES)]
+        out += leads([(i, reports.comments(i["number"])) for i in waiting], found, now, gone_in(hub, waiting, reports), repository == PHONES)
     since = (now - timedelta(days=14)).strftime("%Y-%m-%dT%H:%M:%SZ")
     fixed = {i["number"]: i for label in ("fixed on main", "released") for i in hub.issues(state="all", labels=label, since=since) if "needs owner" not in {n["name"] for n in i["labels"]}}
     out += answers_unread([(i, hub.comments(n)) for n, i in fixed.items()], now)

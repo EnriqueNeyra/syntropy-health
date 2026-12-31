@@ -927,6 +927,46 @@ def test_a_reported_fault_is_a_place_to_start_and_one_at_a_time():
         assert upkeep.leads([(held, start)], [], NOW) == []
 
 
+def test_a_fault_in_the_phone_apps_goes_to_their_own_check(monkeypatch):
+    """People report those in the server's repository, where nobody could fix them: they waited for the owner, all of them."""
+    def issue(number, *labels):
+        return {"number": number, "title": "x", "user": {"login": "stranger"}, "updated_at": "2026-12-20T01:00:00Z", "labels": [{"name": n} for n in ("look into", *labels)]}
+    mark = f"<!-- syntropy-lead:area=exports read={text.digest('x', '')},{text.digest()} -->"
+    merged = []
+
+    class Hub:
+        def __init__(self, repository):
+            self.repository = repository
+
+        def call(self, _, path):
+            if path.startswith("/repos/"):
+                return {"default_branch": "main"}
+            return {"workflows": [], "workflow_runs": []} if "workflows" in path else merged if "state=closed" in path else []
+
+        def issues(self, labels="", **_):
+            return [issue(31), issue(32, "phone app")] if labels == "look into" and self.repository == upkeep.HERE else []
+
+        def comments(self, _):
+            return [{"created_at": "2026-12-20T00:00:00Z", "user": {"login": "github-actions[bot]"}, "body": mark}]
+
+        def events(self, _):
+            assert self.repository == upkeep.HERE, "the issue is there"
+            return [{"event": "labeled", "label": {"name": "look into"}, "created_at": "2026-12-20T00:00:00Z"}]
+    monkeypatch.setattr(upkeep, "GitHub", Hub)
+    for name in ("releases", "issues_unread", "store", "runs_out", "site_behind"):
+        monkeypatch.setattr(upkeep, name, lambda *_: [])
+    monkeypatch.setattr(upkeep, "_text", lambda *_: "{}")
+    monkeypatch.setattr(upkeep.rollout, "look", lambda *_: ())
+    monkeypatch.setattr(upkeep.phones.LIST.__class__, "read_text", lambda *_, **__: "{}")
+    (_, server), = upkeep.look(upkeep.HERE, NOW)
+    (whose, phone), = upkeep.look(upkeep.PHONES, NOW)
+    assert "issue 31 reports" in server and whose == "session" and f"issue 32 in {upkeep.HERE} reports" in phone
+    assert "exports, in the iPhone or Android app." in phone and upkeep.look(f"{upkeep.HERE}-site", NOW) == []
+    merged.append(_pull(head={"ref": "issue-32", "repo": {"id": 1}}, base={"ref": "main"}, merged_at="2026-12-21T00:00:00Z", user={"login": "EnriqueNeyra"}))
+    (whose, phone), = upkeep.look(upkeep.PHONES, NOW)
+    assert whose == "owner" and "issue 32: a fix is merged" in phone
+
+
 def test_an_update_that_never_passes_is_counted_from_the_first_pull_request():
     """Dependabot closes one for the next, so none of them gets to be a week old."""
     def closed(ref, day, until, merged=None, by="dependabot[bot]"):
