@@ -526,7 +526,8 @@ def test_whoop_open_cycle_counts_a_day_after_its_start_when_no_sleep_matches():
 
 
 def test_simulated_whoop_cycles_follow_the_documented_shape():
-    data = whoop.simulate(days=5, until=TODAY - timedelta(days=1))
+    data = whoop.simulate(days=5, until=TODAY - timedelta(days=2))      # yesterday's is still open for a while after midnight
+    assert len(data["cycle"]) == 5
     for cycle, night in zip(data["cycle"], data["sleep"]):
         assert cycle["start"] == night["start"] and night["cycle_id"] == cycle["id"] and cycle["end"] > night["end"]
 
