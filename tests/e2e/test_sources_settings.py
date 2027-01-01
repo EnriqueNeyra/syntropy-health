@@ -45,6 +45,14 @@ def test_a_source_that_needs_something_comes_first_with_the_one_thing_that_fixes
     assert "Everything is up to date" not in page.locator("#view").inner_text()
 
 
+def test_a_one_time_import_that_failed_doesnt_turn_into_a_finished_one(session):
+    """healow's sign-in ends by itself after an hour, and the failure went with it: "Everything is up to date", with no records."""
+    with_a_health_system(session.page, access_ended=True, last_sync_status="error", last_error="The source refused every request.", record_count=0)
+    page = session.open("#/sources")
+    says = page.locator("#view").inner_text()
+    assert "The last import didn't work. Sign in again to try it again." in says and "Everything is up to date" not in says and "Imported" not in says
+
+
 def test_when_everything_works_the_page_says_so_and_nothing_shouts(session):
     page = session.open("#/sources")
     says = page.locator("#view").inner_text()

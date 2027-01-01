@@ -127,7 +127,9 @@ What each does, which files a fix may never touch and every other limit is in `s
   with `needs owner`: read it, and if that was the fault after all, swap that label for `fixed on main`.
   Anything in it that wasn't there when it was read, such as a later comment or an edit, is for the owner to read, and stays on the list
   until they write under it, also once it's fixed. After an edit, have it read again: `gh workflow run issues.yml -f issue=NUMBER -f dry_run=false`.
-  Faults in signing in to the app, encryption, backups, pairing, updates and Ask, ideas, security, the phone apps, in-app feedback, attempts to steer an AI, and fixes the automation wrote stay the owner's (`needs owner`).
+  One in the phone apps goes to their own daily check, in their repository, where scripts/held.py keeps pairing, keys and how measurements are
+  read for the owner. Whoever reported it isn't told by itself: a store has to let the fix out first.
+  Faults in signing in to the app, encryption, backups, pairing, updates and Ask, ideas, security, in-app feedback, attempts to steer an AI, and fixes the automation wrote stay the owner's (`needs owner`).
 - `private details removed` means that the text is down but still in the issue's history: `gh issue delete NUMBER` removes both.
   A run's log can hold what a model made of an issue, so delete its runs too: `gh run list --workflow issues.yml`, then
   `gh run delete ID` for those named "Issue NUMBER", also with ", edited" after it. The same goes for an issue titled "Moved to a private report".

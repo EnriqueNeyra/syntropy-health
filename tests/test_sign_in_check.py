@@ -493,7 +493,7 @@ def test_a_vendor_that_refuses_what_a_sync_asks_is_noticed(monkeypatch):
             assert "authorization" not in request.headers
             asked.append(request.url)
             no = [p for p in request.url.params if p in refuses] or request.url.path.rsplit("/", 1)[1] in refuses
-            return httpx.Response(400, text=f"Unsupported query parameter(s): {no}") if no else httpx.Response(401)
+            return httpx.Response(400, text=f"Unsupported query parameter(s): {no if isinstance(no, list) else 'patient'}") if no else httpx.Response(401)
         return httpx.MockTransport(handle)
     assert asyncio.run(check.searches_refused(BASE, server(()))) == []
     assert asyncio.run(check.searches_refused(BASE, server(("_count", "_sort")))) == [], "the app asks again without them"
@@ -502,11 +502,16 @@ def test_a_vendor_that_refuses_what_a_sync_asks_is_noticed(monkeypatch):
     down = httpx.MockTransport(lambda _: httpx.Response(500))
     monkeypatch.setattr(check.smart, "RETRY_ATTEMPTS", 1)
     assert asyncio.run(check.searches_refused(BASE, down)) is None, "nobody answered, so nothing is known"
+    plain = httpx.MockTransport(lambda _: httpx.Response(400, text="Bad Request"))
+    assert asyncio.run(check.searches_refused(BASE, plain)) == [], "that may be trouble of its own, and says nothing about what was asked"
     # One practice's trouble isn't the vendor's rule.
     one = {"https://a.example.org/r4": ("healow", ["A"]), "https://b.example.org/r4": ("healow", ["B"])}
     def only_a(request: httpx.Request) -> httpx.Response:      # noqa: E306
-        return httpx.Response(400 if request.url.host == "a.example.org" and "Device" in request.url.path else 401)
-    assert asyncio.run(check.ask_for_records(one, httpx.MockTransport(only_a))) == {}
+        return httpx.Response(400, text="Unsupported query parameter(s): patient") if request.url.host == "a.example.org" and "Device" in request.url.path else httpx.Response(elsewhere)
+    for elsewhere in (401, 500):
+        assert asyncio.run(check.ask_for_records(one, httpx.MockTransport(only_a))) == {}
+    elsewhere, alone = 401, {"https://a.example.org/r4": ("healow", ["A"])}
+    assert asyncio.run(check.ask_for_records(alone, httpx.MockTransport(only_a))) == {"healow": ["Device"]}
 
 
 def test_a_server_in_trouble_isnt_a_vendor_that_turns_the_app_away():

@@ -754,7 +754,25 @@ def test_healow_takes_no_page_size_or_order_and_still_gives_its_records(client):
     assert run["status"] == "success" and "unsupported" not in queries.values(), queries
     assert {"ok"} == {queries[q] for q in ("Observation?category=laboratory", "Condition", "MedicationRequest", "Encounter")}
     assert _stored(made) > 20
-    assert len([r for r in sim.faults.requests if "_count" in r]) == 1 and len([r for r in sim.faults.requests if "_sort" in r]) == 1, "told once is enough"
+    assert len([r for r in sim.faults.requests if "_count" in r]) == 2, "told about the page size once, with an order and without"
+    sim.faults.requests.clear()
+    _sync(client, made)
+    assert sim.faults.requests and not [r for r in sim.faults.requests if "_sort" in r], "what each search was refused over is remembered"
+
+
+def test_one_odd_refusal_that_mentions_the_order_says_nothing_about_the_other_searches(client):
+    """An answer that only repeats the address has "_sort" in it too. It used to end newest first for every kind of record, for good."""
+    sim.faults.answers.append({"type": "Encounter", "status": 400, "body": "Bad request: /Encounter?patient=p&_count=100&_sort=-date", "times": 1})
+    cid = connect_institution(client, BANNER)["connection_id"]
+    unsorted = {query for query, s in connections.query_state(cid).items() if s["no_sort"]}
+    assert unsorted <= {"Encounter"}, unsorted
+
+
+def test_the_one_kind_someone_approved_may_be_one_the_source_doesnt_offer(client, fake):
+    fake.handler = lambda request: httpx.Response(400 if "/Device" in request.url.path else 200, json={"resourceType": "Patient", "id": "p1"})
+    fhir = smart.FhirClient(BASE_URL, {"access_token": "t", "scope": "patient/Device.read patient/Patient.read"}, "p1")
+    found = asyncio.run(fhir.fetch_all())
+    assert found.stopped is None and found.status["Device"] == "unsupported", found.status
 
 
 def test_a_refusal_that_doesnt_say_why_is_asked_once_more_without_the_page_size(client):

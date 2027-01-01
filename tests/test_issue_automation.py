@@ -1279,7 +1279,8 @@ def test_what_nobody_read_is_for_the_owner():
     ({"finding": {**FOUND, "verdict": "idea"}}, False),
     # In the phone apps: a part of them to look at is enough, and everything else still counts.
     ({"finding": IN_THE_APP, "form": {**FORM, "product": "phone-app"}}, True), ({"finding": IN_THE_APP}, True), ({"finding": {**IN_THE_APP, "sure": "low"}}, False),
-    ({"finding": {**IN_THE_APP, "area": "something-else"}}, False), ({"finding": {**IN_THE_APP, "area": "pairing-and-network"}}, False),
+    ({"finding": {**IN_THE_APP, "area": "something-else"}}, False), ({"finding": {**IN_THE_APP, "area": "something-else", "cause": "It names Epic."}}, False),
+    ({"finding": IN_THE_APP, "form": {**FORM, "product": "website"}}, False), ({"finding": {**IN_THE_APP, "area": "pairing-and-network"}}, False),
     ({"finding": IN_THE_APP, "new_account": True}, False), ({"finding": {**IN_THE_APP, "security_problem": True}}, False), ({"finding": IN_THE_APP, "steering": True}, False)])
 def test_only_a_plain_fault_is_the_projects_to_find(change, may):
     result = _result(fix=False, **change)

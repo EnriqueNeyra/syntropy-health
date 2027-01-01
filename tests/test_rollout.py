@@ -965,6 +965,11 @@ def test_a_fault_in_the_phone_apps_goes_to_their_own_check(monkeypatch):
     merged.append(_pull(head={"ref": "issue-32", "repo": {"id": 1}}, base={"ref": "main"}, merged_at="2026-12-21T00:00:00Z", user={"login": "EnriqueNeyra"}))
     (whose, phone), = upkeep.look(upkeep.PHONES, NOW)
     assert whose == "owner" and "issue 32: a fix is merged" in phone
+    merged[0] |= {"merged_at": None, "closed_at": "2026-12-21T00:00:00Z"}
+    (whose, phone), = upkeep.look(upkeep.PHONES, NOW)
+    assert whose == "owner" and "issue 32: its fix was closed without merging" in phone
+    merged[0]["closed_at"] = "2026-12-19T00:00:00Z"
+    assert upkeep.look(upkeep.PHONES, NOW)[0][0] == "session", "asked for again since"
 
 
 def test_an_update_that_never_passes_is_counted_from_the_first_pull_request():

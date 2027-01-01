@@ -751,7 +751,7 @@ class FhirClient:
         self.come_back_at: Optional[float] = None       # the server asked for a longer pause than a sync should sit through
         self.fetched = 0
         self._down_in_a_row = 0
-        self._refused: set[str] = set()     # of NICETIES, those this server turned a search away over
+        self._no_count = False              # it answered a search only once _count was left out, so this sync's others leave it out too
         self._takes_count = False           # it has answered a search with _count, so a refusal is about something else
         # Some portals (athenahealth) let the patient approve only some record types; don't query the rest.
         self.granted = _scope_types(credentials.get("scope"))
@@ -863,13 +863,12 @@ class FhirClient:
         return str(base.copy_with(raw_path=link.raw_path)) if link.host == ALSO_CALLED.get(base.host) else None
 
     def _left_out_after(self, resp: httpx.Response, asked: dict[str, str]) -> set[str]:
-        """What to ask a refused search again without. A server that refuses one of NICETIES usually says which, and then no later
-        search asks it either. One that only says no is asked once more without _count, unless it has taken that before."""
+        """What to ask a refused search again without. A server that refuses one of NICETIES usually says which. One that only says no
+        is asked once more without _count, unless it has taken that before. Only a search that then works says it was that."""
         extras = {name for name in NICETIES if name in asked}
         if resp.status_code not in (400, 422, 501) or not extras:
             return set()
         named = {name for name in extras if name in resp.text}
-        self._refused |= named
         return named or (extras & {"_count"} if not self._takes_count else set())
 
     async def _search(self, client: httpx.AsyncClient, rtype: str, params: dict[str, str], *, start_url: Optional[str] = None,
@@ -880,7 +879,8 @@ class FhirClient:
         if "beneficiary" not in query:
             query["patient"] = self.patient_id
         query["_count"] = str(PAGE_SIZE)
-        query = {k: v for k, v in query.items() if k not in self._refused}
+        if self._no_count:
+            del query["_count"]
         url: Optional[str] = start_url or f"{self.base}/{rtype}"
         current: Optional[dict[str, str]] = None if start_url else query
         results: list[dict[str, Any]] = []
@@ -921,7 +921,7 @@ class FhirClient:
                 if "_count" in current:
                     self._takes_count = True
                 elif not self._takes_count:
-                    self._refused.add("_count")
+                    self._no_count = True
             if kind == "OperationOutcome":
                 failed, left_out = _outcome_verdict(bundle)
                 # Only a search's first page may answer it this way ("no results"). Instead of a later page, or the page a
@@ -981,7 +981,6 @@ class FhirClient:
         run.asked = True
         while run.alternative < len(run.alternatives):
             params = run.alternatives[run.alternative]
-            run.no_sort = run.no_sort or (run.rtype in NEWEST_FIRST and "_sort" in self._refused)
             sorting = run.rtype in NEWEST_FIRST and not run.no_sort
             start = run.next_url
             looking = run.top_up and sorting and not start
@@ -1174,8 +1173,9 @@ class FhirClient:
             out.status[run.label], out.counts[run.label] = run.status, run.count
         out.come_back_at = self.come_back_at
         statuses = [q.status for q in waiting]
-        if not out.stopped and "unsupported" in statuses and all(s in ("unsupported", "forbidden") for s in statuses):
-            # One kind of record a source doesn't offer is ordinary. All of them is a sync that brought nothing, whoever is at fault.
+        if not out.stopped and statuses.count("unsupported") > 2 and all(s in ("unsupported", "forbidden") for s in statuses):
+            # A kind or two that a source doesn't offer is ordinary, also when they're all that the person approved. Every one of many
+            # is a sync that brought nothing, whoever is at fault.
             out.stopped = SmartError("The source refused every request for records, so none came in.", "error")
         if not out.stopped and not out.resources and (out.patient_failed or statuses) \
                 and any(s.startswith("error:") for s in statuses + [out.status.get("Patient", "")]) \

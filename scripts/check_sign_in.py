@@ -564,12 +564,20 @@ def nobody_gets_in(results: list[Result]) -> list[str]:
 class _Nobody(smart.FhirClient):
     """What a sync asks with, from someone who isn't signed in."""
 
+    named = False       # the last answer refused the question itself, and said which part
+
     def _headers(self) -> dict[str, str]:
         return {"Accept": "application/fhir+json, application/json", "User-Agent": smart.USER_AGENT}
 
+    async def _get(self, client, url, params=None, headers=None):
+        resp = await super()._get(client, url, params, headers)
+        self.named = resp.status_code in (400, 422, 501) and "parameter" in resp.text.lower() and any(name in resp.text for name in params or {})
+        return resp
+
 
 async def searches_refused(base: str, transport: Optional[httpx.AsyncBaseTransport] = None) -> Optional[list[str]]:
-    """The searches of a sync that this server refuses however the app asks. None when it couldn't be asked."""
+    """The searches of a sync that this server refuses however the app asks, naming what it won't take. A plain 400 or 404 may be trouble of
+    its own, as healow's were on 2026-12-29, so it isn't counted. None when it couldn't be asked."""
     fhir, refused, asked = _Nobody(base, {"access_token": ""}, "sign-in-check"), [], 0
     async with httpx.AsyncClient(timeout=20.0, transport=transport) as client:
         for rtype, alternatives in smart.QUERY_PLAN:
@@ -590,13 +598,14 @@ async def searches_refused(base: str, transport: Optional[httpx.AsyncBaseTranspo
             if said.startswith("error:"):
                 return None
             asked += 1
-            if said == "unsupported":
+            if said == "unsupported" and fhir.named:
                 refused.append(label)
     return refused if asked else None
 
 
 async def ask_for_records(servers: dict[str, tuple[str, list[str]]], transport: Optional[httpx.AsyncBaseTransport] = None) -> dict[str, list[str]]:
-    """For each vendor, the searches that every server asked refuses: one practice's trouble isn't the vendor's rule."""
+    """For each vendor, the searches that every server asked refuses: one practice's trouble isn't the vendor's rule, and neither is what
+    a single one says when the other couldn't be asked. A vendor with one server is that server."""
     of: dict[str, list[str]] = defaultdict(list)
     for base, (platform, _) in servers.items():
         of[platform].append(base)
@@ -605,7 +614,7 @@ async def ask_for_records(servers: dict[str, tuple[str, list[str]]], transport: 
     for (platform, _), refused in zip(pairs, await asyncio.gather(*(searches_refused(base, transport) for _, base in pairs))):
         if refused is not None:
             said[platform].append(refused)
-    return {platform: both for platform, lists in said.items() if (both := [q for q in lists[0] if all(q in other for other in lists)])}
+    return {platform: both for platform, lists in said.items() if len(lists) == min(SEARCHED, len(of[platform])) and (both := [q for q in lists[0] if all(q in other for other in lists)])}
 
 
 def main(argv: Optional[list[str]] = None) -> int:

@@ -70,6 +70,7 @@ function stateOf(c, devices) {
   // A one-time import (healow keeps no connection): nothing's wrong, signing in again brings in what's new. Unless its
   // access ran out partway through: then signing in again finishes the job.
   if (c.access_ended && c.last_sync_status === "partial") return { problem: "Access ran out before everything came in. Sign in again to finish." };
+  if (c.access_ended && c.last_sync_status === "error") return { problem: "The last import didn't work. Sign in again to try it again.", bad: true };
   if (c.access_ended) return { when: seen ? `Imported ${fmtSince(seen)}` : "Imported" };
   if (c.kind === "import") return { when: c.provider === "manual" ? "" : `Added ${fmtDate(c.created_at)}` };
   if (c.status === "needs_reauth") {
