@@ -3,9 +3,7 @@
 All notable changes to Syntropy Health. The version is in `app/core/config.py` (`APP_VERSION`); releases are tagged
 `vX.Y.Z`, which also builds the Mac and Windows apps.
 
-## Unreleased
-
-<!-- not yet: the owner asked to hold the next release (31 December). Take this line out to let it go. -->
+## 1.12.1
 
 - **Signing in to an eClinicalWorks (healow) practice brings in your records.** healow turned away every request for them, because of how many
   the app asked for at once and in what order, and the sync still said it had worked. If you connected one before, sign in to it again.
