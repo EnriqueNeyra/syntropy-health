@@ -38,6 +38,10 @@ log = logging.getLogger("syntropy.smart")
 
 ROUND_PAGES = 25                # how many pages a query gets before the others have their turn
 PAGE_SIZE = 100
+# What a search asks beyond which records: how many to a page, and the newest first. healow answers 400 to a search with either.
+NICETIES = ("_count", "_sort")
+# The name a vendor's server has in its own links, where it isn't the one it's asked at. healow's say http://fhir4.eclinicalworks.com.
+ALSO_CALLED = {"fhir4.healow.com": "fhir4.eclinicalworks.com"}
 SYNC_TIME_BUDGET = 20 * 60      # one sync's share of the source; a longer history carries on at the next one
 MAX_RESOURCES_PER_SYNC = 20_000     # they're all held in memory until they're stored
 OUTAGE_QUERIES = 3              # this many queries in a row failing means the server is down: stop asking
@@ -747,6 +751,8 @@ class FhirClient:
         self.come_back_at: Optional[float] = None       # the server asked for a longer pause than a sync should sit through
         self.fetched = 0
         self._down_in_a_row = 0
+        self._no_count = False              # it answered a search only once _count was left out, so this sync's others leave it out too
+        self._takes_count = False           # it has answered a search with _count, so a refusal is about something else
         # Some portals (athenahealth) let the patient approve only some record types; don't query the rest.
         self.granted = _scope_types(credentials.get("scope"))
 
@@ -820,7 +826,7 @@ class FhirClient:
         """An attachment and its type, by the same rule as a note's text. Raises BinaryTooLarge for one that's over the limit."""
         target = url if url.startswith("http") else f"{self.base}/{url.lstrip('/')}"
         try:
-            if not self.simulated and not _same_server(target, self.base):
+            if not (target := self._here(target) or ""):
                 return None     # an attachment elsewhere never gets this source's access token (as with paging links)
             resp = await self._get(_CappedClient(client, max_bytes), target, headers={"Accept": accept})    # type: ignore[arg-type]
         except BlockedAddress as exc:
@@ -845,6 +851,26 @@ class FhirClient:
             return None
         return ctype, resp.content
 
+    def _here(self, url: str) -> Optional[str]:
+        """An address a source gives for one of its own pages or files, on the server this sync asks: the token goes nowhere else. One
+        under a name in ALSO_CALLED is asked for at the server's own. None for anything else."""
+        if self.simulated or _same_server(url, self.base):
+            return url
+        try:
+            link, base = httpx.URL(url), httpx.URL(self.base)
+        except httpx.InvalidURL:
+            return None
+        return str(base.copy_with(raw_path=link.raw_path)) if link.host == ALSO_CALLED.get(base.host) else None
+
+    def _left_out_after(self, resp: httpx.Response, asked: dict[str, str]) -> set[str]:
+        """What to ask a refused search again without. A server that refuses one of NICETIES usually says which. One that only says no
+        is asked once more without _count, unless it has taken that before. Only a search that then works says it was that."""
+        extras = {name for name in NICETIES if name in asked}
+        if resp.status_code not in (400, 422, 501) or not extras:
+            return set()
+        named = {name for name in extras if name in resp.text}
+        return named or (extras & {"_count"} if not self._takes_count else set())
+
     async def _search(self, client: httpx.AsyncClient, rtype: str, params: dict[str, str], *, start_url: Optional[str] = None,
                       max_pages: Optional[int] = None) -> _Search:
         """Walks a search's pages, keeping what arrived whatever happens later. No page limit of its own: the caller
@@ -853,6 +879,8 @@ class FhirClient:
         if "beneficiary" not in query:
             query["patient"] = self.patient_id
         query["_count"] = str(PAGE_SIZE)
+        if self._no_count:
+            del query["_count"]
         url: Optional[str] = start_url or f"{self.base}/{rtype}"
         current: Optional[dict[str, str]] = None if start_url else query
         results: list[dict[str, Any]] = []
@@ -874,7 +902,13 @@ class FhirClient:
                 return _Search(results, f"error:{resp.status_code}", place, suppressed)
             if resp.status_code == 403:
                 return _Search(results, "forbidden", None, suppressed)
+            if current is not None and (without := self._left_out_after(resp, current)):
+                if "_sort" in without:
+                    return _Search(results, "unsupported", None, suppressed)    # the caller asks again without it, and remembers
+                current = {k: v for k, v in current.items() if k not in without}
+                continue
             if resp.status_code in (400, 404, 405, 410, 422, 501):
+                log.warning("FHIR %s search refused: HTTP %s", rtype, resp.status_code)
                 return _Search(results, "unsupported", None, suppressed)
             if resp.status_code >= 400:
                 return _Search(results, f"error:{resp.status_code}", place, suppressed)
@@ -883,6 +917,11 @@ class FhirClient:
             except (ValueError, RecursionError):
                 return _Search(results, "error:invalid-json", place, suppressed)
             kind = bundle.get("resourceType") if isinstance(bundle, dict) else None
+            if current is not None and kind == "Bundle":
+                if "_count" in current:
+                    self._takes_count = True
+                elif not self._takes_count:
+                    self._no_count = True
             if kind == "OperationOutcome":
                 failed, left_out = _outcome_verdict(bundle)
                 # Only a search's first page may answer it this way ("no results"). Instead of a later page, or the page a
@@ -915,7 +954,8 @@ class FhirClient:
                 except (ValueError, httpx.InvalidURL):
                     return _Search(results, "error:invalid-json", place, suppressed)
                 # Never follow paging links to a different host with our bearer token, and never round in circles.
-                if (not self.simulated and not _same_server(nxt, self.base)) or nxt in walked:
+                nxt = self._here(nxt)
+                if nxt is None or nxt in walked:
                     return _Search(results, "truncated", None, suppressed)
                 walked.add(nxt)
             url, current = nxt, None
@@ -1133,6 +1173,10 @@ class FhirClient:
             out.status[run.label], out.counts[run.label] = run.status, run.count
         out.come_back_at = self.come_back_at
         statuses = [q.status for q in waiting]
+        if not out.stopped and statuses.count("unsupported") > 2 and all(s in ("unsupported", "forbidden") for s in statuses):
+            # A kind or two that a source doesn't offer is ordinary, also when they're all that the person approved. Every one of many
+            # is a sync that brought nothing, whoever is at fault.
+            out.stopped = SmartError("The source refused every request for records, so none came in.", "error")
         if not out.stopped and not out.resources and (out.patient_failed or statuses) \
                 and any(s.startswith("error:") for s in statuses + [out.status.get("Patient", "")]) \
                 and all(s.startswith("error:") or s in ("paused", "recent") for s in statuses):
@@ -1153,7 +1197,7 @@ class FhirClient:
                 continue
             ref = reference.get("reference") or ""
             # This request carries the access token, so only ever a Medication id on this server, never a URL the data supplied.
-            if ref.startswith("http") and not _same_server(ref, self.base):
+            if ref.startswith("http") and not self._here(ref):
                 continue
             kind, _, mid = ref.rpartition("/")
             if kind.rsplit("/", 1)[-1] == "Medication" and _FHIR_ID.fullmatch(mid) and mid not in have and mid not in wanted:

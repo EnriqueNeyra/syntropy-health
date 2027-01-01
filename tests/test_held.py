@@ -64,6 +64,8 @@ def test_a_protected_file_waits_for_the_owner(name):
     (PHONES, "android/app/src/main/AndroidManifest.xml", True), (PHONES, "android/core/src/main/kotlin/io/syntropylabs/health/core/PairingCode.kt", True),
     (PHONES, "ios/SyntropyHealth/Syntropy/ServerTrust.swift", True), (PHONES, "android/gradle/libs.versions.toml", True), (PHONES, "ios/SyntropyHealth/Companion/SideMenu.swift", False),
     (PHONES, "android/app/src/main/kotlin/io/syntropylabs/health/ui/Theme.kt", False),
+    (PHONES, "ios/SyntropyHealth/Health/HealthUnits.swift", True), (PHONES, "ios/SyntropyCore/Sources/SyntropyCore/Aggregator.swift", True),
+    (PHONES, "android/app/src/main/kotlin/io/syntropylabs/health/health/Converters.kt", True), (PHONES, "ios/SyntropyCore/Sources/SyntropyCore/Exporters.swift", False),
     (SITE, "setup/index.html", False), (SITE, "assets/site.css", False), (SITE, "privacy/index.html", True), (SITE, "callback/index.html", True), (SITE, "assets/site.js", True), (SITE, "_headers", True),
     ("EnriqueNeyra/another", "a.txt", True)])
 def test_the_phone_apps_and_the_website_have_theirs(repository, name, waits):

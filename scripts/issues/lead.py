@@ -40,6 +40,11 @@ def for_a_session(result: dict) -> bool:
     """Whether the project can look for this one's cause without the owner. Decided by code, from choices alone. It takes a cause that
     was found in the code, or a vendor or an error to start from: otherwise it's a search for something that may not be there."""
     form, found = result.get("form"), result.get("finding")
+    if form and found and found["verdict"] == "in-the-phone-app":
+        # Its code isn't in the repository that was read, so no cause can have been found there: a part of the app to look at is the start.
+        if form["product"] == "website" or found["sure"] == "low" or not policy.AREAS.get(found["area"]):
+            return False
+        found, form = {**found, "verdict": "bug"}, {**form, "product": "unknown"}
     return bool(form and found and result["state"] == "read" and policy.reaches(result.get("level", "off"), "pull-request") and form["kind"] == "bug" and form["product"] in ("server-or-web", "unknown")
                 and (found["verdict"] == "bug" and found["sure"] != "low" or found["verdict"] in ("bug", "unclear") and any(named(form, found)))
                 and found["area"] not in policy.SENSITIVE and form["area"] not in policy.SENSITIVE

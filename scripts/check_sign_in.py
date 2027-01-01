@@ -41,11 +41,16 @@ warnings, so a run where too many of one vendor's servers were blocked leaves th
 vendor's servers turned Syntropy Health itself away (``rejected`` or ``client_unknown``): that's what the app sends or its
 registration, not thousands of health systems, and it's the app that has to change.
 
+With ``--sample`` it also asks a few of each vendor's servers for records the way a sync does (``FhirClient``), with nobody signed in and
+for a patient who doesn't exist. Being told to sign in is the right answer. A refusal of the question itself is not: healow answered every
+one of the app's searches with a 400, so people signed in and got nothing. It sees only what a server says before it looks at who's
+asking. healow says it then; the others ask for a sign-in first, whatever the question.
+
 Servers on one host are checked a few at a time, more on a vendor's host that serves many health systems (all of
 eClinicalWorks's practices are on one), and every check shares one pool of connections.
 
 Exits with status 1 when any health system isn't ``ok``. With ``--sample`` it's about the vendors: 1 when one turns Syntropy Health
-itself away, so a release that nobody could sign in with doesn't go out, and 3 when not one of a vendor's servers got as far as
+itself away or refuses most of its searches, so a release that nobody could use there doesn't go out, and 3 when it refuses one, or not one of a vendor's servers got as far as
 its sign-in for another reason, such as an outage, which is for someone to look at and no reason to hold a release back. With ``--write-status`` a failing health system is what the file
 is for, so only a crash, or a run like those two, does.
 """
@@ -83,6 +88,7 @@ RECORDED = ("portal_error", "error_page", "unreachable", "client_unknown", "reje
 SECOND_WEEK = ("unreachable",)
 REFUSALS = (401, 403, 407, 429, 451)     # an answer, and about whoever's asking rather than the server
 MAX_HOPS = 20
+SEARCHED = 2                   # of each vendor's servers, how many are asked for records too
 CONCURRENCY = 24
 PER_HOST = 2                   # at once on one health system's own server
 SHARED_HOST = 8                # at once on a vendor's host that serves many health systems
@@ -555,6 +561,65 @@ def nobody_gets_in(results: list[Result]) -> list[str]:
     return [f"{platform}: {', '.join(f'{n} {status}' for status, n in counts.most_common())}" for platform, counts in sorted(said.items()) if not counts["ok"]]
 
 
+class _Nobody(smart.FhirClient):
+    """What a sync asks with, from someone who isn't signed in."""
+
+    named = False       # the last answer refused the question itself, and said which part
+
+    def _headers(self) -> dict[str, str]:
+        return {"Accept": "application/fhir+json, application/json", "User-Agent": smart.USER_AGENT}
+
+    async def _get(self, client, url, params=None, headers=None):
+        resp = await super()._get(client, url, params, headers)
+        self.named = resp.status_code in (400, 422, 501) and "parameter" in resp.text.lower() and any(name in resp.text for name in params or {})
+        return resp
+
+
+async def searches_refused(base: str, transport: Optional[httpx.AsyncBaseTransport] = None) -> Optional[list[str]]:
+    """The searches of a sync that this server refuses however the app asks, naming what it won't take. A plain 400 or 404 may be trouble of
+    its own, as healow's were on 2026-12-29, so it isn't counted, except that a plain no to everything is one thing to look at. None when it couldn't be asked."""
+    fhir, refused, asked = _Nobody(base, {"access_token": ""}, "sign-in-check"), [], 0
+    unsaid = 0
+    async with httpx.AsyncClient(timeout=20.0, transport=transport) as client:
+        for rtype, alternatives in smart.QUERY_PLAN:
+            label = rtype + (f"?category={alternatives[0]['category']}" if "category" in alternatives[0] else "")
+            if label in smart.OPTIONAL_QUERIES:
+                continue
+            said = ""
+            for params in alternatives:
+                for sort in ({"_sort": "-date"}, {}) if rtype in smart.NEWEST_FIRST else ({},):
+                    try:
+                        said = (await fhir._search(client, rtype, {**params, **sort}, max_pages=1)).status
+                    except smart.SmartError:      # it wants a sign-in, so the question was fine
+                        said = "asked to sign in"
+                    if said != "unsupported":
+                        break
+                if said != "unsupported":
+                    break
+            if said.startswith("error:"):
+                return None
+            asked += 1
+            if said == "unsupported" and fhir.named:
+                refused.append(label)
+            elif said == "unsupported":
+                unsaid += 1
+    return None if not asked else ["every one, without saying why"] if unsaid == asked else refused
+
+
+async def ask_for_records(servers: dict[str, tuple[str, list[str]]], transport: Optional[httpx.AsyncBaseTransport] = None) -> dict[str, list[str]]:
+    """For each vendor, the searches that every server asked refuses: one practice's trouble isn't the vendor's rule, and neither is what
+    a single one says when the other couldn't be asked. A vendor with one server is that server."""
+    of: dict[str, list[str]] = defaultdict(list)
+    for base, (platform, _) in servers.items():
+        of[platform].append(base)
+    pairs = [(platform, base) for platform, bases in of.items() for base in bases[:SEARCHED]]
+    said: dict[str, list[list[str]]] = defaultdict(list)
+    for (platform, _), refused in zip(pairs, await asyncio.gather(*(searches_refused(base, transport) for _, base in pairs))):
+        if refused is not None:
+            said[platform].append(refused)
+    return {platform: both for platform, lists in said.items() if len(lists) == min(SEARCHED, len(of[platform])) and (both := [q for q in lists[0] if all(q in other for other in lists)])}
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0].strip())
     parser.add_argument("--platform", action="append", choices=sorted(DIRECTORIES),
@@ -590,7 +655,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.sample:
         if none := nobody_gets_in(results):
             print(f"\nNobody could sign in at any of the servers tried ({'; '.join(none)}).", file=sys.stderr)
-        return 1 if wrong else 3 if none else 0
+        refused = asyncio.run(ask_for_records(servers))
+        for platform, queries in refused.items():
+            print(f"\n{platform} refuses searches that a sync makes, so those records don't come in: {', '.join(queries)}.", file=sys.stderr)
+        searches = sum(label not in smart.OPTIONAL_QUERIES for label in smart.QUERY_NAMES) - 1       # all but Patient, which is read
+        nothing_comes = any(len(queries) * 2 > searches for queries in refused.values())
+        return 1 if wrong or nothing_comes else 3 if none or refused else 0
     if args.write_status:
         if wrong:
             print(f"{STATUS_FILE.relative_to(REPO_ROOT)} keeps the last warnings.", file=sys.stderr)

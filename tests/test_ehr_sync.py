@@ -746,6 +746,67 @@ def test_a_server_refusing_the_sort_is_asked_plainly_and_that_is_remembered(clie
     assert not [r for r in sim.faults.requests if "_sort" in r and "category=laboratory" in r]
 
 
+def test_healow_takes_no_page_size_or_order_and_still_gives_its_records(client):
+    """healow answers 400 to any search with _count or _sort. Every search had one, so a sign-in there brought in nothing, as a success."""
+    made = connect_institution(client, "ecw-hicicd")["connection_id"]
+    run = client.get(f"/api/connections/{made}").json()["last_run"]
+    queries = run["stats"]["queries"]
+    assert run["status"] == "success" and "unsupported" not in queries.values(), queries
+    assert {"ok"} == {queries[q] for q in ("Observation?category=laboratory", "Condition", "MedicationRequest", "Encounter")}
+    assert _stored(made) > 20
+    assert len([r for r in sim.faults.requests if "_count" in r]) == 2, "told about the page size once, with an order and without"
+    sim.faults.requests.clear()
+    _sync(client, made)
+    assert sim.faults.requests and not [r for r in sim.faults.requests if "_sort" in r], "what each search was refused over is remembered"
+
+
+def test_one_odd_refusal_that_mentions_the_order_says_nothing_about_the_other_searches(client):
+    """An answer that only repeats the address has "_sort" in it too. It used to end newest first for every kind of record, for good."""
+    sim.faults.answers.append({"type": "Encounter", "status": 400, "body": "Bad request: /Encounter?patient=p&_count=100&_sort=-date", "times": 1})
+    cid = connect_institution(client, BANNER)["connection_id"]
+    unsorted = {query for query, s in connections.query_state(cid).items() if s["no_sort"]}
+    assert unsorted <= {"Encounter"}, unsorted
+
+
+def test_the_one_kind_someone_approved_may_be_one_the_source_doesnt_offer(client, fake):
+    fake.handler = lambda request: httpx.Response(400 if "/Device" in request.url.path else 200, json={"resourceType": "Patient", "id": "p1"})
+    fhir = smart.FhirClient(BASE_URL, {"access_token": "t", "scope": "patient/Device.read patient/Patient.read"}, "p1")
+    found = asyncio.run(fhir.fetch_all())
+    assert found.stopped is None and found.status["Device"] == "unsupported", found.status
+
+
+def test_a_refusal_that_doesnt_say_why_is_asked_once_more_without_the_page_size(client):
+    sim.faults.reject_count = "Bad request."
+    cid = connect_institution(client, BANNER)["connection_id"]
+    run = client.get(f"/api/connections/{cid}").json()["last_run"]
+    assert run["status"] == "success" and run["stats"]["queries"]["Observation?category=laboratory"] == "ok" and _labs(client)
+    assert len([r for r in sim.faults.requests if "_count" in r]) == 1
+
+
+def test_a_server_that_takes_the_page_size_isnt_asked_twice_about_something_else(client):
+    sim.faults.answers.append({"type": "Device", "status": 400})
+    connect_institution(client, BANNER)
+    assert len([r for r in sim.faults.requests if r.startswith("Device?")]) == 1
+
+
+def test_a_source_that_refuses_every_search_isnt_a_success(client):
+    for rtype in {rtype for rtype, _ in smart.QUERY_PLAN}:
+        sim.faults.answers.append({"type": rtype, "status": 400})
+    cid = connect_institution(client, BANNER)["connection_id"]
+    conn = connections.get(cid)
+    assert conn["last_sync_status"] == "error" and conn["status"] == "error" and "refused every request" in conn["last_error"]
+
+
+def test_a_source_that_starts_refusing_every_search_keeps_what_it_gave(client):
+    cid = connect_institution(client, BANNER)["connection_id"]
+    before = _stored(cid)
+    for rtype in {rtype for rtype, _ in smart.QUERY_PLAN}:
+        sim.faults.answers.append({"type": rtype, "status": 400})
+    for _ in range(3):
+        assert "refused every request" in _sync(client, cid)["error"]
+    assert _stored(cid) == before
+
+
 def test_a_server_answering_nothing_to_the_sort_still_gets_its_records_read(client):
     sim.faults.empty_when_sorted = True
     cid = connect_institution(client, BANNER)["connection_id"]
@@ -961,6 +1022,30 @@ def test_relative_paging_links_are_followed(client, fake):
             return await fhir.search_all(http, "Goal", {})
     found, status = asyncio.run(go())
     assert status == "ok" and [r["id"] for r in found] == ["1", "2"]
+
+
+def test_healow_is_asked_at_its_own_address_whatever_its_links_call_it(client, fake):
+    """healow's links say http://fhir4.eclinicalworks.com. The rest of a long list, and the text of a note, are at the practice's own
+    address too, and that's the only one that ever gets the sign-in."""
+    alias, own = "http://fhir4.eclinicalworks.com/fhir/r4/ABCDEF", "https://fhir4.healow.com/fhir/r4/ABCDEF"
+    fhir = smart.FhirClient(own, {"access_token": "t"}, "p1")
+
+    def handler(request):
+        assert str(request.url).startswith(own + "/")
+        if "/Binary/" in str(request.url):
+            return httpx.Response(200, text="The note.", headers={"content-type": "text/plain"})
+        more = [] if "page=2" in str(request.url) else [{"relation": "next", "url": f"{alias}/Goal?patient=p1&page=2"}]
+        return httpx.Response(200, json={"resourceType": "Bundle", "link": more, "entry": [{"resource": {"resourceType": "Goal", "id": str(len(more))}}]})
+    fake.handler = handler
+
+    async def go():
+        async with smart.http_client() as http:
+            return await fhir.search_all(http, "Goal", {}), await fhir.read_binary_text(http, f"{alias}/Binary/7")
+    (goals, status), note = asyncio.run(go())
+    assert status == "ok" and [g["id"] for g in goals] == ["1", "0"] and note == ("text/plain", b"The note.")
+    for elsewhere in ("https://fhir4.eclinicalworks.com.example/fhir/r4/ABCDEF/Goal", "https://fhir4.eclinicalworks.com@evil.example/x", "https://evil.example/fhir/r4/ABCDEF/Goal", "not a link"):
+        assert fhir._here(elsewhere) is None, elsewhere
+    assert smart.FhirClient(BASE_URL, {"access_token": "t"}, "p1")._here(f"{alias}/Goal") is None, "only healow is called that"
 
 
 def test_a_next_link_going_round_in_circles_stops(client, fake):

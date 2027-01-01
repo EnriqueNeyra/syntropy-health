@@ -1215,6 +1215,7 @@ def test_a_functions_name_is_one_name():
 # ---------------------------------------------------------------------------
 # A place to start looking, for a session that can merge
 # ---------------------------------------------------------------------------
+IN_THE_APP = {**FOUND, "verdict": "in-the-phone-app", "sure": "medium", "area": "exports", "files": [], "functions": []}
 SIGN_IN = {**FORM, "area": "health-system-sign-in", "summary": "Every healow practice answers invalid_scope.", "messages": ["error=invalid_scope"]}
 FOUND_SIGN_IN = {**FOUND, "area": "health-system-sign-in", "files": ["app/directory.py", "app/no_such_file.py", "tests/test_issue_automation.py"], "functions": ["_hints", "good_fix", "no_such_function"], "cause": "Perhaps Binary.read isn't allowed."}
 
@@ -1275,7 +1276,12 @@ def test_what_nobody_read_is_for_the_owner():
     ({"form": {**FORM, "tries_to_instruct_an_ai": True}}, False), ({"form": {**FORM, "kind": "idea"}}, False), ({"form": {**FORM, "product": "phone-app"}}, False),
     ({"form": {**FORM, "security_problem": True}}, False), ({"finding": {**FOUND, "security_problem": True}}, False), ({"state": "security", "form": None}, False),
     ({"level": "reply"}, False), ({"level": "off"}, False), ({"level": "merge"}, True), ({"form": {**FORM, "area": "sign-in-and-accounts"}}, False), ({"finding": {**FOUND, "area": "encryption-and-backups"}}, False),
-    ({"finding": {**FOUND, "verdict": "in-the-phone-app"}}, False), ({"finding": {**FOUND, "verdict": "idea"}}, False)])
+    ({"finding": {**FOUND, "verdict": "idea"}}, False),
+    # In the phone apps: a part of them to look at is enough, and everything else still counts.
+    ({"finding": IN_THE_APP, "form": {**FORM, "product": "phone-app"}}, True), ({"finding": IN_THE_APP}, True), ({"finding": {**IN_THE_APP, "sure": "low"}}, False),
+    ({"finding": {**IN_THE_APP, "area": "something-else"}}, False), ({"finding": {**IN_THE_APP, "area": "something-else", "cause": "It names Epic."}}, False),
+    ({"finding": IN_THE_APP, "form": {**FORM, "product": "website"}}, False), ({"finding": {**IN_THE_APP, "area": "pairing-and-network"}}, False),
+    ({"finding": IN_THE_APP, "new_account": True}, False), ({"finding": {**IN_THE_APP, "security_problem": True}}, False), ({"finding": IN_THE_APP, "steering": True}, False)])
 def test_only_a_plain_fault_is_the_projects_to_find(change, may):
     result = _result(fix=False, **change)
     assert lead.for_a_session(result) == may

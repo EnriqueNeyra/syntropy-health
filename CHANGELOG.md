@@ -5,6 +5,11 @@ All notable changes to Syntropy Health. The version is in `app/core/config.py` (
 
 ## Unreleased
 
+<!-- not yet: the owner asked to hold the next release (31 December). Take this line out to let it go. -->
+
+- **Signing in to an eClinicalWorks (healow) practice brings in your records.** healow turned away every request for them, because of how many
+  the app asked for at once and in what order, and the sync still said it had worked. If you connected one before, sign in to it again.
+- **A sync where every request was refused says so,** instead of succeeding with nothing in it.
 - **In Firefox with less motion asked for, Back comes to exactly where you were.** Each return to Sources was a pixel off, and for an instant
   a phone showed its list spaced as on a wide screen.
 - **The iPhone app opens a little sooner at home.**

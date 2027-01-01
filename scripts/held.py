@@ -31,6 +31,7 @@ ELSEWHERE = {
     f"{SERVER}-mobile": {
         "how it's checked, built and signed": (*AUTOMATION, "*.gradle*", "*/gradle/*", "*gradlew*", "*.plist", "*.pbxproj", "*.xcworkspacedata", "*.pro", "*/Package.swift", "*.entitlements", "*gradle.properties"),
         "what it may ask the phone for, and says about privacy": ("*AndroidManifest.xml", "*.xcprivacy", "*Privacy*", "*/res/xml/*"),
+        "how measurements are read and converted": ("*Units.swift", "*Aggregator*", "*Converters*", "*/Records.*", "*/Catalog.*", "*SyntropyPayload*", "*HealthStore*", "*ExportCollector*"),
         "pairing, keys and the app lock": (
             "*AppLock*", "*Keychain*", "*DeviceIdentity*", "*Server*", "*Pair*", "*Invitation*", "*JoinForm*", "*Connect*", "*Scanner*", "*PlainHttp*", "*Door*", "*.pem",
             "*SyntropyClient*", "*WebBridge*", "*WebData*", "*WebLaunch*", "*WebLinks*", "*WebScreen*", "*/Support.kt", "*SyntropyWeb*", "*WebSupport*", "*LockedSheet*", "*MainActivity*", "*Delivery*", "*MQTT*", "*Edition*"),
