@@ -657,7 +657,8 @@ def test_results_an_ai_left_out_are_said_and_a_day_it_alone_found_is_to_be_check
 
 
 def test_a_worded_result_with_its_mark_run_in_is_the_result_alone(client, monkeypatch):
-    page = pdf([[(40, 700, "ANA Screen, IFA"), (200, 700, "Positive"), (260, 700, "A"), (330, 700, "Negative")]])
+    # With its heading there's enough on the page to be read as printed: with less it's a scan, which needs an OCR engine here.
+    page = pdf([[(40, 740, "Quest Diagnostics"), (40, 700, "ANA Screen, IFA"), (200, 700, "Positive"), (260, 700, "A"), (330, 700, "Negative")]])
     out, _ = read_with_ai(client, monkeypatch, page, [{"test": "ANA Screen, IFA", "value": None, "value_text": "Positive A"}])
     assert out["results"][0]["value_text"] == "Positive" and out["results"][0]["unsure"] == []
 
