@@ -51,6 +51,15 @@ def test_a_one_time_import_that_failed_doesnt_turn_into_a_finished_one(session):
     page = session.open("#/sources")
     says = page.locator("#view").inner_text()
     assert "The last import didn't work. Sign in again to try it again." in says and "Everything is up to date" not in says and "Imported" not in says
+    assert "Updated" not in page.locator("#conn-con_made_up").inner_text()
+    assert page.locator("#view .btn-primary:visible").all_inner_texts() == ["Sign in"]
+
+
+def test_a_finished_import_stays_finished_when_its_access_ends_early(session):
+    with_a_health_system(session.page, access_ended=True, status="needs_reauth", last_sync_status="error", record_count=435)
+    page = session.open("#/sources")
+    row = page.locator("#conn-con_made_up").inner_text()
+    assert "Imported" in row and "didn't work" not in row and page.locator("#view .btn-primary:visible").count() == 0
 
 
 def test_when_everything_works_the_page_says_so_and_nothing_shouts(session):

@@ -68,9 +68,10 @@ function stateOf(c, devices) {
     return history || (paired ? { when: updated } : { when: "Not paired", off: true });
   }
   // A one-time import (healow keeps no connection): nothing's wrong, signing in again brings in what's new. Unless its
-  // access ran out partway through: then signing in again finishes the job.
+  // access ran out partway through: then signing in again finishes the job. Access that ended early (needs_reauth) says nothing
+  // about what had come in by then.
   if (c.access_ended && c.last_sync_status === "partial") return { problem: "Access ran out before everything came in. Sign in again to finish." };
-  if (c.access_ended && c.last_sync_status === "error") return { problem: "The last import didn't work. Sign in again to try it again.", bad: true };
+  if (c.access_ended && c.last_sync_status === "error" && c.status !== "needs_reauth") return { problem: "The last import didn't work. Sign in again to try it again.", bad: true };
   if (c.access_ended) return { when: seen ? `Imported ${fmtSince(seen)}` : "Imported" };
   if (c.kind === "import") return { when: c.provider === "manual" ? "" : `Added ${fmtDate(c.created_at)}` };
   if (c.status === "needs_reauth") {
@@ -147,7 +148,7 @@ function sourceRow(c, devices = []) {
   const failing = signsIn(c) && !ended && s.bad;       // it can sign in, so trying again comes first; Reconnect is in the menu
   const action = failing ? html`<button class="btn btn-sm btn-primary" data-action="sync" data-id="${c.id}">Try again</button>`
     : signsIn(c) && !ended && (s.problem || !live) ? html`<button class="btn btn-sm ${s.problem ? "btn-primary" : ""}" data-action="reconnect" data-id="${c.id}">Reconnect</button>`
-    : ended ? html`<button class="btn btn-sm ${s.problem ? "btn-primary" : ""}" data-action="reconnect" data-id="${c.id}" title="Sign in again to bring in new records">${s.problem ? "Finish" : "Update"}</button>`
+    : ended ? html`<button class="btn btn-sm ${s.problem ? "btn-primary" : ""}" data-action="reconnect" data-id="${c.id}" title="Sign in again to bring in new records">${s.bad ? "Sign in" : s.problem ? "Finish" : "Update"}</button>`
     : c.kind === "device" && !paired && c.metadata?.platform !== "healthkit-export" ? html`<button class="btn btn-sm" data-action="pair">Pair again</button>`
     : canSync ? html`<button class="btn btn-sm btn-ghost btn-icon src-sync" data-action="sync" data-id="${c.id}" ${c.syncing ? "disabled" : ""} aria-label="Update ${shownName(c)} now" title="Update now">${icon("sync")}</button>` : "";
   return html`<div class="src-row ${s.off ? "is-off" : ""}" id="conn-${c.id}">
@@ -159,7 +160,7 @@ function sourceRow(c, devices = []) {
       ${s.problem ? html`<p class="src-problem ${s.bad ? "bad" : ""}">${s.problem}</p>` : ""}
       ${notes.length ? html`<div class="src-notes">${notes}</div>` : ""}
     </div>
-    <div class="src-when">${s.busy ? html`<span class="spinner"></span>${s.busy}` : s.problem ? (c.last_sync_at ? `Updated ${fmtSince(c.last_sync_at)}` : "") : s.when}</div>
+    <div class="src-when">${s.busy ? html`<span class="spinner"></span>${s.busy}` : s.problem ? (c.last_sync_at && !(ended && s.bad) ? `Updated ${fmtSince(c.last_sync_at)}` : "") : s.when}</div>
     <div class="src-actions">${action}
       <button class="btn btn-sm btn-ghost btn-icon" data-action="menu" data-id="${c.id}" aria-haspopup="menu" aria-expanded="false"
         aria-label="More for ${shownName(c)}" title="More">${icon("more")}</button></div>

@@ -503,7 +503,9 @@ def test_a_vendor_that_refuses_what_a_sync_asks_is_noticed(monkeypatch):
     monkeypatch.setattr(check.smart, "RETRY_ATTEMPTS", 1)
     assert asyncio.run(check.searches_refused(BASE, down)) is None, "nobody answered, so nothing is known"
     plain = httpx.MockTransport(lambda _: httpx.Response(400, text="Bad Request"))
-    assert asyncio.run(check.searches_refused(BASE, plain)) == [], "that may be trouble of its own, and says nothing about what was asked"
+    assert asyncio.run(check.searches_refused(BASE, plain)) == ["every one, without saying why"], "someone should look, and a release can go out"
+    only_labs = httpx.MockTransport(lambda r: httpx.Response(400 if "Observation" in r.url.path else 401, text="Bad Request"))
+    assert asyncio.run(check.searches_refused(BASE, only_labs)) == [], "that may be trouble of its own, and says nothing about what was asked"
     # One practice's trouble isn't the vendor's rule.
     one = {"https://a.example.org/r4": ("healow", ["A"]), "https://b.example.org/r4": ("healow", ["B"])}
     def only_a(request: httpx.Request) -> httpx.Response:      # noqa: E306

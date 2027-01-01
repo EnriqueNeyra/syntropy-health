@@ -577,8 +577,9 @@ class _Nobody(smart.FhirClient):
 
 async def searches_refused(base: str, transport: Optional[httpx.AsyncBaseTransport] = None) -> Optional[list[str]]:
     """The searches of a sync that this server refuses however the app asks, naming what it won't take. A plain 400 or 404 may be trouble of
-    its own, as healow's were on 2026-12-29, so it isn't counted. None when it couldn't be asked."""
+    its own, as healow's were on 2026-12-29, so it isn't counted, except that a plain no to everything is one thing to look at. None when it couldn't be asked."""
     fhir, refused, asked = _Nobody(base, {"access_token": ""}, "sign-in-check"), [], 0
+    unsaid = 0
     async with httpx.AsyncClient(timeout=20.0, transport=transport) as client:
         for rtype, alternatives in smart.QUERY_PLAN:
             label = rtype + (f"?category={alternatives[0]['category']}" if "category" in alternatives[0] else "")
@@ -600,7 +601,9 @@ async def searches_refused(base: str, transport: Optional[httpx.AsyncBaseTranspo
             asked += 1
             if said == "unsupported" and fhir.named:
                 refused.append(label)
-    return refused if asked else None
+            elif said == "unsupported":
+                unsaid += 1
+    return None if not asked else ["every one, without saying why"] if unsaid == asked else refused
 
 
 async def ask_for_records(servers: dict[str, tuple[str, list[str]]], transport: Optional[httpx.AsyncBaseTransport] = None) -> dict[str, list[str]]:

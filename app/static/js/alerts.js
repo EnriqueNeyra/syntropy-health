@@ -92,7 +92,7 @@ function collect({ profile, summary, connections, status }) {
       if (c.last_sync_status === "partial") {
         out.push({ id: `conn:${c.id}:unfinished:${Math.floor(c.last_sync_at)}`, level: "warn", icon: "sources", title: `${c.display_name} didn't finish importing`,
                    text: "Access ran out before everything came in. Sign in again to finish.", href: "#/sources", action: "Open Sources" });
-      } else if (c.last_sync_status === "error") {
+      } else if (c.last_sync_status === "error" && c.status !== "needs_reauth") {
         out.push({ id: `conn:${c.id}:failed:${Math.floor(c.last_sync_at)}`, level: "warn", icon: "sources", title: `${c.display_name} couldn't be imported`,
                    text: "The last import didn't work. Sign in again to try it again.", href: "#/sources", action: "Open Sources" });
       } else if (age >= UPDATE_REMINDER_DAYS) {
